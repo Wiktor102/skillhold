@@ -4,7 +4,7 @@ Updated 2026-09-21.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
-| 00 | Complete locally | `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
+| 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Not started | None | Must begin only after stage 00 review |
 | 02-08 | Not started | None | See the individual prompts |
 
@@ -16,4 +16,4 @@ The original supplied pack remains at `docs/skills-sync-implementation/` and is 
 
 Linux validation passed with Node 24.18.0, pnpm 11.9.0, and .NET SDK 10.0.112. The Windows portable workflow is defined but has not run because this repository has no remote. The Windows tray project is intentionally absent and stays isolated from portable builds.
 
-Stage 01 prerequisites are the contracts in `packages/contracts`, the API client in `packages/api-client`, the ADRs in `docs/implementation/adr`, and the exact stage 00 head commit recorded in `handoffs/00.md` after the local commit is created.
+Stage 01 prerequisites are the contracts in `packages/contracts`, the API client in `packages/api-client`, and the ADRs in `docs/implementation/adr`. Branch from the current `stage/00-foundation` head, which contains foundation commit `91c49a3` plus its handoff metadata update.
