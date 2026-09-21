@@ -1,0 +1,7 @@
+packages:
+  - apps/web
+  - packages/api-client
+  - packages/contracts
+
+allowBuilds:
+  esbuild: true

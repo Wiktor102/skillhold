@@ -1,0 +1,140 @@
+# Shared implementation brief
+
+Read this file, the stage prompt, repository AGENTS.md files and previous handoffs before coding. Implement working software for the current stage, not scaffolding presented as complete features. Do not implement the entire roadmap in one session.
+
+## Product
+
+A single-user self-hosted web app manages personal agent skills across Windows, Linux and headless Linux. An always-on Linux server holds the canonical shared library. Background clients detect external filesystem edits, synchronize files and deploy per-device selections to Codex, Claude Code, Cursor and OpenCode. Machine-specific personal skills remain separate. Project skills are out of scope.
+
+The experience: install with one command, approve pairing, choose checkboxes per computer and coding agent, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard.
+
+## Team execution
+
+- Main agent coordinates, designs boundaries, assigns work, integrates commits, reviews code, validates and files the PR. It owns correctness.
+- Delegate substantive coding heavily to gpt-5.6-luna with reasoning effort max. Use explicit model overrides and fork_turns none with sufficient context, or another supported fork mode that permits model selection.
+- Parallelize only independent tasks. Respect concurrency limits. Give workers separate worktrees or genuinely disjoint file ownership. The coordinator owns migrations and shared contracts unless explicitly delegated.
+- Request a separate Luna-max review when useful, but the main agent must inspect the final diff itself.
+- If the exact worker model is unavailable, state that and obtain direction rather than silently substituting or doing all coding with the coordinator.
+- Use applicable skills: greenfield frontend design for stage 00, React best practices for React code, file-pr for PR creation. Later stages preserve the established UI. User requirements override decorative design defaults.
+- Ask only about real blockers. Choose routine details, record decisions and proceed. Do not re-ask settled product choices.
+
+## Git and handoffs
+
+1. Inspect working tree, remotes, default branch and existing PRs. Preserve unrelated work.
+2. Read docs/implementation/PROGRESS.md and predecessor handoff; verify dependency commits.
+3. Create an isolated stage worktree and branch. Stage 00 handles an empty repository safely.
+4. Integrate delegated work and inspect the whole diff against the actual PR base.
+5. Run behavior tests, relevant build/type/lint checks and browser verification for UI changes.
+6. Update PROGRESS.md and handoffs/NN.md with decisions, commits, checks/results, platform coverage, limitations, next-stage prerequisites and PR/base relationship. No secrets.
+7. Reuse an existing stage PR or open a concise new PR explaining the outcome and validation. Mark ready only when the stage is complete.
+8. Do not merge, publish releases or install into real user skill folders without explicit authorization.
+
+Default to merged sequential PRs. Short stacks are allowed from passing pending parents; at most three unmerged stages. Record exact parent heads, repair bases after merges and verify unique diffs. Never rewrite another worker's active branch. Use force-with-lease only when branch ownership and authorization are clear.
+
+Without a remote, finish local work and report the missing setup. Do not invent repository ownership or create remote repositories without permission. Missing real hosts, signing secrets or GUI access are unverified prerequisites, not fake successes.
+
+## Stack and layout
+
+Web: TypeScript, React, Vite, React Router, TanStack Query, custom CSS/CSS Modules. No Tailwind or imposed visual theme; accessible headless primitives are acceptable.
+
+Editor: CodeMirror 6. Preview: react-markdown, remark-gfm and lazy-loaded Shiki. Do not execute Markdown scripts, MDX or raw HTML by default.
+
+Server: ASP.NET Core/.NET 10 LTS, SQLite migrations, ordinary canonical files and immutable revision snapshots. Choose a small consistent data-access approach and document it.
+
+Clients: .NET Worker/console executable with shared C# sync logic and OS lifecycle adapters. Separate Windows WinForms tray process with Windows App SDK local notifications. The tray does not own syncing.
+
+Transport: versioned HTTP API for operations/transfers, SignalR for timely events. Durable correctness never relies on receipt of a SignalR message. C# contracts generate TypeScript HTTP client/types through OpenAPI. Define and validate event schemas too.
+
+Build: pnpm workspace and .NET solution, root orchestration commands, pinned toolchains and lockfiles. Avoid a large monorepo framework without a demonstrated need.
+
+Distribution: self-contained platform packages, PowerShell/POSIX-shell installers, signed release manifest and separate updater helper.
+
+Suggested folders:
+- apps/web
+- apps/server
+- apps/agent
+- apps/tray-windows
+- apps/updater
+- packages/contracts
+- packages/sync-core
+- packages/agent-adapters
+- packages/api-client
+- install, deploy, tests/integration, tests/end-to-end, docs/implementation
+
+## Sync invariants
+
+- Skill identity is stable across rename, path and coding-agent selection. Sync complete folders including scripts, references, templates and binary assets.
+- Shared skills have canonical server revisions. Local-only skills belong to a device and never enter shared snapshots, backup or other devices automatically.
+- Local inventory can report metadata/status. Reading/editing local-only contents is an explicit action against the owning online device. Do not retain that content in shared storage or routine logs. Promotion is explicit.
+- Selection is per device, target agent and skill ID. Local-only skills can be enabled for multiple coding agents on their owner device.
+- Separate desired state from observed state: canonical revision, local stored revision, per-target applied revision, acknowledgement and error. Server save is not deployment success.
+- Each mutation carries operation ID and expected base revision. Transactional server acceptance and idempotent retry are mandatory. Stale concurrent edits preserve both versions as conflicts; no wall-clock last-writer-wins.
+- Initial conflict handling may operate on whole skills: keep canonical, use incoming, or keep incoming as a new skill. Conflict resolution also checks its base revision.
+- Rename preserves identity. Deletion uses revisioned tombstones. Offline devices cannot resurrect deletions. Do not garbage-collect needed tombstones before a documented device-expiry/full-resync policy exists.
+- Watcher events are hints. Debounce stable writes, rescan/hash and reconcile at startup, reconnect, periodically and after overflow.
+- Suppress own changes by expected hashes and operation bookkeeping, not blanket ignored time windows. External edits during deployment must survive or become conflicts.
+- Offline outbox is durable and retains the base revision plus content snapshot. Reconnect does not overwrite unsubmitted edits with fresh downloads.
+- SignalR reconnect triggers cursor/revision reconciliation. Event IDs deduplicate activity/notifications. Clock accuracy is not required for correctness.
+- Publish complete validated revisions. SQLite and filesystem changes require a recoverable journal; they are not one atomic transaction. Stage writes, verify content and recover after each interruption point. Do not claim cross-platform atomic directory swaps without verification.
+- Distinguish editor rename/write cycles from actual deletion by stable rescans before proposing tombstones.
+- Use portable relative paths. Reject traversal, absolute/UNC/device paths, ADS syntax, Windows reserved names, trailing dots/spaces, unsafe controls, excessive lengths, case/Unicode collisions and escaping symlinks/reparse points.
+- Preserve raw bytes and line endings. Define Unicode collision policy and executable-bit behavior across Linux/Windows. Validate complete manifests before materialization.
+- Bound total size, file count and transfers with actionable errors. Reject incomplete uploads and do not execute skill content.
+
+## Deployment ownership
+
+- Verify current global/personal discovery paths from authoritative coding-agent docs at implementation time. Respect configured homes and overrides; do not rely on remembered paths.
+- Track exact app-owned deployments. Never replace/remove/adopt a pre-existing path just because the name matches.
+- Prefer a managed per-device cache with per-skill links where supported and safe. Validate Unix symlinks and Windows junction targets. Copy fallback is mandatory.
+- Watch copied installations, attribute edits to skill/base revision and preserve local differences. Later deployment cannot silently overwrite modified copies.
+- Detect shared discovery paths consumed by multiple coding agents. Separate checkboxes cannot promise independent control when the underlying path is shared. Use separate supported paths or show the linked constraint explicitly.
+- Disable removes only an owned deployment or uses a verified native mechanism. It does not delete library content. Hiding a UI entry is not disabling a disk-discoverable skill.
+- Built-in/system/plugin-managed skills stay unmanaged in MVP. Explicit import creates a separate managed copy with provenance.
+- Status means files are applied, not proof that a running coding agent reloaded instructions. Explain reload limits only when verified relevant.
+- Scan/deploy personal directories only. No recursive discovery of arbitrary project folders.
+
+## Auth and device authority
+
+- Single-user password login with proper password hashing, Secure/HttpOnly session cookie, CSRF defense, throttling, expiry and logout.
+- Initial account setup uses a console/local bootstrap secret or equivalent controlled flow. No unauthenticated first-visitor takeover.
+- HTTPS through existing reverse proxy or documented TLS configuration. Trust forwarded headers only from configured proxies.
+- Pairing uses a short-lived one-use challenge approved by the signed-in owner. Pending devices get no library data. A short display code is not the only secret.
+- Separate revocable device credentials with protected local storage. Devices can operate on their own inventory/queue/deployments and permitted shared-sync changes, not administrative settings or update-job creation.
+- Revocation affects existing connections. Define credential rotation and cleanup.
+- Update commands are authenticated, audited fixed operations targeting trusted releases, never arbitrary shell or download URLs.
+- Redact credentials, skill bodies and local-only content from logs. No tokens in installer URLs or command history.
+
+## Notifications and status
+
+- All enrolled Windows computers notify while their signed-in user's tray is running, respecting OS quiet hours/settings.
+- Tray IPC is restricted to the enrolled user or uses narrow credentials. No unauthenticated localhost control endpoint.
+- Group batches and deduplicate replay. Retain a per-device notification cursor. When a tray returns after logout/offline time, deliver one catch-up summary for missed relevant changes plus unresolved failures/conflicts, rather than flooding old individual success toasts. The dashboard retains the detailed history.
+- Web editor saves use inline feedback. External shared edits produce grouped native notifications; conflicts/failures notify regardless of origin.
+- Keep pending, syncing, applied, offline, conflict and failed states accurate. Include source machine and revision in details. Never imply offline targets have applied changes.
+- Local-only edits appear in owner-device activity without broadcasting their contents.
+
+## Visual contract
+
+Minimal, modern, dark by default. Quiet neutral surfaces, subtle borders, restrained accent and disciplined spacing. No title eyebrows: no small uppercase category label above a heading. No promotional hero, paragraphs on every card, decorative metrics, ornamental gradients/glows or excessive rounded containers.
+
+Compact navigation, searchable library rows, focused skill editor/details, clear device status and target checkboxes. Useful empty states with one action. Secondary explanation belongs in details/contextual help. Labels are short; errors are actionable; protocol jargon stays out of ordinary flows.
+
+Keyboard access, visible focus, contrast, accessible icon labels/tooltips, reduced motion and narrow-screen usability are required. Remote revision arrival never silently replaces an unsaved editor buffer. Preview is optional to display.
+
+## Installation and updates
+
+- Hosted scripts detect OS/architecture, verify/download a versioned release, install to an appropriate user-owned location, register lifecycle and guide pairing.
+- Windows uses an enrolled-user background agent separate from the logon tray. Test/document Task Scheduler lifecycle; do not promise logout survival unless verified. Linux uses user systemd with authorized lingering setup. No ordinary sync as root/LocalSystem.
+- Reinstall is idempotent and preserves identity/settings. Uninstall preserves skills by default; owned links can be removed without deleting targets. Define credential revocation separately.
+- The hosted Linux bootstrap has an explicit server-install mode with controlled account bootstrap and systemd registration. Server configuration/backup is separate from client enrollment. Document required TLS/storage inputs, database migrations and consistent snapshot restore. The server's own personal skills use a normal client.
+- Windows x64 and Linux x64 minimum. Unsupported architectures get honest errors; arm64 only if built/validated.
+- Signed manifest binds version/platform/architecture/hash/protocol compatibility to an embedded verification key. An unsigned checksum from the same server is not authenticity. Test keys remain fixtures; production private keys never enter Git. Document key rotation/revocation.
+- Updater verifies, stages, quiesces, backs up, switches, restarts, checks health and rolls back. Handle file locks, interrupted/repeated jobs, power loss, offline clients and single-updater locking.
+- Preserve offline edits, identity and outbox. Binary rollback must respect local schema compatibility; avoid irreversible migrations in automatic client updates.
+- Dashboard updates device clients only. Server self-update is out of scope; document server upgrade/rollback.
+
+## Validation
+
+Use meaningful .NET unit/integration tests, frontend behavior tests, Playwright and temporary filesystem/process tests. Prioritize authentication, ownership, conflicts, interruption recovery and data preservation. Avoid tests that merely mirror implementation.
+
+Windows/Linux CI matrix. Distinguish process tests from real native notifications, lifecycle registration and physical multi-machine tests. Mark unavailable checks unverified, never passed. Each stage reports outcome, PR, tests and material limits.

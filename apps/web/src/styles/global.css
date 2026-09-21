@@ -1,0 +1,75 @@
+:root {
+  color: #d7e1dc;
+  background: #111617;
+  font-family: 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --surface-page: #111617;
+  --surface-panel: #171d1e;
+  --surface-error: #21191a;
+  --border-subtle: #2a3434;
+  --border-strong: #445151;
+  --border-error: #704345;
+  --text-strong: #e8f0eb;
+  --text-muted: #9ba9a4;
+  --text-faint: #687570;
+  --accent: #a8d8b4;
+  --accent-dim: #698b74;
+  --warning: #d7b26a;
+  --error: #e09a9c;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 280px;
+  min-height: 100%;
+  background: var(--surface-page);
+}
+
+body {
+  min-width: 280px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--surface-page);
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+a {
+  color: var(--accent);
+}
+
+::selection {
+  color: var(--surface-page);
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "skills-sync",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": "24.18.0",
+    "pnpm": "11.9.0"
+  },
+  "scripts": {
+    "build": "pnpm api:generate && pnpm build:web && pnpm build:dotnet",
+    "build:web": "pnpm --filter @skills-sync/web build",
+    "build:dotnet": "dotnet build SkillSync.sln --configuration Release --no-restore",
+    "dev": "concurrently --kill-others --names web,server \"pnpm --filter @skills-sync/web dev\" \"dotnet run --project apps/server/SkillSync.Server.csproj --urls http://127.0.0.1:5050\"",
+    "dev:server": "dotnet run --project apps/server/SkillSync.Server.csproj --urls http://127.0.0.1:5050",
+    "format": "pnpm -r --if-present format && dotnet format SkillSync.sln",
+    "format:check": "pnpm -r --if-present format:check && dotnet format SkillSync.sln --verify-no-changes --no-restore",
+    "lint": "pnpm -r --if-present lint",
+    "restore": "pnpm install --frozen-lockfile && dotnet restore SkillSync.sln --locked-mode",
+    "test": "pnpm test:web && pnpm test:dotnet",
+    "test:web": "pnpm --filter @skills-sync/web test --run",
+    "test:dotnet": "dotnet test SkillSync.sln --configuration Release --no-restore",
+    "api:refresh": "dotnet build apps/server/SkillSync.Server.csproj --configuration Release /p:OpenApiGenerateDocuments=true && pnpm --filter @skills-sync/api-client generate",
+    "api:generate": "pnpm --filter @skills-sync/api-client generate",
+    "api:check": "pnpm --filter @skills-sync/api-client check",
+    "contracts:check": "pnpm --filter @skills-sync/contracts check"
+  },
+  "devDependencies": {
+    "concurrently": "9.2.1"
+  }
+}

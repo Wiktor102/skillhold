@@ -1,0 +1,36 @@
+# Repository guide
+
+Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the previous handoff before changing product behavior.
+
+## Commands
+
+- `pnpm restore` installs the pinned Node workspace and restores the .NET solution.
+- `pnpm build` regenerates the API client, then builds the web and portable .NET projects.
+- `pnpm test` runs web and .NET tests.
+- `pnpm lint` runs workspace linters.
+- `pnpm format:check` checks TypeScript, CSS, JSON and C# formatting.
+- `pnpm dev` runs the Vite web app and ASP.NET server together.
+- `pnpm api:refresh` refreshes OpenAPI from the server and regenerates TypeScript.
+- `pnpm api:check` checks the committed generated API types for drift.
+
+Use Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 as selected by `global.json`.
+
+## Boundaries
+
+- `apps/server` owns HTTP endpoints and server composition. It does not define shared domain contracts.
+- `apps/agent` owns the portable background client entry point. OS lifecycle adapters stay outside it.
+- `apps/web` consumes `packages/api-client`; it does not hand-copy HTTP response types.
+- `packages/contracts` owns C# domain and transport contracts plus versioned OpenAPI and event schemas.
+- `packages/api-client/src/schema.ts` is generated. Change the C# transport contract and OpenAPI source, then regenerate it.
+- `packages/sync-core` contains portable synchronization logic. It must not depend on server, UI or OS lifecycle code.
+- `packages/agent-adapters` contains target-agent adapters. It depends inward on contracts and sync core.
+- Windows-only projects must stay out of portable Linux build jobs. Give them a separate Windows CI job.
+- Persistence models belong to the persistence project. Map them explicitly to contracts instead of leaking database records across boundaries.
+
+Do not log credentials, skill contents or local-only contents. Fixtures use synthetic IDs and content and must contain no secrets or real hostnames.
+
+## Agent execution
+
+Implementation stages require substantive delegation to `gpt-5.6-luna` at max reasoning. Give workers disjoint ownership or separate worktrees. The coordinating agent owns migrations and shared contracts unless it explicitly assigns them, reviews the combined diff, and runs the acceptance checks itself.
+
+Workers must not rewrite another worker's branch, edit generated output by hand or run migrations concurrently. Record decisions, checks, limits and the exact base relationship in `docs/implementation/handoffs/NN.md`. Update `docs/implementation/PROGRESS.md` when a stage changes state.

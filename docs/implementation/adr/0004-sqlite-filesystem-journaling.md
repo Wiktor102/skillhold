@@ -1,0 +1,33 @@
+# ADR-0004: SQLite and filesystem journaling
+
+- Status: Accepted for the MVP
+- Date: 2026-09-21
+
+## Context
+
+SQLite metadata and ordinary canonical files cannot be committed in one cross-platform transaction. A process can stop between writing the database and writing a snapshot, or between staging a client deployment and replacing its target. Claiming that a directory rename is atomic on every supported filesystem would hide the failure cases the sync engine must recover from.
+
+## Decision
+
+The server and clients use an explicit journal that records the intended operation, manifest, stage directory, and recovery state. The implementation treats the database and filesystem as two durable resources and makes the ordering visible:
+
+1. Validate the complete manifest and create a journal row in a SQLite transaction.
+2. Write bytes into an operation-specific staging directory. Verify size and hash for every entry.
+3. Flush files and directory metadata where the platform permits it, then mark the stage prepared.
+4. Commit the metadata transaction that points at the prepared snapshot or deployment plan.
+5. Materialize the target through the platform adapter, retaining enough prior state for recovery, and mark the operation applied.
+
+Recovery scans journal rows at startup. Prepared work is either completed after revalidation or discarded. An operation interrupted during materialization is resumed or rolled back from its recorded prior state. Journal transitions are idempotent, and a missing or mismatched manifest blocks publication rather than being repaired by guesswork.
+
+The implementation must document the actual durability guarantees of SQLite, POSIX filesystems, NTFS, copy fallback, symlinks, and junctions. It does not claim a universal atomic directory swap.
+
+## Consequences
+
+- Crash recovery is testable as a state machine instead of a collection of timing assumptions.
+- Staging consumes temporary disk space and needs bounded cleanup.
+- A brief period can exist where metadata says an operation is prepared but a target is not applied. Status must report that difference.
+- Restore and backup procedures must include journal state or prove that only completed snapshots are included.
+
+## Checks for later stages
+
+Stages 02 and 03 must inject process termination after each journal transition on Linux and Windows where available. Stage 04 must test copy, symlink, and junction paths separately. Stage 08 must test a backup taken from a consistent journal point and restore it into a fresh server.

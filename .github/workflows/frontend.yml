@@ -1,0 +1,76 @@
+name: Frontend CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Linux frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check generated API types
+        run: pnpm api:check
+
+      - name: Validate event schemas
+        run: pnpm contracts:check
+
+      - name: Lint workspace packages
+        run: pnpm lint
+
+      - name: Check frontend formatting
+        run: pnpm --filter @skills-sync/web format:check
+
+      - name: Test frontend
+        run: pnpm test:web
+
+      - name: Build frontend
+        run: pnpm build:web
+
+      - name: Reject credential-shaped fixture data
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dirs=()
+          while IFS= read -r fixture_dir; do
+            fixture_dirs+=("$fixture_dir")
+          done < <(find tests packages -type d -path '*/fixtures' -print 2>/dev/null || true)
+
+          if ((${#fixture_dirs[@]} == 0)); then
+            echo "No fixture directories found; the convention remains documented for later stages."
+            exit 0
+          fi
+
+          if rg -n --hidden --glob '!*.snap' \
+            '(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' \
+            "${fixture_dirs[@]}"; then
+            echo "Credential-shaped text found in a fixture. Generate test data at runtime instead."
+            exit 1
+          fi

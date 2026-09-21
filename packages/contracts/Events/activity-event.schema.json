@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://skills-sync.invalid/schemas/activity-event-v1.json",
+  "title": "Activity event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "protocolVersion", "kind", "occurredAt", "operationId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "protocolVersion": { "const": 1 },
+    "kind": {
+      "type": "string",
+      "enum": ["revision-published", "deployment-changed", "conflict-detected"]
+    },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "operationId": { "type": "string", "format": "uuid" },
+    "skillId": { "type": "string", "format": "uuid" },
+    "deviceId": { "type": "string", "format": "uuid" },
+    "revisionId": { "type": "string", "format": "uuid" }
+  }
+}

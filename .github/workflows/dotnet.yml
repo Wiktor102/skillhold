@@ -1,0 +1,79 @@
+name: .NET CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotnet-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    name: Portable .NET on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.112
+
+      - name: Restore portable solution
+        run: dotnet restore SkillSync.sln --locked-mode
+
+      - name: Build portable solution
+        run: dotnet build SkillSync.sln --configuration Release --no-restore
+
+      - name: Check generated OpenAPI document for drift
+        run: git diff --exit-code -- packages/contracts/openapi/skills-sync-v1.json
+
+      - name: Test portable solution
+        run: dotnet test SkillSync.sln --configuration Release --no-build --no-restore --verbosity normal
+
+      - name: Check C# formatting
+        run: dotnet format SkillSync.sln --verify-no-changes --no-restore
+
+  windows-tray:
+    name: Windows tray (isolated project check)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.112
+
+      - name: Build and test tray project when present
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem apps/tray-windows -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $project) {
+            Write-Host 'Windows tray project is intentionally not present yet. No tray build is claimed.'
+            exit 0
+          }
+
+          dotnet restore $project.FullName
+          dotnet build $project.FullName --configuration Release --no-restore
+          $tests = Get-ChildItem apps/tray-windows -Filter '*Tests.csproj' -File
+          if ($null -ne $tests) {
+            dotnet test $tests[0].FullName --configuration Release --no-restore --verbosity normal
+          } else {
+            Write-Host 'No tray test project is present.'
+          }

@@ -1,0 +1,25 @@
+.DS_Store
+.idea/
+.vscode/
+*.user
+*.suo
+
+**/bin/
+**/obj/
+**/TestResults/
+
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+.env
+.env.*
+!.env.example
+
+# The supplied task pack is copied into docs/implementation for version control.
+/docs/skills-sync-implementation/
+
+# OpenAPI generation writes this transient document before normalization.
+packages/contracts/openapi/.generated/

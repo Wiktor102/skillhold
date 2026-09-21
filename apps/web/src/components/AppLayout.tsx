@@ -1,0 +1,58 @@
+import { NavLink, Outlet } from 'react-router-dom';
+import styles from './AppLayout.module.css';
+
+const navigation = [
+  { label: 'Library', to: '/' },
+  { label: 'Devices', to: '/devices' },
+  { label: 'Activity', to: '/activity' },
+  { label: 'Settings', to: '/settings' },
+];
+
+export function AppLayout() {
+  return (
+    <div className={styles.appShell}>
+      <a className={styles.skipLink} href="#main-content">
+        Skip to main content
+      </a>
+
+      <header className={styles.header}>
+        <div className={styles.brandGroup}>
+          <NavLink className={styles.brand} to="/" aria-label="Skills Sync home">
+            <span className={styles.brandMark} aria-hidden="true">
+              SS
+            </span>
+            <span>Skills Sync</span>
+          </NavLink>
+          <span className={styles.context}>web console</span>
+        </div>
+
+        <nav className={styles.navigation} aria-label="Primary navigation">
+          {navigation.map((item) => (
+            <NavLink
+              className={({ isActive }) =>
+                isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+              }
+              end={item.to === '/'}
+              key={item.to}
+              to={item.to}
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+      </header>
+
+      <main className={styles.main} id="main-content">
+        <Outlet />
+      </main>
+
+      <footer className={styles.footer}>
+        <span>Local-first control plane</span>
+        <span className={styles.footerDivider} aria-hidden="true">
+          /
+        </span>
+        <span>Server data only</span>
+      </footer>
+    </div>
+  );
+}
