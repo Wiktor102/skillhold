@@ -6,7 +6,8 @@ Updated 2026-09-22.
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
-| 02-08 | Not started | None | See the individual prompts |
+| 02 | Complete locally | Implementation commit `77d6bd1` on `stage/02-library-revisions`; PR pending | Linux format, lint, build, 7 web tests, 78 .NET tests, contract checks and API drift checks passed |
+| 03-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
 
@@ -27,3 +28,13 @@ Device enrollment uses a short display code plus a separate one-use random secre
 The web shell has real setup, login, logout and device approval screens. Generated OpenAPI types remain the web contract source. Skill synchronization is still absent by design.
 
 Stage 01 was reviewed by a separate Luna-max worker after integration. The review found and drove fixes for blank bootstrap setup, production HTTP handling, oversized login inputs, terminal pairing retention, SignalR revoke races and migration file permissions. T3 browser automation was unavailable, so visual browser inspection remains unverified. No remote exists, so the required PR could not be opened.
+
+## Stage 02 result
+
+The server now owns an authenticated canonical skill library with stable skill IDs, immutable complete-folder revisions, tombstones, history, restore, safe folder and ZIP import, ZIP export, conflict preservation and a durable change cursor. All mutations use operation IDs and expected base revisions. Duplicate requests replay their recorded result, while stale writes keep the incoming snapshot in an open conflict.
+
+Revision bytes live in an owner-only file store coordinated with SQLite by durable journals. Startup recovery completes or acknowledges interrupted operations. Deterministic skill and revision IDs make a request retry safe even when the process stopped after file publication but before the database commit.
+
+The editable canonical directory is a derived projection. Its watcher uses stable full scans at startup, after file-system hints and periodically. Invalid scans preserve the last published state. Expected hashes prevent self-write loops, persistent identity records survive folder renames, and failed or conflicting publications remain eligible for the next reconciliation.
+
+The portable format rejects traversal, symlinks, unsafe Windows names, case or Unicode collisions and configured size limits before publication. Raw bytes and supported executable metadata round-trip without executing imported content. The generated OpenAPI client includes the owner library API and device-scoped change cursor. Cross-machine transfer remains Stage 03 work.
