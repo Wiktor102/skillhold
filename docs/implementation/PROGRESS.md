@@ -6,7 +6,7 @@ Updated 2026-09-22.
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
-| 02 | Complete locally | Implementation commit `77d6bd1` on `stage/02-library-revisions`; PR pending | Linux format, lint, build, 7 web tests, 78 .NET tests, contract checks and API drift checks passed |
+| 02 | Complete | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation commit `77d6bd1` | Linux format, lint, build, 7 web tests, 78 .NET tests, contract checks and API drift checks passed |
 | 03-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
