@@ -1,0 +1,298 @@
+.page {
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+.pageHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 2.25rem;
+}
+
+.pageHeader h1 {
+  margin: 0;
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: clamp(1.8rem, 4vw, 2.65rem);
+  font-weight: 530;
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+}
+
+.pageHeader p {
+  max-width: 40rem;
+  margin: 0.9rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.94rem;
+  line-height: 1.6;
+}
+
+.section {
+  margin-top: 2rem;
+}
+
+.section:first-of-type {
+  margin-top: 0;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+
+.sectionHeading h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 1.05rem;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.statePanel,
+.emptyPanel,
+.card {
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+
+.statePanel {
+  padding: 1.2rem 1.35rem;
+}
+
+.statePanelError {
+  border-color: var(--border-error);
+  background: var(--surface-error);
+}
+
+.statePanel h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 1rem;
+  font-weight: 620;
+}
+
+.statePanel p {
+  max-width: 42rem;
+  margin: 0.7rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.stateActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.card {
+  padding: 1.15rem 1.25rem 1.25rem;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cardHeader h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.cardHeader p {
+  margin: 0.3rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.77rem;
+}
+
+.state {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.73rem;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+  text-transform: capitalize;
+}
+
+.stateRevoked {
+  color: var(--text-muted);
+}
+
+.detailList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem 1.4rem;
+  margin: 0;
+  padding: 1rem 0 0;
+}
+
+.detail {
+  min-width: 0;
+}
+
+.detail dt,
+.detail dd {
+  margin: 0;
+  font-size: 0.79rem;
+}
+
+.detail dt {
+  color: var(--text-muted);
+}
+
+.detail dd {
+  margin-top: 0.22rem;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
+.detail code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.capabilities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.capabilities li {
+  border: 1px solid var(--border-subtle);
+  padding: 0.3rem 0.5rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.cardActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+
+.primaryButton,
+.secondaryButton,
+.dangerButton {
+  min-height: 2.35rem;
+  border-radius: 2px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primaryButton {
+  border: 1px solid var(--accent);
+  color: var(--surface-page);
+  background: var(--accent);
+}
+
+.secondaryButton {
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  background: transparent;
+}
+
+.dangerButton {
+  border: 1px solid var(--border-error);
+  color: var(--error);
+  background: transparent;
+}
+
+.primaryButton:hover {
+  background: var(--text-strong);
+}
+
+.secondaryButton:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.dangerButton:hover {
+  border-color: var(--error);
+  background: var(--surface-error);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.dangerButton:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.emptyPanel {
+  padding: 1.1rem 1.25rem 1.2rem;
+}
+
+.emptyPanel h3 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 0.95rem;
+  font-weight: 620;
+}
+
+.emptyPanel p {
+  max-width: 42rem;
+  margin: 0.6rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.actionError {
+  margin: 0 0 1rem;
+  border-left: 2px solid var(--error);
+  padding: 0.65rem 0.75rem;
+  color: var(--error);
+  background: var(--surface-error);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .pageHeader,
+  .cardHeader,
+  .sectionHeading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .detailList {
+    grid-template-columns: 1fr;
+  }
+
+  .cardActions {
+    flex-direction: column;
+  }
+
+  .cardActions button {
+    width: 100%;
+  }
+}

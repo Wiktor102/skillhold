@@ -79,6 +79,13 @@
   gap: 0.25rem;
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.8rem;
+}
+
 .navLink {
   position: relative;
   padding: 0.55rem 0.7rem;
@@ -112,10 +119,43 @@
   transform: scaleX(1);
 }
 
+.logoutButton {
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  padding: 0.5rem 0.7rem;
+  color: var(--text-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.logoutButton:hover {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+}
+
+.logoutButton:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
 .main {
   width: min(100%, 78rem);
   margin: 0 auto;
   padding: 3.5rem 2rem 5rem;
+}
+
+.logoutError {
+  max-width: 58rem;
+  margin: 0 auto 1.25rem;
+  border-left: 2px solid var(--error);
+  padding: 0.65rem 0.75rem;
+  color: var(--error);
+  background: var(--surface-error);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 
 .footer {
@@ -144,6 +184,17 @@
     width: 100%;
     overflow-x: auto;
     padding-bottom: 0.15rem;
+  }
+
+  .headerActions {
+    align-items: flex-start;
+    flex-direction: column;
+    width: 100%;
+    gap: 0.45rem;
+  }
+
+  .logoutButton {
+    align-self: flex-start;
   }
 
   .navLink {

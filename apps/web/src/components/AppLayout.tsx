@@ -1,6 +1,12 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import styles from './AppLayout.module.css';
 
+type AppLayoutProps = {
+  isLoggingOut: boolean;
+  logoutError: string | null;
+  onLogout: () => void;
+};
+
 const navigation = [
   { label: 'Library', to: '/' },
   { label: 'Devices', to: '/devices' },
@@ -8,7 +14,7 @@ const navigation = [
   { label: 'Settings', to: '/settings' },
 ];
 
-export function AppLayout() {
+export function AppLayout({ isLoggingOut, logoutError, onLogout }: AppLayoutProps) {
   return (
     <div className={styles.appShell}>
       <a className={styles.skipLink} href="#main-content">
@@ -26,23 +32,38 @@ export function AppLayout() {
           <span className={styles.context}>web console</span>
         </div>
 
-        <nav className={styles.navigation} aria-label="Primary navigation">
-          {navigation.map((item) => (
-            <NavLink
-              className={({ isActive }) =>
-                isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
-              }
-              end={item.to === '/'}
-              key={item.to}
-              to={item.to}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className={styles.headerActions}>
+          <nav className={styles.navigation} aria-label="Primary navigation">
+            {navigation.map((item) => (
+              <NavLink
+                className={({ isActive }) =>
+                  isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+                }
+                end={item.to === '/'}
+                key={item.to}
+                to={item.to}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <button
+            className={styles.logoutButton}
+            disabled={isLoggingOut}
+            type="button"
+            onClick={onLogout}
+          >
+            {isLoggingOut ? 'Signing out…' : 'Sign out'}
+          </button>
+        </div>
       </header>
 
       <main className={styles.main} id="main-content">
+        {logoutError && (
+          <p className={styles.logoutError} role="alert">
+            {logoutError}
+          </p>
+        )}
         <Outlet />
       </main>
 

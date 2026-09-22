@@ -2,6 +2,23 @@ import type { components } from "./schema";
 
 export type BootstrapResponse = components["schemas"]["BootstrapResponse"];
 export type ProtocolRange = components["schemas"]["ProtocolRange"];
+export type SetupStatusResponse = components["schemas"]["SetupStatusResponse"];
+export type SetupRequest = components["schemas"]["SetupRequest"];
+export type LoginRequest = components["schemas"]["LoginRequest"];
+export type SessionResponse = components["schemas"]["SessionResponse"];
+export type BeginPairingRequest = components["schemas"]["BeginPairingRequest"];
+export type BeginPairingResponse = components["schemas"]["BeginPairingResponse"];
+export type PairingStatusResponse = components["schemas"]["PairingStatusResponse"];
+export type ClaimPairingResponse = components["schemas"]["ClaimPairingResponse"];
+export type DeviceSummaryResponse = components["schemas"]["DeviceSummaryResponse"];
+export type PendingPairingSummaryResponse =
+  components["schemas"]["PendingPairingSummaryResponse"];
+export type DeviceListResponse = components["schemas"]["DeviceListResponse"];
+export type HeartbeatRequest = components["schemas"]["HeartbeatRequest"];
+export type HeartbeatResponse = components["schemas"]["HeartbeatResponse"];
+export type RotateCredentialResponse = components["schemas"]["RotateCredentialResponse"];
+export type AuditEventResponse = components["schemas"]["AuditEventResponse"];
+export type AuditEventListResponse = components["schemas"]["AuditEventListResponse"];
 
 export async function getBootstrap(
   signal?: AbortSignal,
