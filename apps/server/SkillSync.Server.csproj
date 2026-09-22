@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../packages/contracts/SkillSync.Contracts.csproj" />
+    <ProjectReference Include="../../packages/sync-core/SkillSync.SyncCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

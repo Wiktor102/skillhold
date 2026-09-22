@@ -76,6 +76,52 @@
         }
       }
     },
+    "/api/devices/me/library/changes": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ListDeviceLibraryChanges",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryChangeListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/setup": {
       "get": {
         "tags": [
@@ -529,6 +575,564 @@
           }
         }
       }
+    },
+    "/api/library/skills": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ListLibrarySkills",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeDeleted",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "CreateLibrarySkill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "GetLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySkillDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/files/{relativePath}": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "GetLibrarySkillFile",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "relativePath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/export": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ExportLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/history": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "GetLibrarySkillHistory",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryHistoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/conflicts": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ListLibraryConflicts",
+        "parameters": [
+          {
+            "name": "includeResolved",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryConflictListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/changes": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ListOwnerLibraryChanges",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryChangeListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/watcher": {
+      "get": {
+        "tags": [
+          "SkillSync.Server"
+        ],
+        "operationId": "GetLibraryWatcherStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryWatcherStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/revisions": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "PublishLibrarySkillRevision",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishSkillRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/rename": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "RenameLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/delete": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "DeleteLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/restore": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "RestoreLibrarySkillRevision",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/imports/archive": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ImportLibraryArchive",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSkillArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/imports/path": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ImportLibraryApprovedPath",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSkillPathRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/conflicts/{conflictId}/resolve": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ResolveLibraryConflict",
+        "parameters": [
+          {
+            "name": "conflictId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveLibraryConflictRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -704,6 +1308,52 @@
           }
         }
       },
+      "CreateSkillRequest": {
+        "required": [
+          "operationId",
+          "name",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeleteSkillRequest": {
+        "required": [
+          "operationId",
+          "expectedBaseRevisionId"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "DeviceListResponse": {
         "required": [
           "devices",
@@ -842,6 +1492,480 @@
           }
         }
       },
+      "ImportSkillArchiveRequest": {
+        "required": [
+          "operationId",
+          "name",
+          "archiveBase64"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "archiveBase64": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ImportSkillPathRequest": {
+        "required": [
+          "operationId",
+          "name",
+          "approvedPath"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "approvedPath": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LibraryChange": {
+        "required": [
+          "cursor",
+          "eventId",
+          "kind",
+          "skillId",
+          "revisionId",
+          "operationId",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LibraryChangeListResponse": {
+        "required": [
+          "nextCursor",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "nextCursor": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryChange"
+            }
+          }
+        }
+      },
+      "LibraryConflictListResponse": {
+        "required": [
+          "conflicts"
+        ],
+        "type": "object",
+        "properties": {
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryConflictResponse"
+            }
+          }
+        }
+      },
+      "LibraryConflictResolution": {
+        "type": "integer"
+      },
+      "LibraryConflictResponse": {
+        "required": [
+          "conflictId",
+          "skillId",
+          "canonicalRevisionId",
+          "incomingRevisionId",
+          "expectedBaseRevisionId",
+          "createdAt",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "conflictId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "canonicalRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "incomingRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryFileEntry": {
+        "required": [
+          "relativePath",
+          "sha256",
+          "sizeBytes",
+          "isExecutable"
+        ],
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "isExecutable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LibraryFileInput": {
+        "required": [
+          "relativePath",
+          "contentBase64"
+        ],
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string"
+          },
+          "contentBase64": {
+            "type": "string"
+          },
+          "isExecutable": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "LibraryHistoryResponse": {
+        "required": [
+          "skillId",
+          "revisions"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRevisionSummary"
+            }
+          }
+        }
+      },
+      "LibraryListResponse": {
+        "required": [
+          "skills"
+        ],
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySkillSummary"
+            }
+          }
+        }
+      },
+      "LibraryMutationResponse": {
+        "required": [
+          "operationId",
+          "skillId",
+          "revisionId",
+          "outcome"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "conflictId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "LibraryRevisionSummary": {
+        "required": [
+          "revisionId",
+          "parentRevisionId",
+          "name",
+          "isTombstone",
+          "createdAt",
+          "operationId",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parentRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isTombstone": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "LibrarySkillDetail": {
+        "required": [
+          "skill",
+          "files",
+          "provenance"
+        ],
+        "type": "object",
+        "properties": {
+          "skill": {
+            "$ref": "#/components/schemas/LibrarySkillSummary"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileEntry"
+            }
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LibrarySkillSummary": {
+        "required": [
+          "skillId",
+          "name",
+          "revisionId",
+          "isDeleted",
+          "updatedAt",
+          "description",
+          "validationStatus"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isDeleted": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validationStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryWatcherIssue": {
+        "required": [
+          "code",
+          "relativePath",
+          "message",
+          "isTransient"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "relativePath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "isTransient": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LibraryWatcherStatusResponse": {
+        "required": [
+          "state",
+          "at",
+          "lastValidScanAt",
+          "lastPublishedChangeAt",
+          "issues",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastValidScanAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastPublishedChangeAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryWatcherIssue"
+            }
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "LoginRequest": {
         "required": [
           "password"
@@ -974,6 +2098,110 @@
           }
         }
       },
+      "PublishSkillRevisionRequest": {
+        "required": [
+          "operationId",
+          "expectedBaseRevisionId",
+          "name",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RenameSkillRequest": {
+        "required": [
+          "operationId",
+          "expectedBaseRevisionId",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ResolveLibraryConflictRequest": {
+        "required": [
+          "operationId",
+          "expectedBaseRevisionId",
+          "resolution"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/LibraryConflictResolution"
+          },
+          "newSkillName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RestoreSkillRequest": {
+        "required": [
+          "operationId",
+          "expectedBaseRevisionId",
+          "revisionId"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedBaseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RotateCredentialResponse": {
         "required": [
           "deviceId",
@@ -1055,6 +2283,9 @@
     },
     {
       "name": "AuthEndpointRouteBuilderExtensions"
+    },
+    {
+      "name": "LibraryEndpointRouteBuilderExtensions"
     },
     {
       "name": "DeviceAuthorityEndpointRouteBuilderExtensions"

@@ -9,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using SkillSync.Contracts.Transport;
 using SkillSync.Server.Auth;
 using SkillSync.Server.Devices;
+using SkillSync.Server.Library;
 using SkillSync.Server.Persistence;
 
 namespace SkillSync.Server;
@@ -32,6 +33,13 @@ public partial class Program
         var builder = WebApplication.CreateBuilder(args);
         var authority = builder.Configuration.GetSection("Authority").Get<AuthorityServerSettings>() ?? new();
         authority.Validate(builder.Environment);
+        var library = builder.Configuration.GetSection("Library").Get<LibraryServerSettings>() ?? new();
+        library.Validate();
+        var libraryRequestLimit = checked((library.MaximumTotalBytes * 4 / 3) + (4 * 1024 * 1024));
+        builder.WebHost.ConfigureKestrel(options =>
+            options.Limits.MaxRequestBodySize = Math.Max(
+                options.Limits.MaxRequestBodySize ?? 0,
+                libraryRequestLimit));
 
         var databasePath = Path.IsPathRooted(authority.DatabasePath)
             ? authority.DatabasePath
@@ -86,6 +94,19 @@ public partial class Program
                 options.OwnerPolicyName = OwnerSessionAuthenticationDefaults.Policy;
                 options.HubPath = authority.HubPath;
             });
+        builder.Services.AddSkillSyncLibrary(new LibraryOptions
+        {
+            ConnectionString = connectionString,
+            StoreRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.StoreRoot),
+            CanonicalRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.CanonicalRoot),
+            ApprovedImportRoots = library.ApprovedImportRoots
+                .Select(path => ResolveConfiguredPath(builder.Environment.ContentRootPath, path))
+                .ToArray(),
+            MaximumFileCount = library.MaximumFileCount,
+            MaximumFileBytes = library.MaximumFileBytes,
+            MaximumTotalBytes = library.MaximumTotalBytes,
+            ReconciliationInterval = TimeSpan.FromSeconds(library.ReconcileSeconds),
+        });
 
         var useForwardedHeaders = ConfigureForwardedHeaders(builder.Services, authority.KnownProxies);
         var app = builder.Build();
@@ -138,6 +159,7 @@ public partial class Program
             OwnerPolicyName = OwnerSessionAuthenticationDefaults.Policy,
             HubPath = authority.HubPath,
         });
+        app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
 
         LogServerStarting(app.Logger, ServerVersion.DisplayName, null);
         await app.RunAsync();
@@ -168,6 +190,41 @@ public partial class Program
             }
         });
         return true;
+    }
+
+    private static string ResolveConfiguredPath(string contentRoot, string configuredPath) =>
+        Path.GetFullPath(Path.IsPathRooted(configuredPath)
+            ? configuredPath
+            : Path.Combine(contentRoot, configuredPath));
+}
+
+public sealed class LibraryServerSettings
+{
+    public string StoreRoot { get; init; } = "data/library-store";
+
+    public string CanonicalRoot { get; init; } = "data/library";
+
+    public List<string> ApprovedImportRoots { get; init; } = [];
+
+    public int MaximumFileCount { get; init; } = 2_000;
+
+    public long MaximumFileBytes { get; init; } = 16 * 1024 * 1024;
+
+    public long MaximumTotalBytes { get; init; } = 64 * 1024 * 1024;
+
+    public double ReconcileSeconds { get; init; } = 30;
+
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(StoreRoot) || string.IsNullOrWhiteSpace(CanonicalRoot))
+        {
+            throw new InvalidOperationException("Library storage paths are required.");
+        }
+
+        if (ReconcileSeconds < 1)
+        {
+            throw new InvalidOperationException("Library:ReconcileSeconds must be at least one second.");
+        }
     }
 }
 
@@ -244,6 +301,9 @@ public static class BootstrapResponseFactory
         "device-pairing",
         "device-heartbeat",
         "device-authority-events",
+        "canonical-library",
+        "library-revisions",
+        "library-change-cursor",
     ];
 
     public const int ProtocolMinimum = 1;

@@ -52,6 +52,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/me/library/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListDeviceLibraryChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/setup": {
         parameters: {
             query?: never;
@@ -308,6 +324,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListLibrarySkills"];
+        put?: never;
+        post: operations["CreateLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLibrarySkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/files/{relativePath}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLibrarySkillFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExportLibrarySkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLibrarySkillHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListLibraryConflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListOwnerLibraryChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/watcher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLibraryWatcherStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublishLibrarySkillRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RenameLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DeleteLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RestoreLibrarySkillRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/imports/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImportLibraryArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/imports/path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ImportLibraryApprovedPath"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/conflicts/{conflictId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResolveLibraryConflict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -357,6 +613,19 @@ export interface components {
             /** Format: int32 */
             negotiatedProtocol: number | string;
         };
+        CreateSkillRequest: {
+            /** Format: uuid */
+            operationId: string;
+            name: string;
+            files: components["schemas"]["LibraryFileInput"][];
+            provenance?: null | string;
+        };
+        DeleteSkillRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+        };
         DeviceListResponse: {
             devices: components["schemas"]["DeviceSummaryResponse"][];
             pairings: components["schemas"]["PendingPairingSummaryResponse"][];
@@ -391,6 +660,138 @@ export interface components {
             negotiatedProtocol: number | string;
             /** Format: date-time */
             serverTime: string;
+        };
+        ImportSkillArchiveRequest: {
+            /** Format: uuid */
+            operationId: string;
+            name: string;
+            archiveBase64: string;
+            provenance?: null | string;
+        };
+        ImportSkillPathRequest: {
+            /** Format: uuid */
+            operationId: string;
+            name: string;
+            approvedPath: string;
+            provenance?: null | string;
+        };
+        LibraryChange: {
+            /** Format: int64 */
+            cursor: number | string;
+            /** Format: uuid */
+            eventId: string;
+            kind: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            revisionId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: date-time */
+            committedAt: string;
+        };
+        LibraryChangeListResponse: {
+            /** Format: int64 */
+            nextCursor: number | string;
+            changes: components["schemas"]["LibraryChange"][];
+        };
+        LibraryConflictListResponse: {
+            conflicts: components["schemas"]["LibraryConflictResponse"][];
+        };
+        LibraryConflictResolution: number;
+        LibraryConflictResponse: {
+            /** Format: uuid */
+            conflictId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            canonicalRevisionId: string;
+            /** Format: uuid */
+            incomingRevisionId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+            /** Format: date-time */
+            createdAt: string;
+            status: string;
+        };
+        LibraryFileEntry: {
+            relativePath: string;
+            sha256: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+            isExecutable: boolean;
+        };
+        LibraryFileInput: {
+            relativePath: string;
+            contentBase64: string;
+            /** @default false */
+            isExecutable: boolean;
+        };
+        LibraryHistoryResponse: {
+            /** Format: uuid */
+            skillId: string;
+            revisions: components["schemas"]["LibraryRevisionSummary"][];
+        };
+        LibraryListResponse: {
+            skills: components["schemas"]["LibrarySkillSummary"][];
+        };
+        LibraryMutationResponse: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            revisionId: null | string;
+            outcome: string;
+            /** Format: uuid */
+            conflictId?: null | string;
+        };
+        LibraryRevisionSummary: {
+            /** Format: uuid */
+            revisionId: string;
+            /** Format: uuid */
+            parentRevisionId: null | string;
+            name: string;
+            isTombstone: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            operationId: string;
+            source: string;
+        };
+        LibrarySkillDetail: {
+            skill: components["schemas"]["LibrarySkillSummary"];
+            files: components["schemas"]["LibraryFileEntry"][];
+            provenance: null | string;
+        };
+        LibrarySkillSummary: {
+            /** Format: uuid */
+            skillId: string;
+            name: string;
+            /** Format: uuid */
+            revisionId: string;
+            isDeleted: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+            description: null | string;
+            validationStatus: string;
+        };
+        LibraryWatcherIssue: {
+            code: string;
+            relativePath: null | string;
+            message: string;
+            isTransient: boolean;
+        };
+        LibraryWatcherStatusResponse: {
+            state: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            lastValidScanAt: null | string;
+            /** Format: date-time */
+            lastPublishedChangeAt: null | string;
+            issues: components["schemas"]["LibraryWatcherIssue"][];
+            message: null | string;
         };
         LoginRequest: {
             password: string;
@@ -427,6 +828,38 @@ export interface components {
             maximum: number | string;
             /** Format: int32 */
             preferred: number | string;
+        };
+        PublishSkillRevisionRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+            name: string;
+            files: components["schemas"]["LibraryFileInput"][];
+            provenance?: null | string;
+        };
+        RenameSkillRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+            name: string;
+        };
+        ResolveLibraryConflictRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+            resolution: components["schemas"]["LibraryConflictResolution"];
+            newSkillName?: null | string;
+        };
+        RestoreSkillRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedBaseRevisionId: string;
+            /** Format: uuid */
+            revisionId: string;
         };
         RotateCredentialResponse: {
             /** Format: uuid */
@@ -517,6 +950,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+        };
+    };
+    ListDeviceLibraryChanges: {
+        parameters: {
+            query?: {
+                after?: number | string;
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeListResponse"];
                 };
             };
         };
@@ -880,6 +1336,385 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RotateCredentialResponse"];
+                };
+            };
+        };
+    };
+    ListLibrarySkills: {
+        parameters: {
+            query?: {
+                search?: string;
+                includeDeleted?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryListResponse"];
+                };
+            };
+        };
+    };
+    CreateLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    GetLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySkillDetail"];
+                };
+            };
+        };
+    };
+    GetLibrarySkillFile: {
+        parameters: {
+            query?: {
+                revisionId?: string;
+            };
+            header?: never;
+            path: {
+                skillId: string;
+                relativePath: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ExportLibrarySkill: {
+        parameters: {
+            query?: {
+                revisionId?: string;
+            };
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GetLibrarySkillHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryHistoryResponse"];
+                };
+            };
+        };
+    };
+    ListLibraryConflicts: {
+        parameters: {
+            query?: {
+                includeResolved?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryConflictListResponse"];
+                };
+            };
+        };
+    };
+    ListOwnerLibraryChanges: {
+        parameters: {
+            query?: {
+                after?: number | string;
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryChangeListResponse"];
+                };
+            };
+        };
+    };
+    GetLibraryWatcherStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryWatcherStatusResponse"];
+                };
+            };
+        };
+    };
+    PublishLibrarySkillRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishSkillRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    RenameLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    DeleteLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    RestoreLibrarySkillRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    ImportLibraryArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportSkillArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    ImportLibraryApprovedPath: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportSkillPathRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    ResolveLibraryConflict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conflictId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveLibraryConflictRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
                 };
             };
         };
