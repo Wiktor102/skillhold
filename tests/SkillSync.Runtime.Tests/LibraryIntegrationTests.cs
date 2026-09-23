@@ -288,6 +288,9 @@ public sealed class LibraryIntegrationTests
         var canonicalRoot = Path.Combine(fixture.Root, "canonical");
         var skillFolder = Assert.Single(Directory.GetDirectories(canonicalRoot));
         var projectedFile = Path.Combine(skillFolder, "SKILL.md");
+        await fixture.Factory.Services
+            .GetRequiredService<CanonicalLibraryWatcher>()
+            .StopAsync(CancellationToken.None);
         await System.IO.File.WriteAllTextAsync(projectedFile, "external-edit");
 
         var published = await SendMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(

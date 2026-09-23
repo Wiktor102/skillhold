@@ -68,7 +68,7 @@ public sealed class DatabaseMigrationTests : IDisposable
         Assert.Equal(5, backups.Length);
 
         var latestBackup = backups.OrderDescending(StringComparer.Ordinal).First();
-        await using (var backup = new SqliteConnection($"Data Source={latestBackup};Mode=ReadOnly"))
+        await using (var backup = new SqliteConnection($"Data Source={latestBackup};Mode=ReadOnly;Pooling=False"))
         {
             await backup.OpenAsync();
             await using var query = backup.CreateCommand();
