@@ -253,11 +253,17 @@ public sealed record CanonicalLibraryExpectedWrite
         Guid operationId,
         string relativePath,
         CanonicalLibraryFolderSnapshot? expectedSnapshot,
-        IReadOnlySet<string> touchedFilePaths)
+        IReadOnlySet<string> touchedFilePaths,
+        Guid? expectedRevisionId = null)
     {
         if (operationId == Guid.Empty)
         {
             throw new ArgumentException("An expected write requires a non-empty operation id.", nameof(operationId));
+        }
+
+        if (expectedRevisionId == Guid.Empty)
+        {
+            throw new ArgumentException("An expected revision id cannot be empty.", nameof(expectedRevisionId));
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
@@ -279,6 +285,7 @@ public sealed record CanonicalLibraryExpectedWrite
         RelativePath = relativePath;
         ExpectedSnapshot = expectedSnapshot;
         TouchedFilePaths = touchedFilePaths;
+        ExpectedRevisionId = expectedRevisionId;
     }
 
     public Guid OperationId { get; }
@@ -289,14 +296,22 @@ public sealed record CanonicalLibraryExpectedWrite
 
     public IReadOnlySet<string> TouchedFilePaths { get; }
 
+    /// <summary>
+    /// The canonical revision whose contents are being projected. This lets
+    /// the next external filesystem change use the correct expected base.
+    /// </summary>
+    public Guid? ExpectedRevisionId { get; }
+
     public static CanonicalLibraryExpectedWrite ForSnapshot(
         Guid operationId,
-        CanonicalLibraryFolderSnapshot snapshot) =>
+        CanonicalLibraryFolderSnapshot snapshot,
+        Guid? expectedRevisionId = null) =>
         new(
             operationId,
             snapshot.RelativePath,
             snapshot,
-            snapshot.Files.Select(static file => file.RelativePath).ToHashSet(StringComparer.Ordinal));
+            snapshot.Files.Select(static file => file.RelativePath).ToHashSet(StringComparer.Ordinal),
+            expectedRevisionId);
 
     public static CanonicalLibraryExpectedWrite ForDeletion(
         Guid operationId,
@@ -498,11 +513,12 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
     }
 
     /// <summary>
-    /// Marks an operation complete. The watcher still suppresses a scan only
+    /// Marks an operation complete and records whether its projection and
+    /// identity update succeeded. The watcher still suppresses a scan only
     /// when its exact expected snapshot is observed; a competing edit is not
     /// hidden by a timeout or a blanket ignore window.
     /// </summary>
-    public bool CompleteExpectedWrite(Guid operationId)
+    public bool CompleteExpectedWrite(Guid operationId, bool projectionApplied = false)
     {
         if (operationId == Guid.Empty)
         {
@@ -517,6 +533,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
             }
 
             operation.IsComplete = true;
+            operation.ProjectionApplied |= projectionApplied;
         }
 
         signals.Writer.TryWrite(new(WatcherSignalKind.ExpectedWriteCompleted, null, null));
@@ -889,9 +906,13 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                 }
 
                 currentFolders.TryGetValue(operation.ExpectedWrite.RelativePath, out var current);
-                if (EquivalentExpected(current, operation.ExpectedWrite.ExpectedSnapshot))
+                if (EquivalentExpected(current, operation.ExpectedWrite.ExpectedSnapshot) &&
+                    (operation.ExpectedWrite.ExpectedRevisionId is null || operation.ProjectionApplied))
                 {
-                    ApplyExpectedSnapshot(operation.ExpectedWrite.RelativePath, current);
+                    ApplyExpectedSnapshot(
+                        operation.ExpectedWrite.RelativePath,
+                        current,
+                        operation.ExpectedWrite.ExpectedRevisionId);
                     expectedWrites.Remove(operation.ExpectedWrite.OperationId);
                     pendingMissing.Remove(operation.ExpectedWrite.RelativePath);
                     suppressed++;
@@ -1001,7 +1022,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     reason,
                     observedAt,
                     stable.Fingerprint,
-                    expectedBaseRevisionId: null));
+                    ExpectedBaseRevisionForCompetingProjection(path)));
             }
 
             foreach (var path in publishedFolders.Keys.Intersect(currentFolders.Keys, StringComparer.Ordinal))
@@ -1118,15 +1139,25 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
 
     private void ApplyExpectedSnapshot(
         string relativePath,
-        CanonicalLibraryFolderSnapshot? snapshot)
+        CanonicalLibraryFolderSnapshot? snapshot,
+        Guid? expectedRevisionId)
     {
         if (snapshot is null)
         {
             publishedFolders.Remove(relativePath);
+            publishedRevisionIds.Remove(relativePath);
         }
         else
         {
             publishedFolders[relativePath] = snapshot;
+            if (expectedRevisionId is { } revisionId)
+            {
+                publishedRevisionIds[relativePath] = revisionId;
+            }
+            else
+            {
+                publishedRevisionIds.Remove(relativePath);
+            }
         }
     }
 
@@ -1223,6 +1254,23 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
         publishedRevisionIds.TryGetValue(relativePath, out var revisionId)
             ? revisionId
             : null;
+
+    private Guid? ExpectedBaseRevisionForCompetingProjection(string relativePath)
+    {
+        var completedProjections = expectedWrites.Values
+            .Where(operation => operation.IsComplete &&
+                                operation.ProjectionApplied &&
+                                operation.ExpectedWrite.ExpectedSnapshot is not null &&
+                                operation.ExpectedWrite.ExpectedRevisionId is not null &&
+                                string.Equals(
+                                    operation.ExpectedWrite.RelativePath,
+                                    relativePath,
+                                    StringComparison.Ordinal))
+            .ToArray();
+        return completedProjections.Length == 1
+            ? completedProjections[0].ExpectedWrite.ExpectedRevisionId
+            : null;
+    }
 
     private static string? FindRenameSource(
         string addedPath,
@@ -1385,6 +1433,8 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
         public CanonicalLibraryExpectedWrite ExpectedWrite { get; } = expectedWrite;
 
         public bool IsComplete { get; set; }
+
+        public bool ProjectionApplied { get; set; }
     }
 
     private sealed class PendingMissingFolder(CanonicalLibraryFolderSnapshot snapshot)
@@ -1422,7 +1472,7 @@ public interface ICanonicalLibraryWatcher
 {
     void RegisterExpectedWrite(CanonicalLibraryExpectedWrite expectedWrite);
 
-    bool CompleteExpectedWrite(Guid operationId);
+    bool CompleteExpectedWrite(Guid operationId, bool projectionApplied = false);
 
     void SeedPublishedState(IEnumerable<CanonicalLibraryFolderSnapshot> snapshots);
 

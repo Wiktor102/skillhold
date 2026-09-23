@@ -25,36 +25,65 @@ internal sealed class CanonicalLibraryPublisher(
             cancellationToken);
         if (change.Kind == CanonicalLibraryChangeKind.Deleted)
         {
-            if (identity is null)
+            var skillId = identity?.SkillId;
+            if (skillId is null && change.ExpectedBaseRevisionId is { } deletedBaseRevisionId)
+            {
+                skillId = await FindSkillIdForRevisionAsync(deletedBaseRevisionId, cancellationToken);
+                if (skillId is null)
+                {
+                    throw new InvalidDataException("The expected base revision for an external deletion was not found.");
+                }
+            }
+
+            if (skillId is null)
             {
                 return null;
             }
 
-            var current = await mutations.GetCurrentAsync(identity.SkillId, cancellationToken);
-            if (current is null || current.Value.IsDeleted)
+            var expectedBaseRevisionId = RequireExpectedBaseRevision(change);
+            var current = await mutations.GetCurrentAsync(skillId.Value, cancellationToken);
+            if (current is null)
             {
-                await RemoveIdentityAsync(identity.SkillId, cancellationToken);
-                return current?.RevisionId;
+                throw new InvalidDataException("A canonical identity refers to a missing skill.");
             }
 
-            var operationId = OperationIdFor(change, current.Value.RevisionId);
+            var operationId = OperationIdFor(change, expectedBaseRevisionId);
             var result = await library.DeleteAsync(
-                identity.SkillId,
-                new DeleteSkillRequest(operationId, current.Value.RevisionId),
+                skillId.Value,
+                new DeleteSkillRequest(operationId, expectedBaseRevisionId),
                 cancellationToken);
             if (result.Outcome == "published")
             {
-                await RemoveIdentityAsync(identity.SkillId, cancellationToken);
+                await RemoveIdentityAsync(skillId.Value, cancellationToken);
                 return result.RevisionId;
             }
 
-            throw new CanonicalLibraryPublishConflictException(identity.SkillId, result.ConflictId);
+            throw new CanonicalLibraryPublishConflictException(skillId.Value, result.ConflictId);
         }
 
         var snapshot = change.Snapshot ?? throw new InvalidOperationException("A folder change requires a snapshot.");
         var files = ToInputs(snapshot);
         if (identity is null)
         {
+            if (change.ExpectedBaseRevisionId is { } expectedBaseRevisionId)
+            {
+                var skillId = await FindSkillIdForRevisionAsync(expectedBaseRevisionId, cancellationToken) ??
+                    throw new InvalidDataException("The expected base revision for an external change was not found.");
+                var current = await mutations.GetCurrentAsync(skillId, cancellationToken) ??
+                    throw new InvalidDataException("An expected base revision refers to a missing skill.");
+
+                if (current.IsDeleted && current.RevisionId == expectedBaseRevisionId)
+                {
+                    return await CreateOrReplayAsync(
+                        change,
+                        files,
+                        cancellationToken,
+                        current.RevisionId);
+                }
+
+                return await PublishExistingAsync(skillId, current, change, files, cancellationToken);
+            }
+
             return await CreateOrReplayAsync(change, files, cancellationToken);
         }
 
@@ -66,36 +95,55 @@ internal sealed class CanonicalLibraryPublisher(
 
         if (currentSkill.Value.IsDeleted)
         {
-            await RemoveIdentityAsync(identity.SkillId, cancellationToken);
-            return await CreateOrReplayAsync(
-                change,
-                files,
-                cancellationToken,
-                currentSkill.Value.RevisionId);
+            var expectedBaseRevisionId = RequireExpectedBaseRevision(change);
+            if (currentSkill.Value.RevisionId == expectedBaseRevisionId)
+            {
+                await RemoveIdentityAsync(identity.SkillId, cancellationToken);
+                return await CreateOrReplayAsync(
+                    change,
+                    files,
+                    cancellationToken,
+                    currentSkill.Value.RevisionId);
+            }
         }
 
-        if (await IsAlreadyAppliedAsync(
-                identity.SkillId,
-                currentSkill.Value,
+        return await PublishExistingAsync(identity.SkillId, currentSkill.Value, change, files, cancellationToken);
+    }
+
+    private async Task<Guid?> PublishExistingAsync(
+        Guid skillId,
+        CurrentSkill currentSkill,
+        CanonicalLibraryExternalChange change,
+        LibraryFileInput[] files,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = change.Snapshot ?? throw new InvalidOperationException("A folder change requires a snapshot.");
+        if (!currentSkill.IsDeleted &&
+            (change.ExpectedBaseRevisionId is null ||
+             currentSkill.RevisionId == change.ExpectedBaseRevisionId.Value) &&
+            await IsAlreadyAppliedAsync(
+                skillId,
+                currentSkill,
                 change.RelativePath,
                 snapshot,
                 cancellationToken))
         {
             await UpsertIdentityAsync(
-                identity.SkillId,
+                skillId,
                 change.RelativePath,
                 snapshot.ContentHash,
                 change.ObservedAt,
                 cancellationToken);
-            return currentSkill.Value.RevisionId;
+            return currentSkill.RevisionId;
         }
 
-        var operationIdForRevision = OperationIdFor(change, currentSkill.Value.RevisionId);
+        var expectedBaseRevisionId = RequireExpectedBaseRevision(change);
+        var operationIdForRevision = OperationIdFor(change, expectedBaseRevisionId);
         var response = await library.PublishAsync(
-            identity.SkillId,
+            skillId,
             new PublishSkillRevisionRequest(
                 operationIdForRevision,
-                currentSkill.Value.RevisionId,
+                expectedBaseRevisionId,
                 FolderName(change.RelativePath),
                 files,
                 "canonical-directory"),
@@ -105,7 +153,7 @@ internal sealed class CanonicalLibraryPublisher(
         if (response.Outcome == "published")
         {
             await UpsertIdentityAsync(
-                identity.SkillId,
+                skillId,
                 change.RelativePath,
                 snapshot.ContentHash,
                 change.ObservedAt,
@@ -113,7 +161,7 @@ internal sealed class CanonicalLibraryPublisher(
             return response.RevisionId;
         }
 
-        throw new CanonicalLibraryPublishConflictException(identity.SkillId, response.ConflictId);
+        throw new CanonicalLibraryPublishConflictException(skillId, response.ConflictId);
     }
 
     private async Task<Guid?> CreateOrReplayAsync(
@@ -144,32 +192,46 @@ internal sealed class CanonicalLibraryPublisher(
 
             var current = await mutations.GetCurrentAsync(response.SkillId, cancellationToken) ??
                 throw new InvalidDataException("A create operation refers to a missing skill.");
-            if (current.IsDeleted)
-            {
-                operationId = OperationIdFor(change, current.RevisionId);
-                continue;
-            }
-
-            if (!await IsAlreadyAppliedAsync(
+            if (!current.IsDeleted && await IsAlreadyAppliedAsync(
                     response.SkillId,
                     current,
                     change.RelativePath,
                     snapshot,
                     cancellationToken))
             {
-                throw new InvalidDataException("A replayed create operation does not match the canonical folder.");
+                await UpsertIdentityAsync(
+                    response.SkillId,
+                    change.RelativePath,
+                    snapshot.ContentHash,
+                    change.ObservedAt,
+                    cancellationToken);
+                return current.RevisionId;
             }
 
-            await UpsertIdentityAsync(
-                response.SkillId,
-                change.RelativePath,
-                snapshot.ContentHash,
-                change.ObservedAt,
-                cancellationToken);
-            return current.RevisionId;
+            // The original create was accepted for a skill that has since
+            // been renamed, edited or deleted. Deriving the next operation
+            // from its current revision keeps retries stable while allowing a
+            // reused path to create a distinct skill.
+            operationId = OperationIdFor(change, current.RevisionId);
         }
 
-        throw new InvalidOperationException("A stable create operation id resolved to a deleted skill more than once.");
+        throw new InvalidOperationException("A stable create operation id resolved to a repeated current revision.");
+    }
+
+    private static Guid RequireExpectedBaseRevision(CanonicalLibraryExternalChange change) =>
+        change.ExpectedBaseRevisionId ??
+        throw new InvalidDataException("An external change to an existing canonical folder has no expected base revision.");
+
+    private async Task<Guid?> FindSkillIdForRevisionAsync(
+        Guid revisionId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT skill_id FROM skill_revisions WHERE revision_id = $revisionId;";
+        command.Parameters.AddWithValue("$revisionId", revisionId.ToString("D"));
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        return value is string skillId ? Guid.Parse(skillId) : null;
     }
 
     private async Task<bool> IsAlreadyAppliedAsync(

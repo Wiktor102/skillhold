@@ -26,8 +26,12 @@ internal sealed class CanonicalLibraryProjection(
         var previous = await ReadIdentityAsync(snapshot.SkillId.Value, cancellationToken);
         var directoryName = previous?.DirectoryName ?? DirectoryName(snapshot.Name, snapshot.SkillId.Value);
         var expected = ToWatcherSnapshot(directoryName, snapshot);
-        watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForSnapshot(operationId, expected));
+        watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForSnapshot(
+            operationId,
+            expected,
+            snapshot.RevisionId.Value));
 
+        var projectionApplied = false;
         try
         {
             RejectReparseAncestors(options.CanonicalRoot);
@@ -113,6 +117,7 @@ internal sealed class CanonicalLibraryProjection(
                 directoryName,
                 expected.ContentHash,
                 cancellationToken);
+            projectionApplied = true;
             if (oldPath is not null && Directory.Exists(oldPath))
             {
                 try
@@ -131,7 +136,7 @@ internal sealed class CanonicalLibraryProjection(
         }
         finally
         {
-            watcher.CompleteExpectedWrite(operationId);
+            watcher.CompleteExpectedWrite(operationId, projectionApplied);
         }
     }
 
