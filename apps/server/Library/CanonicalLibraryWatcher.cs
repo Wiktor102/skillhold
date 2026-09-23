@@ -20,6 +20,16 @@ public interface ICanonicalLibraryChangePublisher
 }
 
 /// <summary>
+/// A publisher that reports the canonical revision represented by the change.
+/// </summary>
+public interface ICanonicalLibraryRevisionAwareChangePublisher : ICanonicalLibraryChangePublisher
+{
+    ValueTask<Guid?> PublishWithRevisionAsync(
+        CanonicalLibraryExternalChange change,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// Reasons a full reconciliation was requested. File-system events are hints;
 /// every reason performs a complete scan of the canonical root.
 /// </summary>
@@ -175,7 +185,8 @@ public sealed class CanonicalLibraryFolderSnapshot
 
 public sealed record CanonicalLibraryPublishedFolderIdentity(
     string RelativePath,
-    string ContentHash);
+    string ContentHash,
+    Guid? RevisionId = null);
 
 public sealed record CanonicalLibraryExternalChange
 {
@@ -187,7 +198,8 @@ public sealed record CanonicalLibraryExternalChange
         CanonicalLibraryFolderSnapshot? snapshot,
         CanonicalLibraryReconciliationReason reason,
         DateTimeOffset observedAt,
-        string scanFingerprint)
+        string scanFingerprint,
+        Guid? expectedBaseRevisionId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
         if (previousRelativePath is not null)
@@ -213,6 +225,7 @@ public sealed record CanonicalLibraryExternalChange
         Reason = reason;
         ObservedAt = observedAt;
         ScanFingerprint = scanFingerprint;
+        ExpectedBaseRevisionId = expectedBaseRevisionId;
     }
 
     public Guid ChangeId { get; }
@@ -230,6 +243,8 @@ public sealed record CanonicalLibraryExternalChange
     public DateTimeOffset ObservedAt { get; }
 
     public string ScanFingerprint { get; }
+
+    public Guid? ExpectedBaseRevisionId { get; }
 }
 
 public sealed record CanonicalLibraryExpectedWrite
@@ -444,6 +459,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
 
     private Dictionary<string, CanonicalLibraryFolderSnapshot> publishedFolders =
         new(StringComparer.Ordinal);
+    private Dictionary<string, Guid> publishedRevisionIds = new(StringComparer.Ordinal);
     private FileSystemWatcher? fileSystemWatcher;
     private DateTimeOffset? lastStableScanAt;
     private DateTimeOffset? lastValidScanAt;
@@ -530,6 +546,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
         lock (stateGate)
         {
             publishedFolders = next;
+            publishedRevisionIds.Clear();
             pendingMissing.Clear();
         }
     }
@@ -544,9 +561,17 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
     {
         ArgumentNullException.ThrowIfNull(identities);
         var next = new Dictionary<string, CanonicalLibraryFolderSnapshot>(StringComparer.Ordinal);
+        var revisionIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var identity in identities)
         {
             ArgumentNullException.ThrowIfNull(identity);
+            if (identity.RevisionId == Guid.Empty)
+            {
+                throw new ArgumentException(
+                    $"Published folder '{identity.RelativePath}' has an empty revision id.",
+                    nameof(identities));
+            }
+
             var snapshot = CanonicalLibraryFolderSnapshot.ForIdentity(
                 identity.RelativePath,
                 identity.ContentHash);
@@ -556,11 +581,17 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     $"Duplicate published folder '{snapshot.RelativePath}'.",
                     nameof(identities));
             }
+
+            if (identity.RevisionId is { } revisionId)
+            {
+                revisionIds.Add(snapshot.RelativePath, revisionId);
+            }
         }
 
         lock (stateGate)
         {
             publishedFolders = next;
+            publishedRevisionIds = revisionIds;
             pendingMissing.Clear();
         }
     }
@@ -736,8 +767,20 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
             {
                 try
                 {
-                    await publisher.PublishAsync(change, cancellationToken).ConfigureAwait(false);
-                    CommitPublishedChange(change);
+                    Guid? publishedRevisionId;
+                    if (publisher is ICanonicalLibraryRevisionAwareChangePublisher revisionAwarePublisher)
+                    {
+                        publishedRevisionId = await revisionAwarePublisher
+                            .PublishWithRevisionAsync(change, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await publisher.PublishAsync(change, cancellationToken).ConfigureAwait(false);
+                        publishedRevisionId = null;
+                    }
+
+                    CommitPublishedChange(change, publishedRevisionId);
                     publishedCount++;
                     lock (stateGate)
                     {
@@ -938,7 +981,8 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     currentFolders[addedPath],
                     reason,
                     observedAt,
-                    stable.Fingerprint));
+                    stable.Fingerprint,
+                    PublishedRevisionId(oldPath)));
             }
 
             foreach (var path in added.Where(path => !pairedNewPaths.Contains(path)))
@@ -956,7 +1000,8 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     currentFolders[path],
                     reason,
                     observedAt,
-                    stable.Fingerprint));
+                    stable.Fingerprint,
+                    expectedBaseRevisionId: null));
             }
 
             foreach (var path in publishedFolders.Keys.Intersect(currentFolders.Keys, StringComparer.Ordinal))
@@ -979,7 +1024,8 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     currentFolders[path],
                     reason,
                     observedAt,
-                    stable.Fingerprint));
+                    stable.Fingerprint,
+                    PublishedRevisionId(path)));
             }
 
             foreach (var path in missing.Where(path => !pairedOldPaths.Contains(path)))
@@ -1004,20 +1050,24 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     null,
                     reason,
                     observedAt,
-                    stable.Fingerprint));
+                    stable.Fingerprint,
+                    PublishedRevisionId(path)));
             }
         }
 
         return new(changes, suppressed);
     }
 
-    private void CommitPublishedChange(CanonicalLibraryExternalChange change)
+    private void CommitPublishedChange(
+        CanonicalLibraryExternalChange change,
+        Guid? publishedRevisionId)
     {
         lock (stateGate)
         {
             if (change.Kind == CanonicalLibraryChangeKind.Deleted)
             {
                 publishedFolders.Remove(change.RelativePath);
+                publishedRevisionIds.Remove(change.RelativePath);
                 pendingMissing.Remove(change.RelativePath);
                 RemoveCompletedExpectedWrites(change.RelativePath);
                 return;
@@ -1032,11 +1082,21 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                 !string.Equals(change.PreviousRelativePath, change.RelativePath, StringComparison.Ordinal))
             {
                 publishedFolders.Remove(change.PreviousRelativePath);
+                publishedRevisionIds.Remove(change.PreviousRelativePath);
                 pendingMissing.Remove(change.PreviousRelativePath);
                 RemoveCompletedExpectedWrites(change.PreviousRelativePath);
             }
 
             publishedFolders[change.RelativePath] = change.Snapshot;
+            if (publishedRevisionId is { } revisionId)
+            {
+                publishedRevisionIds[change.RelativePath] = revisionId;
+            }
+            else
+            {
+                publishedRevisionIds.Remove(change.RelativePath);
+            }
+
             pendingMissing.Remove(change.RelativePath);
             RemoveCompletedExpectedWrites(change.RelativePath);
         }
@@ -1139,24 +1199,30 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
         CanonicalLibraryFolderSnapshot? snapshot,
         CanonicalLibraryReconciliationReason reason,
         DateTimeOffset observedAt,
-        string scanFingerprint)
+        string scanFingerprint,
+        Guid? expectedBaseRevisionId)
     {
-        var idMaterial = string.Join(
-            "|",
-            kind,
-            previousRelativePath ?? string.Empty,
-            relativePath,
-            snapshot?.ContentHash ?? "<deleted>");
         return new(
-            CanonicalLibraryFingerprint.ForId(idMaterial),
+            CanonicalLibraryFingerprint.ForExternalChange(
+                expectedBaseRevisionId,
+                kind,
+                previousRelativePath,
+                relativePath,
+                snapshot?.ContentHash),
             kind,
             relativePath,
             previousRelativePath,
             snapshot,
             reason,
             observedAt,
-            scanFingerprint);
+            scanFingerprint,
+            expectedBaseRevisionId);
     }
+
+    private Guid? PublishedRevisionId(string relativePath) =>
+        publishedRevisionIds.TryGetValue(relativePath, out var revisionId)
+            ? revisionId
+            : null;
 
     private static string? FindRenameSource(
         string addedPath,
@@ -1369,6 +1435,23 @@ public interface ICanonicalLibraryWatcher
 
 internal static class CanonicalLibraryFingerprint
 {
+    public static Guid ForExternalChange(
+        Guid? expectedBaseRevisionId,
+        CanonicalLibraryChangeKind kind,
+        string? previousRelativePath,
+        string relativePath,
+        string? contentHash)
+    {
+        var idMaterial = string.Join(
+            "|",
+            expectedBaseRevisionId?.ToString("D") ?? "<none>",
+            kind,
+            previousRelativePath ?? string.Empty,
+            relativePath,
+            contentHash ?? "<deleted>");
+        return ForId(idMaterial);
+    }
+
     public static string ForFolder(
         string relativePath,
         IEnumerable<CanonicalLibraryFileSnapshot> files)

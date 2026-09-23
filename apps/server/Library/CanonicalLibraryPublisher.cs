@@ -6,9 +6,17 @@ namespace SkillSync.Server.Library;
 internal sealed class CanonicalLibraryPublisher(
     LibraryService library,
     LibraryMutationStore mutations,
-    LibraryDatabase database) : ICanonicalLibraryChangePublisher
+    LibraryDatabase database,
+    ILibraryRevisionStorage storage) : ICanonicalLibraryRevisionAwareChangePublisher
 {
     public async ValueTask PublishAsync(
+        CanonicalLibraryExternalChange change,
+        CancellationToken cancellationToken)
+    {
+        _ = await PublishWithRevisionAsync(change, cancellationToken);
+    }
+
+    public async ValueTask<Guid?> PublishWithRevisionAsync(
         CanonicalLibraryExternalChange change,
         CancellationToken cancellationToken)
     {
@@ -19,77 +27,185 @@ internal sealed class CanonicalLibraryPublisher(
         {
             if (identity is null)
             {
-                return;
+                return null;
             }
 
             var current = await mutations.GetCurrentAsync(identity.SkillId, cancellationToken);
             if (current is null || current.Value.IsDeleted)
             {
-                return;
+                await RemoveIdentityAsync(identity.SkillId, cancellationToken);
+                return current?.RevisionId;
             }
 
+            var operationId = OperationIdFor(change, current.Value.RevisionId);
             var result = await library.DeleteAsync(
                 identity.SkillId,
-                new DeleteSkillRequest(change.ChangeId, current.Value.RevisionId),
+                new DeleteSkillRequest(operationId, current.Value.RevisionId),
                 cancellationToken);
             if (result.Outcome == "published")
             {
                 await RemoveIdentityAsync(identity.SkillId, cancellationToken);
-                return;
+                return result.RevisionId;
             }
 
             throw new CanonicalLibraryPublishConflictException(identity.SkillId, result.ConflictId);
         }
 
         var snapshot = change.Snapshot ?? throw new InvalidOperationException("A folder change requires a snapshot.");
-        if (identity is not null &&
-            string.Equals(identity.DirectoryName, change.RelativePath, StringComparison.Ordinal) &&
-            string.Equals(identity.ManifestHash, snapshot.ContentHash, StringComparison.Ordinal))
-        {
-            return;
-        }
-
         var files = ToInputs(snapshot);
-        LibraryMutationResponse response;
-        Guid skillId;
         if (identity is null)
         {
-            response = await library.CreateAsync(
-                new CreateSkillRequest(change.ChangeId, FolderName(change.RelativePath), files, "canonical-directory"),
-                "external-directory",
-                cancellationToken);
-            skillId = response.SkillId;
+            return await CreateOrReplayAsync(change, files, cancellationToken);
         }
-        else
+
+        var currentSkill = await mutations.GetCurrentAsync(identity.SkillId, cancellationToken);
+        if (currentSkill is null)
         {
-            skillId = identity.SkillId;
-            var current = await mutations.GetCurrentAsync(skillId, cancellationToken) ??
-                throw new InvalidDataException("A canonical identity refers to a missing skill.");
-            response = await library.PublishAsync(
-                skillId,
-                new PublishSkillRevisionRequest(
-                    change.ChangeId,
-                    current.RevisionId,
+            throw new InvalidDataException("A canonical identity refers to a missing skill.");
+        }
+
+        if (currentSkill.Value.IsDeleted)
+        {
+            await RemoveIdentityAsync(identity.SkillId, cancellationToken);
+            return await CreateOrReplayAsync(
+                change,
+                files,
+                cancellationToken,
+                currentSkill.Value.RevisionId);
+        }
+
+        if (await IsAlreadyAppliedAsync(
+                identity.SkillId,
+                currentSkill.Value,
+                change.RelativePath,
+                snapshot,
+                cancellationToken))
+        {
+            await UpsertIdentityAsync(
+                identity.SkillId,
+                change.RelativePath,
+                snapshot.ContentHash,
+                change.ObservedAt,
+                cancellationToken);
+            return currentSkill.Value.RevisionId;
+        }
+
+        var operationIdForRevision = OperationIdFor(change, currentSkill.Value.RevisionId);
+        var response = await library.PublishAsync(
+            identity.SkillId,
+            new PublishSkillRevisionRequest(
+                operationIdForRevision,
+                currentSkill.Value.RevisionId,
+                FolderName(change.RelativePath),
+                files,
+                "canonical-directory"),
+            "external-directory",
+            cancellationToken);
+
+        if (response.Outcome == "published")
+        {
+            await UpsertIdentityAsync(
+                identity.SkillId,
+                change.RelativePath,
+                snapshot.ContentHash,
+                change.ObservedAt,
+                cancellationToken);
+            return response.RevisionId;
+        }
+
+        throw new CanonicalLibraryPublishConflictException(identity.SkillId, response.ConflictId);
+    }
+
+    private async Task<Guid?> CreateOrReplayAsync(
+        CanonicalLibraryExternalChange change,
+        LibraryFileInput[] files,
+        CancellationToken cancellationToken,
+        Guid? tombstoneRevisionId = null)
+    {
+        var snapshot = change.Snapshot ?? throw new InvalidOperationException("A folder change requires a snapshot.");
+        var operationId = tombstoneRevisionId is { } revisionId
+            ? OperationIdFor(change, revisionId)
+            : change.ChangeId;
+        var seenOperationIds = new HashSet<Guid>();
+        while (seenOperationIds.Add(operationId))
+        {
+            var response = await library.CreateAsync(
+                new CreateSkillRequest(
+                    operationId,
                     FolderName(change.RelativePath),
                     files,
                     "canonical-directory"),
                 "external-directory",
                 cancellationToken);
-        }
+            if (response.Outcome != "published")
+            {
+                throw new CanonicalLibraryPublishConflictException(response.SkillId, response.ConflictId);
+            }
 
-        if (response.Outcome == "published")
-        {
+            var current = await mutations.GetCurrentAsync(response.SkillId, cancellationToken) ??
+                throw new InvalidDataException("A create operation refers to a missing skill.");
+            if (current.IsDeleted)
+            {
+                operationId = OperationIdFor(change, current.RevisionId);
+                continue;
+            }
+
+            if (!await IsAlreadyAppliedAsync(
+                    response.SkillId,
+                    current,
+                    change.RelativePath,
+                    snapshot,
+                    cancellationToken))
+            {
+                throw new InvalidDataException("A replayed create operation does not match the canonical folder.");
+            }
+
             await UpsertIdentityAsync(
-                skillId,
+                response.SkillId,
                 change.RelativePath,
                 snapshot.ContentHash,
                 change.ObservedAt,
                 cancellationToken);
-            return;
+            return current.RevisionId;
         }
 
-        throw new CanonicalLibraryPublishConflictException(skillId, response.ConflictId);
+        throw new InvalidOperationException("A stable create operation id resolved to a deleted skill more than once.");
     }
+
+    private async Task<bool> IsAlreadyAppliedAsync(
+        Guid skillId,
+        CurrentSkill currentSkill,
+        string relativePath,
+        CanonicalLibraryFolderSnapshot expectedSnapshot,
+        CancellationToken cancellationToken)
+    {
+        if (currentSkill.IsDeleted ||
+            !string.Equals(currentSkill.Name, FolderName(relativePath), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var stored = await storage.ReadAsync(skillId, currentSkill.RevisionId, cancellationToken);
+        var storedSnapshot = CanonicalLibraryFolderSnapshot.Create(
+            relativePath,
+            stored.Files.Select(file => new CanonicalLibraryFileSnapshot(
+                $"{relativePath}/{file.RelativePath}",
+                file.Sha256,
+                file.SizeBytes,
+                file.IsExecutable && !OperatingSystem.IsWindows(),
+                file.GetContentCopy())));
+        return string.Equals(storedSnapshot.ContentHash, expectedSnapshot.ContentHash, StringComparison.Ordinal);
+    }
+
+    private static Guid OperationIdFor(
+        CanonicalLibraryExternalChange change,
+        Guid expectedBaseRevisionId) =>
+        CanonicalLibraryFingerprint.ForExternalChange(
+            expectedBaseRevisionId,
+            change.Kind,
+            change.PreviousRelativePath,
+            change.RelativePath,
+            change.Snapshot?.ContentHash);
 
     private static LibraryFileInput[] ToInputs(CanonicalLibraryFolderSnapshot snapshot)
     {
