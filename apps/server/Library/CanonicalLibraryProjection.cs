@@ -92,13 +92,7 @@ internal sealed class CanonicalLibraryProjection(
                     return;
                 }
 
-                oldPath = Path.Combine(stagingRoot, $"old-{operationId:N}");
-                if (Directory.Exists(oldPath))
-                {
-                    Directory.Delete(oldPath, recursive: true);
-                }
-
-                Directory.Move(finalPath, oldPath);
+                oldPath = MoveToProjectionQuarantine(finalPath, operationId, "previous");
                 if (!SnapshotMatches(oldPath, directoryName, previous!.ManifestHash))
                 {
                     Directory.Move(oldPath, finalPath);
@@ -125,10 +119,24 @@ internal sealed class CanonicalLibraryProjection(
             {
                 if (!SnapshotMatches(oldPath, directoryName, previous!.ManifestHash))
                 {
-                    var rejectedPath = Path.Combine(stagingRoot, $"rejected-{operationId:N}");
-                    Directory.Move(finalPath, rejectedPath);
-                    Directory.Move(oldPath, finalPath);
-                    Directory.Delete(rejectedPath, recursive: true);
+                    var rejectedPath = MoveToProjectionQuarantine(
+                        finalPath,
+                        operationId,
+                        "rejected-projection");
+                    try
+                    {
+                        Directory.Move(oldPath, finalPath);
+                    }
+                    catch
+                    {
+                        if (!Directory.Exists(finalPath) && Directory.Exists(rejectedPath))
+                        {
+                            Directory.Move(rejectedPath, finalPath);
+                        }
+
+                        throw;
+                    }
+
                     return;
                 }
             }
@@ -148,7 +156,6 @@ internal sealed class CanonicalLibraryProjection(
                     RestoreProjectionAfterIdentityFailure(
                         finalPath,
                         oldPath,
-                        stagingRoot,
                         directoryName,
                         expected.ContentHash,
                         operationId);
@@ -165,21 +172,10 @@ internal sealed class CanonicalLibraryProjection(
             }
 
             projectionApplied = true;
-            if (oldPath is not null && Directory.Exists(oldPath))
-            {
-                try
-                {
-                    Directory.Delete(oldPath, recursive: true);
-                }
-                catch (IOException)
-                {
-                    // Recovery can prune an owner-only backup after open file handles close.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Keep the applied projection authoritative and retain the backup for recovery.
-                }
-            }
+            // Keep moved directories in the owner-only sibling quarantine. A
+            // writer may still hold an open handle and modify their files
+            // after any content-hash check; recovery must not prune these
+            // backups until a safe retention policy exists.
         }
         finally
         {
@@ -210,7 +206,6 @@ internal sealed class CanonicalLibraryProjection(
     private void RestoreProjectionAfterIdentityFailure(
         string finalPath,
         string? oldPath,
-        string stagingRoot,
         string directoryName,
         string expectedContentHash,
         Guid operationId)
@@ -219,14 +214,11 @@ internal sealed class CanonicalLibraryProjection(
         {
             // Keep a folder that changed after the projection was installed.
             // The watcher can ingest it; any pre-projection backup remains
-            // in the owner-only staging area for recovery.
+            // in the owner-only quarantine for recovery.
             return;
         }
 
-        var rejectedPath = Path.Combine(
-            stagingRoot,
-            $"rollback-{operationId:N}-{Guid.NewGuid():N}");
-        Directory.Move(finalPath, rejectedPath);
+        var rejectedPath = MoveToProjectionQuarantine(finalPath, operationId, "rollback-rejected");
 
         if (!SnapshotMatches(rejectedPath, directoryName, expectedContentHash))
         {
@@ -243,14 +235,14 @@ internal sealed class CanonicalLibraryProjection(
                     {
                         throw new IOException(
                             "The canonical folder changed during rollback. Its bytes were retained in owner-only " +
-                            $"staging at '{rejectedPath}' because restoring it failed.",
+                            $"quarantine at '{rejectedPath}' because restoring it failed.",
                             exception);
                     }
                 }
             }
 
             throw new IOException(
-                "The canonical folder changed during rollback. Its bytes were retained in owner-only staging " +
+                "The canonical folder changed during rollback. Its bytes were retained in owner-only quarantine " +
                 $"at '{rejectedPath}' because the canonical path was recreated.");
         }
 
@@ -271,7 +263,8 @@ internal sealed class CanonicalLibraryProjection(
             throw;
         }
 
-        Directory.Delete(rejectedPath, recursive: true);
+        // The moved projection can still receive writes through an open handle
+        // after SnapshotMatches. Retain it in quarantine even after rollback.
     }
 
     public async Task DeleteAsync(Guid skillId, Guid operationId, CancellationToken cancellationToken)
@@ -713,6 +706,42 @@ internal sealed class CanonicalLibraryProjection(
         MaxFileBytes = options.MaximumFileBytes,
         MaxTotalBytes = options.MaximumTotalBytes,
     };
+
+    private string MoveToProjectionQuarantine(string path, Guid operationId, string purpose)
+    {
+        RejectReparseAncestors(path);
+        var quarantineRoot = Path.Combine(
+            Path.GetDirectoryName(options.CanonicalRoot)!,
+            $".{Path.GetFileName(options.CanonicalRoot)}-projection-quarantine");
+        RejectReparseAncestors(quarantineRoot);
+        Directory.CreateDirectory(quarantineRoot);
+        RestrictDirectory(quarantineRoot);
+
+        while (true)
+        {
+            var retainedPath = Path.Combine(
+                quarantineRoot,
+                $"{operationId:N}-{purpose}-{Guid.NewGuid():N}");
+            if (Directory.Exists(retainedPath) || File.Exists(retainedPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Move(path, retainedPath);
+            }
+            catch (IOException) when (Directory.Exists(retainedPath) || File.Exists(retainedPath))
+            {
+                // A concurrent process selected the same random destination.
+                // Keep the source and retry with a fresh unique name.
+                continue;
+            }
+
+            RestrictDirectory(retainedPath);
+            return retainedPath;
+        }
+    }
 
     private string QuarantineRoot() => Path.Combine(
         Path.GetDirectoryName(options.CanonicalRoot)!,
