@@ -6,7 +6,7 @@ Updated 2026-09-23.
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
-| 02 | Complete, review fixes verified | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation `77d6bd1`, review fixes through `09dde2a` | Linux format, lint, build, 7 web tests, 98 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `09dde2a` |
+| 02 | Complete, final review fix locally verified | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; CI pending for `3404684` |
 | 03-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
@@ -44,3 +44,5 @@ PR review follow-up preserves unscanned projected edits during delete as incomin
 A second review follow-up uses each watcher's captured base revision for edits and deletes, so a concurrent owner revision produces a preserved conflict. It gives a new folder at a reused path a distinct creation operation after the previous skill moves away. The watcher now records projected revision IDs only after a successful projection. The Linux suite passed with 93 .NET tests, and all eight Linux and Windows CI jobs passed on `d6635d6`.
 
 A third review follow-up handles edits made after an owner projection but before the watcher scans it. The watcher bases those edits on the latest successfully applied projection, including edits that restore old content. Owner projections and deletion repair now serialize, and delayed stale projections check the active canonical revision before writing. The Linux suite passed with 98 .NET tests, and all eight Linux and Windows CI jobs passed on `09dde2a`.
+
+A final review follow-up retains folders displaced by owner projections in an owner-only sibling quarantine. A Linux editor can write through an open handle after the last hash check; the retained folder keeps those bytes reachable. The focused regression writes after the update response and finds the edit in quarantine. The Linux suite passed with 99 .NET tests. Quarantine requires backup coverage and manual inspection before cleanup.
