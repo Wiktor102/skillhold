@@ -119,9 +119,11 @@ public sealed class DatabaseMigrator(
             .GetUtcNow()
             .ToString("yyyyMMddTHHmmssfffZ", CultureInfo.InvariantCulture);
         var backupPath = Path.Combine(backupDirectory, $"authority-before-migration-{stamp}.sqlite3");
-        await using var backup = new SqliteConnection($"Data Source={backupPath};Mode=ReadWriteCreate");
-        await backup.OpenAsync(cancellationToken);
-        connection.BackupDatabase(backup);
+        await using (var backup = new SqliteConnection($"Data Source={backupPath};Mode=ReadWriteCreate;Pooling=False"))
+        {
+            await backup.OpenAsync(cancellationToken);
+            connection.BackupDatabase(backup);
+        }
         RestrictFile(backupPath);
         PruneBackups(backupDirectory);
         LogBackupCreated(logger, backupPath, null);
