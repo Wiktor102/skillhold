@@ -9,13 +9,14 @@ namespace SkillSync.Server.Library;
 internal sealed class CanonicalLibraryProjection(
     LibraryOptions options,
     LibraryDatabase database,
-    IServiceProvider services)
+    IServiceProvider services) : IDisposable
 {
     private const UnixFileMode DirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode FileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode ExecutableFileMode = FileMode | UnixFileMode.UserExecute;
     private const int MaximumDeleteReconciliationAttempts = 8;
+    private readonly SemaphoreSlim projectionGate = new(1, 1);
 
     public async Task ApplyAsync(
         PortableSkillSnapshot snapshot,
@@ -23,17 +24,25 @@ internal sealed class CanonicalLibraryProjection(
         CancellationToken cancellationToken)
     {
         var watcher = services.GetRequiredService<ICanonicalLibraryWatcher>();
-        var previous = await ReadIdentityAsync(snapshot.SkillId.Value, cancellationToken);
-        var directoryName = previous?.DirectoryName ?? DirectoryName(snapshot.Name, snapshot.SkillId.Value);
-        var expected = ToWatcherSnapshot(directoryName, snapshot);
-        watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForSnapshot(
-            operationId,
-            expected,
-            snapshot.RevisionId.Value));
-
+        await projectionGate.WaitAsync(cancellationToken);
+        var expectedWriteRegistered = false;
         var projectionApplied = false;
         try
         {
+            if (!await IsCurrentCanonicalRevisionAsync(snapshot, cancellationToken))
+            {
+                return;
+            }
+
+            var previous = await ReadIdentityAsync(snapshot.SkillId.Value, cancellationToken);
+            var directoryName = previous?.DirectoryName ?? DirectoryName(snapshot.Name, snapshot.SkillId.Value);
+            var expected = ToWatcherSnapshot(directoryName, snapshot);
+            watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForSnapshot(
+                operationId,
+                expected,
+                snapshot.RevisionId.Value));
+            expectedWriteRegistered = true;
+
             RejectReparseAncestors(options.CanonicalRoot);
             Directory.CreateDirectory(options.CanonicalRoot);
             RestrictDirectory(options.CanonicalRoot);
@@ -59,6 +68,18 @@ internal sealed class CanonicalLibraryProjection(
                 RestrictDirectory(parent);
                 await File.WriteAllBytesAsync(destination, file.Content.ToArray(), cancellationToken);
                 RestrictFile(destination, file.IsExecutable);
+            }
+
+            // Recheck after staging. A newer owner mutation may have committed
+            // while these files were being prepared; its projection will run
+            // after this gate, and this stale snapshot must leave the folder
+            // untouched.
+            var identityBeforeSwap = await ReadIdentityAsync(snapshot.SkillId.Value, cancellationToken);
+            if (!await IsCurrentCanonicalRevisionAsync(snapshot, cancellationToken) ||
+                previous != identityBeforeSwap)
+            {
+                Directory.Delete(stagePath, recursive: true);
+                return;
             }
 
             var finalPath = Path.Combine(options.CanonicalRoot, directoryName);
@@ -112,11 +133,37 @@ internal sealed class CanonicalLibraryProjection(
                 }
             }
 
-            await UpsertIdentityAsync(
-                snapshot.SkillId.Value,
-                directoryName,
-                expected.ContentHash,
-                cancellationToken);
+            try
+            {
+                await UpsertIdentityAsync(
+                    snapshot.SkillId.Value,
+                    directoryName,
+                    expected.ContentHash,
+                    cancellationToken);
+            }
+            catch (Exception identityException)
+            {
+                try
+                {
+                    RestoreProjectionAfterIdentityFailure(
+                        finalPath,
+                        oldPath,
+                        stagingRoot,
+                        directoryName,
+                        expected.ContentHash,
+                        operationId);
+                }
+                catch (Exception restoreException)
+                {
+                    throw new AggregateException(
+                        "The projected folder could not be restored after its identity update failed.",
+                        identityException,
+                        restoreException);
+                }
+
+                throw;
+            }
+
             projectionApplied = true;
             if (oldPath is not null && Directory.Exists(oldPath))
             {
@@ -136,33 +183,125 @@ internal sealed class CanonicalLibraryProjection(
         }
         finally
         {
-            watcher.CompleteExpectedWrite(operationId, projectionApplied);
+            try
+            {
+                if (expectedWriteRegistered)
+                {
+                    watcher.CompleteExpectedWrite(operationId, projectionApplied);
+                }
+            }
+            finally
+            {
+                projectionGate.Release();
+            }
         }
+    }
+
+    private async Task<bool> IsCurrentCanonicalRevisionAsync(
+        PortableSkillSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        var state = await ReadDeletionStateAsync(snapshot.SkillId.Value, cancellationToken);
+        return state is { IsDeleted: false } && state.RevisionId == snapshot.RevisionId.Value;
+    }
+
+    public void Dispose() => projectionGate.Dispose();
+
+    private void RestoreProjectionAfterIdentityFailure(
+        string finalPath,
+        string? oldPath,
+        string stagingRoot,
+        string directoryName,
+        string expectedContentHash,
+        Guid operationId)
+    {
+        if (!SnapshotMatches(finalPath, directoryName, expectedContentHash))
+        {
+            // Keep a folder that changed after the projection was installed.
+            // The watcher can ingest it; any pre-projection backup remains
+            // in the owner-only staging area for recovery.
+            return;
+        }
+
+        var rejectedPath = Path.Combine(
+            stagingRoot,
+            $"rollback-{operationId:N}-{Guid.NewGuid():N}");
+        Directory.Move(finalPath, rejectedPath);
+
+        if (!SnapshotMatches(rejectedPath, directoryName, expectedContentHash))
+        {
+            if (!Directory.Exists(finalPath))
+            {
+                try
+                {
+                    Directory.Move(rejectedPath, finalPath);
+                    return;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    if (!Directory.Exists(finalPath))
+                    {
+                        throw new IOException(
+                            "The canonical folder changed during rollback. Its bytes were retained in owner-only " +
+                            $"staging at '{rejectedPath}' because restoring it failed.",
+                            exception);
+                    }
+                }
+            }
+
+            throw new IOException(
+                "The canonical folder changed during rollback. Its bytes were retained in owner-only staging " +
+                $"at '{rejectedPath}' because the canonical path was recreated.");
+        }
+
+        try
+        {
+            if (oldPath is not null && Directory.Exists(oldPath))
+            {
+                Directory.Move(oldPath, finalPath);
+            }
+        }
+        catch
+        {
+            if (!Directory.Exists(finalPath) && Directory.Exists(rejectedPath))
+            {
+                Directory.Move(rejectedPath, finalPath);
+            }
+
+            throw;
+        }
+
+        Directory.Delete(rejectedPath, recursive: true);
     }
 
     public async Task DeleteAsync(Guid skillId, Guid operationId, CancellationToken cancellationToken)
     {
-        var identity = await ReadIdentityAsync(skillId, cancellationToken);
-        if (identity is null)
-        {
-            return;
-        }
-
-        var deletion = await ReadDeletionStateAsync(skillId, cancellationToken);
-        if (deletion is null || !deletion.IsDeleted)
-        {
-            // A concurrent restore or publication won. Leave the projection
-            // alone so a stale delete repair cannot remove its current bytes.
-            return;
-        }
-
-        var watcher = services.GetRequiredService<ICanonicalLibraryWatcher>();
-        watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForDeletion(
-            operationId,
-            identity.DirectoryName,
-            []));
+        await projectionGate.WaitAsync(cancellationToken);
+        ICanonicalLibraryWatcher? watcher = null;
+        var expectedWriteRegistered = false;
         try
         {
+            var identity = await ReadIdentityAsync(skillId, cancellationToken);
+            if (identity is null)
+            {
+                return;
+            }
+
+            var deletion = await ReadDeletionStateAsync(skillId, cancellationToken);
+            if (deletion is null || !deletion.IsDeleted)
+            {
+                // A concurrent restore or publication won. Leave the projection
+                // alone so a stale delete repair cannot remove its current bytes.
+                return;
+            }
+
+            watcher = services.GetRequiredService<ICanonicalLibraryWatcher>();
+            watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForDeletion(
+                operationId,
+                identity.DirectoryName,
+                []));
+            expectedWriteRegistered = true;
+
             var path = Path.Combine(options.CanonicalRoot, identity.DirectoryName);
             var quarantineRoot = QuarantineRoot();
             RejectReparseAncestors(quarantineRoot);
@@ -178,12 +317,27 @@ internal sealed class CanonicalLibraryProjection(
                 cancellationToken.ThrowIfCancellationRequested();
                 if (++directoryCycles > MaximumDeleteReconciliationAttempts)
                 {
-                    MoveCompetingFolderToQuarantine(path, quarantineRoot, quarantinePrefix, operationId, ref quarantineSequence);
+                    if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                    {
+                        return;
+                    }
+
+                    MoveCompetingFolderToQuarantine(
+                        path,
+                        quarantineRoot,
+                        quarantinePrefix,
+                        operationId,
+                        ref quarantineSequence);
                     throw DeleteReconciliationPending();
                 }
 
                 if (Directory.Exists(path))
                 {
+                    if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                    {
+                        return;
+                    }
+
                     MoveCompetingFolderToQuarantine(
                         path,
                         quarantineRoot,
@@ -211,6 +365,14 @@ internal sealed class CanonicalLibraryProjection(
                         {
                             if (!Directory.Exists(path))
                             {
+                                if (!await IsCurrentDeletionAsync(
+                                        skillId,
+                                        deletion.RevisionId,
+                                        cancellationToken))
+                                {
+                                    return;
+                                }
+
                                 RestoreQuarantineWhenPossible(candidate, path);
                                 throw DeleteReconciliationPending();
                             }
@@ -271,6 +433,11 @@ internal sealed class CanonicalLibraryProjection(
                             localSnapshot,
                             localProjection.ContentHash,
                             cancellationToken);
+                        if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                        {
+                            return;
+                        }
+
                         if (SnapshotMatches(candidate, identity.DirectoryName, localProjection.ContentHash))
                         {
                             // Keep the raw folder beside its immutable incoming
@@ -301,7 +468,17 @@ internal sealed class CanonicalLibraryProjection(
                         break;
                     }
 
-                    await RemoveIdentityAsync(skillId, cancellationToken);
+                    if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                    {
+                        return;
+                    }
+
+                    await RemoveIdentityAsync(skillId, deletion.RevisionId, cancellationToken);
+                    if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                    {
+                        return;
+                    }
+
                     if (!Directory.Exists(path))
                     {
                         break;
@@ -310,14 +487,38 @@ internal sealed class CanonicalLibraryProjection(
                     // Cover an editor recreating the folder between the last
                     // scan and identity removal. Re-register it so the next
                     // captured snapshot remains tied to this tombstone.
+                    if (!await IsCurrentDeletionAsync(skillId, deletion.RevisionId, cancellationToken))
+                    {
+                        return;
+                    }
+
                     await UpsertIdentityAsync(skillId, identity.DirectoryName, identity.ManifestHash, cancellationToken);
                 }
             }
         }
         finally
         {
-            watcher.CompleteExpectedWrite(operationId);
+            try
+            {
+                if (expectedWriteRegistered)
+                {
+                    watcher!.CompleteExpectedWrite(operationId);
+                }
+            }
+            finally
+            {
+                projectionGate.Release();
+            }
         }
+    }
+
+    private async Task<bool> IsCurrentDeletionAsync(
+        Guid skillId,
+        Guid tombstoneRevisionId,
+        CancellationToken cancellationToken)
+    {
+        var state = await ReadDeletionStateAsync(skillId, cancellationToken);
+        return state is { IsDeleted: true } && state.RevisionId == tombstoneRevisionId;
     }
 
     private async Task<CanonicalIdentity?> ReadIdentityAsync(Guid skillId, CancellationToken cancellationToken)
@@ -360,12 +561,25 @@ internal sealed class CanonicalLibraryProjection(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task RemoveIdentityAsync(Guid skillId, CancellationToken cancellationToken)
+    private async Task RemoveIdentityAsync(
+        Guid skillId,
+        Guid tombstoneRevisionId,
+        CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM canonical_identities WHERE skill_id = $skillId;";
+        command.CommandText = """
+            DELETE FROM canonical_identities
+             WHERE skill_id = $skillId
+               AND EXISTS (
+                   SELECT 1
+                     FROM skills
+                    WHERE skill_id = $skillId
+                      AND canonical_revision_id = $revisionId
+                      AND is_deleted = 1);
+            """;
         command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
+        command.Parameters.AddWithValue("$revisionId", tombstoneRevisionId.ToString("D"));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

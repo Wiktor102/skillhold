@@ -475,6 +475,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
     private Dictionary<string, CanonicalLibraryFolderSnapshot> publishedFolders =
         new(StringComparer.Ordinal);
     private Dictionary<string, Guid> publishedRevisionIds = new(StringComparer.Ordinal);
+    private long projectionAppliedSequence;
     private FileSystemWatcher? fileSystemWatcher;
     private DateTimeOffset? lastStableScanAt;
     private DateTimeOffset? lastValidScanAt;
@@ -533,7 +534,11 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
             }
 
             operation.IsComplete = true;
-            operation.ProjectionApplied |= projectionApplied;
+            if (projectionApplied && !operation.ProjectionApplied)
+            {
+                operation.ProjectionApplied = true;
+                operation.ProjectionAppliedSequence = ++projectionAppliedSequence;
+            }
         }
 
         signals.Writer.TryWrite(new(WatcherSignalKind.ExpectedWriteCompleted, null, null));
@@ -900,6 +905,11 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
             // hidden after CompleteExpectedWrite is called.
             foreach (var operation in expectedWrites.Values.ToArray())
             {
+                if (!expectedWrites.ContainsKey(operation.ExpectedWrite.OperationId))
+                {
+                    continue;
+                }
+
                 if (stable.BlockedFolderPaths.Contains(operation.ExpectedWrite.RelativePath))
                 {
                     continue;
@@ -907,16 +917,33 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
 
                 currentFolders.TryGetValue(operation.ExpectedWrite.RelativePath, out var current);
                 if (EquivalentExpected(current, operation.ExpectedWrite.ExpectedSnapshot) &&
-                    (operation.ExpectedWrite.ExpectedRevisionId is null || operation.ProjectionApplied))
+                    (operation.ExpectedWrite.ExpectedRevisionId is null ||
+                     operation.ProjectionApplied && IsLatestAppliedProjection(operation)))
                 {
                     ApplyExpectedSnapshot(
                         operation.ExpectedWrite.RelativePath,
                         current,
                         operation.ExpectedWrite.ExpectedRevisionId);
-                    expectedWrites.Remove(operation.ExpectedWrite.OperationId);
+                    if (operation.ExpectedWrite.ExpectedRevisionId is null)
+                    {
+                        expectedWrites.Remove(operation.ExpectedWrite.OperationId);
+                    }
+                    else
+                    {
+                        RemoveCompletedExpectedWrites(operation.ExpectedWrite.RelativePath);
+                    }
+
                     pendingMissing.Remove(operation.ExpectedWrite.RelativePath);
                     suppressed++;
                     continue;
+                }
+
+                if (EquivalentExpected(current, operation.ExpectedWrite.ExpectedSnapshot) &&
+                    operation.ProjectionApplied)
+                {
+                    // A matching older projection must not hide a folder that
+                    // has since been projected at a newer canonical revision.
+                    expectedWrites.Remove(operation.ExpectedWrite.OperationId);
                 }
 
                 if (!operation.IsComplete &&
@@ -1027,7 +1054,11 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
 
             foreach (var path in publishedFolders.Keys.Intersect(currentFolders.Keys, StringComparer.Ordinal))
             {
-                if (publishedFolders[path].EquivalentTo(currentFolders[path]))
+                var projectionRevisionId = ExpectedBaseRevisionForCompetingProjection(path);
+                var hasUnobservedProjection = projectionRevisionId is { } projectedRevisionId &&
+                    (!publishedRevisionIds.TryGetValue(path, out var publishedRevisionId) ||
+                     publishedRevisionId != projectedRevisionId);
+                if (publishedFolders[path].EquivalentTo(currentFolders[path]) && !hasUnobservedProjection)
                 {
                     continue;
                 }
@@ -1046,7 +1077,7 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                     reason,
                     observedAt,
                     stable.Fingerprint,
-                    PublishedRevisionId(path)));
+                    projectionRevisionId ?? PublishedRevisionId(path)));
             }
 
             foreach (var path in missing.Where(path => !pairedOldPaths.Contains(path)))
@@ -1267,9 +1298,43 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
                                     relativePath,
                                     StringComparison.Ordinal))
             .ToArray();
-        return completedProjections.Length == 1
-            ? completedProjections[0].ExpectedWrite.ExpectedRevisionId
-            : null;
+        if (completedProjections.Length == 0)
+        {
+            return null;
+        }
+
+        var latestSequence = completedProjections.Max(static operation => operation.ProjectionAppliedSequence);
+        var latestProjections = completedProjections
+            .Where(operation => operation.ProjectionAppliedSequence == latestSequence)
+            .Select(static operation => operation.ExpectedWrite.ExpectedRevisionId)
+            .Distinct()
+            .ToArray();
+        return latestProjections.Length == 1 ? latestProjections[0] : null;
+    }
+
+    private bool IsLatestAppliedProjection(ExpectedWriteState candidate)
+    {
+        var completedProjections = expectedWrites.Values
+            .Where(operation => operation.IsComplete &&
+                                operation.ProjectionApplied &&
+                                operation.ExpectedWrite.ExpectedSnapshot is not null &&
+                                operation.ExpectedWrite.ExpectedRevisionId is not null &&
+                                string.Equals(
+                                    operation.ExpectedWrite.RelativePath,
+                                    candidate.ExpectedWrite.RelativePath,
+                                    StringComparison.Ordinal))
+            .ToArray();
+        if (completedProjections.Length == 0)
+        {
+            return false;
+        }
+
+        var latestSequence = completedProjections.Max(static operation => operation.ProjectionAppliedSequence);
+        var latestProjections = completedProjections
+            .Where(operation => operation.ProjectionAppliedSequence == latestSequence)
+            .ToArray();
+        return latestProjections.Length == 1 &&
+            latestProjections[0].ExpectedWrite.OperationId == candidate.ExpectedWrite.OperationId;
     }
 
     private static string? FindRenameSource(
@@ -1435,6 +1500,8 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
         public bool IsComplete { get; set; }
 
         public bool ProjectionApplied { get; set; }
+
+        public long ProjectionAppliedSequence { get; set; }
     }
 
     private sealed class PendingMissingFolder(CanonicalLibraryFolderSnapshot snapshot)

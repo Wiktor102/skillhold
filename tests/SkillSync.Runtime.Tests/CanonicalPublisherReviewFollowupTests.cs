@@ -5,8 +5,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using SkillSync.Contracts.Transport;
 using SkillSync.Server;
 using SkillSync.Server.Library;
@@ -113,6 +115,71 @@ public sealed class CanonicalPublisherReviewFollowupTests
     }
 
     [Fact]
+    public async Task DelayedDeleteProjectionCannotRemoveACommittedRestore()
+    {
+        var deleteOperationId = Guid.NewGuid();
+        var deleteBarrier = new DeleteProjectionBarrier(deleteOperationId);
+        await using var fixture = await LibraryFixture.CreateAsync(deleteBarrier);
+        var created = await CreateOwnerSkillAsync(fixture, "A");
+        await fixture.StopHostedWatcherAsync();
+
+        var folderPath = Assert.Single(Directory.GetDirectories(fixture.CanonicalRoot));
+        var tombstoneRevisionId = DeterministicGuid(deleteOperationId, "revision");
+        var deleteTask = fixture.SendMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+            HttpMethod.Post,
+            $"/api/library/skills/{created.SkillId:D}/delete",
+            new(deleteOperationId, created.RevisionId!.Value));
+
+        try
+        {
+            var observedDelete = await deleteBarrier.WaitForDeleteAsync();
+            Assert.Equal(deleteOperationId, observedDelete.OperationId);
+            Assert.Null(observedDelete.ExpectedSnapshot);
+            Assert.True(Directory.Exists(folderPath));
+
+            var restoreOperationId = Guid.NewGuid();
+            var restoreRevisionId = DeterministicGuid(restoreOperationId, "revision");
+            var restoreTask = fixture.SendMutationAsync<RestoreSkillRequest, LibraryMutationResponse>(
+                HttpMethod.Post,
+                $"/api/library/skills/{created.SkillId:D}/restore",
+                new(restoreOperationId, tombstoneRevisionId, created.RevisionId.Value));
+
+            // Observe the durable restore commit while the older delete is
+            // paused before touching the projected directory.
+            await WaitForHistoryRevisionAsync(fixture.Client, created.SkillId, restoreRevisionId);
+            deleteBarrier.Release();
+
+            var deleted = await deleteTask.WaitAsync(TimeSpan.FromSeconds(15));
+            var restored = await restoreTask.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal("published", deleted.Outcome);
+            Assert.Equal(tombstoneRevisionId, deleted.RevisionId);
+            Assert.Equal("published", restored.Outcome);
+            Assert.Equal(restoreRevisionId, restored.RevisionId);
+
+            Assert.True(Directory.Exists(folderPath));
+            Assert.Equal("A", await File.ReadAllTextAsync(Path.Combine(folderPath, "SKILL.md")));
+            Assert.Equal("A", await ReadSkillFileAsync(fixture.Client, created.SkillId, "SKILL.md"));
+            var skills = await fixture.Client.GetFromJsonAsync<LibraryListResponse>("/api/library/skills");
+            var skill = Assert.Single(skills!.Skills);
+            Assert.Equal(restoreRevisionId, skill.RevisionId);
+            Assert.False(skill.IsDeleted);
+
+            var history = await fixture.Client.GetFromJsonAsync<LibraryHistoryResponse>(
+                $"/api/library/skills/{created.SkillId:D}/history");
+            var restoredRevision = Assert.Single(
+                history!.Revisions,
+                revision => revision.RevisionId == restoreRevisionId);
+            Assert.Equal(tombstoneRevisionId, restoredRevision.ParentRevisionId);
+            var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+            Assert.Empty(conflicts!.Conflicts);
+        }
+        finally
+        {
+            deleteBarrier.Release();
+        }
+    }
+
+    [Fact]
     public async Task InFlightEditAfterOwnerDeleteStaysOnTheOriginalTombstonedSkill()
     {
         await using var fixture = await LibraryFixture.CreateAsync();
@@ -200,6 +267,149 @@ public sealed class CanonicalPublisherReviewFollowupTests
             $"/api/library/skills/{created.SkillId:D}/history");
         Assert.Equal(3, history!.Revisions.Count);
         Assert.Contains(history.Revisions, revision => revision.RevisionId == ownerRevision.RevisionId);
+    }
+
+    [Fact]
+    public async Task ExternalEditBeforeFirstScanAfterOwnerProjectionUsesProjectedRevisionAsBase()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        var created = await CreateOwnerSkillAsync(fixture, "A");
+        var watcher = fixture.Factory.Services.GetRequiredService<CanonicalLibraryWatcher>();
+        await watcher.StopAsync(CancellationToken.None);
+
+        var initialScan = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+        Assert.True(initialScan.IsValid);
+        Assert.Equal(0, initialScan.PublishedChangeCount);
+
+        var folderPath = Assert.Single(Directory.GetDirectories(fixture.CanonicalRoot));
+        var ownerRevision = await PublishOwnerRevisionAsync(fixture, created, "C");
+        Assert.Equal("published", ownerRevision.Outcome);
+        Assert.Equal("C", await File.ReadAllTextAsync(Path.Combine(folderPath, "SKILL.md")));
+
+        // Model an editor saving after the owner projection, before the watcher
+        // has scanned the projected C snapshot.
+        await File.WriteAllTextAsync(Path.Combine(folderPath, "SKILL.md"), "D");
+        var externalEdit = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+
+        Assert.Equal(1, externalEdit.PublishedChangeCount);
+        Assert.Equal("D", await ReadSkillFileAsync(fixture.Client, created.SkillId, "SKILL.md"));
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        Assert.Empty(conflicts!.Conflicts);
+
+        var history = await fixture.Client.GetFromJsonAsync<LibraryHistoryResponse>(
+            $"/api/library/skills/{created.SkillId:D}/history");
+        Assert.Equal(3, history!.Revisions.Count);
+        Assert.Contains(history.Revisions, revision => revision.RevisionId == ownerRevision.RevisionId);
+        Assert.Contains(history.Revisions, revision => revision.ParentRevisionId == ownerRevision.RevisionId);
+    }
+
+    [Fact]
+    public async Task ExternalRevertToPriorContentBeforeFirstScanUsesOwnerProjectionAsBase()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        var created = await CreateOwnerSkillAsync(fixture, "A");
+        var watcher = fixture.Factory.Services.GetRequiredService<CanonicalLibraryWatcher>();
+        await watcher.StopAsync(CancellationToken.None);
+
+        var initialScan = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+        Assert.True(initialScan.IsValid);
+        Assert.Equal(0, initialScan.PublishedChangeCount);
+
+        var folderPath = Assert.Single(Directory.GetDirectories(fixture.CanonicalRoot));
+        var ownerRevision = await PublishOwnerRevisionAsync(fixture, created, "C");
+        Assert.Equal("published", ownerRevision.Outcome);
+        Assert.Equal("C", await File.ReadAllTextAsync(Path.Combine(folderPath, "SKILL.md")));
+
+        // Revert to the bytes already stored in the watcher's baseline without
+        // allowing it to observe the successful C projection first.
+        await File.WriteAllTextAsync(Path.Combine(folderPath, "SKILL.md"), "A");
+        var externalEdit = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+
+        Assert.Equal(1, externalEdit.PublishedChangeCount);
+        Assert.Equal("A", await ReadSkillFileAsync(fixture.Client, created.SkillId, "SKILL.md"));
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        Assert.Empty(conflicts!.Conflicts);
+
+        var history = await fixture.Client.GetFromJsonAsync<LibraryHistoryResponse>(
+            $"/api/library/skills/{created.SkillId:D}/history");
+        Assert.Equal(3, history!.Revisions.Count);
+        Assert.Contains(history.Revisions, revision => revision.ParentRevisionId == ownerRevision.RevisionId);
+    }
+
+    [Fact]
+    public async Task ExternalEditMatchingOlderProjectionUsesNewestAppliedOwnerRevisionAsBase()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        var created = await CreateOwnerSkillAsync(fixture, "A");
+        var watcher = fixture.Factory.Services.GetRequiredService<CanonicalLibraryWatcher>();
+        await watcher.StopAsync(CancellationToken.None);
+
+        var initialScan = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+        Assert.True(initialScan.IsValid);
+        Assert.Equal(0, initialScan.PublishedChangeCount);
+
+        var folderPath = Assert.Single(Directory.GetDirectories(fixture.CanonicalRoot));
+        var firstOwnerRevision = await PublishOwnerRevisionAsync(fixture, created, "C");
+        Assert.Equal("published", firstOwnerRevision.Outcome);
+        Assert.Equal("C", await File.ReadAllTextAsync(Path.Combine(folderPath, "SKILL.md")));
+
+        var latestOwnerRevision = await PublishOwnerRevisionAsync(fixture, firstOwnerRevision, "E");
+        Assert.Equal("published", latestOwnerRevision.Outcome);
+        Assert.Equal("E", await File.ReadAllTextAsync(Path.Combine(folderPath, "SKILL.md")));
+
+        // C was projected successfully, then superseded by E before the watcher
+        // scanned either write. A local return to C must be based on E.
+        await File.WriteAllTextAsync(Path.Combine(folderPath, "SKILL.md"), "C");
+        var externalEdit = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+
+        Assert.Equal(1, externalEdit.PublishedChangeCount);
+        Assert.Equal("C", await ReadSkillFileAsync(fixture.Client, created.SkillId, "SKILL.md"));
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        Assert.Empty(conflicts!.Conflicts);
+
+        var history = await fixture.Client.GetFromJsonAsync<LibraryHistoryResponse>(
+            $"/api/library/skills/{created.SkillId:D}/history");
+        Assert.Equal(4, history!.Revisions.Count);
+        Assert.Contains(history.Revisions, revision => revision.RevisionId == latestOwnerRevision.RevisionId);
+        Assert.Contains(history.Revisions, revision => revision.ParentRevisionId == latestOwnerRevision.RevisionId);
+    }
+
+    [Fact]
+    public async Task ExternalEditAfterDeclinedOwnerProjectionRetainsPreviouslyPublishedBase()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        var created = await CreateOwnerSkillAsync(fixture, "A");
+        var watcher = fixture.Factory.Services.GetRequiredService<CanonicalLibraryWatcher>();
+        await watcher.StopAsync(CancellationToken.None);
+
+        var initialScan = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+        Assert.True(initialScan.IsValid);
+        Assert.Equal(0, initialScan.PublishedChangeCount);
+
+        var folderPath = Assert.Single(Directory.GetDirectories(fixture.CanonicalRoot));
+        var skillPath = Path.Combine(folderPath, "SKILL.md");
+        await File.WriteAllTextAsync(skillPath, "B");
+
+        var ownerRevision = await PublishOwnerRevisionAsync(fixture, created, "C");
+        Assert.Equal("published", ownerRevision.Outcome);
+        Assert.Equal("B", await File.ReadAllTextAsync(skillPath));
+
+        // The B edit made the projection decline. A later local edit must keep
+        // the prior published base because C never reached the canonical folder.
+        await File.WriteAllTextAsync(skillPath, "D");
+        var externalEdit = await watcher.ReconcileNowAsync(CanonicalLibraryReconciliationReason.Explicit);
+
+        Assert.Equal(0, externalEdit.PublishedChangeCount);
+        Assert.Equal("C", await ReadSkillFileAsync(fixture.Client, created.SkillId, "SKILL.md"));
+        var conflict = await ReadSingleConflictAsync(fixture.Client);
+        Assert.Equal(created.SkillId, conflict.SkillId);
+        Assert.Equal(created.RevisionId, conflict.ExpectedBaseRevisionId);
+        Assert.Equal(ownerRevision.RevisionId, conflict.CanonicalRevisionId);
+        Assert.Equal("D", await ReadSkillFileAsync(
+            fixture.Client,
+            created.SkillId,
+            "SKILL.md",
+            conflict.IncomingRevisionId));
     }
 
     [Fact]
@@ -401,6 +611,30 @@ public sealed class CanonicalPublisherReviewFollowupTests
         return Assert.Single(conflicts!.Conflicts);
     }
 
+    private static async Task WaitForHistoryRevisionAsync(
+        HttpClient client,
+        Guid skillId,
+        Guid revisionId)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var path = $"/api/library/skills/{skillId:D}/history";
+        while (!timeout.IsCancellationRequested)
+        {
+            using var response = await client.GetAsync(path, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            var history = await response.Content.ReadFromJsonAsync<LibraryHistoryResponse>(
+                cancellationToken: timeout.Token);
+            if (history!.Revisions.Any(revision => revision.RevisionId == revisionId))
+            {
+                return;
+            }
+
+            await Task.Yield();
+        }
+
+        throw new TimeoutException($"The expected revision {revisionId:D} was not committed in time.");
+    }
+
     private static async Task<LibrarySkillSummary> ReadSingleSkillAsync(HttpClient client)
     {
         var skills = await client.GetFromJsonAsync<LibraryListResponse>("/api/library/skills");
@@ -483,6 +717,57 @@ public sealed class CanonicalPublisherReviewFollowupTests
         }
     }
 
+    private sealed class DeleteProjectionBarrier(Guid operationId)
+    {
+        private readonly TaskCompletionSource<CanonicalLibraryExpectedWrite> observed =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int intercepted;
+
+        public Task<CanonicalLibraryExpectedWrite> WaitForDeleteAsync() =>
+            observed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+        public void Release() => released.TrySetResult();
+
+        public void PauseIfMatchingDelete(CanonicalLibraryExpectedWrite expectedWrite)
+        {
+            if (expectedWrite.OperationId != operationId ||
+                expectedWrite.ExpectedSnapshot is not null ||
+                Interlocked.Exchange(ref intercepted, 1) != 0)
+            {
+                return;
+            }
+
+            observed.TrySetResult(expectedWrite);
+            released.Task.GetAwaiter().GetResult();
+        }
+    }
+
+    private sealed class BlockingDeleteProjectionWatcher(
+        ICanonicalLibraryWatcher inner,
+        DeleteProjectionBarrier barrier) : ICanonicalLibraryWatcher
+    {
+        public void RegisterExpectedWrite(CanonicalLibraryExpectedWrite expectedWrite)
+        {
+            inner.RegisterExpectedWrite(expectedWrite);
+            barrier.PauseIfMatchingDelete(expectedWrite);
+        }
+
+        public bool CompleteExpectedWrite(Guid operationId, bool projectionApplied = false) =>
+            inner.CompleteExpectedWrite(operationId, projectionApplied);
+
+        public void SeedPublishedState(IEnumerable<CanonicalLibraryFolderSnapshot> snapshots) =>
+            inner.SeedPublishedState(snapshots);
+
+        public void SeedPublishedIdentities(IEnumerable<CanonicalLibraryPublishedFolderIdentity> identities) =>
+            inner.SeedPublishedIdentities(identities);
+
+        public Task<CanonicalLibraryReconciliationResult> ReconcileNowAsync(
+            CanonicalLibraryReconciliationReason reason = CanonicalLibraryReconciliationReason.Explicit,
+            CancellationToken cancellationToken = default) =>
+            inner.ReconcileNowAsync(reason, cancellationToken);
+    }
+
     private sealed class LibraryFixture : IAsyncDisposable
     {
         private LibraryFixture(string root, LibraryFactory factory, HttpClient client, string csrfToken)
@@ -503,11 +788,11 @@ public sealed class CanonicalPublisherReviewFollowupTests
 
         private string CsrfToken { get; }
 
-        public static async Task<LibraryFixture> CreateAsync()
+        public static async Task<LibraryFixture> CreateAsync(DeleteProjectionBarrier? deleteProjectionBarrier = null)
         {
             var root = Path.Combine(Path.GetTempPath(), $"skills-sync-publisher-followup-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
-            var factory = new LibraryFactory(root);
+            var factory = new LibraryFactory(root, deleteProjectionBarrier);
             var client = factory.CreateClient();
             try
             {
@@ -566,9 +851,11 @@ public sealed class CanonicalPublisherReviewFollowupTests
     private sealed class LibraryFactory : WebApplicationFactory<Program>
     {
         private readonly Dictionary<string, string?> previous = [];
+        private readonly DeleteProjectionBarrier? deleteProjectionBarrier;
 
-        public LibraryFactory(string root)
+        public LibraryFactory(string root, DeleteProjectionBarrier? deleteProjectionBarrier)
         {
+            this.deleteProjectionBarrier = deleteProjectionBarrier;
             var values = new Dictionary<string, string?>
             {
                 ["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
@@ -585,7 +872,21 @@ public sealed class CanonicalPublisherReviewFollowupTests
             }
         }
 
-        protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            if (deleteProjectionBarrier is not null)
+            {
+                builder.ConfigureTestServices(services =>
+                {
+                    services.RemoveAll<ICanonicalLibraryWatcher>();
+                    services.AddSingleton<ICanonicalLibraryWatcher>(serviceProvider =>
+                        new BlockingDeleteProjectionWatcher(
+                            serviceProvider.GetRequiredService<CanonicalLibraryWatcher>(),
+                            deleteProjectionBarrier));
+                });
+            }
+        }
 
         protected override void Dispose(bool disposing)
         {
