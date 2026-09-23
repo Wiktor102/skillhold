@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
+using SkillSync.Contracts;
 using SkillSync.SyncCore;
 
 namespace SkillSync.Server.Library;
@@ -13,6 +15,7 @@ internal sealed class CanonicalLibraryProjection(
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode FileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     private const UnixFileMode ExecutableFileMode = FileMode | UnixFileMode.UserExecute;
+    private const int MaximumDeleteReconciliationAttempts = 8;
 
     public async Task ApplyAsync(
         PortableSkillSnapshot snapshot,
@@ -140,6 +143,14 @@ internal sealed class CanonicalLibraryProjection(
             return;
         }
 
+        var deletion = await ReadDeletionStateAsync(skillId, cancellationToken);
+        if (deletion is null || !deletion.IsDeleted)
+        {
+            // A concurrent restore or publication won. Leave the projection
+            // alone so a stale delete repair cannot remove its current bytes.
+            return;
+        }
+
         var watcher = services.GetRequiredService<ICanonicalLibraryWatcher>();
         watcher.RegisterExpectedWrite(CanonicalLibraryExpectedWrite.ForDeletion(
             operationId,
@@ -148,16 +159,155 @@ internal sealed class CanonicalLibraryProjection(
         try
         {
             var path = Path.Combine(options.CanonicalRoot, identity.DirectoryName);
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
+            var quarantineRoot = QuarantineRoot();
+            RejectReparseAncestors(quarantineRoot);
+            Directory.CreateDirectory(quarantineRoot);
+            RestrictDirectory(quarantineRoot);
 
-            await using var connection = await database.OpenConnectionAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM canonical_identities WHERE skill_id = $skillId;";
-            command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            var quarantinePrefix = QuarantinePrefix(skillId, deletion.RevisionId);
+            var processedFolders = new HashSet<string>(StringComparer.Ordinal);
+            var quarantineSequence = 0;
+            var directoryCycles = 0;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (++directoryCycles > MaximumDeleteReconciliationAttempts)
+                {
+                    MoveCompetingFolderToQuarantine(path, quarantineRoot, quarantinePrefix, operationId, ref quarantineSequence);
+                    throw DeleteReconciliationPending();
+                }
+
+                if (Directory.Exists(path))
+                {
+                    MoveCompetingFolderToQuarantine(
+                        path,
+                        quarantineRoot,
+                        quarantinePrefix,
+                        operationId,
+                        ref quarantineSequence);
+                }
+
+                var quarantinedFolders = Directory
+                    .GetDirectories(quarantineRoot, $"{quarantinePrefix}*")
+                    .Where(candidate => !processedFolders.Contains(candidate))
+                    .OrderBy(static candidate => candidate, StringComparer.Ordinal)
+                    .ToArray();
+                foreach (var candidate in quarantinedFolders)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var captured = false;
+                    for (var attempt = 0; attempt < MaximumDeleteReconciliationAttempts; attempt++)
+                    {
+                        if (!TryIngestQuarantinedFolder(
+                                candidate,
+                                deletion.Name,
+                                skillId,
+                                out var localSnapshot))
+                        {
+                            if (!Directory.Exists(path))
+                            {
+                                RestoreQuarantineWhenPossible(candidate, path);
+                                throw DeleteReconciliationPending();
+                            }
+
+                            // Keep an unrepresentable prior edit outside the
+                            // watched root, then reconcile any newer directory
+                            // the editor recreated at the original path.
+                            processedFolders.Add(candidate);
+                            captured = true;
+                            break;
+                        }
+
+                        var localProjection = ToWatcherSnapshot(identity.DirectoryName, localSnapshot);
+                        if (!SnapshotMatches(candidate, identity.DirectoryName, localProjection.ContentHash))
+                        {
+                            // The folder changed while its complete snapshot was read.
+                            // Retry from the durable quarantine until one complete
+                            // version can be represented by the conflict record.
+                            await Task.Yield();
+                            continue;
+                        }
+
+                        if (string.Equals(
+                                localProjection.ContentHash,
+                                identity.ManifestHash,
+                                StringComparison.Ordinal))
+                        {
+                            // The atomic move detached the projection from the watched
+                            // root. Its bytes still match the last published revision,
+                            // so this is the owner's requested deletion.
+                            if (!SnapshotMatches(candidate, identity.DirectoryName, identity.ManifestHash))
+                            {
+                                await Task.Yield();
+                                continue;
+                            }
+
+                            // Retain even a matching snapshot in quarantine. A
+                            // writer can still hold an open file handle after
+                            // the atomic directory move, so recursive removal
+                            // could discard bytes written after this scan.
+                            processedFolders.Add(candidate);
+                            captured = true;
+                            break;
+                        }
+
+                        if (deletion.ParentRevisionId is not { } expectedBaseRevisionId)
+                        {
+                            // This cannot occur for a revisioned delete. Retain
+                            // the bytes outside the watcher root if the database
+                            // cannot identify the revision the local edit raced.
+                            throw DeleteReconciliationPending();
+                        }
+
+                        await PublishDeleteConflictAsync(
+                            skillId,
+                            deletion.RevisionId,
+                            expectedBaseRevisionId,
+                            localSnapshot,
+                            localProjection.ContentHash,
+                            cancellationToken);
+                        if (SnapshotMatches(candidate, identity.DirectoryName, localProjection.ContentHash))
+                        {
+                            // Keep the raw folder beside its immutable incoming
+                            // revision. The quarantine is outside the watched root.
+                            processedFolders.Add(candidate);
+                            captured = true;
+                            break;
+                        }
+
+                        await Task.Yield();
+                    }
+
+                    if (!captured)
+                    {
+                        throw DeleteReconciliationPending();
+                    }
+                }
+
+                if (!Directory.Exists(path) && !Directory
+                        .GetDirectories(quarantineRoot, $"{quarantinePrefix}*")
+                        .Any(candidate => !processedFolders.Contains(candidate)))
+                {
+                    var retainedQuarantines = Directory.GetDirectories(
+                        quarantineRoot,
+                        $"{quarantinePrefix}*");
+                    if (retainedQuarantines.Length > 0)
+                    {
+                        break;
+                    }
+
+                    await RemoveIdentityAsync(skillId, cancellationToken);
+                    if (!Directory.Exists(path))
+                    {
+                        break;
+                    }
+
+                    // Cover an editor recreating the folder between the last
+                    // scan and identity removal. Re-register it so the next
+                    // captured snapshot remains tied to this tombstone.
+                    await UpsertIdentityAsync(skillId, identity.DirectoryName, identity.ManifestHash, cancellationToken);
+                }
+            }
         }
         finally
         {
@@ -205,6 +355,199 @@ internal sealed class CanonicalLibraryProjection(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    private async Task RemoveIdentityAsync(Guid skillId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM canonical_identities WHERE skill_id = $skillId;";
+        command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task<ProjectionDeleteState?> ReadDeletionStateAsync(
+        Guid skillId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.canonical_revision_id, s.is_deleted, r.parent_revision_id,
+                   COALESCE(parent.name, r.name)
+              FROM skills s
+              JOIN skill_revisions r
+                ON r.skill_id = s.skill_id
+               AND r.revision_id = s.canonical_revision_id
+              LEFT JOIN skill_revisions parent
+                ON parent.skill_id = s.skill_id
+               AND parent.revision_id = r.parent_revision_id
+             WHERE s.skill_id = $skillId;
+            """;
+        command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(
+                LibraryRepository.ReadGuid(reader, 0),
+                reader.GetInt64(1) != 0,
+                reader.IsDBNull(2) ? null : LibraryRepository.ReadGuid(reader, 2),
+                reader.GetString(3))
+            : null;
+    }
+
+    private bool TryIngestQuarantinedFolder(
+        string path,
+        string directoryName,
+        Guid skillId,
+        out PortableSkillSnapshot snapshot)
+    {
+        try
+        {
+            var loaded = PortableLibraryIngestor.IngestDirectory(
+                path,
+                directoryName,
+                new SkillId(skillId),
+                new RevisionId(Guid.NewGuid()),
+                limits: PortableLimits());
+            snapshot = loaded;
+            return true;
+        }
+        catch (IOException)
+        {
+            snapshot = null!;
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            snapshot = null!;
+            return false;
+        }
+        catch (PortableLibraryValidationException)
+        {
+            snapshot = null!;
+            return false;
+        }
+    }
+
+    private async Task PublishDeleteConflictAsync(
+        Guid skillId,
+        Guid tombstoneRevisionId,
+        Guid expectedBaseRevisionId,
+        PortableSkillSnapshot localSnapshot,
+        string localContentHash,
+        CancellationToken cancellationToken)
+    {
+        var operationId = DerivedGuid(
+            "canonical-delete-local-edit",
+            skillId.ToString("N"),
+            tombstoneRevisionId.ToString("N"),
+            localContentHash);
+        var revisionId = DerivedGuid("revision", operationId.ToString("N"));
+        var snapshot = PortableSkillSnapshot.Create(
+            new SkillId(skillId),
+            new RevisionId(revisionId),
+            localSnapshot.Name,
+            localSnapshot.Files,
+            SkillScope.Shared,
+            PortableLimits());
+        var requestHash = LibraryContent.RequestHash(
+            "canonical-delete-local-edit",
+            new
+            {
+                skillId,
+                tombstoneRevisionId,
+                expectedBaseRevisionId,
+                snapshot.ManifestJson,
+            });
+        var mutations = services.GetRequiredService<LibraryMutationStore>();
+        var storage = services.GetRequiredService<ILibraryRevisionStorage>();
+        var replay = await mutations.ReplayAsync(operationId, requestHash, cancellationToken);
+        if (replay is null)
+        {
+            var storageKey = await storage.PrepareAsync(snapshot, operationId, cancellationToken);
+            var prepared = new PreparedLibraryRevision(
+                skillId,
+                revisionId,
+                operationId,
+                snapshot.Name,
+                snapshot.ManifestJson,
+                storageKey,
+                false,
+                snapshot.Frontmatter?.Description,
+                null,
+                "canonical-delete-reconciliation",
+                DateTimeOffset.UtcNow);
+            replay = await mutations.PublishAsync(
+                prepared,
+                expectedBaseRevisionId,
+                requestHash,
+                "canonical-delete-reconciliation",
+                cancellationToken);
+        }
+
+        await storage.MarkDatabaseCommittedAsync(operationId, cancellationToken);
+        await storage.AcknowledgeAsync(operationId, cancellationToken);
+        await mutations.AcknowledgeJournalAsync(operationId, cancellationToken);
+    }
+
+    private PortableLibraryLimits PortableLimits() => new()
+    {
+        MaxFileCount = options.MaximumFileCount,
+        MaxFileBytes = options.MaximumFileBytes,
+        MaxTotalBytes = options.MaximumTotalBytes,
+    };
+
+    private string QuarantineRoot() => Path.Combine(
+        Path.GetDirectoryName(options.CanonicalRoot)!,
+        $".{Path.GetFileName(options.CanonicalRoot)}-delete-quarantine");
+
+    private static string QuarantinePrefix(Guid skillId, Guid tombstoneRevisionId) =>
+        $"{skillId:N}-{tombstoneRevisionId:N}";
+
+    private static void MoveCompetingFolderToQuarantine(
+        string path,
+        string quarantineRoot,
+        string quarantinePrefix,
+        Guid operationId,
+        ref int sequence)
+    {
+        if (!Directory.Exists(path))
+        {
+            return;
+        }
+
+        var quarantineName = quarantinePrefix;
+        var quarantinePath = Path.Combine(quarantineRoot, quarantineName);
+        while (Directory.Exists(quarantinePath))
+        {
+            quarantineName = $"{quarantinePrefix}-{operationId:N}-{sequence++}";
+            quarantinePath = Path.Combine(quarantineRoot, quarantineName);
+        }
+
+        Directory.Move(path, quarantinePath);
+        RestrictDirectory(quarantinePath);
+    }
+
+    private static LibraryException DeleteReconciliationPending() => new(
+        409,
+        "canonical_delete_reconciliation_pending",
+        "The folder changed while deletion was being reconciled. Its bytes were preserved in the server quarantine; retry after the local editor finishes.");
+
+    private static Guid DerivedGuid(params string[] components)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', components)));
+        var result = new Guid(bytes.AsSpan(0, 16));
+        return result == Guid.Empty ? new Guid(bytes.AsSpan(16, 16)) : result;
+    }
+
+    private static void RestoreQuarantineWhenPossible(string quarantinePath, string canonicalPath)
+    {
+        if (!Directory.Exists(quarantinePath) || Directory.Exists(canonicalPath))
+        {
+            return;
+        }
+
+        Directory.Move(quarantinePath, canonicalPath);
+    }
+
     private static CanonicalLibraryFolderSnapshot ToWatcherSnapshot(
         string directoryName,
         PortableSkillSnapshot snapshot) =>
@@ -214,7 +557,7 @@ internal sealed class CanonicalLibraryProjection(
                 $"{directoryName}/{file.RelativePath}",
                 file.Sha256,
                 file.SizeBytes,
-                file.IsExecutable,
+                file.IsExecutable && !OperatingSystem.IsWindows(),
                 file.GetContentCopy())));
 
     private bool SnapshotMatches(string path, string directoryName, string expectedHash)
@@ -298,4 +641,10 @@ internal sealed class CanonicalLibraryProjection(
             File.SetUnixFileMode(path, executable ? ExecutableFileMode : FileMode);
         }
     }
+
+    private sealed record ProjectionDeleteState(
+        Guid RevisionId,
+        bool IsDeleted,
+        Guid? ParentRevisionId,
+        string Name);
 }
