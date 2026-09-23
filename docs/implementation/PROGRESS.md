@@ -6,7 +6,7 @@ Updated 2026-09-23.
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
-| 02 | Complete, review fixes pushed pending CI | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation `77d6bd1`, review fixes through `34fc05c` | Linux format, lint, build, 7 web tests, 85 .NET tests, contract checks and API drift checks passed; updated Windows CI pending |
+| 02 | Complete, review fixes verified | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation `77d6bd1`, review fixes through `8f2b176` | Linux format, lint, build, 7 web tests, 85 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed |
 | 03-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
@@ -39,4 +39,4 @@ The editable canonical directory is a derived projection. Its watcher uses stabl
 
 The portable format rejects traversal, symlinks, unsafe Windows names, case or Unicode collisions and configured size limits before publication. Raw bytes and supported executable metadata round-trip without executing imported content. The generated OpenAPI client includes the owner library API and device-scoped change cursor. Cross-machine transfer remains Stage 03 work.
 
-PR review follow-up preserves unscanned projected edits during delete as incoming conflicts and quarantined raw bytes, reconciles offline folder deletion and rename before startup projection repair, and keys watcher operations by canonical base revision so repeated content cycles publish. It also closes migration backup connections before retention cleanup on Windows. The follow-up Linux suite passed with 85 .NET tests; updated Windows CI is pending.
+PR review follow-up preserves unscanned projected edits during delete as incoming conflicts and quarantined raw bytes, reconciles offline folder deletion and rename before startup projection repair, and keys watcher operations by canonical base revision so repeated content cycles publish. It also closes migration backup connections before retention cleanup on Windows. The follow-up Linux suite passed with 85 .NET tests, and all 8 Linux and Windows CI jobs passed on `8f2b176`.
