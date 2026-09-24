@@ -1,10 +1,10 @@
-# Skills sync implementation pack
+# Skillhold implementation pack
 
-Nine sequential tasks, each runnable by a fresh coordinating agent. This pack does not install software, create a repository or publish anything.
+Ten sequential tasks, each runnable by a fresh coordinating agent. This pack does not install software, create a repository or publish anything.
 
 ## Start here
 
-1. Open the Git repository where you want the app built. The product name is not fixed; SkillSync is an internal working name.
+1. Open the Git repository where you want the app built. Skillhold is the chosen product name. Stage 02B migrates the earlier SkillSync working identity before durable clients are built.
 2. Give the first agent SHARED-BRIEF.md and prompts/00-foundation.md, or paste the stage 00 message in LAUNCH-PROMPTS.md. Stage 00 copies this pack into docs/implementation/.
 3. Review and merge its PR. Start a fresh agent with the next stage message. The committed brief and handoffs provide context.
 4. Continue through stage 08. Each coordinator delegates substantive coding to gpt-5.6-luna at max reasoning and owns integration, review and acceptance.
@@ -18,14 +18,15 @@ If the exact worker model is unavailable, report that rather than silently subst
 | 00 | Monorepo, contracts, CI, architecture and visual foundations | None |
 | 01 | Server persistence, browser login, pairing and revocation | 00 |
 | 02 | Canonical library, imports, revisions, history and filesystem ingestion | 01 |
-| 03 | Cross-platform agent and durable bidirectional synchronization | 02 |
+| 02B | Skillhold identity migration and Stage 02 data compatibility | 02 |
+| 03 | Cross-platform agent and durable bidirectional synchronization | 02B |
 | 04 | Coding-agent adapters and machine-local personal skills | 03 |
 | 05 | Complete dark dashboard and Markdown editor | 04 |
 | 06 | Hosted installation, background lifecycle and Windows notifications | 05 |
 | 07 | Signed releases and dashboard-triggered client updates | 06 |
 | 08 | Cross-platform acceptance, recovery, documentation and release candidate | 07 |
 
-Stage 00 establishes a restrained UI shell. Stage 05 completes it against real APIs, preserving its visual system.
+Stage 00 establishes a restrained UI shell. Stage 02B gives it a small Skillhold mark; Stage 05 completes the dashboard against real APIs, preserving its visual system.
 
 ## PR workflow
 
@@ -39,6 +40,7 @@ Opening a stage PR is part of its task. Merging, publishing releases, deploying 
 
 ## Decisions already made
 
+- Skillhold is the product identity. Existing SkillSync data needs migration; historical handoffs remain historical. No domain, trademark or repository rename is claimed.
 - React, TypeScript, Vite, React Router, TanStack Query, custom CSS/CSS Modules.
 - CodeMirror 6 editing; react-markdown, remark-gfm and Shiki preview.
 - C#/.NET 10 LTS for server, agent, shared libraries, Windows tray and updater.

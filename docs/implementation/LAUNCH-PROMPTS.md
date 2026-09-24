@@ -14,9 +14,13 @@ Implement docs/implementation/prompts/01-server-auth.md. Read SHARED-BRIEF.md, P
 
 Implement docs/implementation/prompts/02-library-revisions.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/01.md under docs/implementation first. Main agent coordinates/reviews; gpt-5.6-luna max workers implement substantive code. Follow the shared worktree/PR workflow. Complete and validate this stage, preserve unrelated work and write the handoff.
 
+## Stage 02B
+
+Implement docs/implementation/prompts/02b-skillhold-identity.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02.md under docs/implementation first. Use Luna-max workers with disjoint ownership; the coordinator owns shared contracts and migration integration. Migrate the full product identity to Skillhold while preserving Stage 02 data and credentials. Finish the PR and handoffs/02b.md before Stage 03. Do not rename the remote repository or claim a domain or trademark.
+
 ## Stage 03
 
-Implement docs/implementation/prompts/03-device-sync.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02.md under docs/implementation first. Follow Luna-max delegation and the PR workflow. Prioritize durable sync, offline edits, conflicts and data preservation. Use real temporary filesystem/process tests. Finish this stage and its handoff; do not touch actual user skill folders.
+Implement docs/implementation/prompts/03-device-sync.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02b.md under docs/implementation first. Follow Luna-max delegation and the PR workflow. Prioritize durable sync, offline edits, conflicts and data preservation. Use real temporary filesystem/process tests. Finish this stage and its handoff; do not touch actual user skill folders.
 
 ## Stage 04
 

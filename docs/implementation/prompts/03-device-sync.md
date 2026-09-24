@@ -1,6 +1,6 @@
 # Stage 03: durable device synchronization
 
-Read ../SHARED-BRIEF.md, ../PROGRESS.md and ../handoffs/02.md. Verify dependency commits.
+Read ../SHARED-BRIEF.md, ../PROGRESS.md and ../handoffs/02b.md. Verify dependency commits and use the Skillhold naming contract recorded there.
 
 ## Outcome
 

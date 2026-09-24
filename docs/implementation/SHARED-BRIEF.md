@@ -6,6 +6,8 @@ Read this file, the stage prompt, repository AGENTS.md files and previous handof
 
 A single-user self-hosted web app manages personal agent skills across Windows, Linux and headless Linux. An always-on Linux server holds the canonical shared library. Background clients detect external filesystem edits, synchronize files and deploy per-device selections to Codex, Claude Code, Cursor and OpenCode. Machine-specific personal skills remain separate. Project skills are out of scope.
 
+Skillhold is the chosen product identity. Stage 02B migrates the earlier SkillSync working name and existing Stage 02 data before durable device clients are built. Historical handoffs and repository URLs record their original names; they do not establish a permanent alias or claim that the repository, domain or trademark has changed.
+
 The experience: install with one command, approve pairing, choose checkboxes per computer and coding agent, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard.
 
 ## Team execution
