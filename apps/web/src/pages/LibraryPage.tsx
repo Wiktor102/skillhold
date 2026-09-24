@@ -116,10 +116,10 @@ function BootstrapDetails({
 
       <section className={styles.emptyPanel} aria-labelledby="library-heading">
         <div className={styles.emptyRule} aria-hidden="true" />
-        <h2 id="library-heading">Library contents are unavailable</h2>
+        <h2 id="library-heading">Library API is ready</h2>
         <p>
-          The bootstrap endpoint is working, but this phase does not expose a skill listing yet. No
-          library data is being invented here.
+          Canonical revisions, imports, exports, history and conflicts are available through the
+          authenticated API. The browser library and editor arrive in a later phase.
         </p>
       </section>
     </>

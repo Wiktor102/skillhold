@@ -1,12 +1,13 @@
 # Implementation progress
 
-Updated 2026-09-22.
+Updated 2026-09-23.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
-| 02-08 | Not started | None | See the individual prompts |
+| 02 | Complete, review threads resolved | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
+| 03-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
 
@@ -27,3 +28,21 @@ Device enrollment uses a short display code plus a separate one-use random secre
 The web shell has real setup, login, logout and device approval screens. Generated OpenAPI types remain the web contract source. Skill synchronization is still absent by design.
 
 Stage 01 was reviewed by a separate Luna-max worker after integration. The review found and drove fixes for blank bootstrap setup, production HTTP handling, oversized login inputs, terminal pairing retention, SignalR revoke races and migration file permissions. T3 browser automation was unavailable, so visual browser inspection remains unverified. No remote exists, so the required PR could not be opened.
+
+## Stage 02 result
+
+The server now owns an authenticated canonical skill library with stable skill IDs, immutable complete-folder revisions, tombstones, history, restore, safe folder and ZIP import, ZIP export, conflict preservation and a durable change cursor. All mutations use operation IDs and expected base revisions. Duplicate requests replay their recorded result, while stale writes keep the incoming snapshot in an open conflict.
+
+Revision bytes live in an owner-only file store coordinated with SQLite by durable journals. Startup recovery completes or acknowledges interrupted operations. Deterministic skill and revision IDs make a request retry safe even when the process stopped after file publication but before the database commit.
+
+The editable canonical directory is a derived projection. Its watcher uses stable full scans at startup, after file-system hints and periodically. Invalid scans preserve the last published state. Expected hashes prevent self-write loops, persistent identity records survive folder renames, and failed or conflicting publications remain eligible for the next reconciliation.
+
+The portable format rejects traversal, symlinks, unsafe Windows names, case or Unicode collisions and configured size limits before publication. Raw bytes and supported executable metadata round-trip without executing imported content. The generated OpenAPI client includes the owner library API and device-scoped change cursor. Cross-machine transfer remains Stage 03 work.
+
+PR review follow-up preserves unscanned projected edits during delete as incoming conflicts and quarantined raw bytes, reconciles offline folder deletion and rename before startup projection repair, and keys watcher operations by canonical base revision so repeated content cycles publish. It also closes migration backup connections before retention cleanup on Windows. The follow-up Linux suite passed with 85 .NET tests, and all 8 Linux and Windows CI jobs passed on `8f2b176`.
+
+A second review follow-up uses each watcher's captured base revision for edits and deletes, so a concurrent owner revision produces a preserved conflict. It gives a new folder at a reused path a distinct creation operation after the previous skill moves away. The watcher now records projected revision IDs only after a successful projection. The Linux suite passed with 93 .NET tests, and all eight Linux and Windows CI jobs passed on `d6635d6`.
+
+A third review follow-up handles edits made after an owner projection but before the watcher scans it. The watcher bases those edits on the latest successfully applied projection, including edits that restore old content. Owner projections and deletion repair now serialize, and delayed stale projections check the active canonical revision before writing. The Linux suite passed with 98 .NET tests, and all eight Linux and Windows CI jobs passed on `09dde2a`.
+
+A final review follow-up retains folders displaced by owner projections in an owner-only sibling quarantine. A Linux editor can write through an open handle after the last hash check; the retained folder keeps those bytes reachable. The focused regression writes after the update response and finds the edit in quarantine. The Linux suite passed with 99 .NET tests. Quarantine requires backup coverage and manual inspection before cleanup.

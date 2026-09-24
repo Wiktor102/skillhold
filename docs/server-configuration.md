@@ -1,6 +1,22 @@
 # Server configuration
 
-SkillSync stores owner sessions, pairing requests, device credentials and audit events in SQLite. The default database path is `apps/server/data/authority.sqlite3` when the server runs from the repository. Set `Authority__DatabasePath` to an absolute path for a hosted installation. Before each pending schema migration, the server writes a consistent SQLite backup into a `backups` directory beside the database. It retains the five newest migration backups. On Unix, the server sets the database, journal and backup files to owner read/write and their directories to owner-only access.
+SkillSync stores owner sessions, pairing requests, device credentials, library metadata and audit events in SQLite. The default database path is `apps/server/data/authority.sqlite3` when the server runs from the repository. Set `Authority__DatabasePath` to an absolute path for a hosted installation. Before each pending schema migration, the server writes a consistent SQLite backup into a `backups` directory beside the database. It retains the five newest migration backups. On Unix, the server sets the database, journal and backup files to owner read/write and their directories to owner-only access.
+
+## Library storage
+
+The server keeps immutable revision bytes in `Library__StoreRoot` and an editable canonical projection in `Library__CanonicalRoot`. Both default under `apps/server/data` for repository runs. Set absolute paths in hosted installations. Keep the revision store, its `journal` directory and SQLite database together in backup and restore procedures. A SQLite-only backup does not contain skill bytes.
+
+When a library delete races an edit in the canonical projection, the server moves the folder into an owner-only sibling named `.<canonical-root-name>-delete-quarantine`. It records changed bytes as an incoming conflict revision while the tombstone stays canonical. Include this quarantine directory in backups and inspect it before deleting retained copies. Even matching folders remain there because an editor may still hold an open handle after the move.
+
+Owner revisions also move the previous projected folder into the owner-only sibling `.<canonical-root-name>-projection-quarantine`. A write through a file handle held across the move can arrive after the server checks the folder hash. The server retains these folders, including rejected and rolled-back projections, so those late bytes remain available for inspection and recovery. Include this directory in backups. Inspect retained folders before manual cleanup; the server does not prune them automatically, so they can consume disk space over time.
+
+Each revision accepts at most 2,000 files, 16 MiB per file and 64 MiB total by default. Configure `Library__MaximumFileCount`, `Library__MaximumFileBytes` and `Library__MaximumTotalBytes` to change those limits. One full canonical scan is capped at four times the configured per-revision file count and total bytes, 8,000 files and 256 MiB by default. The server also raises Kestrel's request-body limit enough to carry the configured bytes as base64 JSON. A reverse proxy must allow the same request size.
+
+ZIP imports reject traversal, absolute and device paths, alternate data streams, unsafe Windows names, symlinks, unsupported file types, case or Unicode collisions and oversized content before publication. ZIP export preserves raw bytes and Unix executable metadata. Skill files are data. The server does not run imported scripts.
+
+Server-side folder import is disabled until at least one root is listed in `Library__ApprovedImportRoots`. Configure indexed entries such as `Library__ApprovedImportRoots__0=/srv/skills-import`. The requested folder must stay inside an approved root, and neither the root nor any traversed directory may be a symlink or reparse point. The API accepts an explicit path; it does not list or browse server directories.
+
+The canonical watcher reconciles at startup and every 30 seconds by default. Set `Library__ReconcileSeconds` to change the interval. Invalid or unstable folders leave the last valid revision published. File watcher events only prompt a full scan, so a lost event is found by periodic reconciliation.
 
 ## First account setup
 
@@ -33,7 +49,7 @@ Example reverse-proxy requirements:
 - send requests to Kestrel over a private or loopback connection;
 - set `X-Forwarded-Proto` to `https`;
 - preserve WebSocket upgrades for `/hubs/device-events`;
-- set request-body and connection limits appropriate for authentication and heartbeat traffic;
+- set request-body and connection limits for the configured library revision size;
 - do not log `Cookie`, `Authorization`, `X-CSRF-Token` or request bodies.
 
 ## Credential lifetime and rotation

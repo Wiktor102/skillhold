@@ -6,4 +6,8 @@
     <RootNamespace>SkillSync.SyncCore</RootNamespace>
     <AssemblyName>SkillSync.SyncCore</AssemblyName>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../contracts/SkillSync.Contracts.csproj" />
+  </ItemGroup>
 </Project>

@@ -70,6 +70,12 @@
       },
       "skillsync.contracts": {
         "type": "Project"
+      },
+      "skillsync.synccore": {
+        "type": "Project",
+        "dependencies": {
+          "SkillSync.Contracts": "[0.1.0, )"
+        }
       }
     }
   }
