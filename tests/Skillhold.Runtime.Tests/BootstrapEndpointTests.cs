@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class BootstrapEndpointTests : IClassFixture<WebApplicationFactory<Program>>
 {

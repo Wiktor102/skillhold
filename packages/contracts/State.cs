@@ -1,4 +1,4 @@
-namespace SkillSync.Contracts;
+namespace Skillhold.Contracts;
 
 public sealed record DesiredDeploymentState(
     DeviceId DeviceId,

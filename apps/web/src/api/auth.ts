@@ -1,7 +1,7 @@
-import type { SessionResponse, SetupStatusResponse } from '@skills-sync/api-client';
+import type { SessionResponse, SetupStatusResponse } from '@skillhold/api-client';
 import { requestJson, requestVoid } from './request';
 
-export type { SessionResponse, SetupStatusResponse } from '@skills-sync/api-client';
+export type { SessionResponse, SetupStatusResponse } from '@skillhold/api-client';
 
 export const SETUP_STATUS_ENDPOINT = '/api/setup/status';
 export const SETUP_ENDPOINT = '/api/setup';
@@ -61,7 +61,7 @@ export function setupAccount(
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
-      'X-SkillSync-Bootstrap': bootstrapSecret,
+      'X-Skillhold-Bootstrap': bootstrapSecret,
     },
     body: JSON.stringify({ bootstrapSecret, password }),
     signal,

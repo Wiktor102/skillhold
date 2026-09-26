@@ -7,10 +7,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.SignalR;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server.Realtime;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server.Realtime;
 
-namespace SkillSync.Server.Devices;
+namespace Skillhold.Server.Devices;
 
 /// <summary>
 /// Registers the device authority store and its two bearer schemes. The
@@ -407,7 +407,7 @@ internal sealed class DeviceProtocolEndpointFilter : IEndpointFilter
             return Results.Problem(
                 statusCode: StatusCodes.Status426UpgradeRequired,
                 title: "protocol_incompatible",
-                detail: "Send the negotiated protocol in X-SkillSync-Protocol.",
+                detail: "Send the negotiated protocol in X-Skillhold-Protocol.",
                 extensions: new Dictionary<string, object?> { ["code"] = "protocol_incompatible" });
         }
 

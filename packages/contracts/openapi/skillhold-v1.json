@@ -1,14 +1,14 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "SkillSync.Server | v1",
+    "title": "Skillhold.Server | v1",
     "version": "1.0.0"
   },
   "paths": {
     "/api/bootstrap": {
       "get": {
         "tags": [
-          "SkillSync.Server"
+          "Skillhold.Server"
         ],
         "summary": "Returns the server version and supported protocol range.",
         "operationId": "GetBootstrap",
@@ -852,7 +852,7 @@
     "/api/library/watcher": {
       "get": {
         "tags": [
-          "SkillSync.Server"
+          "Skillhold.Server"
         ],
         "operationId": "GetLibraryWatcherStatus",
         "responses": {
@@ -2279,7 +2279,7 @@
   },
   "tags": [
     {
-      "name": "SkillSync.Server"
+      "name": "Skillhold.Server"
     },
     {
       "name": "AuthEndpointRouteBuilderExtensions"

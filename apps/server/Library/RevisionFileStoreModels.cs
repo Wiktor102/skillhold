@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 /// <summary>
 /// Bounds applied before a revision is staged.  The defaults are deliberately

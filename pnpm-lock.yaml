@@ -14,7 +14,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@skills-sync/api-client':
+      '@skillhold/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
       '@tanstack/react-query':

@@ -3,5 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>true</IsPackable>
+    <RootNamespace>Skillhold.Contracts</RootNamespace>
+    <AssemblyName>Skillhold.Contracts</AssemblyName>
   </PropertyGroup>
 </Project>

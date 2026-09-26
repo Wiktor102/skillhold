@@ -1,4 +1,4 @@
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 public sealed class LibraryOptions
 {

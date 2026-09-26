@@ -116,13 +116,13 @@ describe('web shell authentication and device routes', () => {
     const user = userEvent.setup();
     renderRoute();
 
-    expect(await screen.findByRole('heading', { name: 'Set up Skills Sync' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Set up Skillhold' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Bootstrap secret'), 'fixture-bootstrap-secret');
     await user.type(screen.getByLabelText('Owner password'), 'correct fixture password');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(
-      await screen.findByRole('heading', { name: 'Sign in to Skills Sync' }),
+      await screen.findByRole('heading', { name: 'Sign in to Skillhold' }),
     ).toBeInTheDocument();
     const setupOptions = getRequestOptions(fetchMock, '/api/setup', 'POST');
     expect(setupOptions.credentials).toBe('same-origin');
@@ -130,7 +130,7 @@ describe('web shell authentication and device routes', () => {
       bootstrapSecret: 'fixture-bootstrap-secret',
       password: 'correct fixture password',
     });
-    expect((setupOptions.headers as Record<string, string>)['X-SkillSync-Bootstrap']).toBe(
+    expect((setupOptions.headers as Record<string, string>)['X-Skillhold-Bootstrap']).toBe(
       'fixture-bootstrap-secret',
     );
   });
@@ -171,13 +171,15 @@ describe('web shell authentication and device routes', () => {
     renderRoute();
 
     expect(
-      await screen.findByRole('heading', { name: 'Sign in to Skills Sync' }),
+      await screen.findByRole('heading', { name: 'Sign in to Skillhold' }),
     ).toBeInTheDocument();
     await user.type(screen.getByLabelText('Owner password'), 'correct fixture password');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument();
     expect(await screen.findByText('Bootstrap response received')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Skillhold home' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Skillhold mark' })).toBeInTheDocument();
     const loginOptions = getRequestOptions(fetchMock, '/api/auth/login', 'POST');
     expect(loginOptions.credentials).toBe('same-origin');
     expect(JSON.parse(String(loginOptions.body))).toEqual({ password: 'correct fixture password' });
@@ -342,7 +344,7 @@ describe('web shell authentication and device routes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(
-      await screen.findByRole('heading', { name: 'Sign in to Skills Sync' }),
+      await screen.findByRole('heading', { name: 'Sign in to Skillhold' }),
     ).toBeInTheDocument();
     const logoutOptions = getRequestOptions(fetchMock, '/api/auth/logout', 'POST');
     expect((logoutOptions.headers as Record<string, string>)['X-CSRF-Token']).toBe(

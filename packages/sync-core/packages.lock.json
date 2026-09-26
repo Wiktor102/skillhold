@@ -2,7 +2,7 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "skillsync.contracts": {
+      "skillhold.contracts": {
         "type": "Project"
       }
     }

@@ -1,6 +1,6 @@
 using System.Security.Claims;
 
-namespace SkillSync.Server.Devices;
+namespace Skillhold.Server.Devices;
 
 /// <summary>
 /// Configuration for the device authority store. The coordinator should use
@@ -94,27 +94,27 @@ public sealed class DeviceAuthorityOptions
 
 public static class DeviceAuthorityAuthenticationDefaults
 {
-    public const string DeviceScheme = "SkillSyncDeviceBearer";
+    public const string DeviceScheme = "SkillholdDeviceBearer";
 
-    public const string PendingScheme = "SkillSyncPendingBearer";
+    public const string PendingScheme = "SkillholdPendingBearer";
 
-    public const string DeviceIdClaim = "skillsync.device_id";
+    public const string DeviceIdClaim = "skillhold.device_id";
 
-    public const string CredentialIdClaim = "skillsync.credential_id";
+    public const string CredentialIdClaim = "skillhold.credential_id";
 
-    public const string PairingIdClaim = "skillsync.pairing_id";
+    public const string PairingIdClaim = "skillhold.pairing_id";
 
-    public const string ProtocolClaim = "skillsync.protocol";
+    public const string ProtocolClaim = "skillhold.protocol";
 
-    public const string KindClaim = "skillsync.authority_kind";
+    public const string KindClaim = "skillhold.authority_kind";
 
-    public const string PendingSecretHashItem = "skillsync.pending_secret_hash";
+    public const string PendingSecretHashItem = "skillhold.pending_secret_hash";
 
     public const string DeviceKind = "device";
 
     public const string PendingKind = "pending-pairing";
 
-    public const string ProtocolHeader = "X-SkillSync-Protocol";
+    public const string ProtocolHeader = "X-Skillhold-Protocol";
 }
 
 /// <summary>

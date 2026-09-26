@@ -5,11 +5,11 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
-using SkillSync.Contracts;
-using SkillSync.Server.Library;
+using Skillhold.Contracts;
+using Skillhold.Server.Library;
 using Xunit;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class RevisionFileStoreTests
 {
@@ -376,7 +376,7 @@ public sealed class RevisionFileStoreTests
 
     private static string CreateTemporaryRoot()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-revision-store-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-revision-store-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         return root;
     }

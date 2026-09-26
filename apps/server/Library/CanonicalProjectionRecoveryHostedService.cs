@@ -1,4 +1,4 @@
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class CanonicalProjectionRecoveryHostedService(
     LibraryDatabase database,

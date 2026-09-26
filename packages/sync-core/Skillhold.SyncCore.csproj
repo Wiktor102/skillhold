@@ -3,11 +3,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>SkillSync.SyncCore</RootNamespace>
-    <AssemblyName>SkillSync.SyncCore</AssemblyName>
+    <RootNamespace>Skillhold.SyncCore</RootNamespace>
+    <AssemblyName>Skillhold.SyncCore</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../contracts/SkillSync.Contracts.csproj" />
+    <ProjectReference Include="../contracts/Skillhold.Contracts.csproj" />
   </ItemGroup>
 </Project>

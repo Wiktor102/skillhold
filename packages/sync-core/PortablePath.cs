@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// Validation and canonicalization for paths stored in a skill snapshot.

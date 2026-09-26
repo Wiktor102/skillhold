@@ -9,7 +9,7 @@ The server and clients will not always be upgraded together. They need to reject
 
 ## Decision
 
-The unauthenticated `GET /api/bootstrap` response contains only server version, supported protocol range, preferred protocol, and non-sensitive capabilities. It does not return account data or skill content. A client compares that range with its own range, chooses the highest compatible version, and sends it on later requests in `X-SkillSync-Protocol`. A request with no overlap receives a machine-readable incompatibility error and HTTP 426. The server does not guess a version from a missing header.
+The unauthenticated `GET /api/bootstrap` response contains only server version, supported protocol range, preferred protocol, and non-sensitive capabilities. It does not return account data or skill content. A client compares that range with its own range, chooses the highest compatible version, and sends it on later requests in `X-Skillhold-Protocol`. A request with no overlap receives a machine-readable incompatibility error and HTTP 426. The server does not guess a version from a missing header.
 
 The server owns transport DTOs and emits a versioned OpenAPI document as part of the build. `packages/api-client` generates TypeScript types from that document. Generated files carry a header and are never hand-edited. `pnpm api:generate` writes them, while `pnpm api:check` regenerates in memory and fails on drift. Persistence records map explicitly to transport contracts so a database rename does not silently change the wire format.
 

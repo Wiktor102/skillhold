@@ -1,4 +1,4 @@
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// The failure categories used by the portable library validator.  The category is

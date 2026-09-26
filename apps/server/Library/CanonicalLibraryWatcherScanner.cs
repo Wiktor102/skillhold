@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class CanonicalLibraryFolderScanner
 {

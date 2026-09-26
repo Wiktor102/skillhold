@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 public interface IPasswordHasher
 {

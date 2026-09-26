@@ -1,6 +1,6 @@
-# SkillSync
+# Skillhold
 
-SkillSync is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. This repository is in staged development. Phase 02 adds the authenticated canonical library, immutable folder revisions, safe import and export, conflict retention and filesystem reconciliation. Device transfer and deployment remain later-stage work.
+Skillhold is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. This repository is in staged development. Stage 02B settles the product identity and preserves existing Stage 02 library data. Device transfer and deployment remain later-stage work.
 
 ## Prerequisites
 

@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server.Auth;
-using SkillSync.Server.Devices;
-using SkillSync.Server.Library;
-using SkillSync.Server.Persistence;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server.Auth;
+using Skillhold.Server.Devices;
+using Skillhold.Server.Library;
+using Skillhold.Server.Persistence;
 
-namespace SkillSync.Server;
+namespace Skillhold.Server;
 
 public partial class Program
 {
@@ -60,7 +60,7 @@ public partial class Program
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<DatabaseMigrator>>()));
         builder.Services.AddHostedService<DatabaseMigrationHostedService>();
-        builder.Services.AddSkillSyncAuth(
+        builder.Services.AddSkillholdAuth(
             connectionString,
             options =>
             {
@@ -94,7 +94,7 @@ public partial class Program
                 options.OwnerPolicyName = OwnerSessionAuthenticationDefaults.Policy;
                 options.HubPath = authority.HubPath;
             });
-        builder.Services.AddSkillSyncLibrary(new LibraryOptions
+        builder.Services.AddSkillholdLibrary(new LibraryOptions
         {
             ConnectionString = connectionString,
             StoreRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.StoreRoot),
@@ -153,7 +153,7 @@ public partial class Program
             .WithName("GetBootstrap")
             .WithSummary("Returns the server version and supported protocol range.")
             .Produces<BootstrapResponse>(StatusCodes.Status200OK);
-        app.MapSkillSyncAuth();
+        app.MapSkillholdAuth();
         app.MapDeviceAuthorityEndpoints(new DeviceAuthorityRouteOptions
         {
             OwnerPolicyName = OwnerSessionAuthenticationDefaults.Policy,
@@ -288,7 +288,7 @@ public sealed class AuthorityServerSettings
 public static class ServerVersion
 {
     public const string Value = "0.1.0";
-    public const string DisplayName = $"SkillSync Server {Value}";
+    public const string DisplayName = $"Skillhold Server {Value}";
 }
 
 public static class BootstrapResponseFactory

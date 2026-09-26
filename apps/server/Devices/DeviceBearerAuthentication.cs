@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 
-namespace SkillSync.Server.Devices;
+namespace Skillhold.Server.Devices;
 
 internal abstract class DeviceAuthorityBearerHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {

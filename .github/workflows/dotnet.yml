@@ -33,19 +33,19 @@ jobs:
           dotnet-version: 10.0.112
 
       - name: Restore portable solution
-        run: dotnet restore SkillSync.sln --locked-mode
+        run: dotnet restore Skillhold.sln --locked-mode
 
       - name: Build portable solution
-        run: dotnet build SkillSync.sln --configuration Release --no-restore
+        run: dotnet build Skillhold.sln --configuration Release --no-restore
 
       - name: Check generated OpenAPI document for drift
-        run: git diff --exit-code -- packages/contracts/openapi/skills-sync-v1.json
+        run: git diff --exit-code -- packages/contracts/openapi/skillhold-v1.json
 
       - name: Test portable solution
-        run: dotnet test SkillSync.sln --configuration Release --no-build --no-restore --verbosity normal
+        run: dotnet test Skillhold.sln --configuration Release --no-build --no-restore --verbosity normal
 
       - name: Check C# formatting
-        run: dotnet format SkillSync.sln --verify-no-changes --no-restore
+        run: dotnet format Skillhold.sln --verify-no-changes --no-restore
 
   windows-tray:
     name: Windows tray (isolated project check)

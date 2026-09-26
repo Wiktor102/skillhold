@@ -68,13 +68,13 @@
           "SQLitePCLRaw.core": "2.1.12"
         }
       },
-      "skillsync.contracts": {
+      "skillhold.contracts": {
         "type": "Project"
       },
-      "skillsync.synccore": {
+      "skillhold.synccore": {
         "type": "Project",
         "dependencies": {
-          "SkillSync.Contracts": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.1.0, )"
         }
       }
     }

@@ -2,15 +2,15 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
-using SkillSync.Server.Devices;
+using Skillhold.Server.Devices;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 public static class OwnerSessionAuthenticationDefaults
 {
-    public const string Scheme = "SkillSyncOwnerSession";
+    public const string Scheme = "SkillholdOwnerSession";
     public const string Policy = "Owner";
-    public const string SessionItem = "skillsync.owner_session";
+    public const string SessionItem = "skillhold.owner_session";
 }
 public sealed class OwnerSessionAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
 {
@@ -39,8 +39,16 @@ public sealed class OwnerSessionAuthenticationHandler : AuthenticationHandler<Au
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var cookieName = AuthSecurityConstants.GetSessionCookieName(authOptions.AllowInsecureCookies);
-        if (!Request.Cookies.TryGetValue(cookieName, out var token))
+        string? token = null;
+        foreach (var cookieName in AuthSecurityConstants.GetSessionCookieNames(authOptions.AllowInsecureCookies))
+        {
+            if (Request.Cookies.TryGetValue(cookieName, out token))
+            {
+                break;
+            }
+        }
+
+        if (token is null)
         {
             return AuthenticateResult.NoResult();
         }

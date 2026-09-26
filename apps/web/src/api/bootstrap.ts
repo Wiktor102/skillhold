@@ -1,4 +1,4 @@
-import type { BootstrapResponse } from '@skills-sync/api-client';
+import type { BootstrapResponse } from '@skillhold/api-client';
 
 export const BOOTSTRAP_ENDPOINT = '/api/bootstrap';
 

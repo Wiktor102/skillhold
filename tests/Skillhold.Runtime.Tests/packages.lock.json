@@ -525,36 +525,36 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "skillsync.agent": {
+      "skillhold.agent": {
         "type": "Project",
         "dependencies": {
-          "SkillSync.AgentAdapters": "[0.1.0, )",
-          "SkillSync.SyncCore": "[0.1.0, )"
+          "Skillhold.AgentAdapters": "[0.1.0, )",
+          "Skillhold.SyncCore": "[0.1.0, )"
         }
       },
-      "skillsync.agentadapters": {
+      "skillhold.agentadapters": {
         "type": "Project",
         "dependencies": {
-          "SkillSync.Contracts": "[0.1.0, )",
-          "SkillSync.SyncCore": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.1.0, )",
+          "Skillhold.SyncCore": "[0.1.0, )"
         }
       },
-      "skillsync.contracts": {
+      "skillhold.contracts": {
         "type": "Project"
       },
-      "skillsync.server": {
+      "skillhold.server": {
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.OpenApi": "[10.0.12, )",
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "SkillSync.Contracts": "[0.1.0, )",
-          "SkillSync.SyncCore": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.1.0, )",
+          "Skillhold.SyncCore": "[0.1.0, )"
         }
       },
-      "skillsync.synccore": {
+      "skillhold.synccore": {
         "type": "Project",
         "dependencies": {
-          "SkillSync.Contracts": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.1.0, )"
         }
       }
     }

@@ -9,7 +9,7 @@ Fixtures are test inputs, not a place to park credentials or a copy of a develop
 - Inject test credentials at runtime. Use short labels such as `fixture-password` only in test code, never a copied token, cookie, private key, or production certificate.
 - Generate signing keys in a temporary directory during a test. Do not commit private-key PEM files. Public test data must be clearly synthetic and must not be trusted by a production configuration.
 - Put reusable filesystem fixtures below `tests/fixtures/` and copy them to a per-test temporary root before mutation. Tests must never scan or modify a developer's real home, agent directory, project directory, or global credential store.
-- Use explicit fake paths such as `/tmp/skills-sync-fixture` in Linux-only tests and `C:\Users\fixture\SkillsSync` in Windows-only tests. Cross-platform tests should obtain a temporary root from the test framework.
+- Use explicit fake paths such as `/tmp/skillhold-fixture` in Linux-only tests and `C:\Users\fixture\Skillhold` in Windows-only tests. Cross-platform tests should obtain a temporary root from the test framework.
 - Keep local-only fixtures under a device-labeled directory. Assert that their bytes do not appear in shared snapshots, event payloads, outbox submissions, or logs.
 - Redact authorization headers, cookies, device credentials, and skill bodies in captured logs. Snapshot tests should assert redaction rather than storing a full request.
 - If a test needs a large file, generate it from a deterministic seed at runtime. Do not commit archives containing unknown or unreviewed content.

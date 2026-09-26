@@ -23,10 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../apps/agent/SkillSync.Agent.csproj" />
-    <ProjectReference Include="../../apps/server/SkillSync.Server.csproj" />
-    <ProjectReference Include="../../packages/agent-adapters/SkillSync.AgentAdapters.csproj" />
-    <ProjectReference Include="../../packages/contracts/SkillSync.Contracts.csproj" />
-    <ProjectReference Include="../../packages/sync-core/SkillSync.SyncCore.csproj" />
+    <ProjectReference Include="../../apps/agent/Skillhold.Agent.csproj" />
+    <ProjectReference Include="../../apps/server/Skillhold.Server.csproj" />
+    <ProjectReference Include="../../packages/agent-adapters/Skillhold.AgentAdapters.csproj" />
+    <ProjectReference Include="../../packages/contracts/Skillhold.Contracts.csproj" />
+    <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
   </ItemGroup>
 </Project>

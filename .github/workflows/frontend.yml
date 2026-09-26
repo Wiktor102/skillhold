@@ -46,7 +46,7 @@ jobs:
         run: pnpm lint
 
       - name: Check frontend formatting
-        run: pnpm --filter @skills-sync/web format:check
+        run: pnpm --filter @skillhold/web format:check
 
       - name: Test frontend
         run: pnpm test:web

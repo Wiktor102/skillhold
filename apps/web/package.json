@@ -1,5 +1,5 @@
 {
-  "name": "@skills-sync/web",
+  "name": "@skillhold/web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -15,7 +15,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@skills-sync/api-client": "workspace:*",
+    "@skillhold/api-client": "workspace:*",
     "@tanstack/react-query": "5.103.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",

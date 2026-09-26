@@ -6,7 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 /// <summary>
 /// Receives one callback for each stable, externally observed folder change.

@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// Scalar metadata extracted from a Markdown frontmatter block.  Values are kept as

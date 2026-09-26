@@ -2,14 +2,14 @@ import type {
   DeviceListResponse,
   DeviceSummaryResponse,
   PendingPairingSummaryResponse,
-} from '@skills-sync/api-client';
+} from '@skillhold/api-client';
 import { requestJson, requestVoid } from './request';
 
 export type {
   DeviceListResponse,
   DeviceSummaryResponse as DeviceSummary,
   PendingPairingSummaryResponse as PendingPairingSummary,
-} from '@skills-sync/api-client';
+} from '@skillhold/api-client';
 
 export const DEVICES_ENDPOINT = '/api/devices';
 

@@ -1,7 +1,7 @@
 using Microsoft.Data.Sqlite;
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class LibraryRecoveryHostedService(
     RevisionFileStore store,

@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 /// <summary>
 /// Opens connections to the authority database. Schema creation and migration

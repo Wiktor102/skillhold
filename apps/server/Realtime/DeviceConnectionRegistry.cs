@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
-using SkillSync.Contracts.Events;
+using Skillhold.Contracts.Events;
 
-namespace SkillSync.Server.Realtime;
+namespace Skillhold.Server.Realtime;
 
 /// <summary>
 /// Keeps only in-process callbacks for active SignalR connections. The

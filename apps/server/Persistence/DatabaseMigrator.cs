@@ -1,7 +1,7 @@
 using Microsoft.Data.Sqlite;
 using System.Globalization;
 
-namespace SkillSync.Server.Persistence;
+namespace Skillhold.Server.Persistence;
 
 public sealed class DatabaseMigrator(
     string connectionString,

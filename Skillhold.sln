@@ -7,29 +7,29 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "packages", "packages", "{80
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "contracts", "contracts", "{3024F0A4-8109-3CD3-0347-46F4E6C63FD7}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.Contracts", "packages\contracts\SkillSync.Contracts.csproj", "{2058B16C-AAE4-4CB5-879A-08A2E8E9C20C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.Contracts", "packages\contracts\Skillhold.Contracts.csproj", "{2058B16C-AAE4-4CB5-879A-08A2E8E9C20C}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "sync-core", "sync-core", "{2C4298D0-25D5-B009-E6AD-DCFCF853C2E8}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.SyncCore", "packages\sync-core\SkillSync.SyncCore.csproj", "{EB7C5439-110A-4B81-938D-BFDBE8F42F69}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.SyncCore", "packages\sync-core\Skillhold.SyncCore.csproj", "{EB7C5439-110A-4B81-938D-BFDBE8F42F69}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "agent-adapters", "agent-adapters", "{482304F4-0062-14EF-35CE-9BC54AACF967}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.AgentAdapters", "packages\agent-adapters\SkillSync.AgentAdapters.csproj", "{AA435408-D5F8-44B6-B6A7-07942288D2FF}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.AgentAdapters", "packages\agent-adapters\Skillhold.AgentAdapters.csproj", "{AA435408-D5F8-44B6-B6A7-07942288D2FF}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "apps", "apps", "{1787FE1D-075E-9E68-7218-25F1BD1BBEAB}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "server", "server", "{762CE181-B567-DC4E-7B44-930860771A9A}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.Server", "apps\server\SkillSync.Server.csproj", "{561978EB-8562-4200-81B8-7710CE2586C5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.Server", "apps\server\Skillhold.Server.csproj", "{561978EB-8562-4200-81B8-7710CE2586C5}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "agent", "agent", "{63F81D7F-3FBF-B746-3CCC-18C5EC63BE1D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.Agent", "apps\agent\SkillSync.Agent.csproj", "{B791A3D2-ABB9-45D6-9FED-A3D5EF156C9F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.Agent", "apps\agent\Skillhold.Agent.csproj", "{B791A3D2-ABB9-45D6-9FED-A3D5EF156C9F}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkillSync.Runtime.Tests", "tests\SkillSync.Runtime.Tests\SkillSync.Runtime.Tests.csproj", "{0D27C324-B325-4930-BFAB-5109F4CBCB30}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Skillhold.Runtime.Tests", "tests\Skillhold.Runtime.Tests\Skillhold.Runtime.Tests.csproj", "{0D27C324-B325-4930-BFAB-5109F4CBCB30}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

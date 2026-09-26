@@ -1,4 +1,4 @@
-namespace SkillSync.Server.Persistence;
+namespace Skillhold.Server.Persistence;
 
 public sealed class DatabaseMigrationHostedService(DatabaseMigrator migrator) : IHostedService
 {

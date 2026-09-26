@@ -2,9 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Globalization;
-using SkillSync.Contracts.Transport;
+using Skillhold.Contracts.Transport;
 
-namespace SkillSync.Server.Devices;
+namespace Skillhold.Server.Devices;
 
 internal static class DeviceAuthoritySecurity
 {

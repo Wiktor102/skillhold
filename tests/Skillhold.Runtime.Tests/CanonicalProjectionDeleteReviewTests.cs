@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalProjectionDeleteReviewTests
 {
@@ -20,7 +20,7 @@ public sealed class CanonicalProjectionDeleteReviewTests
     [Fact]
     public async Task DeleteRacingAnUnscannedEditKeepsItAsAConflictAcrossRestart()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-delete-review-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-delete-review-{Guid.NewGuid():N}");
         var canonicalRoot = Path.Combine(root, "canonical");
         var quarantineRoot = Path.Combine(root, ".canonical-delete-quarantine");
         var localEdit = new byte[] { 0, 1, 128, 255, 10, 13 };
@@ -117,7 +117,7 @@ public sealed class CanonicalProjectionDeleteReviewTests
     [Fact]
     public async Task ExecutableProjectionHashMatchesTheWatcherOnEveryPlatform()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-executable-projection-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-executable-projection-{Guid.NewGuid():N}");
         try
         {
             await using var fixture = await LibraryFixture.CreateAsync(root, configureOwner: true);
@@ -184,7 +184,7 @@ public sealed class CanonicalProjectionDeleteReviewTests
                 {
                     Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
                 };
-                setup.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+                setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
                 using var response = await client.SendAsync(setup);
                 Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
                 session = (await response.Content.ReadFromJsonAsync<SessionResponse>())!;

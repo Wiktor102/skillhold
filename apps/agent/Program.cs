@@ -1,12 +1,12 @@
-using SkillSync.AgentAdapters;
-using SkillSync.SyncCore;
+using Skillhold.AgentAdapters;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Agent;
+namespace Skillhold.Agent;
 
 public static class AgentVersion
 {
     public const string Value = "0.1.0";
-    public const string DisplayName = $"SkillSync Agent {Value}";
+    public const string DisplayName = $"Skillhold Agent {Value}";
 }
 
 public static class Program
@@ -58,7 +58,7 @@ public static class Program
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
-            Console.WriteLine("SkillSync Agent stopping.");
+            Console.WriteLine("Skillhold Agent stopping.");
         }
         finally
         {
@@ -70,7 +70,7 @@ public static class Program
 
     private static void WriteHelp()
     {
-        Console.WriteLine("Usage: skills-sync-agent [--version|--help]");
+        Console.WriteLine("Usage: skillhold-agent [--version|--help]");
         Console.WriteLine(
             "Starts the local agent runtime. Pairing and synchronization are not enabled in this foundation build.");
     }

@@ -23,7 +23,7 @@ export function LoginPage({ onComplete }: LoginPageProps) {
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>
-        <h1>Sign in to Skills Sync</h1>
+        <h1>Sign in to Skillhold</h1>
         <p>Use the owner password to manage this server and approve enrolled devices.</p>
       </header>
 

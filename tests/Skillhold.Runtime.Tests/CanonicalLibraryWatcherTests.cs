@@ -1,13 +1,13 @@
 using System.Security.Cryptography;
-using SkillSync.Server.Library;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalLibraryWatcherTests : IDisposable
 {
     private readonly string temporaryRoot = Path.Combine(
         Path.GetTempPath(),
-        $"skills-sync-canonical-watcher-{Guid.NewGuid():N}");
+        $"skillhold-canonical-watcher-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task PeriodicReconciliationFindsAChangeWhenTheFileSystemHintWasMissed()

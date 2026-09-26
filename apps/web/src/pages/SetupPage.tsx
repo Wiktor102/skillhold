@@ -24,7 +24,7 @@ export function SetupPage({ onComplete }: SetupPageProps) {
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>
-        <h1>Set up Skills Sync</h1>
+        <h1>Set up Skillhold</h1>
         <p>
           Create the single owner account for this server. The bootstrap secret comes from the
           server operator.

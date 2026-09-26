@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills-sync.invalid/schemas/activity-event-v1.json",
+  "$id": "https://skillhold.invalid/schemas/activity-event-v1.json",
   "title": "Activity event v1",
   "type": "object",
   "additionalProperties": false,
