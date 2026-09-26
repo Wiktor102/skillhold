@@ -4,11 +4,13 @@ Read ../SHARED-BRIEF.md, ../PROGRESS.md and ../handoffs/02b.md. Verify dependenc
 
 ## Outcome
 
-A portable agent can pair, run in the foreground and synchronize shared skill folders bidirectionally with the real server. Windows and Linux use the same portable core. OS installation comes later.
+The portable Skillhold background service can pair, run in the foreground and synchronize shared skill folders bidirectionally with the real server. Windows and Linux use the same portable core. OS installation comes later.
+
+From stage 03 onward, call the Skillhold synchronization process the "background service" in documentation and user-facing text. Earlier documents and existing code paths may call it the "agent". References to coding agents and implementation workers keep their existing meaning. This terminology does not require a Windows Service implementation.
 
 ## Work
 
-- Implement agent CLI for pairing, run, status and diagnostics with explicit config/data-root overrides suitable for tests. Protect credentials and redact output.
+- Implement the background service CLI for pairing, run, status and diagnostics with explicit config/data-root overrides suitable for tests. Protect credentials and redact output.
 - Add local SQLite state, immutable outbound snapshots, durable outbox, operation deduplication, cursors and per-skill bases. Keep queue state separate from mutable working files.
 - Download and validate complete manifests/content, stage safely, apply with recovery journal and acknowledge actual results.
 - Filesystem edits debounce into operations. Periodic scans recover missed events. Own-write detection must not drop unrelated external writes during application.
@@ -16,7 +18,7 @@ A portable agent can pair, run in the foreground and synchronize shared skill fo
 - Use HTTP for uploads/downloads and SignalR as a prompt to reconcile. Handle dropped, duplicate and out-of-order events. Implement retry/backoff and bounded transfers.
 - Report connected/offline, pending work, conflict and local applied revision accurately. Per-target deployment is stage 04.
 - Implement base-version capabilities and explicit errors for unsupported protocol versions.
-- Create a two-or-more-agent harness with isolated roots and databases. Include process restart and fault injection, not only pure mocked transport.
+- Create a test harness with two or more background service processes with isolated roots and databases. Include process restart and fault injection, not only pure mocked transport.
 - Keep device-local personal skill content out of this shared cache; its inventory/deployment support comes next.
 
 ## Delegation
@@ -33,4 +35,4 @@ Record timings without promising an unmeasured SLA. No need to install on actual
 
 ## Finish
 
-Create PR/handoffs/03.md with state machine, failure-test results and prerequisites for adapters. The agent may still run manually; say so.
+Create PR/handoffs/03.md with state machine, failure-test results and prerequisites for adapters. The background service may still run manually; say so.
