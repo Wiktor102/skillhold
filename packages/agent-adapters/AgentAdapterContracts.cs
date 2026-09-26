@@ -1,6 +1,6 @@
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.AgentAdapters;
+namespace Skillhold.AgentAdapters;
 
 public enum AdapterAvailability
 {

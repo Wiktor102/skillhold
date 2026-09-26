@@ -1,14 +1,14 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
-using SkillSync.Server.Persistence;
+using Skillhold.Server.Persistence;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class DatabaseMigrationTests : IDisposable
 {
     private readonly string temporaryRoot = Path.Combine(
         Path.GetTempPath(),
-        $"skills-sync-migration-{Guid.NewGuid():N}");
+        $"skillhold-migration-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task MigrationsPersistDataAndCreateAPreMigrationBackup()
@@ -100,7 +100,7 @@ public sealed class DatabaseMigrationTests : IDisposable
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "SkillSync.sln")))
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Skillhold.sln")))
         {
             directory = directory.Parent;
         }

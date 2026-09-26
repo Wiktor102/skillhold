@@ -4,11 +4,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalStartupReconcileReviewTests
 {
@@ -94,7 +94,7 @@ public sealed class CanonicalStartupReconcileReviewTests
         {
             Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
         };
-        setup.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+        setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
         using var setupResponse = await client.SendAsync(setup);
         setupResponse.EnsureSuccessStatusCode();
         var session = (await setupResponse.Content.ReadFromJsonAsync<SessionResponse>())!;
@@ -125,7 +125,7 @@ public sealed class CanonicalStartupReconcileReviewTests
 
     private static string NewRoot()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-startup-review-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-startup-review-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         return root;
     }

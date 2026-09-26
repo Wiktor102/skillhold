@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalProjectionOpenHandleReviewTests
 {
@@ -123,7 +123,7 @@ public sealed class CanonicalProjectionOpenHandleReviewTests
 
         public static async Task<LibraryFixture> CreateAsync()
         {
-            var root = Path.Combine(Path.GetTempPath(), $"skills-sync-open-handle-{Guid.NewGuid():N}");
+            var root = Path.Combine(Path.GetTempPath(), $"skillhold-open-handle-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             var factory = new LibraryFactory(root);
             var client = factory.CreateClient();
@@ -131,7 +131,7 @@ public sealed class CanonicalProjectionOpenHandleReviewTests
             {
                 Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
             };
-            setup.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+            setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
             using var response = await client.SendAsync(setup);
             Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
             var session = (await response.Content.ReadFromJsonAsync<SessionResponse>())!;

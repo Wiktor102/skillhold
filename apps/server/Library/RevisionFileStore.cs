@@ -8,9 +8,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 /// <summary>
 /// Durable immutable storage for complete library revisions.
@@ -24,12 +24,14 @@ namespace SkillSync.Server.Library;
 public sealed class RevisionFileStore : IAsyncDisposable
 {
     private const int CurrentFormatVersion = 1;
-    private const string ManifestFileName = ".skillsync-manifest.json";
+    private const string ManifestFileName = ".skillhold-manifest.json";
+    private const string LegacyManifestFileName = ".skillsync-manifest.json";
     private const string JournalDirectoryName = "journal";
     private const string StagingDirectoryName = "staging";
     private const string RevisionDirectoryName = "revisions";
     private const string StateFileName = "state.json";
-    private const string TemporaryFilePrefix = ".skillsync-tmp-";
+    private const string TemporaryFilePrefix = ".skillhold-tmp-";
+    private const string LegacyTemporaryFilePrefix = ".skillsync-tmp-";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -501,7 +503,7 @@ public sealed class RevisionFileStore : IAsyncDisposable
                 // that private stage and let the same operation retry. Once the
                 // manifest exists, every mismatch is treated as corruption rather
                 // than guessed around.
-                if (!File.Exists(Path.Combine(stagePath, ManifestFileName)))
+                if (!HasSnapshotManifest(stagePath))
                 {
                     DeleteStageIfOwned(journal.OperationId);
                     journal.State = RevisionStoreOperationState.Aborted;
@@ -670,7 +672,7 @@ public sealed class RevisionFileStore : IAsyncDisposable
     {
         var journals = new List<JournalDocument>();
         foreach (var path in Directory.EnumerateFiles(journalDirectory, "*.json", SearchOption.TopDirectoryOnly)
-                     .Where(static path => !Path.GetFileName(path).StartsWith(TemporaryFilePrefix, StringComparison.Ordinal))
+                     .Where(static path => !IsTemporaryFileName(Path.GetFileName(path)))
                      .OrderBy(static path => path, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -882,8 +884,7 @@ public sealed class RevisionFileStore : IAsyncDisposable
             }
 
             var relativePath = NormalizeRelativePath(input.RelativePath, options);
-            if (string.Equals(relativePath, ManifestFileName, StringComparison.Ordinal)
-                || relativePath.StartsWith(".skillsync-", StringComparison.Ordinal))
+            if (IsReservedStorePath(relativePath))
             {
                 throw new RevisionFileStoreValidationException(
                     $"File path {relativePath} is reserved for revision-store metadata.");
@@ -1072,7 +1073,7 @@ public sealed class RevisionFileStore : IAsyncDisposable
         foreach (var path in EnumerateFilesSafely(directory))
         {
             var relative = Path.GetRelativePath(directory, path).Replace('\\', '/');
-            if (string.Equals(relative, ManifestFileName, StringComparison.Ordinal))
+            if (IsManifestFileName(relative))
             {
                 continue;
             }
@@ -1122,12 +1123,7 @@ public sealed class RevisionFileStore : IAsyncDisposable
         JournalDocument? expectedJournal,
         string description)
     {
-        var manifestPath = Path.Combine(directory, ManifestFileName);
-        if (!File.Exists(manifestPath))
-        {
-            throw new RevisionFileStoreCorruptionException(
-                $"The {description} snapshot has no manifest.");
-        }
+        var manifestPath = ResolveManifestPath(directory, description);
 
         if (IsReparsePoint(manifestPath))
         {
@@ -1159,6 +1155,48 @@ public sealed class RevisionFileStore : IAsyncDisposable
 
         return document;
     }
+
+    private static bool HasSnapshotManifest(string directory) =>
+        File.Exists(Path.Combine(directory, ManifestFileName))
+        || File.Exists(Path.Combine(directory, LegacyManifestFileName));
+
+    private static string ResolveManifestPath(string directory, string description)
+    {
+        var manifestPath = Path.Combine(directory, ManifestFileName);
+        var legacyManifestPath = Path.Combine(directory, LegacyManifestFileName);
+        var hasManifest = File.Exists(manifestPath);
+        var hasLegacyManifest = File.Exists(legacyManifestPath);
+        if (hasManifest && hasLegacyManifest)
+        {
+            throw new RevisionFileStoreCorruptionException(
+                $"The {description} snapshot has both current and legacy manifests.");
+        }
+
+        if (hasManifest)
+        {
+            return manifestPath;
+        }
+
+        if (hasLegacyManifest)
+        {
+            return legacyManifestPath;
+        }
+
+        throw new RevisionFileStoreCorruptionException(
+            $"The {description} snapshot has no manifest.");
+    }
+
+    private static bool IsManifestFileName(string relativePath) =>
+        string.Equals(relativePath, ManifestFileName, StringComparison.Ordinal)
+        || string.Equals(relativePath, LegacyManifestFileName, StringComparison.Ordinal);
+
+    private static bool IsTemporaryFileName(string fileName) =>
+        fileName.StartsWith(TemporaryFilePrefix, StringComparison.Ordinal)
+        || fileName.StartsWith(LegacyTemporaryFilePrefix, StringComparison.Ordinal);
+
+    private static bool IsReservedStorePath(string relativePath) =>
+        relativePath.StartsWith(".skillhold-", StringComparison.Ordinal)
+        || relativePath.StartsWith(".skillsync-", StringComparison.Ordinal);
 
     private static List<RevisionStoreFile> ReadRevisionFiles(
         string directory,

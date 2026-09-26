@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
-using SkillSync.Contracts;
-using SkillSync.Contracts.Transport;
+using Skillhold.Contracts;
+using Skillhold.Contracts.Transport;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class LibraryRepository(LibraryDatabase database)
 {

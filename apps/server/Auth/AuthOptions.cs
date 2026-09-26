@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Http;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 /// <summary>
 /// Settings used by the authentication and device-authority services.
@@ -69,16 +69,29 @@ public static class AuthSecurityConstants
 {
     // The __Host- prefix makes browsers reject a Domain attribute and requires
     // Secure plus Path=/, which prevents a sibling host from setting this cookie.
-    public const string SessionCookieName = "__Host-skillsync_session";
+    public const string SessionCookieName = "__Host-skillhold_session";
 
-    public const string InsecureSessionCookieName = "skillsync_session";
+    public const string InsecureSessionCookieName = "skillhold_session";
+
+    // Stage 02 sessions remain readable during the identity transition. New
+    // responses only issue the Skillhold cookie, and this fallback can be
+    // removed once all Stage 02 sessions have expired.
+    internal const string LegacySessionCookieName = "__Host-skillsync_session";
+
+    internal const string LegacyInsecureSessionCookieName = "skillsync_session";
 
     public const string CsrfHeaderName = "X-CSRF-Token";
 
-    public const string BootstrapHeaderName = "X-SkillSync-Bootstrap";
+    public const string BootstrapHeaderName = "X-Skillhold-Bootstrap";
 
     public static string GetSessionCookieName(bool allowInsecureCookies) =>
         allowInsecureCookies ? InsecureSessionCookieName : SessionCookieName;
+
+    public static IReadOnlyList<string> GetSessionCookieNames(bool allowInsecureCookies) =>
+    [
+        GetSessionCookieName(allowInsecureCookies),
+        allowInsecureCookies ? LegacyInsecureSessionCookieName : LegacySessionCookieName,
+    ];
 
     public static CookieOptions CreateSessionCookie(DateTimeOffset expiresAt, bool allowInsecureCookies = false) => new()
     {

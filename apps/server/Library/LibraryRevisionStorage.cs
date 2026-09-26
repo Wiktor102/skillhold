@@ -1,6 +1,6 @@
-using SkillSync.SyncCore;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal interface ILibraryRevisionStorage
 {

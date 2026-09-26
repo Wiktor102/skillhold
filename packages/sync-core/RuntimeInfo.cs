@@ -1,4 +1,4 @@
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// Identifies the portable runtime foundation without claiming that synchronization is active.

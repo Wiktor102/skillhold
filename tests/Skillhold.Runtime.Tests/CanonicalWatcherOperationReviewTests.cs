@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalWatcherOperationReviewTests : IDisposable
 {
@@ -18,7 +18,7 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable
 
     private readonly string temporaryRoot = Path.Combine(
         Path.GetTempPath(),
-        $"skills-sync-canonical-operation-review-{Guid.NewGuid():N}");
+        $"skillhold-canonical-operation-review-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task RepeatedContentStatesUseTheCanonicalRevisionAsTheOperationBase()
@@ -87,7 +87,7 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable
             return;
         }
 
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-watcher-mode-review-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-watcher-mode-review-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var factory = new PublisherFactory(root);
         try
@@ -238,7 +238,7 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable
         {
             Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
         };
-        request.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+        request.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
         using var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<SessionResponse>())!;

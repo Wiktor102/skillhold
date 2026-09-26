@@ -1,6 +1,6 @@
-using SkillSync.SyncCore;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class PortableLibraryPathTests
 {

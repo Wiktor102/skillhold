@@ -3,12 +3,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>SkillSync.Server</RootNamespace>
-    <AssemblyName>SkillSync.Server</AssemblyName>
+    <RootNamespace>Skillhold.Server</RootNamespace>
+    <AssemblyName>Skillhold.Server</AssemblyName>
     <OutputType>Exe</OutputType>
     <OpenApiGenerateDocumentsOnBuild>true</OpenApiGenerateDocumentsOnBuild>
     <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../packages/contracts/openapi</OpenApiDocumentsDirectory>
-    <OpenApiGenerateDocumentsOptions>--document-name v1 --file-name skills-sync-v1 --openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>
+    <OpenApiGenerateDocumentsOptions>--document-name v1 --file-name skillhold-v1 --openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,8 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../packages/contracts/SkillSync.Contracts.csproj" />
-    <ProjectReference Include="../../packages/sync-core/SkillSync.SyncCore.csproj" />
+    <ProjectReference Include="../../packages/contracts/Skillhold.Contracts.csproj" />
+    <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
   </ItemGroup>
 
   <ItemGroup>

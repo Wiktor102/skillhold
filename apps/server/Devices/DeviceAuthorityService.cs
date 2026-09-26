@@ -1,11 +1,11 @@
 using System.Globalization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
-using SkillSync.Contracts.Events;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server.Realtime;
+using Skillhold.Contracts.Events;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server.Realtime;
 
-namespace SkillSync.Server.Devices;
+namespace Skillhold.Server.Devices;
 
 /// <summary>
 /// Owns enrollment and device authority state. It stores only SHA-256

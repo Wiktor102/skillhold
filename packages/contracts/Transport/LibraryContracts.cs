@@ -1,4 +1,4 @@
-namespace SkillSync.Contracts.Transport;
+namespace Skillhold.Contracts.Transport;
 
 public sealed record LibraryFileInput(
     string RelativePath,

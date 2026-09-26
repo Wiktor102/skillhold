@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 public sealed class LibraryDatabase(string connectionString)
 {

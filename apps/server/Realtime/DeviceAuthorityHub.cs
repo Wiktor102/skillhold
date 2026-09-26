@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.SignalR;
-using SkillSync.Contracts.Events;
-using SkillSync.Server.Devices;
+using Skillhold.Contracts.Events;
+using Skillhold.Server.Devices;
 
-namespace SkillSync.Server.Realtime;
+namespace Skillhold.Server.Realtime;
 
 public interface IDeviceAuthorityClient
 {

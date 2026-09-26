@@ -5,7 +5,7 @@
 
 ## Context
 
-SkillSync has one always-on Linux server and one or more client agents. Clients can be offline, restart during a write, or observe the same filesystem through more than one coding agent. Treating a client cache as authoritative would make those cases depend on timing and would allow an old device to resurrect a deletion.
+Skillhold has one always-on Linux server and one or more client agents. Clients can be offline, restart during a write, or observe the same filesystem through more than one coding agent. Treating a client cache as authoritative would make those cases depend on timing and would allow an old device to resurrect a deletion.
 
 The server also needs a clear boundary between shared skills and the machine-local skills that belong to one device.
 

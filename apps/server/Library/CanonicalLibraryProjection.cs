@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
-using SkillSync.Contracts;
-using SkillSync.SyncCore;
+using Skillhold.Contracts;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class CanonicalLibraryProjection(
     LibraryOptions options,

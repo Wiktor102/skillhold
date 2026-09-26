@@ -1,10 +1,10 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 public static class LibraryServiceCollectionExtensions
 {
-    public static IServiceCollection AddSkillSyncLibrary(
+    public static IServiceCollection AddSkillholdLibrary(
         this IServiceCollection services,
         LibraryOptions options)
     {

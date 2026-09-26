@@ -1,7 +1,7 @@
-using SkillSync.Contracts;
-using SkillSync.SyncCore;
+using Skillhold.Contracts;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class RevisionFileStoreAdapter(
     RevisionFileStore store,

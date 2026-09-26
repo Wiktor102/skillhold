@@ -1,7 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 public static class AuthServiceCollectionExtensions
 {
@@ -10,7 +10,7 @@ public static class AuthServiceCollectionExtensions
     /// The caller owns migration execution and supplies the SQLite connection
     /// string used by the fixed authority schema.
     /// </summary>
-    public static IServiceCollection AddSkillSyncAuth(
+    public static IServiceCollection AddSkillholdAuth(
         this IServiceCollection services,
         string connectionString,
         Action<AuthOptions>? configure = null,

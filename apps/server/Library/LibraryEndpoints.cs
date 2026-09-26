@@ -1,11 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server.Auth;
-using SkillSync.Server.Devices;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server.Auth;
+using Skillhold.Server.Devices;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 public static class LibraryEndpointRouteBuilderExtensions
 {

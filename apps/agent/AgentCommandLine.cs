@@ -1,4 +1,4 @@
-namespace SkillSync.Agent;
+namespace Skillhold.Agent;
 
 public enum AgentCommand
 {

@@ -7,10 +7,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class AuthorityIntegrationTests
 {
@@ -271,8 +271,8 @@ public sealed class AuthorityIntegrationTests
 
         using (var wrongProtocol = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", first.Credential))
         {
-            wrongProtocol.Headers.Remove("X-SkillSync-Protocol");
-            wrongProtocol.Headers.Add("X-SkillSync-Protocol", "2");
+            wrongProtocol.Headers.Remove("X-Skillhold-Protocol");
+            wrongProtocol.Headers.Add("X-Skillhold-Protocol", "2");
             using var wrongProtocolResponse = await deviceClient.SendAsync(wrongProtocol);
             Assert.Equal(HttpStatusCode.UpgradeRequired, wrongProtocolResponse.StatusCode);
         }
@@ -341,7 +341,7 @@ public sealed class AuthorityIntegrationTests
                     options.Transports = HttpTransportType.LongPolling;
                     options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
                     options.Headers.Add("Authorization", $"Bearer {device.Credential}");
-                    options.Headers.Add("X-SkillSync-Protocol", "1");
+                    options.Headers.Add("X-Skillhold-Protocol", "1");
                 })
             .Build();
         connection.Closed += _ =>
@@ -433,7 +433,7 @@ public sealed class AuthorityIntegrationTests
     {
         var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new("Bearer", pendingSecret);
-        request.Headers.Add("X-SkillSync-Protocol", "1");
+        request.Headers.Add("X-Skillhold-Protocol", "1");
         return request;
     }
 
@@ -445,7 +445,7 @@ public sealed class AuthorityIntegrationTests
     {
         var request = new HttpRequestMessage(method, path) { Content = content };
         request.Headers.Authorization = new("Bearer", credential);
-        request.Headers.Add("X-SkillSync-Protocol", "1");
+        request.Headers.Add("X-Skillhold-Protocol", "1");
         return request;
     }
 
@@ -465,13 +465,13 @@ public sealed class AuthorityIntegrationTests
         {
             Content = JsonContent.Create(new SetupRequest(bootstrapSecret, password)),
         };
-        request.Headers.Add("X-SkillSync-Bootstrap", bootstrapSecret);
+        request.Headers.Add("X-Skillhold-Bootstrap", bootstrapSecret);
         return client.SendAsync(request);
     }
 
     private static string CreateTemporaryRoot()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"skills-sync-authority-{Guid.NewGuid():N}");
+        var path = Path.Combine(Path.GetTempPath(), $"skillhold-authority-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }

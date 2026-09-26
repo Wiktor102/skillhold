@@ -1,4 +1,4 @@
-namespace SkillSync.Contracts;
+namespace Skillhold.Contracts;
 
 public enum SkillScope
 {

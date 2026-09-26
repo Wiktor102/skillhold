@@ -1,6 +1,6 @@
-using SkillSync.Contracts.Transport;
+using Skillhold.Contracts.Transport;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class CanonicalWatcherStatusStore(TimeProvider timeProvider)
 {

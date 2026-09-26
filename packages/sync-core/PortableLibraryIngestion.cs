@@ -1,8 +1,8 @@
 using System.IO.Compression;
 using System.Text;
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// Complete, non-executing ingestion of directories and ZIP archives.

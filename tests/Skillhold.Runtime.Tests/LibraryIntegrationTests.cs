@@ -7,11 +7,11 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class LibraryIntegrationTests
 {
@@ -225,7 +225,7 @@ public sealed class LibraryIntegrationTests
     [Fact]
     public async Task RetryAfterFilesystemPublicationBeforeDatabaseCommitUsesTheSameRevision()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"skills-sync-library-crash-{Guid.NewGuid():N}");
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-library-crash-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var request = new CreateSkillRequest(
             Guid.NewGuid(),
@@ -357,7 +357,7 @@ public sealed class LibraryIntegrationTests
         {
             Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
         };
-        setup.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+        setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
         using var response = await client.SendAsync(setup);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<SessionResponse>())!;
@@ -407,7 +407,7 @@ public sealed class LibraryIntegrationTests
 
         public static async Task<LibraryFixture> CreateAsync()
         {
-            var root = Path.Combine(Path.GetTempPath(), $"skills-sync-library-{Guid.NewGuid():N}");
+            var root = Path.Combine(Path.GetTempPath(), $"skillhold-library-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             var factory = new LibraryFactory(root);
             var client = factory.CreateClient();

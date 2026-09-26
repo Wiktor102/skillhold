@@ -9,11 +9,11 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using SkillSync.Contracts.Transport;
-using SkillSync.Server;
-using SkillSync.Server.Library;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Server.Library;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class CanonicalPublisherReviewFollowupTests
 {
@@ -790,7 +790,7 @@ public sealed class CanonicalPublisherReviewFollowupTests
 
         public static async Task<LibraryFixture> CreateAsync(DeleteProjectionBarrier? deleteProjectionBarrier = null)
         {
-            var root = Path.Combine(Path.GetTempPath(), $"skills-sync-publisher-followup-{Guid.NewGuid():N}");
+            var root = Path.Combine(Path.GetTempPath(), $"skillhold-publisher-followup-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
             var factory = new LibraryFactory(root, deleteProjectionBarrier);
             var client = factory.CreateClient();
@@ -800,7 +800,7 @@ public sealed class CanonicalPublisherReviewFollowupTests
                 {
                     Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
                 };
-                setup.Headers.Add("X-SkillSync-Bootstrap", BootstrapSecret);
+                setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
                 using var response = await client.SendAsync(setup);
                 Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
                 var session = (await response.Content.ReadFromJsonAsync<SessionResponse>())!;

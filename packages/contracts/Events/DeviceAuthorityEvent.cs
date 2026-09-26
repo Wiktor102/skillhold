@@ -1,4 +1,4 @@
-namespace SkillSync.Contracts.Events;
+namespace Skillhold.Contracts.Events;
 
 public sealed record DeviceAuthorityEvent(
     Guid EventId,

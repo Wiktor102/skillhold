@@ -1,6 +1,6 @@
-using SkillSync.Agent;
+using Skillhold.Agent;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class AgentCommandLineTests
 {

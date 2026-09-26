@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using SkillSync.Contracts;
-using SkillSync.SyncCore;
+using Skillhold.Contracts;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Runtime.Tests;
+namespace Skillhold.Runtime.Tests;
 
 public sealed class PortableLibraryManifestTests
 {

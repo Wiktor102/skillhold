@@ -1,6 +1,14 @@
 # Server configuration
 
-SkillSync stores owner sessions, pairing requests, device credentials, library metadata and audit events in SQLite. The default database path is `apps/server/data/authority.sqlite3` when the server runs from the repository. Set `Authority__DatabasePath` to an absolute path for a hosted installation. Before each pending schema migration, the server writes a consistent SQLite backup into a `backups` directory beside the database. It retains the five newest migration backups. On Unix, the server sets the database, journal and backup files to owner read/write and their directories to owner-only access.
+Skillhold stores owner sessions, pairing requests, device credentials, library metadata and audit events in SQLite. The default database path is `apps/server/data/authority.sqlite3` when the server runs from the repository. Set `Authority__DatabasePath` to an absolute path for a hosted installation. Before each pending schema migration, the server writes a consistent SQLite backup into a `backups` directory beside the database. It retains the five newest migration backups. On Unix, the server sets the database, journal and backup files to owner read/write and their directories to owner-only access.
+
+## Upgrading a Stage 02 installation
+
+Skillhold opens the Stage 02 SQLite schema in place. Migration filenames, table names and stored identifiers stay unchanged, so the upgrade does not rewrite accounts, device credentials, skill IDs, revisions, operation replay records, conflicts or durable cursors. Keep the SQLite database and revision-store root together when upgrading or rolling back.
+
+The production cookie is now `__Host-skillhold_session`; the development-only cookie is `skillhold_session`. The server accepts the old Stage 02 cookie for the remainder of its existing session lifetime, while every new login issues only the Skillhold cookie. Logout expires both names. This narrow fallback can be removed after the maximum pre-upgrade session lifetime has elapsed. The upgrade does not require account setup, another login or device pairing.
+
+New snapshots use `.skillhold-manifest.json`, and atomic JSON writes use the `.skillhold-tmp-` prefix. The revision store reads existing `.skillsync-manifest.json` snapshots without rewriting their immutable bytes and can finish an interrupted Stage 02 publication from its old manifest. It also ignores abandoned `.skillsync-tmp-` files while rebuilding store state. Keep this legacy reader until every Stage 02 snapshot and interrupted journal has been removed through a future, explicit retention or export policy.
 
 ## Library storage
 

@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using SkillSync.Contracts;
-using SkillSync.Contracts.Transport;
-using SkillSync.SyncCore;
+using Skillhold.Contracts;
+using Skillhold.Contracts.Transport;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class LibraryContent(LibraryOptions options)
 {

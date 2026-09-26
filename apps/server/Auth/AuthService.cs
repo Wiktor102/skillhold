@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
-using SkillSync.Contracts.Transport;
+using Skillhold.Contracts.Transport;
 
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 public sealed class AuthService
 {

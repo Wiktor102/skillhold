@@ -11,7 +11,7 @@ export function AuthStatusPage({ title, message, error = false, onRetry }: AuthS
   return (
     <main className={styles.page}>
       <header className={styles.pageHeader}>
-        <h1>Skills Sync</h1>
+        <h1>Skillhold</h1>
       </header>
       <section
         className={styles.statusPanel}

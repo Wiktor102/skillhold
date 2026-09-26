@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { BOOTSTRAP_ENDPOINT, describeBootstrapError, fetchBootstrap } from '../api/bootstrap';
-import type { BootstrapResponse } from '@skills-sync/api-client';
+import type { BootstrapResponse } from '@skillhold/api-client';
 import styles from './LibraryPage.module.css';
 
 function BootstrapLoading() {

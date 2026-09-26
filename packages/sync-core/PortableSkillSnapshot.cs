@@ -3,9 +3,9 @@ using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using SkillSync.Contracts;
+using Skillhold.Contracts;
 
-namespace SkillSync.SyncCore;
+namespace Skillhold.SyncCore;
 
 /// <summary>
 /// One complete file in a portable skill snapshot.  Content is copied on input and

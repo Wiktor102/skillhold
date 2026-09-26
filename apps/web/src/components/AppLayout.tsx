@@ -23,11 +23,16 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout }: AppLayoutProp
 
       <header className={styles.header}>
         <div className={styles.brandGroup}>
-          <NavLink className={styles.brand} to="/" aria-label="Skills Sync home">
-            <span className={styles.brandMark} aria-hidden="true">
-              SS
-            </span>
-            <span>Skills Sync</span>
+          <NavLink className={styles.brand} to="/" aria-label="Skillhold home">
+            <svg
+              className={styles.brandMark}
+              role="img"
+              viewBox="0 0 24 24"
+              aria-label="Skillhold mark"
+            >
+              <path d="M18 4.5h-7a4 4 0 1 0 0 8h3a4 4 0 1 1 0 8H6" />
+            </svg>
+            <span>Skillhold</span>
           </NavLink>
           <span className={styles.context}>web console</span>
         </div>

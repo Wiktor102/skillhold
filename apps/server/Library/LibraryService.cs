@@ -1,10 +1,10 @@
 using System.Text;
 using System.Security.Cryptography;
-using SkillSync.Contracts;
-using SkillSync.Contracts.Transport;
-using SkillSync.SyncCore;
+using Skillhold.Contracts;
+using Skillhold.Contracts.Transport;
+using Skillhold.SyncCore;
 
-namespace SkillSync.Server.Library;
+namespace Skillhold.Server.Library;
 
 internal sealed class LibraryService(
     LibraryRepository repository,

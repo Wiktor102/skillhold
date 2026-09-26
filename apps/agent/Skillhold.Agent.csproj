@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Skillhold.Agent</RootNamespace>
+    <AssemblyName>Skillhold.Agent</AssemblyName>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../packages/agent-adapters/Skillhold.AgentAdapters.csproj" />
+    <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,4 @@
-namespace SkillSync.Server.Auth;
+namespace Skillhold.Server.Auth;
 
 public enum AuthOperationStatus
 {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skills-sync.example.invalid/schemas/device-authority-event.v1.json",
+  "$id": "https://skillhold.invalid/schemas/device-authority-event.v1.json",
   "title": "Device authority event",
   "type": "object",
   "required": ["eventId", "eventType", "deviceId", "occurredAt"],
