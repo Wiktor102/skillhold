@@ -7,7 +7,7 @@ Updated 2026-09-26.
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
 | 02 | Complete and merged | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), merge commit `6cc4e05`, implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
-| 02B | Complete locally | `stage/02b-skillhold-identity`, implementation `9235871`; PR pending | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
+| 02B | Complete; PR open | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03-08 | Not started | None | Stage 03 depends on the Stage 02B handoff; see the individual prompts |
 
 ## Stage 00 result
