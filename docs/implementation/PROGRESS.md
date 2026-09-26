@@ -1,13 +1,13 @@
 # Implementation progress
 
-Updated 2026-09-24.
+Updated 2026-09-26.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
 | 02 | Complete and merged | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), merge commit `6cc4e05`, implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
-| 02B | Not started | None | Skillhold identity and Stage 02 data migration prompt added; no product rename has been implemented |
+| 02B | Complete locally | `stage/02b-skillhold-identity`, implementation `9235871`; PR pending | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03-08 | Not started | None | Stage 03 depends on the Stage 02B handoff; see the individual prompts |
 
 ## Stage 00 result
@@ -47,3 +47,11 @@ A second review follow-up uses each watcher's captured base revision for edits a
 A third review follow-up handles edits made after an owner projection but before the watcher scans it. The watcher bases those edits on the latest successfully applied projection, including edits that restore old content. Owner projections and deletion repair now serialize, and delayed stale projections check the active canonical revision before writing. The Linux suite passed with 98 .NET tests, and all eight Linux and Windows CI jobs passed on `09dde2a`.
 
 A final review follow-up retains folders displaced by owner projections in an owner-only sibling quarantine. A Linux editor can write through an open handle after the last hash check; the retained folder keeps those bytes reachable. The focused regression writes after the update response and finds the edit in quarantine. The Linux suite passed with 99 .NET tests. Quarantine requires backup coverage and manual inspection before cleanup.
+
+## Stage 02B result
+
+The product and runtime now identify as Skillhold. The .NET solution, projects, assemblies and namespaces use `Skillhold.*`; pnpm packages use `@skillhold/*`; the public headers, cookies, authentication identities, generated OpenAPI document, event schema IDs, CLI output and browser copy use the settled name. The shell retains its established layout and adds a small accessible Skillhold mark.
+
+Existing Stage 02 databases open without a schema rewrite because no persisted product-name field existed. Accounts, sessions, device credentials, stable library IDs, replay records, conflicts, tombstones and cursors remain intact. Old session cookies work until their stored expiry. The revision store reads legacy manifests and interrupted stages without changing immutable bytes, while new snapshots and temporary writes use Skillhold markers.
+
+The compatibility suite creates a Stage 02-shaped database and file store, starts Skillhold against it, verifies authority and library state, retries an old operation exactly, restarts, and resumes an interrupted legacy publication. Linux validation passed with 7 web and 101 .NET tests. T3 browser checks covered setup and the authenticated shell at desktop and mobile widths. Windows CI and native behavior remain pending on the stage PR.
