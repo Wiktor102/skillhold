@@ -1,0 +1,578 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Diagnostics;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Data.Sqlite;
+using Skillhold.Contracts.Events;
+using Skillhold.Contracts.Transport;
+using Skillhold.Server;
+using Skillhold.Agent;
+
+namespace Skillhold.Runtime.Tests;
+
+public sealed class DeviceSynchronizationIntegrationTests
+{
+    private const string BootstrapSecret = "fixture-device-sync-bootstrap-secret";
+    private const string OwnerPassword = "fixture-device-sync-owner-password";
+
+    [Fact]
+    public async Task DeviceMutationReplaysDownloadsByteIdenticallyAndAcknowledges()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = await fixture.EnrollAsync("Device A");
+        var second = await fixture.EnrollAsync("Device B");
+        var promptReceived = new TaskCompletionSource<LibrarySyncPrompt>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var connection = fixture.CreateHubConnection(second.Credential);
+        connection.On<LibrarySyncPrompt>("LibraryChanged", prompt => promptReceived.TrySetResult(prompt));
+        await connection.StartAsync();
+
+        var binary = new byte[] { 0, 1, 2, 127, 128, 254, 255 };
+        var request = new DeviceCreateSkillRequest(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Device fixture",
+            [
+                new LibraryFileInput("SKILL.md", Convert.ToBase64String("# device"u8.ToArray())),
+                new LibraryFileInput("assets/blob.bin", Convert.ToBase64String(binary)),
+            ],
+            "device-test");
+        var created = await fixture.SendDeviceAsync<DeviceCreateSkillRequest, LibraryMutationResponse>(
+            first.Credential,
+            HttpMethod.Post,
+            "/api/devices/me/library/skills",
+            request);
+        var replay = await fixture.SendDeviceAsync<DeviceCreateSkillRequest, LibraryMutationResponse>(
+            first.Credential,
+            HttpMethod.Post,
+            "/api/devices/me/library/skills",
+            request);
+        Assert.Equal(created, replay);
+
+        var prompt = await promptReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(created.SkillId, prompt.SkillId);
+        Assert.Equal(created.RevisionId, prompt.RevisionId);
+
+        var snapshot = await fixture.SendDeviceAsync<object, DeviceLibrarySnapshotResponse>(
+            second.Credential,
+            HttpMethod.Get,
+            $"/api/devices/me/library/skills/{created.SkillId:D}?revisionId={created.RevisionId:D}",
+            null);
+        Assert.False(snapshot.IsTombstone);
+        Assert.Equal(binary, Convert.FromBase64String(snapshot.Files.Single(file => file.RelativePath == "assets/blob.bin").ContentBase64));
+
+        await fixture.SendDeviceNoContentAsync(
+            second.Credential,
+            "/api/devices/me/library/acknowledgements",
+            new DeviceLibraryAcknowledgementRequest(
+                created.OperationId,
+                created.SkillId,
+                created.RevisionId,
+                "applied"));
+        await fixture.SendDeviceNoContentAsync(
+            second.Credential,
+            "/api/devices/me/library/acknowledgements",
+            new DeviceLibraryAcknowledgementRequest(
+                created.OperationId,
+                created.SkillId,
+                null,
+                "pending"));
+        var observations = await fixture.SendDeviceAsync<object, DeviceLibraryObservationListResponse>(
+            second.Credential,
+            HttpMethod.Get,
+            "/api/devices/me/library/observations",
+            null);
+        var observed = Assert.Single(observations.Skills);
+        Assert.Equal(created.RevisionId, observed.LocalStoredRevisionId);
+        Assert.Equal("applied", observed.Status);
+
+        await fixture.RevokeAsync(second.DeviceId);
+        using var revokedRequest = Fixture.DeviceRequest(
+            second.Credential,
+            HttpMethod.Get,
+            "/api/devices/me/library/changes?after=0");
+        using var revokedResponse = await fixture.Client.SendAsync(revokedRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, revokedResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task TwoIsolatedBackgroundServicesConvergeAndPreserveSimultaneousEdits()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = await fixture.EnrollAsync("Device A");
+        var second = await fixture.EnrollAsync("Device B");
+        var firstPaths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "a-config"),
+            Path.Combine(fixture.Root, "a-data"));
+        var secondPaths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "b-config"),
+            Path.Combine(fixture.Root, "b-data"));
+        Directory.CreateDirectory(Path.Combine(firstPaths.SharedRoot, "Portable fixture"));
+        var firstFile = Path.Combine(firstPaths.SharedRoot, "Portable fixture", "SKILL.md");
+        await File.WriteAllBytesAsync(firstFile, "base\r\n"u8.ToArray());
+
+        using var firstApi = fixture.CreateApi(first.Credential);
+        using var secondApi = fixture.CreateApi(second.Credential);
+        await using (var firstService = new BackgroundServiceReconciler(firstPaths, firstApi))
+        await using (var secondService = new BackgroundServiceReconciler(secondPaths, secondApi))
+        {
+            var firstResult = await firstService.ReconcileAsync(CancellationToken.None);
+            var secondResult = await secondService.ReconcileAsync(CancellationToken.None);
+            Assert.Equal(1, firstResult.UploadedOperations);
+            Assert.Equal(1, secondResult.AppliedChanges);
+        }
+
+        firstFile = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        var secondFile = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        Assert.Equal(await File.ReadAllBytesAsync(firstFile), await File.ReadAllBytesAsync(secondFile));
+
+        // Restart both services from their durable SQLite roots, then edit from
+        // the same base on each side.  One revision wins and the other remains
+        // byte-for-byte in a server conflict and in the local working tree.
+        await File.WriteAllTextAsync(firstFile, "winner\n");
+        await File.WriteAllTextAsync(secondFile, "preserved conflict\n");
+        await using (var restartedFirst = new BackgroundServiceReconciler(firstPaths, firstApi))
+        {
+            var result = await restartedFirst.ReconcileAsync(CancellationToken.None);
+            Assert.Equal(1, result.UploadedOperations);
+        }
+
+        await using (var restartedSecond = new BackgroundServiceReconciler(secondPaths, secondApi))
+        {
+            var result = await restartedSecond.ReconcileAsync(CancellationToken.None);
+            Assert.True(result.Conflicts >= 1);
+        }
+
+        Assert.Equal("preserved conflict\n", await File.ReadAllTextAsync(secondFile));
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        Assert.Single(conflicts!.Conflicts);
+    }
+
+    [Fact]
+    public async Task TwoForegroundProcessesConvergeAcrossRestart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-process-sync-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var port = ReservePort();
+        var serverUri = new Uri($"http://127.0.0.1:{port}");
+        using var server = StartServerProcess(root, serverUri);
+        var serverOutput = server.StandardOutput.ReadToEndAsync();
+        var serverError = server.StandardError.ReadToEndAsync();
+        try
+        {
+            using var client = new HttpClient { BaseAddress = serverUri };
+            await WaitForServerAsync(client, server, serverOutput, serverError);
+            var session = await SetupOwnerAsync(client);
+            var first = await EnrollAsync(client, session.CsrfToken!, "Process A");
+            var second = await EnrollAsync(client, session.CsrfToken!, "Process B");
+            var firstPaths = BackgroundServicePaths.Resolve(
+                Path.Combine(root, "a-config"),
+                Path.Combine(root, "a-data"));
+            var secondPaths = BackgroundServicePaths.Resolve(
+                Path.Combine(root, "b-config"),
+                Path.Combine(root, "b-data"));
+            await BackgroundServiceConfigStore.SaveAsync(
+                firstPaths,
+                new(serverUri, first.DeviceId, "Process A", first.Credential, first.CredentialExpiresAt, first.NegotiatedProtocol, AllowInsecureHttp: true),
+                CancellationToken.None);
+            await BackgroundServiceConfigStore.SaveAsync(
+                secondPaths,
+                new(serverUri, second.DeviceId, "Process B", second.Credential, second.CredentialExpiresAt, second.NegotiatedProtocol, AllowInsecureHttp: true),
+                CancellationToken.None);
+            var sourceDirectory = Path.Combine(firstPaths.SharedRoot, "Process fixture");
+            Directory.CreateDirectory(sourceDirectory);
+            await File.WriteAllBytesAsync(
+                Path.Combine(sourceDirectory, "SKILL.md"),
+                new byte[] { 0, 1, 2, 13, 10, 128, 254, 255 });
+
+            var firstRun = await RunBackgroundServiceProcessAsync(firstPaths);
+            Assert.True(firstRun.ExitCode == 0, firstRun.Output + firstRun.Error);
+            var restart = await RunBackgroundServiceProcessAsync(firstPaths);
+            Assert.True(restart.ExitCode == 0, restart.Output + restart.Error);
+            var secondRun = await RunBackgroundServiceProcessAsync(secondPaths);
+            Assert.True(secondRun.ExitCode == 0, secondRun.Output + secondRun.Error);
+
+            var source = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+            var target = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+            Assert.Equal(await File.ReadAllBytesAsync(source), await File.ReadAllBytesAsync(target));
+        }
+        finally
+        {
+            if (!server.HasExited)
+            {
+                server.Kill(entireProcessTree: true);
+                await server.WaitForExitAsync();
+            }
+
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RenameAndDeleteAgainstOfflineEditsPreserveBothLocalVersionsAsConflicts()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var source = await fixture.EnrollAsync("Source");
+        var renameTarget = await fixture.EnrollAsync("Rename target");
+        var deleteTarget = await fixture.EnrollAsync("Delete target");
+        using var sourceApi = fixture.CreateApi(source.Credential);
+        var renamedSkill = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Rename fixture",
+            [new("SKILL.md", Convert.ToBase64String("base rename\n"u8.ToArray()))]), CancellationToken.None);
+        var deletedSkill = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Delete fixture",
+            [new("SKILL.md", Convert.ToBase64String("base delete\n"u8.ToArray()))]), CancellationToken.None);
+
+        var renamePaths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "rename-config"),
+            Path.Combine(fixture.Root, "rename-data"));
+        using var renameApi = fixture.CreateApi(renameTarget.Credential);
+        await using var renameService = new BackgroundServiceReconciler(renamePaths, renameApi);
+        _ = await renameService.ReconcileAsync(CancellationToken.None);
+        var renameFile = Directory.GetFiles(renamePaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
+            .Single(path => File.ReadAllText(path) == "base rename\n");
+        await File.WriteAllTextAsync(renameFile, "offline rename edit\n");
+        _ = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{renamedSkill.SkillId:D}/rename",
+            new(Guid.NewGuid(), renamedSkill.RevisionId!.Value, "Renamed on server"));
+        var renameResult = await renameService.ReconcileAsync(CancellationToken.None);
+        Assert.True(renameResult.Conflicts >= 1);
+        Assert.Equal("offline rename edit\n", await File.ReadAllTextAsync(renameFile));
+
+        var deletePaths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "delete-config"),
+            Path.Combine(fixture.Root, "delete-data"));
+        using var deleteApi = fixture.CreateApi(deleteTarget.Credential);
+        await using var deleteService = new BackgroundServiceReconciler(deletePaths, deleteApi);
+        _ = await deleteService.ReconcileAsync(CancellationToken.None);
+        var deleteFile = Directory.GetFiles(deletePaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
+            .Single(path => File.ReadAllText(path) == "base delete\n");
+        await File.WriteAllTextAsync(deleteFile, "offline delete edit\n");
+        _ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{deletedSkill.SkillId:D}/delete",
+            new(Guid.NewGuid(), deletedSkill.RevisionId!.Value));
+        var deleteResult = await deleteService.ReconcileAsync(CancellationToken.None);
+        Assert.True(deleteResult.Conflicts >= 1);
+        Assert.Equal("offline delete edit\n", await File.ReadAllTextAsync(deleteFile));
+    }
+
+    private static async Task<SessionResponse> SetupOwnerAsync(HttpClient client)
+    {
+        using var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup")
+        {
+            Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
+        };
+        setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
+        using var response = await client.SendAsync(setup);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<SessionResponse>())!;
+    }
+
+    private static async Task<ClaimPairingResponse> EnrollAsync(
+        HttpClient client,
+        string csrfToken,
+        string name)
+    {
+        using var begin = await client.PostAsJsonAsync(
+            "/api/pairings",
+            new BeginPairingRequest(
+                name,
+                "fixture-process",
+                "0.3.0-test",
+                new ProtocolRange(1, 1, 1),
+                ["shared-library-sync-v1"]));
+        begin.EnsureSuccessStatusCode();
+        var pairing = (await begin.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
+        using var approve = new HttpRequestMessage(HttpMethod.Post, $"/api/pairings/{pairing.PairingId:D}/approve");
+        approve.Headers.Add("X-CSRF-Token", csrfToken);
+        using var approved = await client.SendAsync(approve);
+        approved.EnsureSuccessStatusCode();
+        using var claim = Fixture.DeviceRequest(
+            pairing.PendingSecret,
+            HttpMethod.Post,
+            $"/api/pairings/{pairing.PairingId:D}/claim");
+        using var claimed = await client.SendAsync(claim);
+        claimed.EnsureSuccessStatusCode();
+        return (await claimed.Content.ReadFromJsonAsync<ClaimPairingResponse>())!;
+    }
+
+    private static Process StartServerProcess(string root, Uri serverUri)
+    {
+        var start = DotnetProcess(typeof(Skillhold.Server.Program).Assembly.Location);
+        start.ArgumentList.Add("--urls");
+        start.ArgumentList.Add(serverUri.ToString());
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        start.Environment["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3");
+        start.Environment["Authority__BootstrapSecret"] = BootstrapSecret;
+        start.Environment["Authority__AllowInsecureCookies"] = "true";
+        start.Environment["Library__StoreRoot"] = Path.Combine(root, "store");
+        start.Environment["Library__CanonicalRoot"] = Path.Combine(root, "canonical");
+        start.Environment["Library__ReconcileSeconds"] = "3600";
+        return Process.Start(start) ?? throw new InvalidOperationException("The server process did not start.");
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunBackgroundServiceProcessAsync(
+        BackgroundServicePaths paths)
+    {
+        var start = DotnetProcess(typeof(Skillhold.Agent.Program).Assembly.Location);
+        start.ArgumentList.Add("run");
+        start.ArgumentList.Add("--once");
+        start.ArgumentList.Add("--config-root");
+        start.ArgumentList.Add(paths.ConfigRoot);
+        start.ArgumentList.Add("--data-root");
+        start.ArgumentList.Add(paths.DataRoot);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("The background service process did not start.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        return (process.ExitCode, await output, await error);
+    }
+
+    private static ProcessStartInfo DotnetProcess(string assemblyPath)
+    {
+        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ??
+            Environment.ProcessPath ??
+            "dotnet";
+        var start = new ProcessStartInfo(host)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(assemblyPath)!,
+        };
+        start.ArgumentList.Add(assemblyPath);
+        return start;
+    }
+
+    private static int ReservePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task WaitForServerAsync(
+        HttpClient client,
+        Process server,
+        Task<string> output,
+        Task<string> error)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            if (server.HasExited)
+            {
+                throw new InvalidOperationException(
+                    $"Server exited with {server.ExitCode}. Output: {await output} Error: {await error}");
+            }
+
+            try
+            {
+                using var response = await client.GetAsync("/api/bootstrap");
+                if (response.IsSuccessStatusCode)
+                {
+                    return;
+                }
+            }
+            catch (HttpRequestException)
+            {
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("The server process did not become ready.");
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private readonly string root;
+        private readonly Factory factory;
+
+        private Fixture(string root, Factory factory, HttpClient client, string csrfToken)
+        {
+            this.root = root;
+            this.factory = factory;
+            Client = client;
+            CsrfToken = csrfToken;
+        }
+
+        public HttpClient Client { get; }
+
+        public string Root => root;
+
+        public string CsrfToken { get; }
+
+        public static async Task<Fixture> CreateAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), $"skillhold-device-sync-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            var factory = new Factory(root);
+            var client = factory.CreateClient();
+            using var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup")
+            {
+                Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
+            };
+            setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
+            using var setupResponse = await client.SendAsync(setup);
+            setupResponse.EnsureSuccessStatusCode();
+            var session = await setupResponse.Content.ReadFromJsonAsync<SessionResponse>();
+            return new(root, factory, client, session!.CsrfToken!);
+        }
+
+        public async Task<ClaimPairingResponse> EnrollAsync(string name)
+        {
+            using var beginResponse = await Client.PostAsJsonAsync(
+                "/api/pairings",
+                new BeginPairingRequest(
+                    name,
+                    "fixture-linux",
+                    "0.3.0-test",
+                    new ProtocolRange(1, 1, 1),
+                    ["shared-library-sync-v1"]));
+            beginResponse.EnsureSuccessStatusCode();
+            var pairing = (await beginResponse.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
+
+            using var approve = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"/api/pairings/{pairing.PairingId:D}/approve");
+            approve.Headers.Add("X-CSRF-Token", CsrfToken);
+            using var approveResponse = await Client.SendAsync(approve);
+            approveResponse.EnsureSuccessStatusCode();
+
+            using var claim = DeviceRequest(
+                pairing.PendingSecret,
+                HttpMethod.Post,
+                $"/api/pairings/{pairing.PairingId:D}/claim");
+            using var claimResponse = await Client.SendAsync(claim);
+            claimResponse.EnsureSuccessStatusCode();
+            return (await claimResponse.Content.ReadFromJsonAsync<ClaimPairingResponse>())!;
+        }
+
+        public async Task RevokeAsync(Guid deviceId)
+        {
+            using var revoke = new HttpRequestMessage(HttpMethod.Post, $"/api/devices/{deviceId:D}/revoke");
+            revoke.Headers.Add("X-CSRF-Token", CsrfToken);
+            using var response = await Client.SendAsync(revoke);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public async Task<TResponse> SendDeviceAsync<TRequest, TResponse>(
+            string credential,
+            HttpMethod method,
+            string path,
+            TRequest? body)
+        {
+            using var request = DeviceRequest(credential, method, path, body is null ? null : JsonContent.Create(body));
+            using var response = await Client.SendAsync(request);
+            var detail = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, detail);
+            return (await response.Content.ReadFromJsonAsync<TResponse>())!;
+        }
+
+        public async Task SendDeviceNoContentAsync<TRequest>(string credential, string path, TRequest body)
+        {
+            using var request = DeviceRequest(credential, HttpMethod.Post, path, JsonContent.Create(body));
+            using var response = await Client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        public async Task<TResponse> SendOwnerMutationAsync<TRequest, TResponse>(string path, TRequest body)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path)
+            {
+                Content = JsonContent.Create(body),
+            };
+            request.Headers.Add("X-CSRF-Token", CsrfToken);
+            using var response = await Client.SendAsync(request);
+            var detail = await response.Content.ReadAsStringAsync();
+            Assert.True(response.IsSuccessStatusCode, detail);
+            return (await response.Content.ReadFromJsonAsync<TResponse>())!;
+        }
+
+        public static HttpRequestMessage DeviceRequest(
+            string credential,
+            HttpMethod method,
+            string path,
+            HttpContent? content = null)
+        {
+            var request = new HttpRequestMessage(method, path) { Content = content };
+            request.Headers.Authorization = new("Bearer", credential);
+            request.Headers.Add("X-Skillhold-Protocol", "1");
+            return request;
+        }
+
+        public HubConnection CreateHubConnection(string credential) =>
+            new HubConnectionBuilder()
+                .WithUrl(
+                    new Uri(Client.BaseAddress!, "/hubs/device-events"),
+                    options =>
+                    {
+                        options.Transports = HttpTransportType.LongPolling;
+                        options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+                        options.Headers.Add("Authorization", $"Bearer {credential}");
+                        options.Headers.Add("X-Skillhold-Protocol", "1");
+                    })
+                .Build();
+
+        public BackgroundServiceApiClient CreateApi(string credential) =>
+            new(Client.BaseAddress!, credential, factory.Server.CreateHandler());
+
+        public async ValueTask DisposeAsync()
+        {
+            Client.Dispose();
+            await factory.DisposeAsync();
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    private sealed class Factory : WebApplicationFactory<Skillhold.Server.Program>
+    {
+        private readonly Dictionary<string, string?> previous = [];
+
+        public Factory(string root)
+        {
+            var values = new Dictionary<string, string?>
+            {
+                ["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
+                ["Authority__BootstrapSecret"] = BootstrapSecret,
+                ["Authority__AllowInsecureCookies"] = "true",
+                ["Library__StoreRoot"] = Path.Combine(root, "store"),
+                ["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
+                ["Library__ReconcileSeconds"] = "3600",
+            };
+            foreach (var (key, value) in values)
+            {
+                previous[key] = Environment.GetEnvironmentVariable(key);
+                Environment.SetEnvironmentVariable(key, value);
+            }
+        }
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+            builder.UseEnvironment("Development");
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            foreach (var (key, value) in previous)
+            {
+                Environment.SetEnvironmentVariable(key, value);
+            }
+        }
+    }
+}

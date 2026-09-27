@@ -1133,6 +1133,241 @@
           }
         }
       }
+    },
+    "/api/devices/me/library/skills/{skillId}": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "DownloadDeviceLibrarySnapshot",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLibrarySnapshotResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/skills": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "CreateDeviceLibrarySkill",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCreateSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/skills/{skillId}/revisions": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "PublishDeviceLibrarySkillRevision",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishSkillRevisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/skills/{skillId}/rename": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "RenameDeviceLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/skills/{skillId}/delete": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "DeleteDeviceLibrarySkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteSkillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/acknowledgements": {
+      "post": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "AcknowledgeDeviceLibraryState",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceLibraryAcknowledgementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/devices/me/library/observations": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "ListDeviceLibraryObservations",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLibraryObservationListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1351,6 +1586,178 @@
           "expectedBaseRevisionId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "DeviceCreateSkillRequest": {
+        "required": [
+          "operationId",
+          "skillId",
+          "name",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
+          },
+          "provenance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeviceLibraryAcknowledgementRequest": {
+        "required": [
+          "operationId",
+          "skillId",
+          "localStoredRevisionId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "localStoredRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeviceLibraryObservationListResponse": {
+        "required": [
+          "skills"
+        ],
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceLibraryObservationResponse"
+            }
+          }
+        }
+      },
+      "DeviceLibraryObservationResponse": {
+        "required": [
+          "skillId",
+          "localStoredRevisionId",
+          "acknowledgedOperationId",
+          "status",
+          "errorCode",
+          "errorMessage",
+          "observedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "localStoredRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "acknowledgedOperationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceLibrarySnapshotResponse": {
+        "required": [
+          "skillId",
+          "revisionId",
+          "name",
+          "isTombstone",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isTombstone": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
           }
         }
       },

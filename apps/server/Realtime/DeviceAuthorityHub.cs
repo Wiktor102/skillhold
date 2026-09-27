@@ -7,6 +7,8 @@ namespace Skillhold.Server.Realtime;
 public interface IDeviceAuthorityClient
 {
     Task AuthorityChanged(DeviceAuthorityEvent authorityEvent);
+
+    Task LibraryChanged(LibrarySyncPrompt prompt);
 }
 
 /// <summary>
