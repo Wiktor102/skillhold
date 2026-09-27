@@ -205,13 +205,24 @@ public sealed class DeviceSynchronizationIntegrationTests
             if (!server.HasExited)
             {
                 server.Kill(entireProcessTree: true);
-                await server.WaitForExitAsync();
             }
 
-            SqliteConnection.ClearAllPools();
-            if (Directory.Exists(root))
+            await server.WaitForExitAsync();
+            await Task.WhenAll(serverOutput, serverError);
+
+            var cleanupTimer = Stopwatch.StartNew();
+            while (Directory.Exists(root))
             {
-                Directory.Delete(root, recursive: true);
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                    break;
+                }
+                catch (IOException) when (OperatingSystem.IsWindows() && cleanupTimer.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    // Windows can briefly retain file handles after the external server exits.
+                    await Task.Delay(100);
+                }
             }
         }
     }
