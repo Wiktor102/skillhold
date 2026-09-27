@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-09-26.
+Updated 2026-09-27.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
@@ -8,7 +8,8 @@ Updated 2026-09-26.
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
 | 02 | Complete and merged | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), merge commit `6cc4e05`, implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
 | 02B | Complete; PR open | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
-| 03-08 | Not started | None | Stage 03 depends on the Stage 02B handoff; see the individual prompts |
+| 03 | Complete; PR open | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a` | Linux restore, format, lint, build, 7 web tests, 113 .NET tests, contract and API drift checks passed; real server and two-process sync harness passed |
+| 04-08 | Not started | None | Stage 04 depends on the Stage 03 handoff; see the individual prompts |
 
 ## Stage 00 result
 
@@ -55,3 +56,13 @@ The product and runtime now identify as Skillhold. The .NET solution, projects, 
 Existing Stage 02 databases open without a schema rewrite because no persisted product-name field existed. Accounts, sessions, device credentials, stable library IDs, replay records, conflicts, tombstones and cursors remain intact. Old session cookies work until their stored expiry. The revision store reads legacy manifests and interrupted stages without changing immutable bytes, while new snapshots and temporary writes use Skillhold markers.
 
 The compatibility suite creates a Stage 02-shaped database and file store, starts Skillhold against it, verifies authority and library state, retries an old operation exactly, restarts, and resumes an interrupted legacy publication. Linux validation passed with 7 web and 101 .NET tests. T3 browser checks covered setup and the authenticated shell at desktop and mobile widths. Windows CI and native behavior remain pending on the stage PR.
+
+## Stage 03 result
+
+The portable Skillhold background service now pairs, runs in the foreground, reports status and diagnostics, and synchronizes complete shared skill folders through authenticated HTTP. SignalR prompts wake reconciliation, but the durable server cursor controls correctness. The CLI supports isolated config and data roots plus a one-cycle process-test mode.
+
+Local SQLite state separates immutable queued bytes from mutable working folders. It tracks per-skill bases and applied revisions, operation results, retries, conflicts, tombstones, processed events and the durable cursor. Complete local snapshots and working-tree application use recovery journals. Startup scans preserve offline edits before downloads, and periodic full scans cover watcher loss.
+
+Server device routes accept stable skill IDs, bounded complete snapshots and idempotent operations. Per-device acknowledgements record applied, conflict and failed state. Simultaneous edits, rename-versus-edit and delete-versus-edit preserve the losing content as a conflict. A Linux process harness starts a real server and two foreground background-service processes, verifies byte-identical transfer and restarts a client from durable state.
+
+Stage 04 can build target-agent discovery and owned deployment on top of the shared cache and observed local revisions. It must keep local-only content outside the shared library and add OS lifecycle adapters without moving synchronization logic out of the portable core.
