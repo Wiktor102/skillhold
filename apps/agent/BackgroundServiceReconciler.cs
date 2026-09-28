@@ -102,8 +102,12 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         foreach (var directory in Directory.EnumerateDirectories(paths.SharedRoot).Order(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var skillId = await WorkingTreeMaterializer.ReadIdentityAsync(directory, cancellationToken) ?? SkillId.New();
-            await WorkingTreeMaterializer.WriteIdentityAsync(directory, skillId.Value, cancellationToken);
+            var existingId = await WorkingTreeMaterializer.ReadIdentityAsync(directory, cancellationToken);
+            var skillId = existingId ?? SkillId.New();
+            if (existingId is null)
+            {
+                await WorkingTreeMaterializer.WriteIdentityAsync(directory, skillId.Value, cancellationToken);
+            }
             if (!seen.Add(skillId))
             {
                 throw new InvalidDataException($"More than one working directory claims skill {skillId}.");

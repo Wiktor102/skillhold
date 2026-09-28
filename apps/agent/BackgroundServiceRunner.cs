@@ -147,7 +147,32 @@ internal sealed class BackgroundServiceRunner(
         }
     }
 
-    private void OnFileSystemHint(object sender, FileSystemEventArgs args) => Signal();
+    private void OnFileSystemHint(object sender, FileSystemEventArgs args)
+    {
+        if (ShouldSignalFileSystemHint(paths.SharedRoot, args))
+        {
+            Signal();
+        }
+    }
+
+    internal static bool ShouldSignalFileSystemHint(string sharedRoot, FileSystemEventArgs args)
+    {
+        if (!IsMetadataPath(sharedRoot, args.FullPath))
+        {
+            return true;
+        }
+
+        return args is RenamedEventArgs renamed && !IsMetadataPath(sharedRoot, renamed.OldFullPath);
+    }
+
+    private static bool IsMetadataPath(string sharedRoot, string path)
+    {
+        var relative = Path.GetRelativePath(sharedRoot, path);
+        var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return parts.Length >= 2 && string.Equals(
+            parts[1], ".skillhold",
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
 
     private void Signal()
     {

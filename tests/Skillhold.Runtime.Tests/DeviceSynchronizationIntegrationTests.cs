@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -18,6 +19,63 @@ public sealed class DeviceSynchronizationIntegrationTests
 {
     private const string BootstrapSecret = "fixture-device-sync-bootstrap-secret";
     private const string OwnerPassword = "fixture-device-sync-owner-password";
+
+    [Fact]
+    public async Task IdleReconciliationDoesNotWakeTheWorkingTreeWatcher()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Idle device");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "idle-config"),
+            Path.Combine(fixture.Root, "idle-data"));
+        var directory = Path.Combine(paths.SharedRoot, "Idle fixture");
+        Directory.CreateDirectory(directory);
+        var skillPath = Path.Combine(directory, "SKILL.md");
+        await File.WriteAllTextAsync(skillPath, "# idle fixture\n");
+
+        using var api = fixture.CreateApi(device.Credential);
+        await using var service = new BackgroundServiceReconciler(paths, api);
+        _ = await service.ReconcileAsync(CancellationToken.None);
+        var identityPath = Path.Combine(directory, ".skillhold", "identity");
+        var identityWriteTime = File.GetLastWriteTimeUtc(identityPath);
+        var identityBytes = await File.ReadAllBytesAsync(identityPath);
+        var hints = new ConcurrentQueue<string>();
+        using var watcher = new FileSystemWatcher(paths.SharedRoot)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
+                NotifyFilters.LastWrite | NotifyFilters.Size,
+        };
+        void RecordHint(object sender, FileSystemEventArgs args)
+        {
+            if (BackgroundServiceRunner.ShouldSignalFileSystemHint(paths.SharedRoot, args))
+            {
+                hints.Enqueue(args.FullPath);
+            }
+        }
+        watcher.Changed += RecordHint;
+        watcher.Created += RecordHint;
+        watcher.Deleted += RecordHint;
+        watcher.Renamed += RecordHint;
+        watcher.EnableRaisingEvents = true;
+
+        var idle = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(0, idle.UploadedOperations);
+        Assert.Equal(0, idle.AppliedChanges);
+        await Task.Delay(500);
+        Assert.Equal(identityWriteTime, File.GetLastWriteTimeUtc(identityPath));
+        Assert.Equal(identityBytes, await File.ReadAllBytesAsync(identityPath));
+        Assert.DoesNotContain(hints, path => path == identityPath);
+
+        await File.AppendAllTextAsync(identityPath, "\n");
+        await Task.Delay(500);
+        Assert.DoesNotContain(hints, path => path == identityPath);
+        await File.AppendAllTextAsync(skillPath, "external edit\n");
+        Assert.True(SpinWait.SpinUntil(() => hints.Contains(skillPath), TimeSpan.FromSeconds(5)));
+        Assert.True(BackgroundServiceRunner.ShouldSignalFileSystemHint(
+            paths.SharedRoot,
+            new RenamedEventArgs(WatcherChangeTypes.Renamed, paths.SharedRoot, "Renamed fixture", "Idle fixture")));
+    }
 
     [Fact]
     public async Task DeviceMutationReplaysDownloadsByteIdenticallyAndAcknowledges()
