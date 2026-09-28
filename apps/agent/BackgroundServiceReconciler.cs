@@ -110,10 +110,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             }
 
             states.TryGetValue(skillId, out var state);
-            var name = state?.WorkingDirectory is { } knownDirectory &&
-                Path.GetFullPath(knownDirectory).Equals(Path.GetFullPath(directory), PathComparison())
-                ? state.Name ?? ReadWorkingName(directory, skillId)
-                : ReadWorkingName(directory, skillId);
+            var name = WorkingName(directory, skillId, state);
             var scanned = await scanner.ScanAsync(directory, skillId, name, cancellationToken: cancellationToken);
             if (await MatchesAppliedAsync(scanned, state, cancellationToken))
             {
@@ -378,7 +375,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                             var current = await scanner.ScanAsync(
                                 workingDirectory,
                                 entry.SkillId,
-                                ReadWorkingName(workingDirectory, entry.SkillId),
+                                WorkingName(workingDirectory, entry.SkillId, state),
                                 cancellationToken: cancellationToken);
                             if (!FilesEqual(current, entry.Snapshot))
                             {
@@ -547,7 +544,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         if (resolvingConflict && state is not null && Directory.Exists(workingDirectory))
         {
             var current = await scanner.ScanAsync(
-                workingDirectory, skillId, ReadWorkingName(workingDirectory, skillId),
+                workingDirectory, skillId, WorkingName(workingDirectory, skillId, state),
                 cancellationToken: cancellationToken);
             var matchesResolved = !downloaded.IsTombstone &&
                 FilesEqual(current, DecodeSnapshot(downloaded, skillId, revisionId));
@@ -594,7 +591,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
                 var current = await scanner.ScanAsync(workingDirectory, skillId,
-                    ReadWorkingName(workingDirectory, skillId), cancellationToken: cancellationToken);
+                    WorkingName(workingDirectory, skillId, state), cancellationToken: cancellationToken);
                 await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
                 return (false, false);
             }
@@ -631,7 +628,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
                 var current = await scanner.ScanAsync(workingDirectory, skillId,
-                    ReadWorkingName(workingDirectory, skillId), cancellationToken: cancellationToken);
+                    WorkingName(workingDirectory, skillId, state), cancellationToken: cancellationToken);
                 await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
                 materializer.Complete(skillId, revisionId);
                 return (false, false);
@@ -737,7 +734,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var current = await scanner.ScanAsync(
             workingDirectory,
             state.SkillId,
-            ReadWorkingName(workingDirectory, state.SkillId),
+            WorkingName(workingDirectory, state.SkillId, state),
             cancellationToken: cancellationToken);
         if (state.AppliedRevisionId is { } applied && snapshots.Exists(state.SkillId, applied))
         {
@@ -845,6 +842,12 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             ? name[..^suffix.Length]
             : name;
     }
+
+    private static string WorkingName(string directory, SkillId skillId, LocalSkillState? state) =>
+        state?.WorkingDirectory is { } knownDirectory &&
+        Path.GetFullPath(knownDirectory).Equals(Path.GetFullPath(directory), PathComparison())
+            ? state.Name ?? ReadWorkingName(directory, skillId)
+            : ReadWorkingName(directory, skillId);
 
     private static bool FilesEqual(PortableSkillSnapshot left, PortableSkillSnapshot right)
     {

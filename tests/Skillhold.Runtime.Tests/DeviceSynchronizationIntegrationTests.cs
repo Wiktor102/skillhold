@@ -344,6 +344,65 @@ public sealed class DeviceSynchronizationIntegrationTests
         Assert.Equal("offline delete edit\n", await File.ReadAllTextAsync(deleteFile));
     }
 
+    [Fact]
+    public async Task RemoteRenameKeepsTrackedDirectoryCleanThroughLaterChanges()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Rename observer");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "remote-rename-config"),
+            Path.Combine(fixture.Root, "remote-rename-data"));
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Original name",
+                [new("SKILL.md", Convert.ToBase64String("base\n"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(device.Credential);
+        await using var service = new BackgroundServiceReconciler(paths, api);
+        _ = await service.ReconcileAsync(CancellationToken.None);
+        var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        var workingDirectory = Path.GetDirectoryName(file)!;
+
+        var renamed = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/rename",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "Synchronized name"));
+        var renameResult = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, renameResult.AppliedChanges);
+        Assert.Equal(0, renameResult.Conflicts);
+        Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
+        Assert.True(Directory.Exists(workingDirectory));
+
+        var published = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), renamed.RevisionId!.Value, "Synchronized name",
+                [new("SKILL.md", Convert.ToBase64String("remote update\n"u8.ToArray()))], null));
+        var publishResult = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, publishResult.AppliedChanges);
+        Assert.Equal(0, publishResult.Conflicts);
+        Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
+        Assert.Equal("remote update\n", await File.ReadAllTextAsync(file));
+
+        await File.WriteAllTextAsync(file, "local edit\n");
+        var uploadResult = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, uploadResult.UploadedOperations);
+        Assert.Equal(0, uploadResult.Conflicts);
+        Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
+        Assert.Equal("Synchronized name", (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
+            $"/api/library/skills/{created.SkillId:D}"))!.Skill.Name);
+        Assert.Equal("local edit\n", await fixture.Client.GetStringAsync(
+            $"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+
+        var deleted = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/delete",
+            new(Guid.NewGuid(), (await service.ListSkillStatesAsync(CancellationToken.None)).Single().BaseRevisionId!.Value.Value));
+        var deleteResult = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, deleteResult.AppliedChanges);
+        Assert.Equal(0, deleteResult.Conflicts);
+        Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
+        Assert.False(Directory.Exists(workingDirectory));
+        Assert.NotNull(deleted.RevisionId);
+        Assert.NotNull(published.RevisionId);
+    }
+
     private static async Task<SessionResponse> SetupOwnerAsync(HttpClient client)
     {
         using var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup")
