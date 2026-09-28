@@ -54,6 +54,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         try
         {
             await InitializeAsync(cancellationToken);
+            await RetireResolvedOutboxAsync(cancellationToken);
             await CaptureWorkingTreeChangesAsync(cancellationToken);
             var (uploaded, _) = await UploadPendingAsync(cancellationToken);
             var (applied, _) = await PullChangesAsync(cancellationToken);
@@ -78,6 +79,23 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
 
     public Task<IReadOnlyList<LocalOutboxEntry>> ListPendingAsync(CancellationToken cancellationToken) =>
         database.ListOutstandingOutboxAsync(cancellationToken);
+
+    private async Task RetireResolvedOutboxAsync(CancellationToken cancellationToken)
+    {
+        foreach (var entry in await database.ListOutstandingOutboxAsync(cancellationToken))
+        {
+            if (entry.State != LocalOutboxState.Conflict)
+            {
+                continue;
+            }
+
+            var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
+            if (state is not null && state.ConflictId is null)
+            {
+                await database.CompleteOutboxAsync(entry.OperationId, "resolved", cancellationToken: cancellationToken);
+            }
+        }
+    }
 
     private async Task CaptureWorkingTreeChangesAsync(CancellationToken cancellationToken)
     {
@@ -466,14 +484,29 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var skillId = new SkillId(change.SkillId);
         var revisionId = new RevisionId(change.RevisionId);
         var state = await database.GetSkillStateAsync(skillId, cancellationToken);
-        if (state?.ConflictId is not null)
+        var resolvingConflict = state?.ConflictId is not null && change.Kind == "conflict-resolved";
+        if (state?.ConflictId is not null && !resolvingConflict)
         {
             return (false, true);
         }
 
-        if (state?.IsDirty == true)
+        if (state?.IsDirty == true && !resolvingConflict)
         {
             return (false, false);
+        }
+
+        var conflictedOperation = resolvingConflict
+            ? (await database.ListOutstandingOutboxAsync(cancellationToken))
+                .FirstOrDefault(entry => entry.SkillId == skillId && entry.State == LocalOutboxState.Conflict)
+            : null;
+        if (resolvingConflict && conflictedOperation is null)
+        {
+            // A prior run may have applied the resolution before advancing its cursor.
+            resolvingConflict = false;
+            if (state?.IsDirty == true)
+            {
+                return (false, false);
+            }
         }
 
         var downloaded = await api.DownloadSnapshotAsync(change.SkillId, change.RevisionId, cancellationToken);
@@ -483,7 +516,21 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         }
 
         var workingDirectory = state?.WorkingDirectory ?? WorkingPath(downloaded.Name, skillId);
-        if (state is not null && Directory.Exists(workingDirectory) &&
+        if (resolvingConflict && state is not null && Directory.Exists(workingDirectory))
+        {
+            var current = await scanner.ScanAsync(
+                workingDirectory, skillId, ReadWorkingName(workingDirectory, skillId),
+                cancellationToken: cancellationToken);
+            var matchesResolved = !downloaded.IsTombstone &&
+                FilesEqual(current, DecodeSnapshot(downloaded, skillId, revisionId));
+            if (!FilesEqual(current, conflictedOperation!.Snapshot) && !matchesResolved)
+            {
+                await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
+                return (false, false);
+            }
+        }
+
+        if (!resolvingConflict && state is not null && Directory.Exists(workingDirectory) &&
             await PreserveDirtyWorkingTreeAsync(state, workingDirectory, cancellationToken))
         {
             return (false, false);
@@ -512,7 +559,16 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 throw new InvalidDataException("The downloaded tombstone failed portable validation.", exception);
             }
             displacedPath = await materializer.ApplyTombstoneAsync(skillId, workingDirectory, cancellationToken);
-            if (state is not null && displacedPath is not null &&
+            if (resolvingConflict && state is not null && displacedPath is not null &&
+                await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
+            {
+                await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
+                var current = await scanner.ScanAsync(workingDirectory, skillId,
+                    ReadWorkingName(workingDirectory, skillId), cancellationToken: cancellationToken);
+                await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
+                return (false, false);
+            }
+            if (!resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, cancellationToken))
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
@@ -537,7 +593,16 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             var snapshot = DecodeSnapshot(downloaded, skillId, revisionId);
             await snapshots.PublishAsync(snapshot, cancellationToken);
             displacedPath = await materializer.ApplyAsync(snapshot, workingDirectory, cancellationToken);
-            if (state is not null && displacedPath is not null &&
+            if (resolvingConflict && state is not null && displacedPath is not null &&
+                await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
+            {
+                await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
+                var current = await scanner.ScanAsync(workingDirectory, skillId,
+                    ReadWorkingName(workingDirectory, skillId), cancellationToken: cancellationToken);
+                await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
+                return (false, false);
+            }
+            if (!resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, cancellationToken))
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
@@ -563,6 +628,10 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             change.SkillId,
             change.RevisionId,
             "applied"), cancellationToken);
+        if (conflictedOperation is not null)
+        {
+            await database.CompleteOutboxAsync(conflictedOperation.OperationId, "resolved", cancellationToken: cancellationToken);
+        }
         return (true, false);
     }
 
@@ -660,6 +729,30 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         return true;
     }
 
+    private async Task QueuePostResolutionEditAsync(
+        LocalSkillState state,
+        PortableSkillSnapshot current,
+        RevisionId resolvedRevisionId,
+        string workingDirectory,
+        LocalOutboxEntry conflictedOperation,
+        CancellationToken cancellationToken)
+    {
+        await snapshots.PublishAsync(current, cancellationToken);
+        await database.EnqueueAsync(new LocalOutboxRequest(
+            OperationId.New(), state.SkillId, resolvedRevisionId, LocalOperationKind.Publish, current),
+            cancellationToken);
+        await database.UpsertSkillStateAsync(state with
+        {
+            LocalRevisionId = current.RevisionId,
+            BaseRevisionId = resolvedRevisionId,
+            ConflictId = null,
+            WorkingDirectory = workingDirectory,
+            IsDirty = true,
+            UpdatedAt = DateTimeOffset.UtcNow,
+        }, cancellationToken);
+        await database.CompleteOutboxAsync(conflictedOperation.OperationId, "resolved", cancellationToken: cancellationToken);
+    }
+
     private async Task<bool> RetainedTreeChangedAsync(
         LocalSkillState state,
         string retainedPath,
@@ -670,13 +763,22 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             return true;
         }
 
+        var expected = await snapshots.ReadAsync(state.SkillId, applied, cancellationToken);
+        return await RetainedTreeChangedAsync(state, retainedPath, expected, cancellationToken);
+    }
+
+    private async Task<bool> RetainedTreeChangedAsync(
+        LocalSkillState state,
+        string retainedPath,
+        PortableSkillSnapshot expected,
+        CancellationToken cancellationToken)
+    {
         await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
         var retained = await scanner.ScanAsync(
             retainedPath,
             state.SkillId,
             state.Name ?? ReadWorkingName(retainedPath, state.SkillId),
             cancellationToken: cancellationToken);
-        var expected = await snapshots.ReadAsync(state.SkillId, applied, cancellationToken);
         return !FilesEqual(retained, expected);
     }
 

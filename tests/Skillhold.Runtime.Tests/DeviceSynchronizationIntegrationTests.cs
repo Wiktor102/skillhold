@@ -152,6 +152,71 @@ public sealed class DeviceSynchronizationIntegrationTests
         Assert.Single(conflicts!.Conflicts);
     }
 
+    [Theory]
+    [InlineData(LibraryConflictResolution.KeepCanonical)]
+    [InlineData(LibraryConflictResolution.UseIncoming)]
+    [InlineData(LibraryConflictResolution.KeepBoth)]
+    public async Task ServerResolutionReleasesConflictedDeviceForLaterChanges(LibraryConflictResolution resolution)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Conflicted device");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "conflict-config"),
+            Path.Combine(fixture.Root, "conflict-data"));
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Resolution fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(device.Credential);
+        await using var service = new BackgroundServiceReconciler(paths, api);
+        _ = await service.ReconcileAsync(CancellationToken.None);
+        var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(file, "incoming");
+        var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "Resolution fixture",
+                [new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
+        var conflicted = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, conflicted.Conflicts);
+        var conflictedOutbox = Assert.Single(
+            await service.ListPendingAsync(CancellationToken.None),
+            entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        var conflict = Assert.Single(conflicts!.Conflicts);
+
+        _ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
+            $"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
+            new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
+                resolution == LibraryConflictResolution.KeepBoth ? "Preserved incoming" : null));
+        var reconciled = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(0, reconciled.Conflicts);
+        Assert.Equal(resolution == LibraryConflictResolution.UseIncoming ? "incoming" : "winner",
+            await File.ReadAllTextAsync(file));
+
+        // Simulate a stop after persisting the resolved skill state but before
+        // retiring its old conflict row.
+        var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
+        await database.MarkOutboxConflictAsync(conflictedOutbox.OperationId);
+        var recovered = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(0, recovered.Conflicts);
+
+        var current = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
+            $"/api/library/skills/{created.SkillId:D}");
+        _ = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), current!.Skill.RevisionId, "Resolution fixture",
+                [new("SKILL.md", Convert.ToBase64String("later"u8.ToArray()))], null));
+        var later = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(0, later.Conflicts);
+        Assert.Equal("later", await File.ReadAllTextAsync(file));
+
+        await File.WriteAllTextAsync(file, "device resumes");
+        var uploaded = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, uploaded.UploadedOperations);
+        Assert.Equal(0, uploaded.Conflicts);
+        Assert.Equal("device resumes", await fixture.Client.GetStringAsync(
+            $"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+    }
+
     [Fact]
     public async Task TwoForegroundProcessesConvergeAcrossRestart()
     {
