@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Skillhold.Contracts.Events;
 
@@ -126,7 +127,9 @@ internal sealed class BackgroundServiceRunner(
         {
             await connection.StartAsync(cancellationToken);
         }
-        catch (HttpRequestException)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested &&
+            exception is HttpRequestException or TaskCanceledException or TimeoutException or
+                System.Net.WebSockets.WebSocketException or HubException or BackgroundServiceApiException)
         {
             // HTTP reconciliation remains correct while the advisory connection
             // is unavailable.  The periodic scan will retry durable state.

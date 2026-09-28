@@ -218,6 +218,120 @@ public sealed class DeviceSynchronizationIntegrationTests
     }
 
     [Fact]
+    public async Task ForegroundServiceStartedOfflineReconnectsWhenServerReturns()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-offline-start-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var serverUri = new Uri($"http://127.0.0.1:{ReservePort()}");
+        Process? server = null;
+        Process? service = null;
+        Task<string>? serverOutput = null;
+        Task<string>? serverError = null;
+        Task<string>? serviceOutput = null;
+        Task<string>? serviceError = null;
+        try
+        {
+            server = StartServerProcess(root, serverUri);
+            serverOutput = server.StandardOutput.ReadToEndAsync();
+            serverError = server.StandardError.ReadToEndAsync();
+            using var client = new HttpClient { BaseAddress = serverUri };
+            await WaitForServerAsync(client, server, serverOutput, serverError);
+            var session = await SetupOwnerAsync(client);
+            var device = await EnrollAsync(client, session.CsrfToken!, "Offline start");
+            using var create = new HttpRequestMessage(HttpMethod.Post, "/api/library/skills")
+            {
+                Content = JsonContent.Create(new CreateSkillRequest(
+                    Guid.NewGuid(), "Reconnect fixture",
+                    [new LibraryFileInput("SKILL.md", Convert.ToBase64String("reconnected\n"u8.ToArray()))], null)),
+            };
+            create.Headers.Add("X-CSRF-Token", session.CsrfToken!);
+            using var created = await client.SendAsync(create);
+            created.EnsureSuccessStatusCode();
+            var paths = BackgroundServicePaths.Resolve(Path.Combine(root, "config"), Path.Combine(root, "data"));
+            await BackgroundServiceConfigStore.SaveAsync(paths,
+                new(serverUri, device.DeviceId, "Offline start", device.Credential,
+                    device.CredentialExpiresAt, device.NegotiatedProtocol, AllowInsecureHttp: true),
+                CancellationToken.None);
+
+            server.Kill(entireProcessTree: true);
+            await server.WaitForExitAsync();
+            await Task.WhenAll(serverOutput, serverError);
+            server.Dispose();
+            server = null;
+            serverOutput = null;
+            serverError = null;
+
+            // Run from the app output, which carries the SignalR dependencies used by continuous mode.
+            var agentAssembly = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory, "../../../../../apps/agent/bin",
+                new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name,
+                "net10.0/Skillhold.Agent.dll"));
+            var start = DotnetProcess(agentAssembly);
+            start.ArgumentList.Add("run");
+            start.ArgumentList.Add("--config-root");
+            start.ArgumentList.Add(paths.ConfigRoot);
+            start.ArgumentList.Add("--data-root");
+            start.ArgumentList.Add(paths.DataRoot);
+            service = Process.Start(start)!;
+            serviceOutput = service.StandardOutput.ReadToEndAsync();
+            serviceError = service.StandardError.ReadToEndAsync();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            Assert.False(service.HasExited, "Service exited while the server was offline.");
+
+            server = StartServerProcess(root, serverUri);
+            serverOutput = server.StandardOutput.ReadToEndAsync();
+            serverError = server.StandardError.ReadToEndAsync();
+            await WaitForServerAsync(client, server, serverOutput, serverError);
+            var deadline = Stopwatch.StartNew();
+            string[] downloaded;
+            do
+            {
+                Assert.False(service.HasExited, service.HasExited ? await serviceError : "Service exited after restart.");
+                downloaded = Directory.Exists(paths.SharedRoot)
+                    ? Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
+                    : [];
+                if (downloaded.Length > 0) break;
+                await Task.Delay(100);
+            } while (deadline.Elapsed < TimeSpan.FromSeconds(15));
+
+            var skillFile = Assert.Single(downloaded);
+            Assert.Equal("reconnected\n", await File.ReadAllTextAsync(skillFile));
+        }
+        finally
+        {
+            if (service is not null)
+            {
+                if (!service.HasExited) service.Kill(entireProcessTree: true);
+                await service.WaitForExitAsync();
+                if (serviceOutput is not null && serviceError is not null)
+                    await Task.WhenAll(serviceOutput, serviceError);
+                service.Dispose();
+            }
+            if (server is not null)
+            {
+                if (!server.HasExited) server.Kill(entireProcessTree: true);
+                await server.WaitForExitAsync();
+                if (serverOutput is not null && serverError is not null)
+                    await Task.WhenAll(serverOutput, serverError);
+                server.Dispose();
+            }
+            var cleanupTimer = Stopwatch.StartNew();
+            while (Directory.Exists(root))
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                    break;
+                }
+                catch (IOException) when (OperatingSystem.IsWindows() && cleanupTimer.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    await Task.Delay(100);
+                }
+            }
+        }
+    }
+
+    [Fact]
     public async Task TwoForegroundProcessesConvergeAcrossRestart()
     {
         var root = Path.Combine(Path.GetTempPath(), $"skillhold-process-sync-{Guid.NewGuid():N}");

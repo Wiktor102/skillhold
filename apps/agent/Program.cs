@@ -159,11 +159,29 @@ public static class Program
 
         using var stopping = CreateConsoleCancellation();
         using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-        var bootstrap = await api.GetBootstrapAsync(stopping.Token);
-        EnsureProtocolCompatible(bootstrap.Protocol);
-        await api.HeartbeatAsync(
-            new HeartbeatRequest(AgentVersion.Value, SupportedProtocol, Capabilities, "online"),
-            stopping.Token);
+        var retry = TimeSpan.FromSeconds(1);
+        while (true)
+        {
+            try
+            {
+                var bootstrap = await api.GetBootstrapAsync(stopping.Token);
+                EnsureProtocolCompatible(bootstrap.Protocol);
+                await api.HeartbeatAsync(
+                    new HeartbeatRequest(AgentVersion.Value, SupportedProtocol, Capabilities, "online"),
+                    stopping.Token);
+                break;
+            }
+            catch (Exception exception) when (!command.Once && !stopping.IsCancellationRequested &&
+                (exception is HttpRequestException or TaskCanceledException ||
+                 exception is BackgroundServiceApiException apiException &&
+                 (apiException.StatusCode is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests ||
+                  (int)apiException.StatusCode >= 500)))
+            {
+                Console.Error.WriteLine($"Server unavailable. Retrying in {retry.TotalSeconds:0} seconds.");
+                await Task.Delay(retry, stopping.Token);
+                retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
+            }
+        }
 
         Directory.CreateDirectory(paths.SharedRoot);
         Console.WriteLine($"{AgentVersion.DisplayName} connected to {config.ServerUri.Host}.");
