@@ -7,15 +7,17 @@ namespace Skillhold.Agent;
 
 internal sealed class WorkingTreeMaterializer(string stateRoot)
 {
+    internal sealed record PendingApply(string JournalPath, SkillId SkillId, RevisionId? RevisionId,
+        RevisionId? PreviousRevisionId, string DestinationPath, string RetainedPath, bool IsTombstone);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string stagingRoot = Path.Combine(stateRoot, "apply-staging");
     private readonly string journalRoot = Path.Combine(stateRoot, "apply-journals");
     private readonly string retainedRoot = Path.Combine(stateRoot, "retained-working-trees");
 
-    public async Task<IReadOnlySet<SkillId>> RecoverAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PendingApply>> RecoverAsync(CancellationToken cancellationToken)
     {
         EnsureRoots();
-        var recovered = new HashSet<SkillId>();
+        var recovered = new List<PendingApply>();
         foreach (var journalPath in Directory.EnumerateFiles(journalRoot, "*.json").Order(StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -37,8 +39,6 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
                 continue;
             }
 
-            recovered.Add(new SkillId(journal.SkillId));
-
             if (journal.Kind == "tombstone")
             {
                 if (Directory.Exists(journal.DestinationPath) && !Directory.Exists(journal.RetainedPath))
@@ -46,14 +46,18 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
                     Directory.Move(journal.DestinationPath, journal.RetainedPath);
                 }
 
-                if (Directory.Exists(journal.RetainedPath))
-                {
-                    File.Delete(journalPath);
-                }
-
+                recovered.Add(new PendingApply(journalPath, new SkillId(journal.SkillId),
+                    journal.RevisionId is { } deleted ? new RevisionId(deleted) : null,
+                    journal.PreviousRevisionId is { } previous ? new RevisionId(previous) : null,
+                    journal.DestinationPath, journal.RetainedPath, true));
                 continue;
             }
 
+            if (Directory.Exists(journal.StagePath) && Directory.Exists(journal.DestinationPath) &&
+                !Directory.Exists(journal.RetainedPath))
+            {
+                Directory.Move(journal.DestinationPath, journal.RetainedPath);
+            }
             if (!Directory.Exists(journal.DestinationPath) && Directory.Exists(journal.StagePath))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(journal.DestinationPath)!);
@@ -68,7 +72,10 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
                     Directory.Delete(journal.StagePath, recursive: true);
                 }
 
-                File.Delete(journalPath);
+                recovered.Add(new PendingApply(journalPath, new SkillId(journal.SkillId),
+                    journal.RevisionId is { } revision ? new RevisionId(revision) : null,
+                    journal.PreviousRevisionId is { } previous ? new RevisionId(previous) : null,
+                    journal.DestinationPath, journal.RetainedPath, false));
             }
         }
 
@@ -78,7 +85,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
     public async Task<string?> ApplyAsync(
         PortableSkillSnapshot snapshot,
         string destinationPath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RevisionId? previousRevisionId = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         EnsureRoots();
@@ -106,7 +114,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
             snapshot.RevisionId.Value,
             stagePath,
             destinationPath,
-            retainedPath);
+            retainedPath,
+            previousRevisionId?.Value);
         await WriteJournalAsync(journalPath, journal, cancellationToken);
 
         string? displacedPath = null;
@@ -119,32 +128,44 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
 
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
         Directory.Move(stagePath, destinationPath);
-        File.Delete(journalPath);
         return displacedPath;
     }
 
     public async Task<string?> ApplyTombstoneAsync(
         SkillId skillId,
+        RevisionId revisionId,
         string destinationPath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RevisionId? previousRevisionId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Directory.Exists(destinationPath))
-        {
-            return null;
-        }
-
         EnsureRoots();
         var operationId = Guid.NewGuid();
         var retainedPath = Path.Combine(retainedRoot, $"{skillId}-deleted-{operationId:N}");
         var journalPath = Path.Combine(journalRoot, $"{operationId:N}.json");
         await WriteJournalAsync(
             journalPath,
-            new ApplyJournal("tombstone", skillId.Value, null, string.Empty, destinationPath, retainedPath),
+            new ApplyJournal("tombstone", skillId.Value, revisionId.Value, string.Empty, destinationPath, retainedPath,
+                previousRevisionId?.Value),
             cancellationToken);
-        Directory.Move(destinationPath, retainedPath);
-        File.Delete(journalPath);
-        return retainedPath;
+        if (Directory.Exists(destinationPath))
+        {
+            Directory.Move(destinationPath, retainedPath);
+            return retainedPath;
+        }
+        return null;
+    }
+
+    public void Complete(SkillId skillId, RevisionId revisionId)
+    {
+        foreach (var path in Directory.EnumerateFiles(journalRoot, "*.json"))
+        {
+            var journal = JsonSerializer.Deserialize<ApplyJournal>(File.ReadAllText(path), JsonOptions);
+            if (journal?.SkillId == skillId.Value && journal.RevisionId == revisionId.Value)
+            {
+                File.Delete(path);
+            }
+        }
     }
 
     public Task RestoreRetainedAsync(
@@ -258,5 +279,6 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
         Guid? RevisionId,
         string StagePath,
         string DestinationPath,
-        string RetainedPath);
+        string RetainedPath,
+        Guid? PreviousRevisionId);
 }

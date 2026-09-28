@@ -25,7 +25,6 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
     private readonly PortableLibraryLimits limits = PortableLibraryLimits.Default;
     private readonly WorkingTreeMaterializer materializer;
     private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly HashSet<SkillId> recoveredApplications = [];
 
     public BackgroundServiceReconciler(BackgroundServicePaths paths, BackgroundServiceApiClient api)
     {
@@ -41,10 +40,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         Directory.CreateDirectory(paths.SharedRoot);
         await database.InitializeAsync(cancellationToken);
         await snapshots.RecoverAsync(cancellationToken);
-        var recovered = await materializer.RecoverAsync(cancellationToken);
-        if (recovered.Count > 0)
+        foreach (var pending in await materializer.RecoverAsync(cancellationToken))
         {
-            recoveredApplications.UnionWith(recovered);
+            await RecoverAppliedStateAsync(pending, cancellationToken);
         }
     }
 
@@ -58,7 +56,6 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             await CaptureWorkingTreeChangesAsync(cancellationToken);
             var (uploaded, _) = await UploadPendingAsync(cancellationToken);
             var (applied, _) = await PullChangesAsync(cancellationToken);
-            recoveredApplications.Clear();
             var outstanding = await database.ListOutstandingOutboxAsync(cancellationToken);
             return new(
                 uploaded,
@@ -112,11 +109,6 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 throw new InvalidDataException($"More than one working directory claims skill {skillId}.");
             }
 
-            if (recoveredApplications.Contains(skillId))
-            {
-                continue;
-            }
-
             states.TryGetValue(skillId, out var state);
             var name = state?.WorkingDirectory is { } knownDirectory &&
                 Path.GetFullPath(knownDirectory).Equals(Path.GetFullPath(directory), PathComparison())
@@ -154,8 +146,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
 
         foreach (var state in states.Values.Where(state => !seen.Contains(state.SkillId)))
         {
-            if (recoveredApplications.Contains(state.SkillId) ||
-                state.TombstoneRevisionId is not null || state.IsDirty || state.BaseRevisionId is null)
+            if (state.TombstoneRevisionId is not null || state.IsDirty || state.BaseRevisionId is null)
             {
                 continue;
             }
@@ -194,6 +185,43 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 UpdatedAt = DateTimeOffset.UtcNow,
             }, cancellationToken);
         }
+    }
+
+    private async Task RecoverAppliedStateAsync(
+        WorkingTreeMaterializer.PendingApply pending, CancellationToken cancellationToken)
+    {
+        if (pending.RevisionId is not { } revisionId)
+        {
+            throw new InvalidDataException("An application journal has no revision.");
+        }
+
+        var state = await database.GetSkillStateAsync(pending.SkillId, cancellationToken);
+        var previousState = state is not null && pending.PreviousRevisionId is { } previous
+            ? state with { AppliedRevisionId = previous, BaseRevisionId = previous }
+            : state;
+        if (previousState is not null && Directory.Exists(pending.RetainedPath) &&
+            await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken))
+        {
+            await materializer.RestoreRetainedAsync(
+                pending.DestinationPath, pending.RetainedPath, cancellationToken);
+            _ = await PreserveDirtyWorkingTreeAsync(previousState, pending.DestinationPath, cancellationToken);
+            materializer.Complete(pending.SkillId, revisionId);
+            return;
+        }
+        if (state?.AppliedRevisionId != revisionId)
+        {
+            var name = pending.IsTombstone
+                ? state?.Name ?? ReadWorkingName(pending.DestinationPath, pending.SkillId)
+                : (await snapshots.ReadAsync(pending.SkillId, revisionId, cancellationToken)).Name;
+            await database.UpsertSkillStateAsync(new LocalSkillState(
+                pending.SkillId, revisionId, revisionId, revisionId, null,
+                pending.IsTombstone ? revisionId : null, name, pending.DestinationPath,
+                IsDirty: false, DateTimeOffset.UtcNow), cancellationToken);
+        }
+
+        // The journal survives the SQLite commit. A later scan compares the
+        // working tree with the applied snapshot and queues any subsequent edit.
+        materializer.Complete(pending.SkillId, revisionId);
     }
 
     private async Task<string?> FindWorkingDirectoryAsync(
@@ -526,6 +554,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             if (!FilesEqual(current, conflictedOperation!.Snapshot) && !matchesResolved)
             {
                 await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
+                materializer.Complete(skillId, revisionId);
                 return (false, false);
             }
         }
@@ -558,7 +587,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 throw new InvalidDataException("The downloaded tombstone failed portable validation.", exception);
             }
-            displacedPath = await materializer.ApplyTombstoneAsync(skillId, workingDirectory, cancellationToken);
+            displacedPath = await materializer.ApplyTombstoneAsync(skillId, revisionId, workingDirectory,
+                cancellationToken, state?.AppliedRevisionId);
             if (resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
             {
@@ -573,6 +603,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
                 _ = await PreserveDirtyWorkingTreeAsync(state, workingDirectory, cancellationToken);
+                materializer.Complete(skillId, revisionId);
                 return (false, false);
             }
 
@@ -587,12 +618,14 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 workingDirectory,
                 IsDirty: false,
                 DateTimeOffset.UtcNow), cancellationToken);
+            materializer.Complete(skillId, revisionId);
         }
         else
         {
             var snapshot = DecodeSnapshot(downloaded, skillId, revisionId);
             await snapshots.PublishAsync(snapshot, cancellationToken);
-            displacedPath = await materializer.ApplyAsync(snapshot, workingDirectory, cancellationToken);
+            displacedPath = await materializer.ApplyAsync(snapshot, workingDirectory, cancellationToken,
+                state?.AppliedRevisionId);
             if (resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
             {
@@ -600,6 +633,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 var current = await scanner.ScanAsync(workingDirectory, skillId,
                     ReadWorkingName(workingDirectory, skillId), cancellationToken: cancellationToken);
                 await QueuePostResolutionEditAsync(state, current, revisionId, workingDirectory, conflictedOperation, cancellationToken);
+                materializer.Complete(skillId, revisionId);
                 return (false, false);
             }
             if (!resolvingConflict && state is not null && displacedPath is not null &&
@@ -607,6 +641,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 await materializer.RestoreRetainedAsync(workingDirectory, displacedPath, cancellationToken);
                 _ = await PreserveDirtyWorkingTreeAsync(state, workingDirectory, cancellationToken);
+                materializer.Complete(skillId, revisionId);
                 return (false, false);
             }
 
@@ -621,6 +656,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 workingDirectory,
                 IsDirty: false,
                 DateTimeOffset.UtcNow), cancellationToken);
+            materializer.Complete(skillId, revisionId);
         }
 
         await api.AcknowledgeAsync(new(
