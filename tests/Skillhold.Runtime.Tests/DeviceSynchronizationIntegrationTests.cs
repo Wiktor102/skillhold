@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Diagnostics;
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -19,6 +20,94 @@ public sealed class DeviceSynchronizationIntegrationTests
 {
     private const string BootstrapSecret = "fixture-device-sync-bootstrap-secret";
     private const string OwnerPassword = "fixture-device-sync-owner-password";
+
+    [Theory]
+    [InlineData(LibraryConflictResolution.KeepCanonical, false)]
+    [InlineData(LibraryConflictResolution.UseIncoming, false)]
+    [InlineData(LibraryConflictResolution.KeepBoth, false)]
+    [InlineData(LibraryConflictResolution.KeepCanonical, true)]
+    [InlineData(LibraryConflictResolution.UseIncoming, true)]
+    [InlineData(LibraryConflictResolution.KeepBoth, true)]
+    public async Task CrashDuringConflictResolutionUsesIncomingTreeAsRetainedBaseline(
+        LibraryConflictResolution resolution, bool laterEdit)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Crash recovery device");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "crash-config"), Path.Combine(fixture.Root, "crash-data"));
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Crash fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(device.Credential);
+        await using (var service = new BackgroundServiceReconciler(paths, api))
+        {
+            _ = await service.ReconcileAsync(CancellationToken.None);
+            var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+            await File.WriteAllTextAsync(file, "incoming");
+            var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+                $"/api/library/skills/{created.SkillId:D}/revisions",
+                new(Guid.NewGuid(), created.RevisionId!.Value, "Crash fixture",
+                    [new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
+            Assert.Equal(1, (await service.ReconcileAsync(CancellationToken.None)).Conflicts);
+            var conflict = Assert.Single((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>(
+                "/api/library/conflicts"))!.Conflicts);
+            _ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
+                $"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
+                new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
+                    resolution == LibraryConflictResolution.KeepBoth ? "Kept incoming" : null));
+        }
+
+        var skillId = new Skillhold.Contracts.SkillId(created.SkillId);
+        await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
+        var state = (await database.GetSkillStateAsync(skillId))!;
+        var conflictRow = Assert.Single(await database.ListOutstandingOutboxAsync(),
+            row => row.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+        var current = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
+            $"/api/library/skills/{created.SkillId:D}"))!.Skill;
+        var resolvedRevision = new Skillhold.Contracts.RevisionId(current.RevisionId);
+        var resolvedBytes = resolution == LibraryConflictResolution.UseIncoming ? "incoming" : "winner";
+        var snapshot = Skillhold.SyncCore.PortableSkillSnapshot.Create(skillId, resolvedRevision,
+            "Crash fixture", [new Skillhold.SyncCore.PortableSkillFile("SKILL.md", System.Text.Encoding.UTF8.GetBytes(resolvedBytes))],
+            Skillhold.Contracts.SkillScope.Shared);
+        var snapshots = new Skillhold.SyncCore.LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
+        await snapshots.PublishAsync(snapshot, CancellationToken.None);
+        var materializer = new WorkingTreeMaterializer(paths.StateRoot);
+        var retained = await materializer.ApplyAsync(snapshot, state.WorkingDirectory!, CancellationToken.None,
+            state.AppliedRevisionId, conflictRow.Snapshot.RevisionId);
+        Assert.NotNull(retained);
+        var journalPath = Directory.GetFiles(Path.Combine(paths.StateRoot, "apply-journals"), "*.json").Single();
+        using (var journal = JsonDocument.Parse(await File.ReadAllTextAsync(journalPath)))
+        {
+            Assert.Equal(conflictRow.Snapshot.RevisionId.Value,
+                journal.RootElement.GetProperty("expectedRetainedRevisionId").GetGuid());
+        }
+        if (laterEdit)
+        {
+            await File.WriteAllTextAsync(Path.Combine(retained!, "SKILL.md"), "later edit");
+        }
+
+        await using var restarted = new BackgroundServiceReconciler(paths, api);
+        await restarted.InitializeAsync(CancellationToken.None);
+        var fileAfter = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        Assert.Equal(laterEdit ? "later edit" : resolvedBytes, await File.ReadAllTextAsync(fileAfter));
+        var pending = await restarted.ListPendingAsync(CancellationToken.None);
+        if (laterEdit)
+        {
+            Assert.Contains(pending, row => row.State == Skillhold.SyncCore.LocalOutboxState.Pending &&
+                row.ExpectedBaseRevisionId == resolvedRevision &&
+                System.Text.Encoding.UTF8.GetString(row.Snapshot.Files.Single().Content.Span) == "later edit");
+        }
+        else
+        {
+            Assert.DoesNotContain(pending, row => row.State == Skillhold.SyncCore.LocalOutboxState.Pending);
+            var reconciled = await restarted.ReconcileAsync(CancellationToken.None);
+            Assert.Equal(0, reconciled.UploadedOperations);
+            Assert.Equal(0, reconciled.Conflicts);
+            Assert.DoesNotContain(await restarted.ListPendingAsync(CancellationToken.None),
+                row => row.OperationId == conflictRow.OperationId);
+            Assert.Equal(resolvedBytes, await File.ReadAllTextAsync(fileAfter));
+        }
+    }
 
     [Fact]
     public async Task IdleReconciliationDoesNotWakeTheWorkingTreeWatcher()

@@ -200,12 +200,42 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var previousState = state is not null && pending.PreviousRevisionId is { } previous
             ? state with { AppliedRevisionId = previous, BaseRevisionId = previous }
             : state;
+        var expectedRetained = pending.ExpectedRetainedRevisionId is { } expectedRevision
+            ? await snapshots.ReadAsync(pending.SkillId, expectedRevision, cancellationToken)
+            : null;
         if (previousState is not null && Directory.Exists(pending.RetainedPath) &&
-            await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken))
+            (expectedRetained is null
+                ? await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken)
+                : await RetainedTreeChangedAsync(previousState, pending.RetainedPath, expectedRetained, cancellationToken)))
         {
             await materializer.RestoreRetainedAsync(
                 pending.DestinationPath, pending.RetainedPath, cancellationToken);
-            _ = await PreserveDirtyWorkingTreeAsync(previousState, pending.DestinationPath, cancellationToken);
+            if (expectedRetained is not null)
+            {
+                var current = await scanner.ScanAsync(pending.DestinationPath, pending.SkillId,
+                    WorkingName(pending.DestinationPath, pending.SkillId, previousState), cancellationToken: cancellationToken);
+                var conflict = (await database.ListOutstandingOutboxAsync(cancellationToken))
+                    .FirstOrDefault(entry => entry.SkillId == pending.SkillId &&
+                        entry.State == LocalOutboxState.Conflict && entry.Snapshot.RevisionId == expectedRetained.RevisionId);
+                if (conflict is not null)
+                {
+                    await QueuePostResolutionEditAsync(previousState, current, revisionId,
+                        pending.DestinationPath, conflict, cancellationToken);
+                }
+                else
+                {
+                    _ = await PreserveDirtyWorkingTreeAsync(previousState with
+                    {
+                        AppliedRevisionId = revisionId,
+                        BaseRevisionId = revisionId,
+                        ConflictId = null,
+                    }, pending.DestinationPath, cancellationToken);
+                }
+            }
+            else
+            {
+                _ = await PreserveDirtyWorkingTreeAsync(previousState, pending.DestinationPath, cancellationToken);
+            }
             materializer.Complete(pending.SkillId, revisionId);
             return;
         }
@@ -591,7 +621,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 throw new InvalidDataException("The downloaded tombstone failed portable validation.", exception);
             }
             displacedPath = await materializer.ApplyTombstoneAsync(skillId, revisionId, workingDirectory,
-                cancellationToken, state?.AppliedRevisionId);
+                cancellationToken, state?.AppliedRevisionId,
+                resolvingConflict ? conflictedOperation!.Snapshot.RevisionId : null);
             if (resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
             {
@@ -628,7 +659,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             var snapshot = DecodeSnapshot(downloaded, skillId, revisionId);
             await snapshots.PublishAsync(snapshot, cancellationToken);
             displacedPath = await materializer.ApplyAsync(snapshot, workingDirectory, cancellationToken,
-                state?.AppliedRevisionId);
+                state?.AppliedRevisionId,
+                resolvingConflict ? conflictedOperation!.Snapshot.RevisionId : null);
             if (resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
             {

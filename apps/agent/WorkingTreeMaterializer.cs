@@ -8,7 +8,8 @@ namespace Skillhold.Agent;
 internal sealed class WorkingTreeMaterializer(string stateRoot)
 {
     internal sealed record PendingApply(string JournalPath, SkillId SkillId, RevisionId? RevisionId,
-        RevisionId? PreviousRevisionId, string DestinationPath, string RetainedPath, bool IsTombstone);
+        RevisionId? PreviousRevisionId, RevisionId? ExpectedRetainedRevisionId,
+        string DestinationPath, string RetainedPath, bool IsTombstone);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string stagingRoot = Path.Combine(stateRoot, "apply-staging");
     private readonly string journalRoot = Path.Combine(stateRoot, "apply-journals");
@@ -49,6 +50,7 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
                 recovered.Add(new PendingApply(journalPath, new SkillId(journal.SkillId),
                     journal.RevisionId is { } deleted ? new RevisionId(deleted) : null,
                     journal.PreviousRevisionId is { } previous ? new RevisionId(previous) : null,
+                    journal.ExpectedRetainedRevisionId is { } expected ? new RevisionId(expected) : null,
                     journal.DestinationPath, journal.RetainedPath, true));
                 continue;
             }
@@ -75,6 +77,7 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
                 recovered.Add(new PendingApply(journalPath, new SkillId(journal.SkillId),
                     journal.RevisionId is { } revision ? new RevisionId(revision) : null,
                     journal.PreviousRevisionId is { } previous ? new RevisionId(previous) : null,
+                    journal.ExpectedRetainedRevisionId is { } expected ? new RevisionId(expected) : null,
                     journal.DestinationPath, journal.RetainedPath, false));
             }
         }
@@ -86,7 +89,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
         PortableSkillSnapshot snapshot,
         string destinationPath,
         CancellationToken cancellationToken,
-        RevisionId? previousRevisionId = null)
+        RevisionId? previousRevisionId = null,
+        RevisionId? expectedRetainedRevisionId = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         EnsureRoots();
@@ -115,7 +119,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
             stagePath,
             destinationPath,
             retainedPath,
-            previousRevisionId?.Value);
+            previousRevisionId?.Value,
+            expectedRetainedRevisionId?.Value);
         await WriteJournalAsync(journalPath, journal, cancellationToken);
 
         string? displacedPath = null;
@@ -136,7 +141,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
         RevisionId revisionId,
         string destinationPath,
         CancellationToken cancellationToken,
-        RevisionId? previousRevisionId = null)
+        RevisionId? previousRevisionId = null,
+        RevisionId? expectedRetainedRevisionId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         EnsureRoots();
@@ -146,7 +152,7 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
         await WriteJournalAsync(
             journalPath,
             new ApplyJournal("tombstone", skillId.Value, revisionId.Value, string.Empty, destinationPath, retainedPath,
-                previousRevisionId?.Value),
+                previousRevisionId?.Value, expectedRetainedRevisionId?.Value),
             cancellationToken);
         if (Directory.Exists(destinationPath))
         {
@@ -280,5 +286,6 @@ internal sealed class WorkingTreeMaterializer(string stateRoot)
         string StagePath,
         string DestinationPath,
         string RetainedPath,
-        Guid? PreviousRevisionId);
+        Guid? PreviousRevisionId,
+        Guid? ExpectedRetainedRevisionId = null);
 }
