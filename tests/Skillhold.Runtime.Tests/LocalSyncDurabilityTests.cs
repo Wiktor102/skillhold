@@ -7,6 +7,64 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class LocalSyncDurabilityTests
 {
+    [Fact]
+    public async Task ConflictRowAndIdentityCommitTogetherAcrossRestart()
+    {
+        using var root = new TemporaryDirectory();
+        var path = Path.Combine(root.Path, "state.sqlite3");
+        var skillId = SkillId.New();
+        var revisionId = RevisionId.New();
+        var operationId = OperationId.New();
+        var conflictId = Guid.NewGuid().ToString("D");
+        var snapshot = PortableSkillSnapshot.Create(skillId, revisionId, "conflict",
+            [new PortableSkillFile("SKILL.md", "incoming"u8.ToArray())]);
+        await using (var database = new LocalSyncDatabase(path))
+        {
+            await database.UpsertSkillStateAsync(new LocalSkillState(skillId, revisionId,
+                revisionId, revisionId, null, null, "conflict", "working", true, DateTimeOffset.UtcNow));
+            await database.EnqueueAsync(new LocalOutboxRequest(operationId, skillId, revisionId,
+                LocalOperationKind.Publish, snapshot));
+            await database.RecordOutboxConflictAsync(operationId, conflictId,
+                "revision_conflict", "Server conflict");
+        }
+
+        await using var restarted = new LocalSyncDatabase(path);
+        Assert.Equal(conflictId, (await restarted.GetSkillStateAsync(skillId))!.ConflictId);
+        Assert.Equal(LocalOutboxState.Conflict, (await restarted.GetOutboxAsync(operationId))!.State);
+    }
+
+    [Fact]
+    public async Task RestartRetiresConflictAfterPostResolutionEditWasPersisted()
+    {
+        using var root = new TemporaryDirectory();
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(root.Path, "config"), Path.Combine(root.Path, "data"));
+        Directory.CreateDirectory(paths.SharedRoot);
+        var skillId = SkillId.New();
+        var oldRevision = RevisionId.New();
+        var resolvedRevision = RevisionId.New();
+        var editedRevision = RevisionId.New();
+        var operationId = OperationId.New();
+        var snapshot = PortableSkillSnapshot.Create(skillId, editedRevision, "conflict",
+            [new PortableSkillFile("SKILL.md", "incoming"u8.ToArray())]);
+        await using (var database = new LocalSyncDatabase(paths.StateDatabasePath))
+        {
+            await database.UpsertSkillStateAsync(new LocalSkillState(skillId, editedRevision,
+                oldRevision, resolvedRevision, null, null, "conflict",
+                Path.Combine(paths.SharedRoot, "missing"), true, DateTimeOffset.UtcNow));
+            await database.EnqueueAsync(new LocalOutboxRequest(operationId, skillId, oldRevision,
+                LocalOperationKind.Publish, snapshot));
+            await database.MarkOutboxConflictAsync(operationId);
+        }
+
+        using var api = new BackgroundServiceApiClient(new Uri("http://127.0.0.1:1"));
+        await using var restarted = new BackgroundServiceReconciler(paths, api);
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => restarted.ReconcileAsync(CancellationToken.None));
+        await using var saved = new LocalSyncDatabase(paths.StateDatabasePath);
+        Assert.Equal(LocalOutboxState.Succeeded, (await saved.GetOutboxAsync(operationId))!.State);
+        Assert.Equal(resolvedRevision, (await saved.GetSkillStateAsync(skillId))!.BaseRevisionId);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

@@ -362,6 +362,39 @@ public sealed class DeviceSynchronizationIntegrationTests
         Assert.Single(conflicts!.Conflicts);
     }
 
+    [Fact]
+    public async Task InterruptedConflictRecordDoesNotRetireUnresolvedOutbox()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Interrupted conflict device");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "interrupted-config"),
+            Path.Combine(fixture.Root, "interrupted-data"));
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Interrupted conflict", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(device.Credential);
+        await using var service = new BackgroundServiceReconciler(paths, api);
+        _ = await service.ReconcileAsync(CancellationToken.None);
+        var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(file, "incoming");
+        _ = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "Interrupted conflict",
+                [new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
+        Assert.Equal(1, (await service.ReconcileAsync(CancellationToken.None)).Conflicts);
+
+        // Reproduce a database created by the old two-write path after its first commit.
+        await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
+        var state = Assert.Single(await database.ListSkillStatesAsync());
+        await database.UpsertSkillStateAsync(state with { ConflictId = null });
+        var result = await service.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(1, result.Conflicts);
+        Assert.Equal(Skillhold.SyncCore.LocalOutboxState.Conflict,
+            Assert.Single(await service.ListPendingAsync(CancellationToken.None)).State);
+        Assert.Equal("incoming", await File.ReadAllTextAsync(file));
+    }
+
     [Theory]
     [InlineData(LibraryConflictResolution.KeepCanonical)]
     [InlineData(LibraryConflictResolution.UseIncoming)]

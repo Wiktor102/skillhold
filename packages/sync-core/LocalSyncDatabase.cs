@@ -330,6 +330,58 @@ public sealed class LocalSyncDatabase : IAsyncDisposable
             errorMessage,
             cancellationToken);
 
+    public async Task RecordOutboxConflictAsync(
+        OperationId operationId,
+        string conflictId,
+        string errorCode,
+        string errorMessage,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(conflictId);
+        await InitializeAsync(cancellationToken);
+        await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = (SqliteTransaction)transaction;
+            command.CommandText = """
+                UPDATE local_skill_state
+                SET conflict_id = $conflictId, is_dirty = 1, updated_at = $updatedAt
+                WHERE skill_id = (SELECT skill_id FROM local_outbox WHERE operation_id = $operationId);
+                """;
+            AddText(command, "$conflictId", conflictId);
+            AddText(command, "$operationId", operationId.ToString());
+            AddText(command, "$updatedAt", now);
+            if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                throw new InvalidOperationException("A conflicted outbox operation requires local skill state.");
+            }
+        }
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = (SqliteTransaction)transaction;
+            command.CommandText = """
+                UPDATE local_outbox
+                SET state = 'Conflict', next_attempt_at = NULL,
+                    last_error_code = $errorCode, last_error_message = $errorMessage,
+                    updated_at = $updatedAt
+                WHERE operation_id = $operationId;
+                """;
+            AddText(command, "$operationId", operationId.ToString());
+            AddText(command, "$errorCode", errorCode);
+            AddText(command, "$errorMessage", errorMessage);
+            AddText(command, "$updatedAt", now);
+            if (await command.ExecuteNonQueryAsync(cancellationToken) != 1)
+            {
+                throw new KeyNotFoundException($"Outbox operation {operationId} does not exist.");
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public Task MarkOutboxRejectedAsync(
         OperationId operationId,
         string errorCode,

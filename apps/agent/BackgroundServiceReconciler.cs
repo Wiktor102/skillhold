@@ -87,7 +87,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             }
 
             var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
-            if (state is not null && state.ConflictId is null)
+            if (state is not null && state.ConflictId is null &&
+                state.BaseRevisionId is { } resolvedBase &&
+                resolvedBase != entry.ExpectedBaseRevisionId)
             {
                 await database.CompleteOutboxAsync(entry.OperationId, "resolved", cancellationToken: cancellationToken);
             }
@@ -365,21 +367,14 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 if (response.Outcome == "conflict")
                 {
                     conflicts++;
-                    await database.MarkOutboxConflictAsync(
+                    await database.RecordOutboxConflictAsync(
                         entry.OperationId,
+                        response.ConflictId?.ToString("D") ??
+                            throw new InvalidDataException("A conflict response requires a conflict ID."),
                         "revision_conflict",
                         $"Server conflict {response.ConflictId:D}",
                         cancellationToken);
                     var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
-                    if (state is not null)
-                    {
-                        await database.UpsertSkillStateAsync(state with
-                        {
-                            ConflictId = response.ConflictId?.ToString("D"),
-                            IsDirty = true,
-                            UpdatedAt = DateTimeOffset.UtcNow,
-                        }, cancellationToken);
-                    }
 
                     await api.AcknowledgeAsync(new(
                         entry.OperationId.Value,
