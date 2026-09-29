@@ -46,6 +46,31 @@ internal sealed class LibraryService(
         CancellationToken cancellationToken) =>
         repository.ListChangesAsync(after, limit, cancellationToken);
 
+    public async Task<DeviceLibrarySnapshotResponse> DownloadSnapshotAsync(
+        Guid skillId,
+        Guid? revisionId,
+        CancellationToken cancellationToken)
+    {
+        var revision = await repository.GetRevisionAsync(
+            skillId,
+            revisionId,
+            allowTombstone: true,
+            cancellationToken);
+        if (revision.IsTombstone)
+        {
+            return new(skillId, revision.RevisionId, revision.Name, true, []);
+        }
+
+        var snapshot = await storage.ReadAsync(skillId, revision.RevisionId, cancellationToken);
+        var files = snapshot.Files
+            .Select(file => new LibraryFileInput(
+                file.RelativePath,
+                Convert.ToBase64String(file.Content.Span),
+                file.IsExecutable))
+            .ToArray();
+        return new(skillId, revision.RevisionId, revision.Name, false, files);
+    }
+
     public async Task<LibraryFileDownload> ReadFileAsync(
         Guid skillId,
         Guid? revisionId,
@@ -121,6 +146,35 @@ internal sealed class LibraryService(
             cancellationToken);
     }
 
+    public async Task<LibraryMutationResponse> CreateFromDeviceAsync(
+        DeviceCreateSkillRequest request,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        EnsureIds(request.OperationId, request.SkillId);
+        var requestHash = LibraryContent.RequestHash("device-create", request);
+        var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
+        if (replay is not null)
+        {
+            await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
+            return replay;
+        }
+
+        var revisionId = DeterministicGuid(request.OperationId, "revision");
+        var snapshot = content.FromInputs(
+            request.SkillId,
+            revisionId,
+            request.Name,
+            request.Files);
+        return await StoreAndCreateAsync(
+            snapshot,
+            request.OperationId,
+            request.Provenance,
+            source,
+            requestHash,
+            cancellationToken);
+    }
+
     public async Task<LibraryMutationResponse> PublishAsync(
         Guid skillId,
         PublishSkillRevisionRequest request,
@@ -159,6 +213,7 @@ internal sealed class LibraryService(
     public async Task<LibraryMutationResponse> RenameAsync(
         Guid skillId,
         RenameSkillRequest request,
+        string source,
         CancellationToken cancellationToken)
     {
         EnsureIds(request.OperationId, request.ExpectedBaseRevisionId);
@@ -183,7 +238,7 @@ internal sealed class LibraryService(
             request.OperationId,
             request.ExpectedBaseRevisionId,
             null,
-            "owner",
+            source,
             requestHash,
             "rename",
             cancellationToken);
@@ -192,6 +247,7 @@ internal sealed class LibraryService(
     public async Task<LibraryMutationResponse> DeleteAsync(
         Guid skillId,
         DeleteSkillRequest request,
+        string source,
         CancellationToken cancellationToken)
     {
         EnsureIds(request.OperationId, request.ExpectedBaseRevisionId);
@@ -223,7 +279,7 @@ internal sealed class LibraryService(
             true,
             null,
             null,
-            "owner",
+            source,
             timeProvider.GetUtcNow(),
             OwnsStorage: false);
         var response = await mutations.PublishAsync(

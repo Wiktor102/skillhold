@@ -564,6 +564,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/me/library/skills/{skillId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DownloadDeviceLibrarySnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CreateDeviceLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/skills/{skillId}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublishDeviceLibrarySkillRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/skills/{skillId}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RenameDeviceLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/skills/{skillId}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DeleteDeviceLibrarySkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/acknowledgements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AcknowledgeDeviceLibraryState"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/library/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListDeviceLibraryObservations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -625,6 +737,51 @@ export interface components {
             operationId: string;
             /** Format: uuid */
             expectedBaseRevisionId: string;
+        };
+        DeviceCreateSkillRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            skillId: string;
+            name: string;
+            files: components["schemas"]["LibraryFileInput"][];
+            provenance?: null | string;
+        };
+        DeviceLibraryAcknowledgementRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            localStoredRevisionId: null | string;
+            status: string;
+            errorCode?: null | string;
+            errorMessage?: null | string;
+        };
+        DeviceLibraryObservationListResponse: {
+            skills: components["schemas"]["DeviceLibraryObservationResponse"][];
+        };
+        DeviceLibraryObservationResponse: {
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            localStoredRevisionId: null | string;
+            /** Format: uuid */
+            acknowledgedOperationId: null | string;
+            status: string;
+            errorCode: null | string;
+            errorMessage: null | string;
+            /** Format: date-time */
+            observedAt: string;
+        };
+        DeviceLibrarySnapshotResponse: {
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            revisionId: string;
+            name: string;
+            isTombstone: boolean;
+            files: components["schemas"]["LibraryFileInput"][];
         };
         DeviceListResponse: {
             devices: components["schemas"]["DeviceSummaryResponse"][];
@@ -689,6 +846,8 @@ export interface components {
             operationId: string;
             /** Format: date-time */
             committedAt: string;
+            /** Format: uuid */
+            conflictId?: null | string;
         };
         LibraryChangeListResponse: {
             /** Format: int64 */
@@ -1715,6 +1874,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    DownloadDeviceLibrarySnapshot: {
+        parameters: {
+            query?: {
+                revisionId?: string;
+            };
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLibrarySnapshotResponse"];
+                };
+            };
+        };
+    };
+    CreateDeviceLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceCreateSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    PublishDeviceLibrarySkillRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishSkillRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    RenameDeviceLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    DeleteDeviceLibrarySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteSkillRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryMutationResponse"];
+                };
+            };
+        };
+    };
+    AcknowledgeDeviceLibraryState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceLibraryAcknowledgementRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ListDeviceLibraryObservations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLibraryObservationListResponse"];
                 };
             };
         };

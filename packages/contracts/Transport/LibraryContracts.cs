@@ -119,7 +119,8 @@ public sealed record LibraryChange(
     Guid SkillId,
     Guid RevisionId,
     Guid OperationId,
-    DateTimeOffset CommittedAt);
+    DateTimeOffset CommittedAt,
+    Guid? ConflictId = null);
 
 public sealed record LibraryChangeListResponse(
     long NextCursor,

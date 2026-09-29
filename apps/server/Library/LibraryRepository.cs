@@ -153,7 +153,7 @@ internal sealed class LibraryRepository(LibraryDatabase database)
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT cursor, event_id, kind, skill_id, revision_id, operation_id, committed_at
+            SELECT cursor, event_id, kind, skill_id, revision_id, operation_id, committed_at, conflict_id
               FROM library_change_log
              WHERE cursor > $after
              ORDER BY cursor
@@ -172,7 +172,8 @@ internal sealed class LibraryRepository(LibraryDatabase database)
                 ReadGuid(reader, 3),
                 ReadGuid(reader, 4),
                 ReadGuid(reader, 5),
-                ReadTimestamp(reader, 6)));
+                ReadTimestamp(reader, 6),
+                reader.IsDBNull(7) ? null : ReadGuid(reader, 7)));
         }
 
         return new(changes.Count == 0 ? after : changes[^1].Cursor, changes);

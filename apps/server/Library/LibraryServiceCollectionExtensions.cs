@@ -17,6 +17,7 @@ public static class LibraryServiceCollectionExtensions
         services.AddSingleton(new LibraryDatabase(options.ConnectionString));
         services.AddSingleton<LibraryRepository>();
         services.AddSingleton<LibraryMutationStore>();
+        services.AddSingleton<DeviceLibraryObservationStore>();
         services.AddSingleton<LibraryContent>();
         services.AddSingleton<CanonicalLibraryProjection>();
         services.AddSingleton(sp => new RevisionFileStore(

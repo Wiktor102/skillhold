@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
+using Skillhold.Contracts.Events;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server.Auth;
 using Skillhold.Server.Devices;
+using Skillhold.Server.Realtime;
 
 namespace Skillhold.Server.Library;
 
@@ -91,6 +94,35 @@ public static class LibraryEndpointRouteBuilderExtensions
             .AddEndpointFilter<DeviceProtocolEndpointFilter>()
             .WithName("ListDeviceLibraryChanges")
             .Produces<LibraryChangeListResponse>();
+        var device = endpoints.MapGroup("/api/devices/me/library")
+            .RequireAuthorization(deviceAuthorization)
+            .AddEndpointFilter<DeviceProtocolEndpointFilter>();
+        device.MapGet("/skills/{skillId:guid}", DownloadDeviceSnapshotAsync)
+            .WithName("DownloadDeviceLibrarySnapshot")
+            .Produces<DeviceLibrarySnapshotResponse>();
+        device.MapPost("/skills", CreateFromDeviceAsync)
+            .WithName("CreateDeviceLibrarySkill")
+            .Accepts<DeviceCreateSkillRequest>("application/json")
+            .Produces<LibraryMutationResponse>();
+        device.MapPost("/skills/{skillId:guid}/revisions", PublishFromDeviceAsync)
+            .WithName("PublishDeviceLibrarySkillRevision")
+            .Accepts<PublishSkillRevisionRequest>("application/json")
+            .Produces<LibraryMutationResponse>();
+        device.MapPost("/skills/{skillId:guid}/rename", RenameFromDeviceAsync)
+            .WithName("RenameDeviceLibrarySkill")
+            .Accepts<RenameSkillRequest>("application/json")
+            .Produces<LibraryMutationResponse>();
+        device.MapPost("/skills/{skillId:guid}/delete", DeleteFromDeviceAsync)
+            .WithName("DeleteDeviceLibrarySkill")
+            .Accepts<DeleteSkillRequest>("application/json")
+            .Produces<LibraryMutationResponse>();
+        device.MapPost("/acknowledgements", AcknowledgeFromDeviceAsync)
+            .WithName("AcknowledgeDeviceLibraryState")
+            .Accepts<DeviceLibraryAcknowledgementRequest>("application/json")
+            .Produces(StatusCodes.Status204NoContent);
+        device.MapGet("/observations", ListDeviceObservationsAsync)
+            .WithName("ListDeviceLibraryObservations")
+            .Produces<DeviceLibraryObservationListResponse>();
         return endpoints;
     }
 
@@ -164,61 +196,245 @@ public static class LibraryEndpointRouteBuilderExtensions
     private static async Task<IResult> CreateAsync(
         CreateSkillRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.CreateAsync(request, "owner", cancellationToken));
+        await InvokeMutationAsync(
+            () => service.CreateAsync(request, "owner", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> PublishAsync(
         Guid skillId,
         PublishSkillRevisionRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.PublishAsync(skillId, request, "owner", cancellationToken));
+        await InvokeMutationAsync(
+            () => service.PublishAsync(skillId, request, "owner", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> RenameAsync(
         Guid skillId,
         RenameSkillRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.RenameAsync(skillId, request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.RenameAsync(skillId, request, "owner", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> DeleteAsync(
         Guid skillId,
         DeleteSkillRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.DeleteAsync(skillId, request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.DeleteAsync(skillId, request, "owner", cancellationToken),
+            "skill-deleted",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> RestoreAsync(
         Guid skillId,
         RestoreSkillRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.RestoreAsync(skillId, request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.RestoreAsync(skillId, request, cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> ImportArchiveAsync(
         ImportSkillArchiveRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.ImportArchiveAsync(request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.ImportArchiveAsync(request, cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> ImportPathAsync(
         ImportSkillPathRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.ImportPathAsync(request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.ImportPathAsync(request, cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
 
     private static async Task<IResult> ResolveAsync(
         Guid conflictId,
         ResolveLibraryConflictRequest request,
         LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.ResolveConflictAsync(conflictId, request, cancellationToken));
+        await InvokeMutationAsync(
+            () => service.ResolveConflictAsync(conflictId, request, cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
+
+    private static async Task<IResult> DownloadDeviceSnapshotAsync(
+        Guid skillId,
+        Guid? revisionId,
+        LibraryService service,
+        CancellationToken cancellationToken) =>
+        await InvokeAsync(() => service.DownloadSnapshotAsync(skillId, revisionId, cancellationToken));
+
+    private static async Task<IResult> CreateFromDeviceAsync(
+        DeviceCreateSkillRequest request,
+        HttpContext context,
+        LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = RequireDeviceId(context);
+        return await InvokeMutationAsync(
+            () => service.CreateFromDeviceAsync(request, $"device:{deviceId:D}", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
+    }
+
+    private static async Task<IResult> PublishFromDeviceAsync(
+        Guid skillId,
+        PublishSkillRevisionRequest request,
+        HttpContext context,
+        LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = RequireDeviceId(context);
+        return await InvokeMutationAsync(
+            () => service.PublishAsync(skillId, request, $"device:{deviceId:D}", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
+    }
+
+    private static async Task<IResult> RenameFromDeviceAsync(
+        Guid skillId,
+        RenameSkillRequest request,
+        HttpContext context,
+        LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = RequireDeviceId(context);
+        return await InvokeMutationAsync(
+            () => service.RenameAsync(skillId, request, $"device:{deviceId:D}", cancellationToken),
+            "revision-published",
+            hub,
+            timeProvider);
+    }
+
+    private static async Task<IResult> DeleteFromDeviceAsync(
+        Guid skillId,
+        DeleteSkillRequest request,
+        HttpContext context,
+        LibraryService service,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var deviceId = RequireDeviceId(context);
+        return await InvokeMutationAsync(
+            () => service.DeleteAsync(skillId, request, $"device:{deviceId:D}", cancellationToken),
+            "skill-deleted",
+            hub,
+            timeProvider);
+    }
+
+    private static async Task<IResult> AcknowledgeFromDeviceAsync(
+        DeviceLibraryAcknowledgementRequest request,
+        HttpContext context,
+        DeviceLibraryObservationStore observations,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await observations.RecordAsync(RequireDeviceId(context), request, cancellationToken);
+            return Results.NoContent();
+        }
+        catch (LibraryException exception)
+        {
+            return Problem(exception);
+        }
+    }
+
+    private static async Task<IResult> ListDeviceObservationsAsync(
+        HttpContext context,
+        DeviceLibraryObservationStore observations,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await observations.ListAsync(RequireDeviceId(context), cancellationToken));
+
+    private static Guid RequireDeviceId(HttpContext context)
+    {
+        if (DeviceAuthorityClaims.TryReadDevice(context.User, out var deviceId, out _, out _))
+        {
+            return deviceId;
+        }
+
+        throw new InvalidOperationException("The authenticated device ID is unavailable.");
+    }
 
     private static async Task<IResult> InvokeAsync<T>(Func<Task<T>> action)
     {
         try
         {
             return Results.Ok(await action());
+        }
+        catch (LibraryException exception)
+        {
+            return Problem(exception);
+        }
+    }
+
+    private static async Task<IResult> InvokeMutationAsync(
+        Func<Task<LibraryMutationResponse>> action,
+        string kind,
+        IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
+        TimeProvider timeProvider)
+    {
+        try
+        {
+            var response = await action();
+            if (response.RevisionId is { } revisionId)
+            {
+                await hub.Clients.All.LibraryChanged(new LibrarySyncPrompt(
+                    Guid.NewGuid(),
+                    1,
+                    response.Outcome == "conflict" ? "conflict-detected" : kind,
+                    response.SkillId,
+                    revisionId,
+                    response.OperationId,
+                    timeProvider.GetUtcNow()));
+            }
+
+            return Results.Ok(response);
         }
         catch (LibraryException exception)
         {

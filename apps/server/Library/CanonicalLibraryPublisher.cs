@@ -51,6 +51,7 @@ internal sealed class CanonicalLibraryPublisher(
             var result = await library.DeleteAsync(
                 skillId.Value,
                 new DeleteSkillRequest(operationId, expectedBaseRevisionId),
+                "external-directory",
                 cancellationToken);
             if (result.Outcome == "published")
             {
