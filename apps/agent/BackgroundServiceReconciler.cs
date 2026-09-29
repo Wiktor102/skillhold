@@ -513,7 +513,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var skillId = new SkillId(change.SkillId);
         var revisionId = new RevisionId(change.RevisionId);
         var state = await database.GetSkillStateAsync(skillId, cancellationToken);
-        var resolvingConflict = state?.ConflictId is not null && change.Kind == "conflict-resolved";
+        var resolvingConflict = state?.ConflictId is not null && change.Kind == "conflict-resolved" &&
+            change.ConflictId is { } conflictId &&
+            string.Equals(state.ConflictId, conflictId.ToString("D"), StringComparison.OrdinalIgnoreCase);
         if (state?.ConflictId is not null && !resolvingConflict)
         {
             return (false, true);

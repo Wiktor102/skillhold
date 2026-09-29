@@ -846,6 +846,8 @@ export interface components {
             operationId: string;
             /** Format: date-time */
             committedAt: string;
+            /** Format: uuid */
+            conflictId?: null | string;
         };
         LibraryChangeListResponse: {
             /** Format: int64 */

@@ -341,19 +341,26 @@ internal sealed class LibraryMutationStore(
             "conflict-resolved",
             result,
             cancellationToken);
+        await ExecuteAsync(connection, transaction, """
+            UPDATE library_change_log SET conflict_id = $conflictId
+             WHERE operation_id = $operationId AND kind = 'conflict-resolved';
+            """, cancellationToken,
+            ("$conflictId", conflictId.ToString("D")),
+            ("$operationId", revision.OperationId.ToString("D")));
         if (resolution == LibraryConflictResolution.KeepBoth)
         {
             // The new skill's event cannot release clients blocked on the original skill.
             await ExecuteAsync(connection, transaction, """
                 INSERT INTO library_change_log (
-                    event_id, kind, skill_id, revision_id, operation_id, committed_at)
-                VALUES ($eventId, 'conflict-resolved', $skillId, $revisionId, $operationId, $committedAt);
+                    event_id, kind, skill_id, revision_id, operation_id, committed_at, conflict_id)
+                VALUES ($eventId, 'conflict-resolved', $skillId, $revisionId, $operationId, $committedAt, $conflictId);
                 """, cancellationToken,
                 ("$eventId", Guid.NewGuid().ToString("D")),
                 ("$skillId", originalSkillId.ToString("D")),
                 ("$revisionId", expectedBaseRevisionId.ToString("D")),
                 ("$operationId", revision.OperationId.ToString("D")),
-                ("$committedAt", Format(revision.CreatedAt)));
+                ("$committedAt", Format(revision.CreatedAt)),
+                ("$conflictId", conflictId.ToString("D")));
         }
         await transaction.CommitAsync(cancellationToken);
         return result;

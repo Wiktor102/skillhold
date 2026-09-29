@@ -1993,6 +1993,13 @@
           "committedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "conflictId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

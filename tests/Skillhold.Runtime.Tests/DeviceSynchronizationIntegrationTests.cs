@@ -275,6 +275,62 @@ public sealed class DeviceSynchronizationIntegrationTests
             $"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
     }
 
+    [Theory]
+    [InlineData(LibraryConflictResolution.KeepCanonical)]
+    [InlineData(LibraryConflictResolution.UseIncoming)]
+    [InlineData(LibraryConflictResolution.KeepBoth)]
+    public async Task ResolutionOfAnotherDevicesConflictDoesNotReleaseLocalConflict(LibraryConflictResolution resolution)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = await fixture.EnrollAsync("First conflicted device");
+        var second = await fixture.EnrollAsync("Second conflicted device");
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Shared conflict", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))]));
+        var firstPaths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "first-config"), Path.Combine(fixture.Root, "first-data"));
+        var secondPaths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "second-config"), Path.Combine(fixture.Root, "second-data"));
+        using var firstApi = fixture.CreateApi(first.Credential);
+        using var secondApi = fixture.CreateApi(second.Credential);
+        await using var firstService = new BackgroundServiceReconciler(firstPaths, firstApi);
+        await using var secondService = new BackgroundServiceReconciler(secondPaths, secondApi);
+        _ = await firstService.ReconcileAsync(CancellationToken.None);
+        _ = await secondService.ReconcileAsync(CancellationToken.None);
+        var firstFile = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        var secondFile = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+        await File.WriteAllTextAsync(firstFile, "first incoming");
+        await File.WriteAllTextAsync(secondFile, "second incoming");
+        var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "Shared conflict",
+                [new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))]));
+        Assert.Equal(1, (await firstService.ReconcileAsync(CancellationToken.None)).Conflicts);
+        Assert.Equal(1, (await secondService.ReconcileAsync(CancellationToken.None)).Conflicts);
+        var conflicts = (await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts;
+        Assert.Equal(2, conflicts.Count);
+        var firstConflict = Assert.Single(await firstService.ListPendingAsync(CancellationToken.None),
+            entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+        await using var firstDatabase = new Skillhold.SyncCore.LocalSyncDatabase(firstPaths.StateDatabasePath);
+        var firstState = await firstDatabase.GetSkillStateAsync(new Skillhold.Contracts.SkillId(created.SkillId));
+        var ownConflict = Guid.Parse(firstState!.ConflictId!);
+        var otherConflict = Assert.Single(conflicts, conflict => conflict.ConflictId != ownConflict);
+        _ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
+            $"/api/library/conflicts/{otherConflict.ConflictId:D}/resolve",
+            new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
+                resolution == LibraryConflictResolution.KeepBoth ? "Other incoming" : null));
+        var stillConflicted = await firstService.ReconcileAsync(CancellationToken.None);
+        Assert.True(stillConflicted.Conflicts >= 1);
+        Assert.Equal("first incoming", await File.ReadAllTextAsync(firstFile));
+        Assert.Contains(await firstService.ListPendingAsync(CancellationToken.None),
+            entry => entry.OperationId == firstConflict.OperationId && entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+        var current = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
+        _ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
+            $"/api/library/conflicts/{ownConflict:D}/resolve",
+            new(Guid.NewGuid(), current!.Skill.RevisionId, LibraryConflictResolution.KeepCanonical));
+        Assert.Equal(0, (await firstService.ReconcileAsync(CancellationToken.None)).Conflicts);
+        Assert.DoesNotContain(await firstService.ListPendingAsync(CancellationToken.None),
+            entry => entry.OperationId == firstConflict.OperationId && entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+    }
+
     [Fact]
     public async Task ForegroundServiceStartedOfflineReconnectsWhenServerReturns()
     {

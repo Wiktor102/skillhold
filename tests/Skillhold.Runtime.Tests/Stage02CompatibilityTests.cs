@@ -29,6 +29,54 @@ public sealed class Stage02CompatibilityTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task ConflictIdentityMigrationBackfillsLegacyResolutionEvents()
+    {
+        var root = CreateTemporaryRoot("conflict-change-migration");
+        var databasePath = Path.Combine(root, "authority.sqlite3");
+        var fixture = await CreateLegacyInstallationAsync(databasePath, Path.Combine(root, "library-store"));
+        var resolutionOperationId = Guid.NewGuid();
+        try
+        {
+            await using (var connection = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await ExecuteAsync(connection, """
+                    UPDATE library_conflicts
+                       SET status = 'resolved', resolution_operation_id = $operationId,
+                           resolution_revision_id = $revisionId, resolved_at = $resolvedAt
+                     WHERE conflict_id = $conflictId;
+                    INSERT INTO library_change_log (
+                        event_id, kind, skill_id, revision_id, operation_id, committed_at)
+                    VALUES ($eventId, 'conflict-resolved', $skillId, $revisionId, $operationId, $resolvedAt);
+                    """,
+                    ("$operationId", resolutionOperationId.ToString("D")),
+                    ("$revisionId", fixture.ActiveRevisionId.ToString("D")),
+                    ("$resolvedAt", LegacyNow.AddHours(1).ToString("O")),
+                    ("$conflictId", fixture.ConflictId.ToString("D")),
+                    ("$eventId", Guid.NewGuid().ToString("D")),
+                    ("$skillId", fixture.ActiveSkillId.ToString("D")));
+            }
+
+            var migrationDirectory = Path.Combine(root, "legacy-migrations");
+            File.Copy(Path.Combine(FindRepositoryRoot(), "apps/server/Persistence/Migrations/004_ChangeConflictIdentity.sql"),
+                Path.Combine(migrationDirectory, "004_ChangeConflictIdentity.sql"));
+            var migrator = new DatabaseMigrator($"Data Source={databasePath};Pooling=False", migrationDirectory,
+                TimeProvider.System, NullLogger<DatabaseMigrator>.Instance);
+            await migrator.MigrateAsync();
+
+            await using var migrated = new SqliteConnection($"Data Source={databasePath};Pooling=False");
+            await migrated.OpenAsync();
+            Assert.Equal(fixture.ConflictId.ToString("D"), (string)await ScalarAsync(migrated,
+                "SELECT conflict_id FROM library_change_log WHERE operation_id = $operationId;",
+                ("$operationId", resolutionOperationId.ToString("D"))));
+        }
+        finally
+        {
+            DeleteTemporaryRoot(root);
+        }
+    }
+
+    [Fact]
     public async Task Stage02DatabaseAndStoreKeepAuthorityLibraryIdentityAndReplayAcrossRestart()
     {
         var root = CreateTemporaryRoot("stage02-database");
