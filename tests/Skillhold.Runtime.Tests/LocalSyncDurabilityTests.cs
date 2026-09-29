@@ -8,6 +8,110 @@ namespace Skillhold.Runtime.Tests;
 public sealed class LocalSyncDurabilityTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task InterruptedRestoreFromTombstoneRecoversWithoutPreviousSnapshot(
+        bool retainedTree, bool sqliteCommitted)
+    {
+        using var root = new TemporaryDirectory();
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(root.Path, "config"), Path.Combine(root.Path, "data"));
+        Directory.CreateDirectory(paths.SharedRoot);
+        var skillId = SkillId.New();
+        var tombstoneRevision = RevisionId.New();
+        var restoredRevision = RevisionId.New();
+        var directory = Path.Combine(paths.SharedRoot, "restored");
+        var snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
+        await using (var database = new LocalSyncDatabase(paths.StateDatabasePath))
+        {
+            await database.UpsertSkillStateAsync(new LocalSkillState(skillId, tombstoneRevision,
+                tombstoneRevision, tombstoneRevision, null, tombstoneRevision,
+                "restored", directory, false, DateTimeOffset.UtcNow));
+        }
+
+        if (retainedTree)
+        {
+            Directory.CreateDirectory(directory);
+            await WorkingTreeMaterializer.WriteIdentityAsync(directory, skillId.Value, CancellationToken.None);
+            File.WriteAllText(Path.Combine(directory, "SKILL.md"), "local edit after deletion");
+        }
+
+        var restored = PortableSkillSnapshot.Create(skillId, restoredRevision, "restored",
+            [new PortableSkillFile("SKILL.md", "remote restore"u8.ToArray())]);
+        await snapshots.PublishAsync(restored);
+        var materializer = new WorkingTreeMaterializer(paths.StateRoot);
+        await materializer.ApplyAsync(restored, directory, CancellationToken.None, tombstoneRevision,
+            previousWasTombstone: true);
+        if (sqliteCommitted)
+        {
+            await using var database = new LocalSyncDatabase(paths.StateDatabasePath);
+            await database.UpsertSkillStateAsync(new LocalSkillState(skillId, restoredRevision,
+                restoredRevision, restoredRevision, null, null,
+                "restored", directory, false, DateTimeOffset.UtcNow));
+        }
+
+        using var api = new BackgroundServiceApiClient(new Uri("http://127.0.0.1:1"));
+        await using var restarted = new BackgroundServiceReconciler(paths, api);
+        await restarted.InitializeAsync(CancellationToken.None);
+
+        var state = Assert.Single(await restarted.ListSkillStatesAsync(CancellationToken.None));
+        var pending = await restarted.ListPendingAsync(CancellationToken.None);
+        if (retainedTree)
+        {
+            Assert.Equal("local edit after deletion", File.ReadAllText(Path.Combine(directory, "SKILL.md")));
+            Assert.Equal(tombstoneRevision, state.BaseRevisionId);
+            Assert.Equal(tombstoneRevision, state.TombstoneRevisionId);
+            var queued = Assert.Single(pending);
+            Assert.Equal(tombstoneRevision, queued.ExpectedBaseRevisionId);
+            Assert.Equal("local edit after deletion", Encoding.UTF8.GetString(queued.Snapshot.GetFile("SKILL.md").Content.Span));
+        }
+        else
+        {
+            Assert.Equal("remote restore", File.ReadAllText(Path.Combine(directory, "SKILL.md")));
+            Assert.Equal(restoredRevision, state.AppliedRevisionId);
+            Assert.Equal(restoredRevision, state.BaseRevisionId);
+            Assert.Null(state.TombstoneRevisionId);
+            Assert.Empty(pending);
+        }
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(paths.StateRoot, "apply-journals"), "*.json"));
+    }
+
+    [Fact]
+    public async Task InterruptedApplyRejectsMissingOrdinaryPreviousSnapshot()
+    {
+        using var root = new TemporaryDirectory();
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(root.Path, "config"), Path.Combine(root.Path, "data"));
+        Directory.CreateDirectory(paths.SharedRoot);
+        var skillId = SkillId.New();
+        var oldRevision = RevisionId.New();
+        var newRevision = RevisionId.New();
+        var directory = Path.Combine(paths.SharedRoot, "recovery");
+        Directory.CreateDirectory(directory);
+        await WorkingTreeMaterializer.WriteIdentityAsync(directory, skillId.Value, CancellationToken.None);
+        File.WriteAllText(Path.Combine(directory, "SKILL.md"), "local edit");
+        await using (var database = new LocalSyncDatabase(paths.StateDatabasePath))
+        {
+            await database.UpsertSkillStateAsync(new LocalSkillState(skillId, oldRevision,
+                oldRevision, oldRevision, null, null, "recovery", directory, false, DateTimeOffset.UtcNow));
+        }
+
+        var restored = PortableSkillSnapshot.Create(skillId, newRevision, "recovery",
+            [new PortableSkillFile("SKILL.md", "remote"u8.ToArray())]);
+        var snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
+        await snapshots.PublishAsync(restored);
+        await new WorkingTreeMaterializer(paths.StateRoot).ApplyAsync(restored, directory,
+            CancellationToken.None, oldRevision);
+
+        using var api = new BackgroundServiceApiClient(new Uri("http://127.0.0.1:1"));
+        await using var restarted = new BackgroundServiceReconciler(paths, api);
+        await Assert.ThrowsAnyAsync<IOException>(() => restarted.InitializeAsync(CancellationToken.None));
+        Assert.Single(Directory.EnumerateFiles(Path.Combine(paths.StateRoot, "apply-journals"), "*.json"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task InterruptedApplyRepairsSqliteOfflineBeforeScanning(bool tombstone)

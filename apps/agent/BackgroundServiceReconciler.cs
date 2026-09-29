@@ -200,7 +200,13 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var expectedRetained = pending.ExpectedRetainedRevisionId is { } expectedRevision
             ? await snapshots.ReadAsync(pending.SkillId, expectedRevision, cancellationToken)
             : null;
-        var previousSnapshot = expectedRetained ?? (pending.PreviousRevisionId is { } previousRevision
+        // Older journals have no prior-tombstone marker. Their absent snapshot
+        // is ambiguous after SQLite has committed, so retain any displaced tree.
+        var previousSnapshotMissing = pending.PreviousRevisionId is { } previousRevisionId &&
+            !snapshots.Exists(pending.SkillId, previousRevisionId);
+        var previousWasTombstone = pending.PreviousWasTombstone == true ||
+            (pending.PreviousWasTombstone is null && previousSnapshotMissing);
+        var previousSnapshot = expectedRetained ?? (!previousWasTombstone && pending.PreviousRevisionId is { } previousRevision
             ? await snapshots.ReadAsync(pending.SkillId, previousRevision, cancellationToken)
             : null);
         var previousState = state is not null && pending.PreviousRevisionId is { } previous
@@ -208,6 +214,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             {
                 AppliedRevisionId = previous,
                 BaseRevisionId = previous,
+                TombstoneRevisionId = previousWasTombstone ? previous : null,
                 Name = previousSnapshot?.Name ?? state.Name,
             }
             : state is not null && previousSnapshot is not null
@@ -215,7 +222,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 : state;
         if (previousState is not null && Directory.Exists(pending.RetainedPath) &&
             (expectedRetained is null
-                ? await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken)
+                ? previousWasTombstone || await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken)
                 : await RetainedTreeChangedAsync(previousState, pending.RetainedPath, expectedRetained, cancellationToken)))
         {
             await materializer.RestoreRetainedAsync(
@@ -670,7 +677,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             await snapshots.PublishAsync(snapshot, cancellationToken);
             displacedPath = await materializer.ApplyAsync(snapshot, workingDirectory, cancellationToken,
                 state?.AppliedRevisionId,
-                resolvingConflict ? conflictedOperation!.Snapshot.RevisionId : null);
+                resolvingConflict ? conflictedOperation!.Snapshot.RevisionId : null,
+                state?.TombstoneRevisionId == state?.AppliedRevisionId && state?.AppliedRevisionId is not null);
             if (resolvingConflict && state is not null && displacedPath is not null &&
                 await RetainedTreeChangedAsync(state, displacedPath, conflictedOperation!.Snapshot, cancellationToken))
             {
