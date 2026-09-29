@@ -22,6 +22,69 @@ public sealed class DeviceSynchronizationIntegrationTests
     private const string OwnerPassword = "fixture-device-sync-owner-password";
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CrashAfterRenameCommitComparesRetainedTreeWithPreviousName(bool laterEdit)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Rename crash device");
+        var paths = BackgroundServicePaths.Resolve(
+            Path.Combine(fixture.Root, "rename-crash-config"), Path.Combine(fixture.Root, "rename-crash-data"));
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Original name", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(device.Credential);
+        await using (var service = new BackgroundServiceReconciler(paths, api))
+        {
+            _ = await service.ReconcileAsync(CancellationToken.None);
+        }
+
+        var skillId = new Skillhold.Contracts.SkillId(created.SkillId);
+        await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
+        var state = (await database.GetSkillStateAsync(skillId))!;
+        var renamed = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/rename",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "Renamed skill"));
+        var revisionId = new Skillhold.Contracts.RevisionId(renamed.RevisionId!.Value);
+        var snapshot = Skillhold.SyncCore.PortableSkillSnapshot.Create(skillId, revisionId,
+            "Renamed skill", [new Skillhold.SyncCore.PortableSkillFile("SKILL.md", "base"u8.ToArray())],
+            Skillhold.Contracts.SkillScope.Shared);
+        var snapshots = new Skillhold.SyncCore.LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
+        await snapshots.PublishAsync(snapshot, CancellationToken.None);
+        var materializer = new WorkingTreeMaterializer(paths.StateRoot);
+        var retained = await materializer.ApplyAsync(snapshot, state.WorkingDirectory!, CancellationToken.None,
+            state.AppliedRevisionId);
+        Assert.NotNull(retained);
+        await database.UpsertSkillStateAsync(state with
+        {
+            LocalRevisionId = revisionId,
+            AppliedRevisionId = revisionId,
+            BaseRevisionId = revisionId,
+            Name = "Renamed skill",
+        });
+        if (laterEdit)
+        {
+            await File.WriteAllTextAsync(Path.Combine(retained!, "SKILL.md"), "late edit");
+        }
+
+        await using var restarted = new BackgroundServiceReconciler(paths, api);
+        await restarted.InitializeAsync(CancellationToken.None);
+        var pending = await restarted.ListPendingAsync(CancellationToken.None);
+        if (laterEdit)
+        {
+            var queued = Assert.Single(pending);
+            Assert.Equal(created.RevisionId.Value, queued.ExpectedBaseRevisionId?.Value);
+            Assert.Equal("Original name", queued.Snapshot.Name);
+            Assert.Equal("late edit", System.Text.Encoding.UTF8.GetString(queued.Snapshot.Files.Single().Content.Span));
+        }
+        else
+        {
+            Assert.Empty(pending);
+            Assert.Equal("base", await File.ReadAllTextAsync(Path.Combine(state.WorkingDirectory!, "SKILL.md")));
+        }
+    }
+
+    [Theory]
     [InlineData(LibraryConflictResolution.KeepCanonical, false)]
     [InlineData(LibraryConflictResolution.UseIncoming, false)]
     [InlineData(LibraryConflictResolution.KeepBoth, false)]

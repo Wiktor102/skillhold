@@ -197,12 +197,22 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         }
 
         var state = await database.GetSkillStateAsync(pending.SkillId, cancellationToken);
-        var previousState = state is not null && pending.PreviousRevisionId is { } previous
-            ? state with { AppliedRevisionId = previous, BaseRevisionId = previous }
-            : state;
         var expectedRetained = pending.ExpectedRetainedRevisionId is { } expectedRevision
             ? await snapshots.ReadAsync(pending.SkillId, expectedRevision, cancellationToken)
             : null;
+        var previousSnapshot = expectedRetained ?? (pending.PreviousRevisionId is { } previousRevision
+            ? await snapshots.ReadAsync(pending.SkillId, previousRevision, cancellationToken)
+            : null);
+        var previousState = state is not null && pending.PreviousRevisionId is { } previous
+            ? state with
+            {
+                AppliedRevisionId = previous,
+                BaseRevisionId = previous,
+                Name = previousSnapshot?.Name ?? state.Name,
+            }
+            : state is not null && previousSnapshot is not null
+                ? state with { Name = previousSnapshot.Name }
+                : state;
         if (previousState is not null && Directory.Exists(pending.RetainedPath) &&
             (expectedRetained is null
                 ? await RetainedTreeChangedAsync(previousState, pending.RetainedPath, cancellationToken)
@@ -213,7 +223,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             if (expectedRetained is not null)
             {
                 var current = await scanner.ScanAsync(pending.DestinationPath, pending.SkillId,
-                    WorkingName(pending.DestinationPath, pending.SkillId, previousState), cancellationToken: cancellationToken);
+                    expectedRetained.Name, cancellationToken: cancellationToken);
                 var conflict = (await database.ListOutstandingOutboxAsync(cancellationToken))
                     .FirstOrDefault(entry => entry.SkillId == pending.SkillId &&
                         entry.State == LocalOutboxState.Conflict && entry.Snapshot.RevisionId == expectedRetained.RevisionId);
@@ -848,7 +858,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         var retained = await scanner.ScanAsync(
             retainedPath,
             state.SkillId,
-            state.Name ?? ReadWorkingName(retainedPath, state.SkillId),
+            expected.Name,
             cancellationToken: cancellationToken);
         return !FilesEqual(retained, expected);
     }
