@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { LiveStreamTabs } from './LiveStreamTabs';
 import styles from './AppLayout.module.css';
 
 type AppLayoutProps = {
@@ -62,6 +63,8 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout }: AppLayoutProp
           </button>
         </div>
       </header>
+
+      <LiveStreamTabs />
 
       <main className={styles.main} id="main-content">
         {logoutError && (

@@ -9,6 +9,7 @@ import { AuthStatusPage } from './pages/AuthStatusPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { SetupPage } from './pages/SetupPage';
 import { UnavailablePage } from './pages/UnavailablePage';
 
@@ -81,10 +82,7 @@ function SignedInRoutes({ session }: { session: SessionResponse }) {
         <Route
           path="settings"
           element={
-            <UnavailablePage
-              description="Account and server configuration for this installation."
-              name="Settings"
-            />
+            <SettingsPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />
           }
         />
         <Route path="*" element={<NotFoundPage />} />
