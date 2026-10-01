@@ -1368,6 +1368,60 @@
           }
         }
       }
+    },
+    "/api/settings/streams": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetStreamSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamSettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "StreamSettingsEndpoints"
+        ],
+        "operationId": "UpdateStreamSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStreamSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2688,6 +2742,71 @@
             "type": "boolean"
           }
         }
+      },
+      "StreamEntry": {
+        "required": [
+          "id",
+          "platform",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "StreamSettingsResponse": {
+        "required": [
+          "revision",
+          "streams"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "streams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamEntry"
+            }
+          }
+        }
+      },
+      "UpdateStreamSettingsRequest": {
+        "required": [
+          "expectedRevision",
+          "streams"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "streams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamEntry"
+            }
+          }
+        }
       }
     }
   },
@@ -2703,6 +2822,9 @@
     },
     {
       "name": "DeviceAuthorityEndpointRouteBuilderExtensions"
+    },
+    {
+      "name": "StreamSettingsEndpoints"
     }
   ]
 }

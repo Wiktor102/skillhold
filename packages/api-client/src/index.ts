@@ -19,6 +19,9 @@ export type HeartbeatResponse = components["schemas"]["HeartbeatResponse"];
 export type RotateCredentialResponse = components["schemas"]["RotateCredentialResponse"];
 export type AuditEventResponse = components["schemas"]["AuditEventResponse"];
 export type AuditEventListResponse = components["schemas"]["AuditEventListResponse"];
+export type StreamEntry = components["schemas"]["StreamEntry"];
+export type StreamSettingsResponse = components["schemas"]["StreamSettingsResponse"];
+export type UpdateStreamSettingsRequest = components["schemas"]["UpdateStreamSettingsRequest"];
 
 export async function getBootstrap(
   signal?: AbortSignal,

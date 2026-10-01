@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LiveStreamTabs } from '../components/LiveStreamTabs';
 import { SettingsPage } from './SettingsPage';
 
 const initialSettings = {
@@ -117,5 +118,47 @@ describe('SettingsPage livestream configuration', () => {
         screen.getByText('No livestreams configured. Add one when you are ready.'),
       ).toBeInTheDocument(),
     );
+  });
+
+  it('updates the viewer immediately after saving and hides it when the URL is cleared', async () => {
+    let serverSettings = { revision: 0, streams: [] as typeof initialSettings.streams };
+    const fetchMock = vi.fn().mockImplementation((_input: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        const request = JSON.parse(String(init.body)) as {
+          expectedRevision: number;
+          streams: typeof initialSettings.streams;
+        };
+        serverSettings = { revision: request.expectedRevision + 1, streams: request.streams };
+      }
+
+      return Promise.resolve(response(serverSettings));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LiveStreamTabs />
+        <SettingsPage csrfToken="csrf-fixture-token" />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText('No livestreams configured. Add one when you are ready.');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add livestream' }));
+    await user.type(screen.getByLabelText('Platform label'), 'Example TV');
+    await user.type(screen.getByLabelText('HTTPS embed URL'), 'https://video.example/live');
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+
+    expect(await screen.findByRole('tab', { name: 'Example TV' })).toBeInTheDocument();
+    expect(screen.getByTitle('Example TV live stream')).toHaveAttribute(
+      'src',
+      'https://video.example/live',
+    );
+
+    await user.clear(screen.getByLabelText('HTTPS embed URL'));
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(screen.queryByRole('tablist')).not.toBeInTheDocument());
   });
 });

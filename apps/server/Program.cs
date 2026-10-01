@@ -11,6 +11,7 @@ using Skillhold.Server.Auth;
 using Skillhold.Server.Devices;
 using Skillhold.Server.Library;
 using Skillhold.Server.Persistence;
+using Skillhold.Server.Settings;
 
 namespace Skillhold.Server;
 
@@ -60,6 +61,7 @@ public partial class Program
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<DatabaseMigrator>>()));
         builder.Services.AddHostedService<DatabaseMigrationHostedService>();
+        builder.Services.AddSingleton(new StreamSettingsRepository(connectionString));
         builder.Services.AddSkillholdAuth(
             connectionString,
             options =>
@@ -160,6 +162,7 @@ public partial class Program
             HubPath = authority.HubPath,
         });
         app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
+        app.MapStreamSettings(OwnerSessionAuthenticationDefaults.Policy);
 
         LogServerStarting(app.Logger, ServerVersion.DisplayName, null);
         await app.RunAsync();

@@ -18,6 +18,80 @@ public sealed class AuthorityIntegrationTests
     private const string OwnerPassword = "fixture-owner-password";
 
     [Fact]
+    public async Task StreamSettingsRequireOwnerAndCsrfAndRejectStaleEdits()
+    {
+        await using var fixture = await AuthorityFixture.CreateAsync();
+        using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false,
+        });
+        using var anonymousRead = await anonymous.GetAsync("/api/settings/streams");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousRead.StatusCode);
+
+        var initial = await fixture.OwnerClient.GetFromJsonAsync<StreamSettingsResponse>(
+            "/api/settings/streams");
+        Assert.Equal(0, initial!.Revision);
+        Assert.Empty(initial.Streams);
+
+        var stream = new StreamEntry(Guid.NewGuid().ToString("D"), "Example TV", "https://example.invalid/embed/live");
+        var update = new UpdateStreamSettingsRequest(0, [stream]);
+        using var noCsrf = await fixture.OwnerClient.PutAsJsonAsync("/api/settings/streams", update);
+        Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
+
+        using (var invalid = new HttpRequestMessage(HttpMethod.Put, "/api/settings/streams")
+        {
+            Content = JsonContent.Create(new UpdateStreamSettingsRequest(0,
+                [stream with { Url = "javascript:alert(1)" }])),
+        })
+        {
+            invalid.Headers.Add("X-CSRF-Token", fixture.CsrfToken);
+            using var invalidResponse = await fixture.OwnerClient.SendAsync(invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        }
+
+        using (var save = new HttpRequestMessage(HttpMethod.Put, "/api/settings/streams")
+        {
+            Content = JsonContent.Create(update),
+        })
+        {
+            save.Headers.Add("X-CSRF-Token", fixture.CsrfToken);
+            using var saved = await fixture.OwnerClient.SendAsync(save);
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            var body = await saved.Content.ReadFromJsonAsync<StreamSettingsResponse>();
+            Assert.Equal(1, body!.Revision);
+            Assert.Equal(stream, Assert.Single(body.Streams));
+        }
+
+        using (var stale = new HttpRequestMessage(HttpMethod.Put, "/api/settings/streams")
+        {
+            Content = JsonContent.Create(update),
+        })
+        {
+            stale.Headers.Add("X-CSRF-Token", fixture.CsrfToken);
+            using var conflict = await fixture.OwnerClient.SendAsync(stale);
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        }
+
+        var persisted = await fixture.OwnerClient.GetFromJsonAsync<StreamSettingsResponse>(
+            "/api/settings/streams");
+        Assert.Equal(1, persisted!.Revision);
+        Assert.Equal(stream, Assert.Single(persisted.Streams));
+
+        using (var clearUrl = new HttpRequestMessage(HttpMethod.Put, "/api/settings/streams")
+        {
+            Content = JsonContent.Create(new UpdateStreamSettingsRequest(1, [stream with { Url = "" }])),
+        })
+        {
+            clearUrl.Headers.Add("X-CSRF-Token", fixture.CsrfToken);
+            using var cleared = await fixture.OwnerClient.SendAsync(clearUrl);
+            Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+            var body = await cleared.Content.ReadFromJsonAsync<StreamSettingsResponse>();
+            Assert.Equal(2, body!.Revision);
+            Assert.Equal(string.Empty, Assert.Single(body.Streams).Url);
+        }
+    }
+
+    [Fact]
     public async Task SetupPreventsTakeoverAndPersistsAcrossServerRestart()
     {
         var root = CreateTemporaryRoot();
