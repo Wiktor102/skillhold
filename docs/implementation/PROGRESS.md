@@ -9,7 +9,7 @@ Updated 2026-10-02.
 | 02 | Complete and merged | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), merge commit `6cc4e05`, implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
 | 02B | Complete and merged | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03 | Complete and merged | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
-| 04 | Complete locally; PR pending | `stage/04-agent-deployment`, based on Stage 03 merge `0a5ae0c` | Linux restore, build, format, lint, 7 web and 202 .NET tests, event contracts and API drift checks passed |
+| 04 | Complete; PR open | PR [#5](https://github.com/Wiktor102/skills-sync/pull/5), implementation `5ef819a`, based on Stage 03 merge `0a5ae0c` | Linux restore, build, format, lint, 7 web and 202 .NET tests, event contracts and API drift checks passed |
 | 05-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
