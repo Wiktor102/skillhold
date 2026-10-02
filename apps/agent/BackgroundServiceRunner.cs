@@ -11,6 +11,7 @@ internal sealed class BackgroundServiceRunner(
 {
     private readonly BackgroundServiceReconciler reconciler = new(paths, api);
     private readonly SemaphoreSlim prompt = new(0, 1);
+    private DeploymentCoordinator? deployments;
     private HubConnection? connection;
     private FileSystemWatcher? watcher;
     private BackgroundServiceInstanceLock? instanceLock;
@@ -19,6 +20,7 @@ internal sealed class BackgroundServiceRunner(
     {
         instanceLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
         await reconciler.InitializeAsync(cancellationToken);
+        deployments = new DeploymentCoordinator(paths, api, reconciler);
         if (!once)
         {
             ConfigureWatcher();
@@ -30,7 +32,10 @@ internal sealed class BackgroundServiceRunner(
         {
             try
             {
+                await deployments.CaptureAsync(cancellationToken);
                 var result = await reconciler.ReconcileAsync(cancellationToken);
+                await deployments.ReconcileAsync(cancellationToken);
+                await deployments.PollCommandsAsync(cancellationToken);
                 Console.WriteLine(
                     $"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
                     $"{result.Conflicts} conflicts, {result.FailedOperations} failed, " +
@@ -113,6 +118,7 @@ internal sealed class BackgroundServiceRunner(
                 [TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)])
             .Build();
         connection.On<LibrarySyncPrompt>("LibraryChanged", _ => Signal());
+        connection.On<DeploymentSyncPrompt>("DeploymentChanged", _ => Signal());
         connection.Reconnected += _ =>
         {
             Signal();
@@ -138,12 +144,16 @@ internal sealed class BackgroundServiceRunner(
 
     private async Task WaitForPromptAsync(CancellationToken cancellationToken)
     {
-        if (await prompt.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken))
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        while (DateTimeOffset.UtcNow < deadline)
         {
+            if (deployments is not null) await deployments.PollCommandsAsync(cancellationToken);
+            if (!await prompt.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken)) continue;
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
             while (prompt.Wait(0, CancellationToken.None))
             {
             }
+            break;
         }
     }
 

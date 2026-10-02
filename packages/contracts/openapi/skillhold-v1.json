@@ -1368,6 +1368,256 @@
           }
         }
       }
+    },
+    "/api/devices/{deviceId}/deployment": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetDeviceDeployments",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "SetDeviceDeployment",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDeploymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentSelection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/{deviceId}/deployment/local-commands": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ExecuteLocalSkillCommand",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSkillCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSkillCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/deployment": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetOwnDeployments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentStateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/deployment/inventory": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ReportDeploymentInventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentInventoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/devices/me/deployment/observations": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ReportDeploymentObservations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeploymentObservationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/devices/me/deployment/local-commands": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "PollLocalSkillCommands",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalSkillCommandListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/deployment/local-commands/{requestId}": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "CompleteLocalSkillCommand",
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalSkillCommandResponse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1586,6 +1836,182 @@
           "expectedBaseRevisionId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "DeploymentInventoryRequest": {
+        "required": [
+          "targets",
+          "localSkills"
+        ],
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetInventoryItem"
+            }
+          },
+          "localSkills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalSkillInventoryItem"
+            }
+          }
+        }
+      },
+      "DeploymentObservation": {
+        "required": [
+          "targetId",
+          "skillId",
+          "operationId",
+          "localRevisionId",
+          "appliedRevisionId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "localRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "appliedRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "DeploymentObservationsRequest": {
+        "required": [
+          "observations",
+          "sequence"
+        ],
+        "type": "object",
+        "properties": {
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentObservation"
+            }
+          },
+          "sequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "DeploymentSelection": {
+        "required": [
+          "targetId",
+          "skillId",
+          "scope",
+          "enabled",
+          "mode",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DeploymentStateResponse": {
+        "required": [
+          "targets",
+          "localSkills",
+          "desired",
+          "observed",
+          "lastReportedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetInventoryItem"
+            }
+          },
+          "localSkills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalSkillInventoryItem"
+            }
+          },
+          "desired": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentSelection"
+            }
+          },
+          "observed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentObservation"
+            }
+          },
+          "lastReportedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "observationSequence": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -2380,6 +2806,179 @@
           }
         }
       },
+      "LocalSkillCommand": {
+        "required": [
+          "requestId",
+          "request"
+        ],
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "request": {
+            "$ref": "#/components/schemas/LocalSkillCommandRequest"
+          }
+        }
+      },
+      "LocalSkillCommandListResponse": {
+        "required": [
+          "commands"
+        ],
+        "type": "object",
+        "properties": {
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalSkillCommand"
+            }
+          }
+        }
+      },
+      "LocalSkillCommandRequest": {
+        "required": [
+          "operationId",
+          "action",
+          "skillId"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "files": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
+          }
+        }
+      },
+      "LocalSkillCommandResponse": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "skillId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "files": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LibraryFileInput"
+            }
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LocalSkillInventoryItem": {
+        "required": [
+          "skillId",
+          "name",
+          "revisionId",
+          "kind",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceSkillId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "targetIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "LoginRequest": {
         "required": [
           "password"
@@ -2663,6 +3262,38 @@
           }
         }
       },
+      "SetDeploymentRequest": {
+        "required": [
+          "operationId",
+          "expectedOperationId",
+          "scope",
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedOperationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "default": "auto"
+          }
+        }
+      },
       "SetupRequest": {
         "required": [
           "bootstrapSecret",
@@ -2686,6 +3317,50 @@
         "properties": {
           "isConfigured": {
             "type": "boolean"
+          }
+        }
+      },
+      "TargetInventoryItem": {
+        "required": [
+          "targetId",
+          "availability",
+          "deploymentRoot",
+          "discoveryRoots",
+          "coupledTargetIds",
+          "constraint"
+        ],
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": "string"
+          },
+          "availability": {
+            "type": "string"
+          },
+          "deploymentRoot": {
+            "type": "string"
+          },
+          "discoveryRoots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "coupledTargetIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "constraint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reloadVerified": {
+            "type": "boolean",
+            "default": false
           }
         }
       }

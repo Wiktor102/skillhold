@@ -566,6 +566,7 @@ public sealed class DeviceSynchronizationIntegrationTests
                 new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name,
                 "net10.0/Skillhold.Agent.dll"));
             var start = DotnetProcess(agentAssembly);
+            start.Environment["SKILLHOLD_TARGET_HOME"] = Path.Combine(paths.DataRoot, "target-home");
             start.ArgumentList.Add("run");
             start.ArgumentList.Add("--config-root");
             start.ArgumentList.Add(paths.ConfigRoot);
@@ -875,6 +876,7 @@ public sealed class DeviceSynchronizationIntegrationTests
         BackgroundServicePaths paths)
     {
         var start = DotnetProcess(typeof(Skillhold.Agent.Program).Assembly.Location);
+        start.Environment["SKILLHOLD_TARGET_HOME"] = Path.Combine(paths.DataRoot, "target-home");
         start.ArgumentList.Add("run");
         start.ArgumentList.Add("--once");
         start.ArgumentList.Add("--config-root");
@@ -943,7 +945,7 @@ public sealed class DeviceSynchronizationIntegrationTests
         throw new TimeoutException("The server process did not become ready.");
     }
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         private readonly string root;
         private readonly Factory factory;

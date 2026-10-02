@@ -1,15 +1,16 @@
 # Implementation progress
 
-Updated 2026-09-29.
+Updated 2026-10-02.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
 | 00 | Complete locally | Foundation commit `91c49a3` on `stage/00-foundation`; no remote is configured | Linux restore, format, lint, build, tests, contract drift checks, and browser verification passed |
 | 01 | Complete locally | Implementation commit `c5552f9` on `stage/01-server-auth`; no remote is configured | Linux restore, format, lint, build, 7 web tests, 13 .NET tests, contract checks and API drift checks passed |
 | 02 | Complete and merged | PR [#1](https://github.com/Wiktor102/skills-sync/pull/1), merge commit `6cc4e05`, implementation `77d6bd1`, review fixes through `3404684` | Linux format, lint, build, 7 web tests, 99 .NET tests, contract checks and API drift checks passed; all 8 Linux and Windows CI jobs passed on `3404684` and its handoff commit |
-| 02B | Complete; PR open | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
-| 03 | Complete; PR open | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
-| 04-08 | Not started | None | Stage 04 depends on the Stage 03 handoff; see the individual prompts |
+| 02B | Complete and merged | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
+| 03 | Complete and merged | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
+| 04 | Complete locally; PR pending | `stage/04-agent-deployment`, based on Stage 03 merge `0a5ae0c` | Linux restore, build, format, lint, 7 web and 202 .NET tests, event contracts and API drift checks passed |
+| 05-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
 
@@ -66,3 +67,13 @@ Local SQLite state separates immutable queued bytes from mutable working folders
 Server device routes accept stable skill IDs, bounded complete snapshots and idempotent operations. Per-device acknowledgements record applied, conflict and failed state. Simultaneous edits, rename-versus-edit and delete-versus-edit preserve the losing content as a conflict. A Linux process harness starts a real server and two foreground background-service processes, verifies byte-identical transfer and restarts a client from durable state.
 
 Stage 04 can build target-agent discovery and owned deployment on top of the shared cache and observed local revisions. It must keep local-only content outside the shared library and add OS lifecycle adapters without moving synchronization logic out of the portable core.
+
+## Stage 04 result
+
+The background service now discovers personal targets, applies owned links or copies and reports each target's actual revision. Server selections survive restarts and distinguish pending, offline, conflict, failed, applied and disabled state. Shared discovery paths and preserved unmanaged originals report an explicit coupling constraint.
+
+Copied shared edits enter the durable outbox against their deployed base; stale competing edits remain conflicts. Deployment journals recover interrupted installation, disable and rename, while sibling quarantines preserve displaced and late-edited copies. A matching conflict resolution may replace only the exact recorded conflict bytes.
+
+Local-only inventory and content live separately on the owning device. Import preserves originals, edits check local revisions, and explicit promotion creates a new shared identity. Bounded online relay requests do not retain local contents in server storage or expose them to another device. Generated HTTP and event contracts are ready for the Stage 05 dashboard.
+
+Linux acceptance passed with 7 web and 202 .NET tests. The [adapter matrix](adapter-capabilities.md) and [Stage 04 handoff](handoffs/04.md) record discovery sources, operational constraints and native-platform limits.
