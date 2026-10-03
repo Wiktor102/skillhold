@@ -116,6 +116,29 @@ public sealed class DeploymentCoordinator
                      string.IsNullOrWhiteSpace(snapshot.Frontmatter?.Get("description")) ||
                      snapshot.Frontmatter.Get("description")!.Length > 1024))
                     throw new DeploymentUnavailableException("opencode_frontmatter_required");
+                var importedItem = items.FirstOrDefault(item => item.SkillId == skillId);
+                var original = importedItem?.SourceDiscoveryId is { } originalId
+                    ? items.FirstOrDefault(item => item.SkillId == originalId) : null;
+                var entryName = EntryName(skillId, snapshot, existing);
+                if (importedItem?.SourceDiscoveryId is not null)
+                {
+                    var originalDirectory = local.GetImportedOriginalDirectory(skillId);
+                    // Provenance, rather than existence, keeps the chosen destination stable after
+                    // disable/re-enable or disappearance of the unmanaged original.
+                    var originalCollision = originalDirectory is not null &&
+                        SamePath(originalDirectory, Path.Combine(target.DeploymentRoot, entryName));
+                    if (originalCollision)
+                    {
+                        // OpenCode requires the directory name to match unchanged frontmatter.
+                        if (target.TargetId.Value == "opencode")
+                        {
+                            if (enabled && EntryExists(originalDirectory!) &&
+                                (existing is null || !SamePath(existing.Path, originalDirectory!)))
+                                throw new DeploymentUnavailableException("imported_original_name_collision");
+                        }
+                        else entryName = $"skillhold-{skillId.Value:N}";
+                    }
+                }
                 var dirty = scan.Edits.FirstOrDefault(e => e.Deployment.TargetId.Value == selection.TargetId && e.Snapshot.SkillId == skillId);
                 // The operation binds the target, applied base and exact captured manifest.
                 // A later copy edit cannot reuse permission from a published or resolved edit.
@@ -123,13 +146,10 @@ public sealed class DeploymentCoordinator
                     await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirty), ct) ? dirty.Snapshot.ManifestSha256 : null;
                 var result = await engine.ApplyAsync(new(new TargetId(selection.TargetId), skillId,
                     StableOperation($"deploy:{selection.OperationId}:{snapshot?.RevisionId}:{enabled}:{source}"), target.DeploymentRoot,
-                    EntryName(skillId, snapshot, existing), enabled, source, snapshot, selection.Mode != "copy", replaceableHash), ct);
+                    entryName, enabled, source, snapshot, selection.Mode != "copy", replaceableHash), ct);
                 var coupled = !enabled && desired.Desired.Any(other => other.Enabled && other.SkillId == selection.SkillId &&
                     other.TargetId != selection.TargetId && targets.Single(t => t.TargetId.Value == other.TargetId)
                         .OtherTargetsConsumingDeploymentRoot.Any(t => t.Value == selection.TargetId));
-                var importedItem = items.FirstOrDefault(item => item.SkillId == skillId);
-                var original = importedItem?.SourceDiscoveryId is { } originalId
-                    ? items.FirstOrDefault(item => item.SkillId == originalId) : null;
                 var originalRemains = !enabled && original?.Status == LocalSkillInventoryStatus.Available &&
                     original.Targets.Any(t => t.Value == selection.TargetId);
                 reports.Add(new(selection.TargetId, selection.SkillId, selection.OperationId, localRevision,
@@ -260,6 +280,13 @@ public sealed class DeploymentCoordinator
     {
         var name = snapshot?.Frontmatter?.Get("name");
         return IsSkillName(name) ? name! : snapshot is null && existing is not null ? existing.Name : $"skillhold-{id.Value:N}";
+    }
+
+    private static bool EntryExists(string path)
+    {
+        try { _ = File.GetAttributes(path); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
     }
 
     private static bool IsSkillName(string? name) => name is { Length: > 0 and <= 64 } &&

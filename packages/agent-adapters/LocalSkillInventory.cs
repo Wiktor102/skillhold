@@ -320,6 +320,14 @@ public sealed class LocalSkillInventory
         return new LocalSkillPromotion(CopyAs(local, sharedId, sharedRevision, SkillScope.Shared), skillId, expectedRevision);
     }
 
+    /// <summary>Returns import provenance even when the unmanaged original is no longer present.</summary>
+    public string? GetImportedOriginalDirectory(SkillId skillId) => UnderLock(() =>
+    {
+        var entry = GetManaged(skillId);
+        return entry.SourceDiscoveryId is { } sourceId
+            ? GetEntry(new SkillId(Guid.Parse(sourceId))).Directory : null;
+    });
+
     public string GetSourceDirectory(SkillId skillId) => UnderLock(() => GetSourceDirectoryCore(skillId));
 
     private string GetSourceDirectoryCore(SkillId skillId)
