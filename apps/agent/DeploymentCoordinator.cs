@@ -126,7 +126,7 @@ public sealed class DeploymentCoordinator
                     // Provenance, rather than existence, keeps the chosen destination stable after
                     // disable/re-enable or disappearance of the unmanaged original.
                     var originalCollision = originalDirectory is not null &&
-                        SamePath(originalDirectory, Path.Combine(target.DeploymentRoot, entryName));
+                        SameDeploymentEntry(originalDirectory, Path.Combine(target.DeploymentRoot, entryName));
                     if (originalCollision)
                     {
                         // OpenCode requires the directory name to match unchanged frontmatter.
@@ -277,6 +277,10 @@ public sealed class DeploymentCoordinator
         return relative == "." || (!Path.IsPathRooted(relative) && relative != ".." &&
             !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal));
     }
+
+    private static bool SameDeploymentEntry(string a, string b) =>
+        SamePath(Path.GetDirectoryName(Path.GetFullPath(a))!, Path.GetDirectoryName(Path.GetFullPath(b))!) &&
+        PortablePath.GetCollisionKey(Path.GetFileName(a)) == PortablePath.GetCollisionKey(Path.GetFileName(b));
 
     private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
