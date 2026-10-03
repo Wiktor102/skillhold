@@ -385,8 +385,17 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                     conflicts++;
                     if (entry.Kind == LocalOperationKind.DeploymentPublish)
                     {
+                        var deploymentConflictId = response.ConflictId ??
+                            throw new InvalidDataException("A deployment conflict requires an ID.");
+                        // The resolution can precede replay of a publication whose response was lost.
+                        if (await database.HasConflictResolutionAsync(entry.SkillId, deploymentConflictId, cancellationToken))
+                        {
+                            await database.CompleteOutboxAsync(entry.OperationId, "deployment-resolved",
+                                cancellationToken: cancellationToken);
+                            continue;
+                        }
                         await database.MarkOutboxConflictAsync(entry.OperationId, "revision_conflict",
-                            response.ConflictId?.ToString("D") ?? throw new InvalidDataException("A deployment conflict requires an ID."),
+                            deploymentConflictId.ToString("D"),
                             cancellationToken);
                     }
                     else
@@ -562,6 +571,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 var changed = await ApplyRemoteChangeAsync(change, cancellationToken);
                 if (change.Kind == "conflict-resolved" && change.ConflictId is { } resolvedId)
                 {
+                    // Persist the exact identity before advancing the event cursor, including
+                    // when the delayed publication has not yet revealed its conflict ID.
+                    await database.RecordConflictResolutionAsync(new SkillId(change.SkillId), resolvedId, cancellationToken);
                     foreach (var external in (await database.ListOutstandingOutboxAsync(cancellationToken)).Where(e =>
                         e.Kind == LocalOperationKind.DeploymentPublish && e.State == LocalOutboxState.Conflict &&
                         e.SkillId.Value == change.SkillId && e.LastErrorMessage == resolvedId.ToString("D")))

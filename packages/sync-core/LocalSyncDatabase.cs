@@ -99,6 +99,36 @@ public sealed class LocalSyncDatabase : IAsyncDisposable
         }
     }
 
+    public async Task RecordConflictResolutionAsync(
+        SkillId skillId, Guid conflictId, CancellationToken cancellationToken = default)
+    {
+        await InitializeAsync(cancellationToken);
+        await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR IGNORE INTO local_conflict_resolutions (skill_id, conflict_id)
+            VALUES ($skillId, $conflictId);
+            """;
+        command.Parameters.AddWithValue("$skillId", skillId.Value.ToString("D"));
+        command.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<bool> HasConflictResolutionAsync(
+        SkillId skillId, Guid conflictId, CancellationToken cancellationToken = default)
+    {
+        await InitializeAsync(cancellationToken);
+        await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 1 FROM local_conflict_resolutions
+            WHERE skill_id = $skillId AND conflict_id = $conflictId;
+            """;
+        command.Parameters.AddWithValue("$skillId", skillId.Value.ToString("D"));
+        command.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
+        return await command.ExecuteScalarAsync(cancellationToken) is not null;
+    }
+
     public async Task<LocalOutboxEntry> EnqueueAsync(
         LocalOutboxRequest request,
         CancellationToken cancellationToken = default)
@@ -996,6 +1026,15 @@ public sealed class LocalSyncDatabase : IAsyncDisposable
                 ON local_outbox (skill_id, created_at);
             CREATE INDEX IF NOT EXISTS ix_local_events_cursor
                 ON local_processed_events (cursor);
+            """),
+        new(
+            3,
+            """
+            CREATE TABLE local_conflict_resolutions (
+                skill_id TEXT NOT NULL,
+                conflict_id TEXT NOT NULL,
+                PRIMARY KEY (skill_id, conflict_id)
+            );
             """),
     ];
 }
