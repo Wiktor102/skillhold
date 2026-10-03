@@ -145,7 +145,11 @@ public sealed class DeploymentCoordinator
                 var replaceableHash = dirty is not null && selection.Scope == "shared" &&
                     await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirty), ct) ? dirty.Snapshot.ManifestSha256 : null;
                 var result = await engine.ApplyAsync(new(new TargetId(selection.TargetId), skillId,
-                    StableOperation($"deploy:{selection.OperationId}:{snapshot?.RevisionId}:{enabled}:{source}"), target.DeploymentRoot,
+                    StableOperation(JsonSerializer.Serialize(new object?[]
+                    {
+                        "deploy", selection.OperationId, snapshot?.RevisionId, enabled, source,
+                        NormalizeOperationPath(target.DeploymentRoot), entryName,
+                    }, Json)), target.DeploymentRoot,
                     entryName, enabled, source, snapshot, selection.Mode != "copy", replaceableHash), ct);
                 var coupled = !enabled && desired.Desired.Any(other => other.Enabled && other.SkillId == selection.SkillId &&
                     other.TargetId != selection.TargetId && targets.Single(t => t.TargetId.Value == other.TargetId)
@@ -296,6 +300,11 @@ public sealed class DeploymentCoordinator
         new(s.TargetId, s.SkillId, s.OperationId, revision, prior?.AppliedRevision.Value, status, error);
     private static OperationId EditOperation(DeploymentEdit edit) => StableOperation(
         $"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
+    private static string NormalizeOperationPath(string path)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        return OperatingSystem.IsWindows() ? normalized.ToUpperInvariant() : normalized;
+    }
     private static OperationId StableOperation(string text) => new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16)));
     private static TargetInventoryItem ToTransport(TargetDiscoveryResult target) => new(target.TargetId.Value,
         target.IsInstalledOrConfigured || target.HasExplicitRootOverride ? "available" : "unavailable", target.DeploymentRoot,
