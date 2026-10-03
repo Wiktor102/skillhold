@@ -10,7 +10,7 @@ Updated 2026-10-03.
 | 02B | Complete and merged | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03 | Complete and merged | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
 | 04 | Complete and merged | PR [#5](https://github.com/Wiktor102/skills-sync/pull/5), merge commit `55227f1`, PR head `e220cba`, based on Stage 03 merge `0a5ae0c` | Linux build, format, lint, 7 web and 225 .NET tests, 26 focused deployment regressions, event contracts and API drift checks passed; all 8 Linux and Windows CI jobs passed on the final PR head |
-| 05 | Complete locally; PR pending review | `stage/05-dashboard-editor`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; see [handoff](handoffs/05.md) |
+| 05 | Complete; PR open for review | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
 | 06-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
