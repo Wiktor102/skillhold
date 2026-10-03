@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.SignalR;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server.Realtime;
+using Skillhold.Server.Auth;
 
 namespace Skillhold.Server.Devices;
 
@@ -126,6 +127,8 @@ public static class DeviceAuthorityEndpointRouteBuilderExtensions
 
         endpoints.MapHub<DeviceAuthorityHub>(routeOptions.HubPath)
             .RequireAuthorization(deviceAuthorization);
+        endpoints.MapHub<DeviceAuthorityHub>("/hubs/dashboard")
+            .RequireAuthorization(routeOptions.OwnerPolicyName);
         return endpoints;
     }
 

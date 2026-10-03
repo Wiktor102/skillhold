@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { login } from '../api/auth';
 import { describeApiError } from '../api/request';
 import styles from './AuthPage.module.css';
+import { notifySessionChanged } from '../api/sessionEvents';
 
 type LoginPageProps = {
   onComplete: () => void;
@@ -12,7 +13,10 @@ export function LoginPage({ onComplete }: LoginPageProps) {
   const [password, setPassword] = useState('');
   const loginMutation = useMutation({
     mutationFn: () => login(password),
-    onSuccess: onComplete,
+    onSuccess: () => {
+      notifySessionChanged();
+      onComplete();
+    },
   });
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {

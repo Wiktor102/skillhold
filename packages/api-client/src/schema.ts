@@ -356,6 +356,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/skills/{skillId}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DownloadOwnerLibrarySnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/skills/{skillId}/files/{relativePath}": {
         parameters: {
             query?: never;
@@ -1021,6 +1037,7 @@ export interface components {
             committedAt: string;
             /** Format: uuid */
             conflictId?: null | string;
+            source?: null | string;
         };
         LibraryChangeListResponse: {
             /** Format: int64 */
@@ -1353,6 +1370,7 @@ export interface operations {
             query?: {
                 after?: number | string;
                 limit?: number | string;
+                recent?: boolean;
             };
             header?: never;
             path?: never;
@@ -1803,6 +1821,30 @@ export interface operations {
             };
         };
     };
+    DownloadOwnerLibrarySnapshot: {
+        parameters: {
+            query?: {
+                revisionId?: string;
+            };
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLibrarySnapshotResponse"];
+                };
+            };
+        };
+    };
     GetLibrarySkillFile: {
         parameters: {
             query?: {
@@ -1897,6 +1939,7 @@ export interface operations {
             query?: {
                 after?: number | string;
                 limit?: number | string;
+                recent?: boolean;
             };
             header?: never;
             path?: never;

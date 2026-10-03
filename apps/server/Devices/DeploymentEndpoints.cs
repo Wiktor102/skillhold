@@ -24,6 +24,8 @@ public static class DeploymentEndpoints
                 var result = await store.SetAsync(deviceId, targetId, skillId, request, ct);
                 await hub.Clients.Group(DeviceAuthorityHub.GetDeviceGroup(deviceId)).DeploymentChanged(
                     new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
+                await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+                    new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
                 return Results.Ok(result);
             }))
             .WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
@@ -47,15 +49,19 @@ public static class DeploymentEndpoints
             InvokeAsync(async () => Results.Ok(await store.ReadAsync(DeviceId(context), ct))))
             .WithName("GetOwnDeployments").Produces<DeploymentStateResponse>();
         device.MapPost("/inventory", static (HttpContext context, DeploymentInventoryRequest request,
-            DeploymentStore store, CancellationToken ct) => InvokeAsync(async () =>
+            DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () =>
         {
             await store.ReportInventoryAsync(DeviceId(context), request, ct);
+            await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+                new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
             return Results.NoContent();
         })).WithName("ReportDeploymentInventory");
         device.MapPost("/observations", static (HttpContext context, DeploymentObservationsRequest request,
-            DeploymentStore store, CancellationToken ct) => InvokeAsync(async () =>
+            DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () =>
         {
             await store.ObserveAsync(DeviceId(context), request, ct);
+            await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+                new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
             return Results.NoContent();
         })).WithName("ReportDeploymentObservations");
         device.MapGet("/local-commands", static (HttpContext context, LocalSkillRelay relay) => Results.Ok(relay.Poll(DeviceId(context))))

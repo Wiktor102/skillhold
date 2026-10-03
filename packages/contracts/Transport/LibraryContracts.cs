@@ -120,7 +120,8 @@ public sealed record LibraryChange(
     Guid RevisionId,
     Guid OperationId,
     DateTimeOffset CommittedAt,
-    Guid? ConflictId = null);
+    Guid? ConflictId = null,
+    string? Source = null);
 
 public sealed record LibraryChangeListResponse(
     long NextCursor,

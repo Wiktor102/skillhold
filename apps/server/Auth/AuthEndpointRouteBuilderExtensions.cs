@@ -123,15 +123,16 @@ public static class AuthEndpointRouteBuilderExtensions
         AuthOptions options,
         CancellationToken cancellationToken)
     {
-        var session = await service.AuthenticateSessionAsync(ReadSessionCookie(httpContext, options), cancellationToken);
+        var sessionToken = ReadSessionCookie(httpContext, options);
+        var session = await service.AuthenticateSessionAsync(sessionToken, cancellationToken);
         if (session is null)
         {
             return Results.Ok(new SessionResponse(false, null, null));
         }
 
-        var rotated = await service.RotateCsrfAsync(session, cancellationToken);
-        return rotated.Status == AuthOperationStatus.Success
-            ? Results.Ok(new SessionResponse(true, session.ExpiresAt, rotated.CsrfToken))
+        var csrf = await service.GetSessionCsrfAsync(session, sessionToken!, cancellationToken);
+        return csrf.Status == AuthOperationStatus.Success
+            ? Results.Ok(new SessionResponse(true, session.ExpiresAt, csrf.CsrfToken))
             : Results.Ok(new SessionResponse(false, null, null));
     }
 

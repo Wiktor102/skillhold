@@ -10,7 +10,8 @@ Updated 2026-10-03.
 | 02B | Complete and merged | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03 | Complete and merged | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
 | 04 | Complete and merged | PR [#5](https://github.com/Wiktor102/skills-sync/pull/5), merge commit `55227f1`, PR head `e220cba`, based on Stage 03 merge `0a5ae0c` | Linux build, format, lint, 7 web and 225 .NET tests, 26 focused deployment regressions, event contracts and API drift checks passed; all 8 Linux and Windows CI jobs passed on the final PR head |
-| 05-08 | Not started | None | See the individual prompts |
+| 05 | Complete locally; PR pending review | `stage/05-dashboard-editor`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; see [handoff](handoffs/05.md) |
+| 06-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
 
@@ -77,3 +78,9 @@ Copied shared edits enter the durable outbox against their deployed base; stale 
 Local-only inventory and content live separately on the owning device. Import preserves originals, edits check local revisions, and explicit promotion creates a new shared identity. Bounded online relay requests do not retain local contents in server storage or expose them to another device. Generated HTTP and event contracts are ready for the Stage 05 dashboard.
 
 PR review fixes preserve conflict resolutions received before copied-upload retries, allow exact successfully published copies to receive newer canonical content, and deploy imported copies separately from colliding originals using portable collision rules. Verified target-root changes now create a new deployment operation without changing the selection. Linux acceptance passed with 7 web and 225 .NET tests, including 26 independently run focused deployment regressions. The [adapter matrix](adapter-capabilities.md) and [Stage 04 handoff](handoffs/04.md) record discovery sources, operational constraints and native-platform limits.
+
+## Stage 05 result
+
+The dashboard now covers shared creation/import, complete-folder text and binary editing, drafts, preview, history, restore, deletion, conflict resolution, target selection, machine-local editing/promotion, activity and settings through real APIs. Owner SignalR prompts refresh query caches; expired sessions and remote revisions preserve dirty editors. Stable session CSRF supports concurrent tabs. Agent heartbeat and empty-file restart regressions found by the real workflow were fixed.
+
+Linux acceptance used an isolated server and two foreground clients, with byte-identical deployment, explicit local promotion, copied conflicts, disconnect/reconnect and revocation. T3 and headless Playwright screenshots were inspected at desktop and narrow widths. The [Stage 05 handoff](handoffs/05.md) records the exact Stage 04 base, delegated ownership, checks and native-platform limits. Stage 06 owns installation and OS lifecycle; Stage 07 owns update controls.

@@ -1,303 +1,91 @@
 .page {
-  max-width: 58rem;
+  max-width: 70rem;
   margin: 0 auto;
 }
-
-.pageHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.5rem;
-  margin-bottom: 2.25rem;
-}
-
-.pageHeader h1 {
-  margin: 0;
-  color: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: clamp(1.8rem, 4vw, 2.65rem);
-  font-weight: 530;
-  letter-spacing: -0.055em;
-  line-height: 1.05;
-}
-
-.pageHeader p {
-  max-width: 33rem;
-  margin: 0.9rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.94rem;
-  line-height: 1.6;
-}
-
-.statePanel,
-.detailsPanel,
-.emptyPanel {
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-panel);
-}
-
-.statePanel {
-  padding: 1.25rem 1.35rem;
-}
-
-.statePanelError {
-  border-color: var(--border-error);
-  background: var(--surface-error);
-}
-
-.stateHeading {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.stateHeading h2,
-.panelHeading h2,
-.emptyPanel h2 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 1.05rem;
-  font-weight: 620;
-  letter-spacing: -0.015em;
-}
-
-.stateCopy {
-  max-width: 44rem;
-  margin: 0.75rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.88rem;
-  line-height: 1.55;
-}
-
-.statusDot {
-  display: inline-block;
-  width: 0.48rem;
-  height: 0.48rem;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.statusDotLoading {
-  background: var(--text-muted);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.statusDotError {
-  background: var(--error);
-}
-
-.stateActions {
+.header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-top: 1.1rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border-subtle);
+  margin-bottom: 1rem;
 }
-
-code {
-  font-family: var(--font-mono);
-  font-size: 0.82em;
+.header h1 {
+  margin: 0;
+  font-size: 1.8rem;
+  letter-spacing: -0.04em;
 }
-
-.stateActions code,
-.detailRow code,
-.capabilities code {
-  color: var(--text-strong);
+.scope {
+  display: flex;
+  gap: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-subtle);
 }
-
-.secondaryButton {
-  border: 1px solid var(--border-strong);
-  border-radius: 2px;
-  padding: 0.55rem 0.8rem;
-  color: var(--text-strong);
-  background: transparent;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.secondaryButton:hover {
-  border-color: var(--accent-dim);
+.scope span {
   color: var(--accent);
 }
-
-.detailsPanel {
-  padding: 1.35rem;
-}
-
-.panelHeading {
+.filters {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.25rem;
-  padding-bottom: 1.15rem;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.statusLine {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  margin-top: 0.7rem;
-  color: var(--text-muted);
-  font-size: 0.73rem;
-  letter-spacing: 0.015em;
-}
-
-.statusLineSuccess .statusDot {
-  width: 0.4rem;
-  height: 0.4rem;
-}
-
-.detailList {
-  margin: 0;
-}
-
-.detailRow {
-  display: grid;
-  grid-template-columns: minmax(8rem, 0.7fr) minmax(0, 1.3fr);
   gap: 1rem;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid var(--border-subtle);
+  margin: 1rem 0;
 }
-
-.detailRow:last-child {
-  border-bottom: 0;
+.filters label:first-child {
+  flex: 1;
 }
-
-.detailRow dt,
-.detailRow dd {
-  margin: 0;
-  font-size: 0.84rem;
-}
-
-.detailRow dt {
-  color: var(--text-muted);
-}
-
-.detailRow dd {
-  color: var(--text-strong);
-}
-
-.protocolValue {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.protocolNote,
-.protocolWarning {
-  font-size: 0.75rem;
-}
-
-.protocolNote {
-  color: var(--text-muted);
-}
-
-.protocolWarning {
-  color: var(--warning);
-}
-
-.capabilities {
-  margin-top: 1.35rem;
-}
-
-.capabilities h3 {
-  margin: 0 0 0.8rem;
-  color: var(--text-strong);
-  font-size: 0.79rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-
-.capabilities ul {
-  display: flex;
-  flex-wrap: wrap;
+.page label {
+  display: grid;
   gap: 0.45rem;
-  margin: 0;
+}
+.page input,
+.page select,
+.page button {
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  padding: 0.6rem;
+  min-width: 0;
+}
+.page button {
+  cursor: pointer;
+}
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 1rem;
+}
+.rows {
   padding: 0;
   list-style: none;
 }
-
-.capabilities li {
-  padding: 0.35rem 0.55rem;
-  border: 1px solid var(--border-subtle);
+.rows li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.rows li a {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.rows li span {
   color: var(--text-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
-
-.muted {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.84rem;
-}
-
-.emptyPanel {
-  position: relative;
-  margin-top: 1rem;
-  padding: 1.35rem 1.35rem 1.5rem 1.65rem;
-}
-
-.emptyRule {
-  position: absolute;
-  top: 1.35rem;
-  bottom: 1.35rem;
-  left: 0;
-  width: 2px;
-  background: var(--accent-dim);
-}
-
-.emptyPanel p {
-  max-width: 42rem;
-  margin: 0.7rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.87rem;
-  line-height: 1.6;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-
-  50% {
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .statusDotLoading {
-    animation: none;
-  }
-}
-
-@media (max-width: 560px) {
-  .stateActions,
-  .panelHeading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .stateActions .secondaryButton {
-    width: 100%;
-  }
-
-  .panelHeading .secondaryButton {
-    width: 100%;
-  }
-
-  .detailRow {
+@media (max-width: 600px) {
+  .form {
     grid-template-columns: 1fr;
-    gap: 0.25rem;
   }
-
-  .protocolValue {
-    align-items: flex-start;
+  .filters {
     flex-direction: column;
-    gap: 0.25rem;
+  }
+  .header {
+    align-items: flex-start;
   }
 }

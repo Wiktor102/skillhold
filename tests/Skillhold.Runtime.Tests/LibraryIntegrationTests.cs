@@ -19,6 +19,62 @@ public sealed class LibraryIntegrationTests
     private const string OwnerPassword = "fixture-library-owner-password";
 
     [Fact]
+    public async Task OwnerSnapshotsExposeExactHistoricalAndConflictedFilesOnlyToOwner()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        var originalFiles = new LibraryFileInput[]
+        {
+            File("SKILL.md", "---\ndescription: Synthetic snapshot\n---\n# Original\r\n"),
+            File("assets/fixture.bin", new byte[] { 0, 255, 1 }),
+            File("scripts/run.sh", "#!/bin/sh\nexit 0\n") with { IsExecutable = true },
+        };
+        var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(fixture,
+            HttpMethod.Post, "/api/library/skills", new(Guid.NewGuid(), "snapshot-fixture", originalFiles));
+        var winner = await SendMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(fixture,
+            HttpMethod.Post, $"/api/library/skills/{created.SkillId}/revisions",
+            new(Guid.NewGuid(), created.RevisionId!.Value, "snapshot-fixture", [File("SKILL.md", "# Winner\n")]));
+        var conflict = await SendMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(fixture,
+            HttpMethod.Post, $"/api/library/skills/{created.SkillId}/revisions",
+            new(Guid.NewGuid(), created.RevisionId.Value, "snapshot-fixture", originalFiles));
+        Assert.Equal("conflict", conflict.Outcome);
+        var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
+        var incoming = conflicts!.Conflicts.Single().IncomingRevisionId;
+        foreach (var revision in new[] { created.RevisionId.Value, incoming })
+        {
+            var snapshot = await fixture.Client.GetFromJsonAsync<DeviceLibrarySnapshotResponse>(
+                $"/api/library/skills/{created.SkillId}/snapshot?revisionId={revision}");
+            Assert.Equal(originalFiles, snapshot!.Files);
+            Assert.Equal(revision, snapshot.RevisionId);
+        }
+        var current = await fixture.Client.GetFromJsonAsync<DeviceLibrarySnapshotResponse>(
+            $"/api/library/skills/{created.SkillId}/snapshot");
+        Assert.Equal(winner.RevisionId, current!.RevisionId);
+        using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var denied = await anonymous.GetAsync($"/api/library/skills/{created.SkillId}/snapshot");
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        using var otherSkillRevision = await fixture.Client.GetAsync(
+            $"/api/library/skills/{Guid.NewGuid()}/snapshot?revisionId={incoming}");
+        Assert.Equal(HttpStatusCode.NotFound, otherSkillRevision.StatusCode);
+    }
+
+    [Fact]
+    public async Task RecentActivityIsBoundedAndDoesNotChangeDurableCursorPages()
+    {
+        await using var fixture = await LibraryFixture.CreateAsync();
+        for (var index = 0; index < 4; index++)
+            await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+                "/api/library/skills", new(Guid.NewGuid(), $"activity-{index}", [File("SKILL.md", "# Synthetic\n")]));
+        var durable = await fixture.Client.GetFromJsonAsync<LibraryChangeListResponse>("/api/library/changes?limit=2");
+        var recent = await fixture.Client.GetFromJsonAsync<LibraryChangeListResponse>("/api/library/changes?recent=true&limit=2");
+        Assert.Equal(new long[] { 1, 2 }, durable!.Changes.Select(change => change.Cursor));
+        Assert.Equal(new long[] { 3, 4 }, recent!.Changes.Select(change => change.Cursor));
+        Assert.Equal(4, recent.NextCursor);
+        Assert.All(recent.Changes, change => Assert.Equal("owner", change.Source));
+        var next = await fixture.Client.GetFromJsonAsync<LibraryChangeListResponse>($"/api/library/changes?after={durable.NextCursor}");
+        Assert.Equal(recent.Changes, next!.Changes);
+    }
+
+    [Fact]
     public async Task CompleteFolderRoundTripsAndHistoryIsImmutable()
     {
         await using var fixture = await LibraryFixture.CreateAsync();

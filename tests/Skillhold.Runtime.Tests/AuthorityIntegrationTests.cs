@@ -18,6 +18,61 @@ public sealed class AuthorityIntegrationTests
     private const string OwnerPassword = "fixture-owner-password";
 
     [Fact]
+    public async Task ReadingSessionInAnotherTabDoesNotInvalidateExistingCsrf()
+    {
+        await using var fixture = await AuthorityFixture.CreateAsync();
+        var sessions = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session")));
+        Assert.All(sessions, session =>
+        {
+            Assert.True(session!.IsAuthenticated);
+            Assert.Equal(fixture.CsrfToken, session.CsrfToken);
+        });
+        using var logout = CreatePost("/api/auth/logout", sessions[0]!.CsrfToken!);
+        using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
+        Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
+        var ended = await fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session");
+        Assert.False(ended!.IsAuthenticated);
+    }
+
+    [Fact]
+    public async Task OwnerDashboardRequiresOwnerSessionAndReceivesMetadataPrompts()
+    {
+        await using var fixture = await AuthorityFixture.CreateAsync();
+        using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+        using var denied = await anonymous.PostAsync("/hubs/dashboard/negotiate?negotiateVersion=1", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        var device = await EnrollDeviceAsync(fixture, "Synthetic dashboard device");
+        using var bearer = new HttpRequestMessage(HttpMethod.Post, "/hubs/dashboard/negotiate?negotiateVersion=1");
+        bearer.Headers.Add("Authorization", $"Bearer {device.Credential}");
+        using var deviceDenied = await anonymous.SendAsync(bearer);
+        Assert.Equal(HttpStatusCode.Unauthorized, deviceDenied.StatusCode);
+
+        using var login = await fixture.OwnerClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
+        var session = (await login.Content.ReadFromJsonAsync<SessionResponse>())!;
+        var cookie = string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var connection = new HubConnectionBuilder().WithUrl(
+            new Uri(fixture.OwnerClient.BaseAddress!, "/hubs/dashboard"), options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
+                options.Headers.Add("Cookie", cookie);
+            }).Build();
+        connection.On<Skillhold.Contracts.Events.DeploymentSyncPrompt>("DeploymentChanged", _ => received.TrySetResult());
+        await connection.StartAsync();
+        await connection.InvokeAsync("Ping");
+        using var pairing = await anonymous.PostAsJsonAsync("/api/pairings", new BeginPairingRequest(
+            "Synthetic prompt", "linux-x64", "0.1.0", new ProtocolRange(1, 1, 1), []));
+        pairing.EnsureSuccessStatusCode();
+        await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var logout = CreatePost("/api/auth/logout", session.CsrfToken!);
+        using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
+        Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
+        await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync("Ping"));
+    }
+
+    [Fact]
     public async Task SetupPreventsTakeoverAndPersistsAcrossServerRestart()
     {
         var root = CreateTemporaryRoot();

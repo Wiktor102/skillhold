@@ -1,0 +1,93 @@
+.editor {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+}
+.files {
+  padding: 1rem;
+  border-right: 1px solid var(--border-subtle);
+}
+.files label,
+.files form {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.files ul {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.files li button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin-bottom: 0.3rem;
+}
+.files button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.content {
+  min-width: 0;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.8rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.toolbar strong {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.content article,
+.binary {
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.content article pre {
+  overflow-x: auto;
+  padding: 0.8rem;
+  background: var(--surface-page);
+}
+.content article table {
+  border-collapse: collapse;
+}
+.content article td,
+.content article th {
+  padding: 0.5rem;
+  border: 1px solid var(--border-subtle);
+}
+.editor button,
+.editor input,
+.editor select {
+  font: inherit;
+  color: var(--text-strong);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  padding: 0.45rem;
+  min-width: 0;
+}
+.editor button {
+  cursor: pointer;
+}
+.editor input[type='file'] {
+  width: 100%;
+  font-size: 0.75rem;
+}
+@media (max-width: 700px) {
+  .editor {
+    grid-template-columns: 1fr;
+  }
+  .files {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .files ul {
+    display: none;
+  }
+}

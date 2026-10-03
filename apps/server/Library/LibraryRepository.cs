@@ -143,7 +143,8 @@ internal sealed class LibraryRepository(LibraryDatabase database)
     public async Task<LibraryChangeListResponse> ListChangesAsync(
         long after,
         int limit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool recent = false)
     {
         if (after < 0 || limit is < 1 or > 500)
         {
@@ -152,11 +153,13 @@ internal sealed class LibraryRepository(LibraryDatabase database)
 
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT cursor, event_id, kind, skill_id, revision_id, operation_id, committed_at, conflict_id
-              FROM library_change_log
-             WHERE cursor > $after
-             ORDER BY cursor
+        command.CommandText = $$"""
+            SELECT c.cursor, c.event_id, c.kind, c.skill_id, c.revision_id, c.operation_id,
+                   c.committed_at, c.conflict_id, r.source
+              FROM library_change_log c
+              LEFT JOIN skill_revisions r ON r.revision_id = c.revision_id
+             WHERE c.cursor > $after
+             ORDER BY c.cursor {{(recent ? "DESC" : "ASC")}}
              LIMIT $limit;
             """;
         command.Parameters.AddWithValue("$after", after);
@@ -173,9 +176,11 @@ internal sealed class LibraryRepository(LibraryDatabase database)
                 ReadGuid(reader, 4),
                 ReadGuid(reader, 5),
                 ReadTimestamp(reader, 6),
-                reader.IsDBNull(7) ? null : ReadGuid(reader, 7)));
+                reader.IsDBNull(7) ? null : ReadGuid(reader, 7),
+                reader.IsDBNull(8) ? null : reader.GetString(8)));
         }
 
+        if (recent) changes.Reverse();
         return new(changes.Count == 0 ? after : changes[^1].Cursor, changes);
     }
 

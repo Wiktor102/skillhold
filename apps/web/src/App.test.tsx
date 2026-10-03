@@ -1,16 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App';
 import type { DeviceListResponse } from './api/devices';
-
-const bootstrapResponse = {
-  serverVersion: '0.1.0-dev',
-  protocol: { minimum: 1, maximum: 3, preferred: 2 },
-  capabilities: ['library.read', 'bootstrap.read'],
-};
+vi.mock('./hooks/useDashboardEvents', () => ({ useDashboardEvents: () => 'connected' }));
 
 const pairing = {
   pairingId: 'pairing-1',
@@ -109,6 +104,18 @@ describe('web shell authentication and device routes', () => {
         );
       }
 
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -159,10 +166,18 @@ describe('web shell authentication and device routes', () => {
         return Promise.resolve(response(null, 204));
       }
 
-      if (input === '/api/bootstrap') {
-        return Promise.resolve(response(bootstrapResponse));
-      }
-
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -177,7 +192,7 @@ describe('web shell authentication and device routes', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument();
-    expect(await screen.findByText('Bootstrap response received')).toBeInTheDocument();
+    expect(await screen.findByText(/No skills/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Skillhold home' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Skillhold mark' })).toBeInTheDocument();
     const loginOptions = getRequestOptions(fetchMock, '/api/auth/login', 'POST');
@@ -185,36 +200,22 @@ describe('web shell authentication and device routes', () => {
     expect(JSON.parse(String(loginOptions.body))).toEqual({ password: 'correct fixture password' });
   });
 
-  it('renders live bootstrap data and keeps the library honest after authentication', async () => {
-    const fetchMock = vi.fn();
-    fetchMock.mockImplementation((input: string) => {
-      if (input === '/api/setup/status') {
-        return Promise.resolve(response({ isConfigured: true }));
-      }
-
-      if (input === '/api/auth/session') {
-        return Promise.resolve(response(sessionResponse));
-      }
-
-      if (input === '/api/bootstrap') {
-        return Promise.resolve(response(bootstrapResponse));
-      }
-
-      return Promise.resolve(response({}));
+  it('renders the real shared library empty state after authentication', async () => {
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input === '/api/setup/status') return response({ isConfigured: true });
+      if (input === '/api/auth/session') return response(sessionResponse);
+      if (input.startsWith('/api/library/skills')) return response({ skills: [] });
+      return response({});
     });
     vi.stubGlobal('fetch', fetchMock);
-
     renderRoute();
-
-    expect(await screen.findByText('Bootstrap response received')).toBeInTheDocument();
-    expect(screen.getByText('0.1.0-dev')).toBeInTheDocument();
-    expect(screen.getByText('1 to 3')).toBeInTheDocument();
-    expect(screen.getByText('library.read')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/bootstrap',
-      expect.objectContaining({ headers: { Accept: 'application/json' } }),
-    );
+    expect(await screen.findByText(/No skills/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create or import' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Machine-local' })).toHaveAttribute('href', '/devices');
     expect(getRequestOptions(fetchMock, '/api/auth/session').credentials).toBe('same-origin');
+    expect(
+      getRequestOptions(fetchMock, '/api/library/skills?includeDeleted=false').credentials,
+    ).toBe('same-origin');
   });
 
   it('approves a pending pairing and sends the session CSRF token', async () => {
@@ -239,6 +240,18 @@ describe('web shell authentication and device routes', () => {
         return Promise.resolve(response(null, 204));
       }
 
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -281,6 +294,18 @@ describe('web shell authentication and device routes', () => {
         return Promise.resolve(response(null, 204));
       }
 
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -329,6 +354,18 @@ describe('web shell authentication and device routes', () => {
         return Promise.resolve(response(null, 204));
       }
 
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -373,6 +410,18 @@ describe('web shell authentication and device routes', () => {
         return Promise.resolve(response({ devices: [], pairings: [] }));
       }
 
+      if (String(input).startsWith('/api/library/skills'))
+        return Promise.resolve(response({ skills: [] }));
+      if (String(input).includes('/deployment'))
+        return Promise.resolve(
+          response({
+            targets: [],
+            localSkills: [],
+            desired: [],
+            observed: [],
+            lastReportedAt: null,
+          }),
+        );
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -386,5 +435,63 @@ describe('web shell authentication and device routes', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No pending pairings')).toBeInTheDocument();
     expect(screen.getByText('No enrolled devices')).toBeInTheDocument();
+  });
+  it('refetches retained domain queries when another tab restores the owner session', async () => {
+    let authenticated = true;
+    let csrfToken = 'first-session-token';
+    let devicesCalls = 0;
+    let broadcastMessage: (() => void) | null = null;
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        set onmessage(handler: () => void) {
+          broadcastMessage = handler;
+        }
+        close() {}
+        postMessage() {}
+      },
+    );
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input === '/api/setup/status') return response({ isConfigured: true });
+      if (input === '/api/auth/session')
+        return response(
+          authenticated
+            ? { ...sessionResponse, csrfToken }
+            : { isAuthenticated: false, expiresAt: null, csrfToken: null },
+        );
+      if (input === '/api/devices') {
+        devicesCalls++;
+        if (devicesCalls === 1) {
+          authenticated = false;
+          return response(null, 401);
+        }
+        return response({ devices: [device], pairings: [] });
+      }
+      if (String(input).startsWith('/api/library/skills')) return response({ skills: [] });
+      if (String(input).includes('/deployment'))
+        return response({
+          targets: [],
+          localSkills: [],
+          desired: [],
+          observed: [],
+          lastReportedAt: null,
+        });
+      return response({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderRoute('/devices');
+    await screen.findByRole('dialog', { name: 'Sign in again' });
+    expect(screen.getByRole('heading', { name: 'Devices unavailable' })).toBeInTheDocument();
+    authenticated = true;
+    csrfToken = 'renewed-session-token';
+    await act(async () => {
+      broadcastMessage?.();
+    });
+    await screen.findByText('Office desktop');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Sign in again' })).not.toBeInTheDocument(),
+    );
+    expect(devicesCalls).toBeGreaterThan(1);
+    expect(screen.queryByRole('heading', { name: 'Devices unavailable' })).not.toBeInTheDocument();
   });
 });

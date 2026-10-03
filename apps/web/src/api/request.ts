@@ -1,3 +1,5 @@
+import { sessionChangedEvent } from './sessionEvents';
+
 export class ApiRequestError extends Error {
   readonly status: number | null;
 
@@ -65,7 +67,32 @@ async function request(endpoint: string, operation: string, init: RequestInit): 
     });
 
     if (!response.ok) {
-      throw new ApiRequestError(requestErrorMessage(operation, response.status), response.status);
+      if (
+        (response.status === 401 || response.status === 403) &&
+        !endpoint.startsWith('/api/auth/') &&
+        !endpoint.startsWith('/api/setup')
+      )
+        window.dispatchEvent(new Event(sessionChangedEvent));
+      let detail: string | undefined;
+      try {
+        const problem: unknown = await response.json();
+        if (
+          problem &&
+          typeof problem === 'object' &&
+          'detail' in problem &&
+          typeof problem.detail === 'string'
+        ) {
+          detail = problem.detail;
+        }
+      } catch {
+        /* Status-based errors also cover empty responses. */
+      }
+      throw new ApiRequestError(
+        detail
+          ? `${detail} (HTTP ${response.status}).`
+          : requestErrorMessage(operation, response.status),
+        response.status,
+      );
     }
 
     return response;
@@ -112,6 +139,14 @@ export async function requestVoid(
   init: RequestInit,
 ): Promise<void> {
   await request(endpoint, operation, init);
+}
+
+export async function requestBytes(
+  endpoint: string,
+  operation: string,
+  init: RequestInit = {},
+): Promise<Uint8Array> {
+  return new Uint8Array(await (await request(endpoint, operation, init)).arrayBuffer());
 }
 
 export function describeApiError(error: unknown): string {

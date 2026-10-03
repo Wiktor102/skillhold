@@ -1,0 +1,118 @@
+.page {
+  display: grid;
+  gap: 24px;
+  padding: 28px;
+  min-width: 0;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.page h1 {
+  margin: 0;
+  font-size: 26px;
+  color: var(--text-strong);
+}
+.page h2 {
+  font-size: 18px;
+  margin: 0 0 12px;
+}
+.page h3 {
+  font-size: 15px;
+}
+.page p {
+  color: var(--text-muted);
+}
+.page button {
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  padding: 7px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.page button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.page input {
+  color: var(--text-strong);
+  background: var(--surface-page);
+  border: 1px solid var(--border-strong);
+  padding: 8px;
+  min-width: 0;
+}
+.row {
+  padding: 18px 0;
+  border-top: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.list li {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.page small,
+.meta {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.page code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.page details {
+  margin: 10px 0;
+}
+.page summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.page summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.page pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-panel);
+  padding: 12px;
+  max-height: 480px;
+  overflow: auto;
+  font-family: var(--font-mono);
+}
+.variants {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+.variants section {
+  min-width: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.actions label {
+  display: grid;
+  gap: 6px;
+}
+@media (max-width: 700px) {
+  .page {
+    padding: 18px 12px;
+  }
+  .variants {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

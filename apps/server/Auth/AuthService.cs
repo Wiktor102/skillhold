@@ -195,12 +195,13 @@ public sealed class AuthService
         return new SessionContext(sessionId.ToString("D"), expiresAt, csrfHash);
     }
 
-    public async Task<(AuthOperationStatus Status, string? CsrfToken)> RotateCsrfAsync(
+    public async Task<(AuthOperationStatus Status, string? CsrfToken)> GetSessionCsrfAsync(
         SessionContext session,
+        string sessionToken,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(session);
-        var csrfToken = SecretUtilities.CreateOpaqueSecret();
+        var csrfToken = SecretUtilities.DeriveSessionCsrf(sessionToken);
         var csrfHash = SecretUtilities.HashToken(csrfToken);
         var now = timeProvider.GetUtcNow();
 
@@ -209,11 +210,13 @@ public sealed class AuthService
         command.CommandText = """
             UPDATE browser_sessions
             SET csrf_hash = $csrfHash, last_seen_at = $lastSeenAt
-            WHERE session_id = $sessionId AND revoked_at IS NULL AND expires_at > $now;
+            WHERE session_id = $sessionId AND token_hash = $tokenHash
+              AND revoked_at IS NULL AND expires_at > $now;
             """;
         command.Parameters.AddWithValue("$csrfHash", csrfHash);
         command.Parameters.AddWithValue("$lastSeenAt", AuthDatabaseValues.Format(now));
         command.Parameters.AddWithValue("$sessionId", session.SessionId);
+        command.Parameters.AddWithValue("$tokenHash", SecretUtilities.HashToken(sessionToken));
         command.Parameters.AddWithValue("$now", AuthDatabaseValues.Format(now));
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1
             ? (AuthOperationStatus.Success, csrfToken)
@@ -305,7 +308,7 @@ public sealed class AuthService
     {
         var sessionId = Guid.NewGuid();
         var token = SecretUtilities.CreateOpaqueToken(sessionId);
-        var csrfToken = SecretUtilities.CreateOpaqueSecret();
+        var csrfToken = SecretUtilities.DeriveSessionCsrf(token);
         return new SessionTicket(token, csrfToken, now.Add(options.SessionLifetime));
     }
 
