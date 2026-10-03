@@ -117,11 +117,13 @@ public sealed class DeploymentCoordinator
                      snapshot.Frontmatter.Get("description")!.Length > 1024))
                     throw new DeploymentUnavailableException("opencode_frontmatter_required");
                 var dirty = scan.Edits.FirstOrDefault(e => e.Deployment.TargetId.Value == selection.TargetId && e.Snapshot.SkillId == skillId);
-                var resolvedHash = dirty is not null && selection.Scope == "shared" &&
-                    await sync.IsDeploymentEditResolvedAsync(EditOperation(dirty), ct) ? dirty.Snapshot.ManifestSha256 : null;
+                // The operation binds the target, applied base and exact captured manifest.
+                // A later copy edit cannot reuse permission from a published or resolved edit.
+                var replaceableHash = dirty is not null && selection.Scope == "shared" &&
+                    await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirty), ct) ? dirty.Snapshot.ManifestSha256 : null;
                 var result = await engine.ApplyAsync(new(new TargetId(selection.TargetId), skillId,
                     StableOperation($"deploy:{selection.OperationId}:{snapshot?.RevisionId}:{enabled}:{source}"), target.DeploymentRoot,
-                    EntryName(skillId, snapshot, existing), enabled, source, snapshot, selection.Mode != "copy", resolvedHash), ct);
+                    EntryName(skillId, snapshot, existing), enabled, source, snapshot, selection.Mode != "copy", replaceableHash), ct);
                 var coupled = !enabled && desired.Desired.Any(other => other.Enabled && other.SkillId == selection.SkillId &&
                     other.TargetId != selection.TargetId && targets.Single(t => t.TargetId.Value == other.TargetId)
                         .OtherTargetsConsumingDeploymentRoot.Any(t => t.Value == selection.TargetId));

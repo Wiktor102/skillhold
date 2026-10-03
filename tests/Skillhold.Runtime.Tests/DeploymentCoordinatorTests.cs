@@ -53,6 +53,67 @@ public sealed class DeploymentCoordinatorTests
         Assert.Equal(library.RevisionId, applied.AppliedRevisionId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublishedCopyCanReceiveLaterRevisionOnlyWithoutFurtherEdits(bool editedAgain)
+    {
+        await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+        var enrolled = await fixture.EnrollAsync("Published copy device");
+        var (paths, options, home) = IsolatedAgent(fixture.Root);
+        var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+            "/api/library/skills",
+            new(Guid.NewGuid(), "Published copy fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+        using var api = fixture.CreateApi(enrolled.Credential);
+        await using var sync = new BackgroundServiceReconciler(paths, api);
+        _ = await sync.ReconcileAsync(CancellationToken.None);
+        var coordinator = new DeploymentCoordinator(paths, api, sync, options);
+        await coordinator.CaptureAsync(CancellationToken.None);
+        await coordinator.ReconcileAsync(CancellationToken.None);
+        _ = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
+            $"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{created.SkillId:D}",
+            new(Guid.NewGuid(), null, "shared", true, "copy"));
+        await coordinator.ReconcileAsync(CancellationToken.None);
+        var copiedFile = Path.Combine(home, ".agents", "skills", $"skillhold-{created.SkillId:N}", "SKILL.md");
+        await File.WriteAllTextAsync(copiedFile, "published copy edit");
+        await coordinator.CaptureAsync(CancellationToken.None);
+        var pending = Assert.Single(await sync.ListPendingAsync(CancellationToken.None));
+
+        // Accept the outbox operation before its response is durably recorded locally.
+        // Its retry must recover publication while pulling both intervening revisions.
+        var published = await api.PublishAsync(created.SkillId, new PublishSkillRevisionRequest(
+            pending.OperationId.Value, created.RevisionId!.Value, pending.Snapshot.Name,
+            pending.Snapshot.Files.Select(f => new LibraryFileInput(f.RelativePath,
+                Convert.ToBase64String(f.Content.Span), f.IsExecutable)).ToArray(), "background-service"), CancellationToken.None);
+        var newer = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+            $"/api/library/skills/{created.SkillId:D}/revisions",
+            new(Guid.NewGuid(), published.RevisionId!.Value, "Published copy fixture",
+                [new("SKILL.md", Convert.ToBase64String("newer canonical bytes"u8.ToArray()))], null));
+        if (editedAgain) await File.WriteAllTextAsync(copiedFile, "further copy edit");
+        var reconciled = await sync.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(2, reconciled.AppliedChanges);
+        Assert.Empty(await sync.ListPendingAsync(CancellationToken.None));
+        await coordinator.ReconcileAsync(CancellationToken.None);
+
+        Assert.Equal(editedAgain ? "further copy edit" : "newer canonical bytes", await File.ReadAllTextAsync(copiedFile));
+        var deployments = await api.GetDeploymentsAsync(CancellationToken.None);
+        var observed = Assert.Single(deployments.Observed, item => item.SkillId == created.SkillId && item.TargetId == "codex");
+        Assert.Equal(editedAgain ? "conflict" : "applied", observed.Status);
+        Assert.Equal(editedAgain ? created.RevisionId : newer.RevisionId, observed.AppliedRevisionId);
+        await coordinator.CaptureAsync(CancellationToken.None);
+        await coordinator.ReconcileAsync(CancellationToken.None);
+        Assert.Equal(editedAgain ? "further copy edit" : "newer canonical bytes", await File.ReadAllTextAsync(copiedFile));
+        if (editedAgain)
+        {
+            var later = Assert.Single(await sync.ListPendingAsync(CancellationToken.None));
+            Assert.NotEqual(pending.OperationId, later.OperationId);
+            _ = await sync.ReconcileAsync(CancellationToken.None);
+            Assert.Single(await sync.ListPendingAsync(CancellationToken.None), item => item.State == LocalOutboxState.Conflict);
+            Assert.Equal("further copy edit", await File.ReadAllTextAsync(copiedFile));
+        }
+        else Assert.Empty(await sync.ListPendingAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task LocalImportAndEditStayOnOwnerUntilExplicitPromotion()
     {

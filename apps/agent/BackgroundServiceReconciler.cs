@@ -84,8 +84,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
             expectedRevision, LocalOperationKind.DeploymentPublish, snapshot), ct);
     }
 
-    public async Task<bool> IsDeploymentEditResolvedAsync(OperationId operationId, CancellationToken ct) =>
-        (await database.GetOperationResultAsync(operationId, ct))?.Outcome == "deployment-resolved";
+    public async Task<bool> IsDeploymentEditReplaceableAsync(OperationId operationId, CancellationToken ct) =>
+        (await database.GetOperationResultAsync(operationId, ct))?.Outcome is "deployment-resolved" or "published";
 
     public async Task QueuePromotionAsync(OperationId operationId, PortableSkillSnapshot snapshot, CancellationToken ct)
     {
