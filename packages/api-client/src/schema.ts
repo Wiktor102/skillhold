@@ -676,6 +676,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/{deviceId}/deployment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetDeviceDeployments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SetDeviceDeployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{deviceId}/deployment/local-commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ExecuteLocalSkillCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/deployment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOwnDeployments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/deployment/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReportDeploymentInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/deployment/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReportDeploymentObservations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/deployment/local-commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PollLocalSkillCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/deployment/local-commands/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CompleteLocalSkillCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -737,6 +865,51 @@ export interface components {
             operationId: string;
             /** Format: uuid */
             expectedBaseRevisionId: string;
+        };
+        DeploymentInventoryRequest: {
+            targets: components["schemas"]["TargetInventoryItem"][];
+            localSkills: components["schemas"]["LocalSkillInventoryItem"][];
+        };
+        DeploymentObservation: {
+            targetId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            localRevisionId: null | string;
+            /** Format: uuid */
+            appliedRevisionId: null | string;
+            status: string;
+            errorCode?: null | string;
+        };
+        DeploymentObservationsRequest: {
+            observations: components["schemas"]["DeploymentObservation"][];
+            /** Format: int64 */
+            sequence: number | string;
+        };
+        DeploymentSelection: {
+            targetId: string;
+            /** Format: uuid */
+            skillId: string;
+            scope: string;
+            enabled: boolean;
+            mode: string;
+            /** Format: uuid */
+            operationId: string;
+        };
+        DeploymentStateResponse: {
+            targets: components["schemas"]["TargetInventoryItem"][];
+            localSkills: components["schemas"]["LocalSkillInventoryItem"][];
+            desired: components["schemas"]["DeploymentSelection"][];
+            observed: components["schemas"]["DeploymentObservation"][];
+            /** Format: date-time */
+            lastReportedAt: null | string;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            observationSequence: number | string;
         };
         DeviceCreateSkillRequest: {
             /** Format: uuid */
@@ -952,6 +1125,48 @@ export interface components {
             issues: components["schemas"]["LibraryWatcherIssue"][];
             message: null | string;
         };
+        LocalSkillCommand: {
+            /** Format: uuid */
+            requestId: string;
+            request: components["schemas"]["LocalSkillCommandRequest"];
+        };
+        LocalSkillCommandListResponse: {
+            commands: components["schemas"]["LocalSkillCommand"][];
+        };
+        LocalSkillCommandRequest: {
+            /** Format: uuid */
+            operationId: string;
+            action: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            expectedRevisionId?: null | string;
+            name?: null | string;
+            files?: null | components["schemas"]["LibraryFileInput"][];
+        };
+        LocalSkillCommandResponse: {
+            status: string;
+            /** Format: uuid */
+            skillId?: null | string;
+            /** Format: uuid */
+            revisionId?: null | string;
+            name?: null | string;
+            files?: null | components["schemas"]["LibraryFileInput"][];
+            errorCode?: null | string;
+        };
+        LocalSkillInventoryItem: {
+            /** Format: uuid */
+            skillId: string;
+            name: string;
+            /** Format: uuid */
+            revisionId: null | string;
+            kind: string;
+            status: string;
+            targetId?: null | string;
+            /** Format: uuid */
+            sourceSkillId?: null | string;
+            targetIds?: null | string[];
+        };
         LoginRequest: {
             password: string;
         };
@@ -1033,12 +1248,32 @@ export interface components {
             expiresAt: null | string;
             csrfToken: null | string;
         };
+        SetDeploymentRequest: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            expectedOperationId: null | string;
+            scope: string;
+            enabled: boolean;
+            /** @default auto */
+            mode: string;
+        };
         SetupRequest: {
             bootstrapSecret: string;
             password: string;
         };
         SetupStatusResponse: {
             isConfigured: boolean;
+        };
+        TargetInventoryItem: {
+            targetId: string;
+            availability: string;
+            deploymentRoot: string;
+            discoveryRoots: string[];
+            coupledTargetIds: string[];
+            constraint: null | string;
+            /** @default false */
+            reloadVerified: boolean;
         };
     };
     responses: never;
@@ -2043,6 +2278,190 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeviceLibraryObservationListResponse"];
                 };
+            };
+        };
+    };
+    GetDeviceDeployments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentStateResponse"];
+                };
+            };
+        };
+    };
+    SetDeviceDeployment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+                targetId: string;
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDeploymentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentSelection"];
+                };
+            };
+        };
+    };
+    ExecuteLocalSkillCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSkillCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalSkillCommandResponse"];
+                };
+            };
+        };
+    };
+    GetOwnDeployments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentStateResponse"];
+                };
+            };
+        };
+    };
+    ReportDeploymentInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentInventoryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ReportDeploymentObservations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentObservationsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PollLocalSkillCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalSkillCommandListResponse"];
+                };
+            };
+        };
+    };
+    CompleteLocalSkillCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSkillCommandResponse"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

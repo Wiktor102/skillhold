@@ -114,6 +114,21 @@ public sealed class BackgroundServiceApiClient : IDisposable
             cancellationToken,
             allowEmpty: true);
 
+    public Task<DeploymentStateResponse> GetDeploymentsAsync(CancellationToken ct) =>
+        SendAsync<DeploymentStateResponse>(HttpMethod.Get, "api/devices/me/deployment/", null, ct);
+
+    public Task ReportInventoryAsync(DeploymentInventoryRequest request, CancellationToken ct) =>
+        SendAsync<object>(HttpMethod.Post, "api/devices/me/deployment/inventory", request, ct, allowEmpty: true);
+
+    public Task ReportDeploymentsAsync(DeploymentObservationsRequest request, CancellationToken ct) =>
+        SendAsync<object>(HttpMethod.Post, "api/devices/me/deployment/observations", request, ct, allowEmpty: true);
+
+    public Task<LocalSkillCommandListResponse> PollLocalCommandsAsync(CancellationToken ct) =>
+        SendAsync<LocalSkillCommandListResponse>(HttpMethod.Get, "api/devices/me/deployment/local-commands", null, ct);
+
+    public Task CompleteLocalCommandAsync(Guid requestId, LocalSkillCommandResponse response, CancellationToken ct) =>
+        SendAsync<object>(HttpMethod.Post, $"api/devices/me/deployment/local-commands/{requestId:D}", response, ct, allowEmpty: true);
+
     private async Task<T> SendAsync<T>(
         HttpMethod method,
         string path,

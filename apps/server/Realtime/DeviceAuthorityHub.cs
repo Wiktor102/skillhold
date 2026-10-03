@@ -9,6 +9,8 @@ public interface IDeviceAuthorityClient
     Task AuthorityChanged(DeviceAuthorityEvent authorityEvent);
 
     Task LibraryChanged(LibrarySyncPrompt prompt);
+
+    Task DeploymentChanged(DeploymentSyncPrompt prompt);
 }
 
 /// <summary>

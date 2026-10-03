@@ -15,6 +15,7 @@ public enum LocalOperationKind
     Delete,
     Restore,
     ResolveConflict,
+    DeploymentPublish,
 }
 
 /// <summary>

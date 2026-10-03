@@ -15,7 +15,7 @@ public sealed record AdapterProbeResult(
 
 /// <summary>
 /// Boundary for coding-agent discovery and deployment adapters.
-/// Implementations are intentionally deferred until the synchronization stages.
+/// TargetDiscovery exposes the detailed personal-path and shared-discovery capabilities.
 /// </summary>
 public interface IAgentAdapter
 {

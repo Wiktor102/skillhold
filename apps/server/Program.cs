@@ -108,6 +108,9 @@ public partial class Program
             ReconciliationInterval = TimeSpan.FromSeconds(library.ReconcileSeconds),
         });
 
+        builder.Services.AddSingleton<DeploymentStore>();
+        builder.Services.AddSingleton<LocalSkillRelay>();
+
         var useForwardedHeaders = ConfigureForwardedHeaders(builder.Services, authority.KnownProxies);
         var app = builder.Build();
 
@@ -142,6 +145,22 @@ public partial class Program
 
             return next(context);
         });
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.Value?.Contains("/deployment/", StringComparison.Ordinal) == true)
+            {
+                var limit = context.Request.Path.Value.Contains("local-commands", StringComparison.Ordinal)
+                    ? LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024 : 2 * 1024 * 1024;
+                if (context.Request.ContentLength > limit)
+                {
+                    context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                    return;
+                }
+                var feature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+                if (feature is { IsReadOnly: false }) feature.MaxRequestBodySize = limit;
+            }
+            await next(context);
+        });
         app.UseAuthentication();
         app.UseMiddleware<OwnerCsrfMiddleware>();
         app.UseAuthorization();
@@ -160,6 +179,7 @@ public partial class Program
             HubPath = authority.HubPath,
         });
         app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
+        app.MapDeploymentEndpoints(OwnerSessionAuthenticationDefaults.Policy);
 
         LogServerStarting(app.Logger, ServerVersion.DisplayName, null);
         await app.RunAsync();

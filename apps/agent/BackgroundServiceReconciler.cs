@@ -77,11 +77,27 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
     public Task<IReadOnlyList<LocalOutboxEntry>> ListPendingAsync(CancellationToken cancellationToken) =>
         database.ListOutstandingOutboxAsync(cancellationToken);
 
+    public async Task QueueDeploymentEditAsync(OperationId operationId, RevisionId expectedRevision,
+        PortableSkillSnapshot snapshot, CancellationToken ct)
+    {
+        await database.EnqueueAsync(new LocalOutboxRequest(operationId, snapshot.SkillId,
+            expectedRevision, LocalOperationKind.DeploymentPublish, snapshot), ct);
+    }
+
+    public async Task<bool> IsDeploymentEditReplaceableAsync(OperationId operationId, CancellationToken ct) =>
+        (await database.GetOperationResultAsync(operationId, ct))?.Outcome is "deployment-resolved" or "published";
+
+    public async Task QueuePromotionAsync(OperationId operationId, PortableSkillSnapshot snapshot, CancellationToken ct)
+    {
+        await database.EnqueueAsync(new LocalOutboxRequest(operationId, snapshot.SkillId,
+            null, LocalOperationKind.Create, snapshot), ct);
+    }
+
     private async Task RetireResolvedOutboxAsync(CancellationToken cancellationToken)
     {
         foreach (var entry in await database.ListOutstandingOutboxAsync(cancellationToken))
         {
-            if (entry.State != LocalOutboxState.Conflict)
+            if (entry.State != LocalOutboxState.Conflict || entry.Kind == LocalOperationKind.DeploymentPublish)
             {
                 continue;
             }
@@ -347,7 +363,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                             files,
                             "background-service"),
                         cancellationToken),
-                    LocalOperationKind.Publish => await api.PublishAsync(
+                    LocalOperationKind.Publish or LocalOperationKind.DeploymentPublish => await api.PublishAsync(
                         entry.SkillId.Value,
                         new PublishSkillRevisionRequest(
                             entry.OperationId.Value,
@@ -367,13 +383,31 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 if (response.Outcome == "conflict")
                 {
                     conflicts++;
-                    await database.RecordOutboxConflictAsync(
-                        entry.OperationId,
-                        response.ConflictId?.ToString("D") ??
-                            throw new InvalidDataException("A conflict response requires a conflict ID."),
-                        "revision_conflict",
-                        $"Server conflict {response.ConflictId:D}",
-                        cancellationToken);
+                    if (entry.Kind == LocalOperationKind.DeploymentPublish)
+                    {
+                        var deploymentConflictId = response.ConflictId ??
+                            throw new InvalidDataException("A deployment conflict requires an ID.");
+                        // The resolution can precede replay of a publication whose response was lost.
+                        if (await database.HasConflictResolutionAsync(entry.SkillId, deploymentConflictId, cancellationToken))
+                        {
+                            await database.CompleteOutboxAsync(entry.OperationId, "deployment-resolved",
+                                cancellationToken: cancellationToken);
+                            continue;
+                        }
+                        await database.MarkOutboxConflictAsync(entry.OperationId, "revision_conflict",
+                            deploymentConflictId.ToString("D"),
+                            cancellationToken);
+                    }
+                    else
+                    {
+                        await database.RecordOutboxConflictAsync(
+                            entry.OperationId,
+                            response.ConflictId?.ToString("D") ??
+                                throw new InvalidDataException("A conflict response requires a conflict ID."),
+                            "revision_conflict",
+                            $"Server conflict {response.ConflictId:D}",
+                            cancellationToken);
+                    }
                     var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
 
                     await api.AcknowledgeAsync(new(
@@ -396,7 +430,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                         SkillScope.Shared);
                     await snapshots.PublishAsync(serverSnapshot, cancellationToken);
                     var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
-                    if (state is not null)
+                    if (state is not null && entry.Kind != LocalOperationKind.DeploymentPublish)
                     {
                         var hasNewerDirtySnapshot = state.IsDirty && state.LocalRevisionId != entry.Snapshot.RevisionId;
                         var nextState = hasNewerDirtySnapshot
@@ -443,11 +477,14 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                         await database.UpsertSkillStateAsync(nextState, cancellationToken);
                     }
 
-                    await api.AcknowledgeAsync(new(
-                        entry.OperationId.Value,
-                        entry.SkillId.Value,
-                        responseRevisionId,
-                        "applied"), cancellationToken);
+                    if (entry.Kind != LocalOperationKind.DeploymentPublish)
+                    {
+                        await api.AcknowledgeAsync(new(
+                            entry.OperationId.Value,
+                            entry.SkillId.Value,
+                            responseRevisionId,
+                            "applied"), cancellationToken);
+                    }
                 }
 
                 await database.CompleteOutboxAsync(
@@ -532,6 +569,17 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                 }
 
                 var changed = await ApplyRemoteChangeAsync(change, cancellationToken);
+                if (change.Kind == "conflict-resolved" && change.ConflictId is { } resolvedId)
+                {
+                    // Persist the exact identity before advancing the event cursor, including
+                    // when the delayed publication has not yet revealed its conflict ID.
+                    await database.RecordConflictResolutionAsync(new SkillId(change.SkillId), resolvedId, cancellationToken);
+                    foreach (var external in (await database.ListOutstandingOutboxAsync(cancellationToken)).Where(e =>
+                        e.Kind == LocalOperationKind.DeploymentPublish && e.State == LocalOutboxState.Conflict &&
+                        e.SkillId.Value == change.SkillId && e.LastErrorMessage == resolvedId.ToString("D")))
+                        await database.CompleteOutboxAsync(external.OperationId, "deployment-resolved",
+                            cancellationToken: cancellationToken);
+                }
                 applied += changed.Applied ? 1 : 0;
                 conflicts += changed.Conflict ? 1 : 0;
                 await database.RecordProcessedEventAsync(change.EventId, change.Cursor, cancellationToken: cancellationToken);
