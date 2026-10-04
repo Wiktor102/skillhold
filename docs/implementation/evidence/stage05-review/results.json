@@ -1,0 +1,8 @@
+{
+  "uploadPreservesCurrentDraft": true,
+  "largeDraftReloadPreservesBytesBaseRetry": true,
+  "saveClearsPersistedDraft": true,
+  "discardReloadDoesNotResurrect": true,
+  "localEditActivityRefreshWithoutBodies": true,
+  "pageErrors": 0
+}
