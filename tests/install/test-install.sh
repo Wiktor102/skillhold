@@ -311,7 +311,7 @@ rows = [{
 print(hashlib.sha256(json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest())
 PY
 )
-python3 - "$CLIENT_DATA/state/deployments.json" "$TARGET_ROOT" "$SOURCE" \
+python3 - "$CLIENT_DATA/state/deployments/deployments.json" "$TARGET_ROOT" "$SOURCE" \
     "$COPY_FINGERPRINT" "$OWNED_COPY_FINGERPRINT" <<'PY'
 import json
 import pathlib

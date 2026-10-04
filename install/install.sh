@@ -1042,7 +1042,7 @@ request_linger() {
 
 remove_owned_deployments() {
     state_root=$1
-    registry=$state_root/deployments.json
+    registry=$state_root/deployments/deployments.json
     [ -f "$registry" ] || return 0
     python3 - "$registry" <<'PY'
 import hashlib

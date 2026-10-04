@@ -46,7 +46,7 @@ function Get-SkillholdWindowsPaths {
         StateRoot = Join-Path $dataRootFull 'state'
         SharedRoot = Join-Path $dataRootFull 'shared'
         TrayRoot = Join-Path $dataRootFull 'tray'
-        DeploymentRegistryPath = Join-Path (Join-Path $dataRootFull 'state') 'deployments.json'
+        DeploymentRegistryPath = Join-Path (Join-Path (Join-Path $dataRootFull 'state') 'deployments') 'deployments.json'
         UserSid = $userSid
         TaskPath = Get-SkillholdTaskPath -UserSid $userSid
     }
