@@ -4,55 +4,76 @@
 }
 
 .pageHeader {
-  margin-bottom: 2.25rem;
+  margin-bottom: 1.75rem;
 }
 
 .pageHeader h1 {
   margin: 0;
-  color: var(--text-strong);
-  font-family: var(--font-mono);
-  font-size: clamp(1.8rem, 4vw, 2.65rem);
-  font-weight: 530;
-  letter-spacing: -0.055em;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: Fraunces, Georgia, serif;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.05;
 }
 
 .pageHeader p {
   max-width: 35rem;
-  margin: 0.9rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.94rem;
-  line-height: 1.6;
+  margin: 0.6rem 0 0;
+  color: var(--ink-soft);
+  font-size: 1rem;
+  line-height: 1.55;
 }
 
 .notice {
   max-width: 48rem;
   padding: 1.35rem 1.35rem 1.5rem 1.65rem;
-  border: 1px solid var(--border-subtle);
-  border-left: 2px solid var(--text-muted);
-  background: var(--surface-panel);
+  border: 2px solid var(--line);
+  border-left: 6px solid var(--brand);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
 }
 
 .noticeStatus {
   margin: 0.75rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 650;
-  letter-spacing: 0.015em;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .notice h2 {
   margin: 0;
-  color: var(--text-strong);
-  font-size: 1.08rem;
-  font-weight: 620;
-  letter-spacing: -0.015em;
+  color: var(--ink);
+  font-family: Fraunces, Georgia, serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .notice > p:last-child {
   max-width: 39rem;
   margin: 0.75rem 0 0;
-  color: var(--text-muted);
-  font-size: 0.87rem;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
   line-height: 1.6;
+}
+
+.notice a {
+  color: var(--brand-strong);
+  font-weight: 700;
+}
+
+.notice a:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice {
+    box-shadow: none;
+  }
 }

@@ -26,8 +26,13 @@ export function SettingsPage({
   }, [query.error, onSessionExpired]);
   return (
     <div className={styles.page}>
-      <h1>Settings</h1>
-      <section className={styles.row}>
+      <header className={styles.header}>
+        <div>
+          <h1>Settings</h1>
+          <p className={styles.subline}>Session, computers, and server status.</p>
+        </div>
+      </header>
+      <section className={styles.card}>
         <h2>Owner session</h2>
         <p>
           Expires{' '}
@@ -35,33 +40,47 @@ export function SettingsPage({
             ? new Date(sessionExpiresAt).toLocaleString()
             : 'when the server session ends'}
         </p>
-        <button disabled={!onLogout || isLoggingOut} onClick={onLogout}>
+        <button
+          className={styles.secondaryButton}
+          disabled={!onLogout || isLoggingOut}
+          onClick={onLogout}
+        >
           {isLoggingOut ? 'Signing out...' : 'Sign out'}
         </button>
       </section>
-      <section className={styles.row}>
+      <section className={styles.card}>
         <h2>Devices and targets</h2>
-        <Link to="/devices">Configure selections and inspect target paths</Link>
-        <p>Change target paths in the owning agent's targets.json configuration.</p>
-        <p>Local skills stay on their owning device until explicitly promoted.</p>
+        <Link className={styles.inlineLink} to="/devices">
+          Configure selections and inspect target paths
+        </Link>
+        <p>Target paths live in the owning computer's configuration.</p>
+        <p>Local skills stay on their computer until promoted.</p>
       </section>
-      {query.isPending ? <p role="status">Loading server settings...</p> : null}
+      {query.isPending ? (
+        <p role="status" className={styles.notice}>
+          Loading server settings...
+        </p>
+      ) : null}
       {query.error ? (
-        <p role="alert">
+        <p role="alert" className={styles.error}>
           {describeApiError(query.error)}{' '}
-          <button onClick={() => void query.refetch()}>Try again</button>
+          <button className={styles.secondaryButton} onClick={() => void query.refetch()}>
+            Try again
+          </button>
         </p>
       ) : null}
       {query.data ? (
         <>
-          <section className={styles.row}>
+          <section className={styles.card}>
             <h2>Server</h2>
             <p>Version {query.data[0].serverVersion}</p>
             <p>Client update controls will be available in a later release.</p>
           </section>
-          <section className={styles.row}>
+          <section className={styles.card}>
             <h2>Library watcher</h2>
-            <p>{query.data[1].state}</p>
+            <p>
+              <span className={styles.statusChip}>{query.data[1].state}</span>
+            </p>
             {query.data[1].message ? <p>{query.data[1].message}</p> : null}
             <p>
               Last valid scan{' '}
@@ -70,7 +89,7 @@ export function SettingsPage({
                 : 'None reported'}
             </p>
             {query.data[1].issues.map((issue, index) => (
-              <p role="alert" key={`${issue.code}-${index}`}>
+              <p role="alert" className={styles.error} key={`${issue.code}-${index}`}>
                 {issue.relativePath ? `${issue.relativePath}: ` : ''}
                 {issue.message}
               </p>

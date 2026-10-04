@@ -1,45 +1,203 @@
 .page {
+  display: grid;
+  gap: 1.25rem;
   max-width: 64rem;
   margin: 0 auto;
+  min-width: 0;
 }
-.page h1 {
-  font-size: 1.5rem;
+
+.backLink {
+  justify-self: start;
+  color: var(--brand-strong);
+  font-weight: 700;
+  font-size: 0.9rem;
 }
-.page p,
-.page dt {
-  color: var(--text-muted);
+
+.backLink:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
 }
-.page dd {
-  margin: 0 0 0.65rem;
+
+.header h1 {
+  margin: 0;
   overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: Fraunces, Georgia, serif;
+  font-size: clamp(1.9rem, 4vw, 2.6rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
 }
+
+.subline {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  font-size: 1rem;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+  padding: 1rem 1.2rem;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.metaGrid dt {
+  color: var(--ink-faint);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.metaGrid dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.notice {
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  color: var(--ink-soft);
+  background: var(--card);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.error {
+  border: 2px solid var(--berry);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  color: var(--berry);
+  background: var(--card);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: 0.65rem;
+  margin: 0;
 }
-.page button {
-  border: 1px solid var(--border-strong);
-  background: var(--surface-panel);
-  color: var(--text-strong);
-  padding: 0.45rem 0.65rem;
+
+.primaryButton,
+.secondaryButton {
+  min-height: 2.5rem;
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 1rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
   cursor: pointer;
 }
-.page button:disabled {
-  opacity: 0.5;
-  cursor: default;
+
+.primaryButton {
+  border: 2px solid var(--brand-strong);
+  color: var(--brand-ink);
+  background: var(--brand);
+  box-shadow: var(--shadow);
 }
-.page label {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin: 1rem 0;
+
+.primaryButton:hover {
+  background: var(--brand-strong);
 }
+
+.secondaryButton {
+  border: 2px solid var(--line-strong);
+  color: var(--ink);
+  background: var(--card);
+}
+
+.secondaryButton:hover {
+  border-color: var(--brand);
+  color: var(--brand-strong);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.editorCard {
+  display: grid;
+  gap: 1rem;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.35rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.nameField {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 .page input {
+  font: inherit;
   min-width: 0;
-  padding: 0.4rem;
-  background: var(--surface-panel);
-  color: var(--text-strong);
-  border: 1px solid var(--border-strong);
+  padding: 0.55rem 0.7rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.page input:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 1px;
+  border-color: var(--brand);
+}
+
+.page button {
+  font: inherit;
+}
+
+@media (max-width: 640px) {
+  .metaGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metaGrid,
+  .editorCard,
+  .primaryButton {
+    box-shadow: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .page input {
+    background: var(--paper-deep);
+  }
 }

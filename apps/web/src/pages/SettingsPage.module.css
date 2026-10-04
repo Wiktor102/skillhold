@@ -1,118 +1,140 @@
 .page {
   display: grid;
-  gap: 24px;
-  padding: 28px;
+  gap: 1.25rem;
+  max-width: 56rem;
+  margin: 0 auto;
   min-width: 0;
 }
+
 .header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  margin-bottom: 0.25rem;
 }
+
 .page h1 {
   margin: 0;
-  font-size: 26px;
-  color: var(--text-strong);
+  color: var(--ink);
+  font-family: Fraunces, Georgia, serif;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
 }
-.page h2 {
-  font-size: 18px;
-  margin: 0 0 12px;
+
+.subline {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  font-size: 1rem;
 }
-.page h3 {
-  font-size: 15px;
-}
-.page p {
-  color: var(--text-muted);
-}
-.page button {
-  background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
-  color: var(--text-strong);
-  padding: 7px 12px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-.page button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.page input {
-  color: var(--text-strong);
-  background: var(--surface-page);
-  border: 1px solid var(--border-strong);
-  padding: 8px;
+
+.card {
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.2rem 1.35rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
   min-width: 0;
 }
+
+.card h2 {
+  margin: 0 0 0.6rem;
+  color: var(--ink);
+  font-family: Fraunces, Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.card p {
+  margin: 0.5rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.inlineLink {
+  display: inline-block;
+  margin-bottom: 0.25rem;
+  color: var(--brand-strong);
+  font-weight: 700;
+}
+
+.inlineLink:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.secondaryButton {
+  margin-top: 0.9rem;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 1rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--card);
+  cursor: pointer;
+}
+
+.secondaryButton:hover {
+  border-color: var(--brand);
+  color: var(--brand-strong);
+}
+
+.secondaryButton:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.secondaryButton:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.statusChip {
+  display: inline-block;
+  border: 2px solid var(--pine);
+  border-radius: 999px;
+  padding: 0.15rem 0.75rem;
+  color: var(--pine);
+  background: var(--pine-ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.notice {
+  border: 2px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  color: var(--ink-soft);
+  background: var(--card);
+  font-size: 0.9rem;
+}
+
+.error {
+  border: 2px solid var(--berry);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem 1rem;
+  color: var(--berry);
+  background: var(--card);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
 .row {
-  padding: 18px 0;
-  border-top: 1px solid var(--border-subtle);
-  min-width: 0;
-}
-.list {
-  list-style: none;
   padding: 0;
-  margin: 0;
-}
-.list li {
-  display: grid;
-  gap: 8px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.page small,
-.meta {
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-.page code {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.page details {
-  margin: 10px 0;
-}
-.page summary {
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.page summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-.page pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--surface-panel);
-  padding: 12px;
-  max-height: 480px;
-  overflow: auto;
-  font-family: var(--font-mono);
-}
-.variants {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 20px;
-}
-.variants section {
+  border: none;
   min-width: 0;
 }
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
-  margin-top: 20px;
-}
-.actions label {
-  display: grid;
-  gap: 6px;
-}
-@media (max-width: 700px) {
-  .page {
-    padding: 18px 12px;
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    box-shadow: none;
   }
-  .variants {
-    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (prefers-color-scheme: dark) {
+  .notice {
+    background: var(--paper-deep);
   }
 }

@@ -4,6 +4,32 @@ import { json } from '@codemirror/lang-json';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
 import { EditorView, keymap } from '@codemirror/view';
+
+const studioTheme = EditorView.theme(
+  {
+    '&': {
+      backgroundColor: 'var(--card)',
+      color: 'var(--ink)',
+      borderRadius: '0 0 14px 14px',
+      fontFamily: "'IBM Plex Mono', ui-monospace, monospace",
+      fontSize: '0.85rem',
+    },
+    '.cm-content': { caretColor: 'var(--brand)' },
+    '.cm-gutters': {
+      backgroundColor: 'var(--paper-deep)',
+      color: 'var(--ink-faint)',
+      borderRight: '1px solid var(--line)',
+    },
+    '.cm-activeLineGutter': { backgroundColor: 'var(--paper-deep)' },
+    '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--sun) 18%, transparent)' },
+    '.cm-selectionBackground, ::selection': {
+      backgroundColor: 'color-mix(in srgb, var(--sun) 45%, transparent)',
+    },
+    '.cm-cursor': { borderLeftColor: 'var(--brand)' },
+  },
+  { dark: false },
+);
+
 export default function CodeEditor({
   value,
   readOnly,
@@ -35,12 +61,13 @@ export default function CodeEditor({
   return (
     <CodeMirror
       value={value}
-      theme="dark"
+      theme="light"
       readOnly={readOnly}
       editable={!readOnly}
       height="420px"
       extensions={[
         language,
+        studioTheme,
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ 'aria-label': label }),
         keymap.of([

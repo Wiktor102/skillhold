@@ -1,23 +1,51 @@
 :root {
-  color: #d7e1dc;
-  background: #111617;
-  font-family: 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
+  color-scheme: light dark;
+
+  --paper: #faf4e8;
+  --paper-deep: #f1e7d2;
+  --card: #fffdf7;
+  --ink: #221a10;
+  --ink-soft: #6b5e4d;
+  --ink-faint: #9a8b74;
+  --line: #e8d9bc;
+  --line-strong: #d3be93;
+  --brand: #e4571d;
+  --brand-strong: #c74312;
+  --brand-ink: #fff8ef;
+  --pine: #1f5c3f;
+  --pine-ink: #e9f3eb;
+  --sun: #ffc53d;
+  --berry: #b4235b;
+  --sky: #2d6cdf;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 1px 0 rgba(34, 26, 16, 0.06), 0 12px 32px -16px rgba(34, 26, 16, 0.25);
+  --shadow-pop: 4px 4px 0 rgba(34, 26, 16, 0.9);
+
+  --font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-body: 'Avenir Next', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Legacy aliases for components owned by other workers. */
+  --surface-page: var(--paper);
+  --surface-panel: var(--card);
+  --surface-error: #fbe9e4;
+  --border-subtle: var(--line);
+  --border-strong: var(--line-strong);
+  --border-error: var(--berry);
+  --text-strong: var(--ink);
+  --text-muted: var(--ink-soft);
+  --text-faint: var(--ink-faint);
+  --accent: var(--brand);
+  --accent-dim: var(--brand-strong);
+  --warning: #9a6b12;
+  --error: var(--berry);
+
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-body);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --surface-page: #111617;
-  --surface-panel: #171d1e;
-  --surface-error: #21191a;
-  --border-subtle: #2a3434;
-  --border-strong: #445151;
-  --border-error: #704345;
-  --text-strong: #e8f0eb;
-  --text-muted: #9ba9a4;
-  --text-faint: #687570;
-  --accent: #a8d8b4;
-  --accent-dim: #698b74;
-  --warning: #d7b26a;
-  --error: #e09a9c;
-  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'SFMono-Regular', Consolas, monospace;
 }
 
 * {
@@ -27,14 +55,19 @@
 html {
   min-width: 280px;
   min-height: 100%;
-  background: var(--surface-page);
+  background: var(--paper);
 }
 
 body {
   min-width: 280px;
   min-height: 100vh;
   margin: 0;
-  background: var(--surface-page);
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(34, 26, 16, 0.09) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  font-family: var(--font-body);
+  line-height: 1.5;
 }
 
 button,
@@ -45,17 +78,33 @@ select {
   font: inherit;
 }
 
+button {
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  border-radius: 14px;
+}
+
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
 }
 
 a {
-  color: var(--accent);
+  color: var(--brand-strong);
+}
+
+::selection {
+  color: var(--brand-ink);
+  background: var(--brand);
 }
 
 .reauth-overlay {
@@ -66,23 +115,31 @@ a {
   place-items: center;
   overflow: auto;
   padding: 1rem;
-  background: #111617ee;
+  background: rgba(34, 26, 16, 0.45);
 }
 
 .reauth-panel {
   width: min(100%, 36rem);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+  padding: 1.75rem;
+  color: var(--ink);
 }
 
 .draft-dialog {
   width: min(28rem, calc(100% - 2rem));
-  color: var(--text-strong);
-  background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
   padding: 1.5rem;
 }
 
 .draft-dialog::backdrop {
-  background: #000a;
+  background: rgba(34, 26, 16, 0.45);
 }
 
 .visually-hidden {
@@ -97,9 +154,49 @@ a {
   white-space: nowrap;
 }
 
-::selection {
-  color: var(--surface-page);
-  background: var(--accent);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1c150c;
+    --paper-deep: #241a0e;
+    --card: #261c10;
+    --ink: #f7eedf;
+    --ink-soft: #cbb894;
+    --ink-faint: #9a8563;
+    --line: #4a3a25;
+    --line-strong: #6b5433;
+    --brand: #f4702f;
+    --brand-strong: #f4702f;
+    --brand-ink: #241203;
+    --pine: #7cc79c;
+    --pine-ink: #10241a;
+    --sun: #ffc53d;
+    --berry: #f27ba4;
+    --sky: #7aa5f5;
+    --shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 16px 36px -20px rgba(0, 0, 0, 0.7);
+    --shadow-pop: 4px 4px 0 rgba(0, 0, 0, 0.65);
+
+    --surface-page: var(--paper);
+    --surface-panel: var(--card);
+    --surface-error: #3a1e28;
+    --border-subtle: var(--line);
+    --border-strong: var(--line-strong);
+    --border-error: var(--berry);
+    --text-strong: var(--ink);
+    --text-muted: var(--ink-soft);
+    --text-faint: var(--ink-faint);
+    --accent: var(--brand);
+    --accent-dim: var(--brand);
+    --warning: var(--sun);
+    --error: var(--berry);
+  }
+
+  body {
+    background-image: radial-gradient(rgba(247, 238, 223, 0.07) 1px, transparent 1.4px);
+  }
+
+  a {
+    color: var(--brand);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

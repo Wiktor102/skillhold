@@ -101,19 +101,22 @@ function PairingCard({
   const busy = approvePending || rejectPending;
 
   return (
-    <article className={styles.card}>
+    <article className={`${styles.card} ${styles.pairingCard}`}>
       <div className={styles.cardHeader}>
         <div>
           <h3>{pairing.name}</h3>
           <p>{pairing.platform}</p>
         </div>
-        <span className={styles.state}>{pairing.state}</span>
+        <span className={`${styles.state} ${styles.statePending}`}>
+          <span className={styles.dot} aria-hidden="true" />
+          {pairing.state}
+        </span>
       </div>
 
+      <p className={styles.displayCode}>
+        <code>{pairing.displayCode}</code>
+      </p>
       <dl className={styles.detailList}>
-        <Detail label="Display code">
-          <code>{pairing.displayCode}</code>
-        </Detail>
         <Detail label="Agent version">{pairing.agentVersion}</Detail>
         <Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
         <Detail label="Expires">{formatDate(pairing.expiresAt)}</Detail>
@@ -187,7 +190,10 @@ function DeviceCard({
           <h3>{device.name}</h3>
           <p>{device.platform}</p>
         </div>
-        <span className={`${styles.state} ${stateClass}`}>{displayState}</span>
+        <span className={`${styles.state} ${stateClass}`}>
+          <span className={styles.dot} aria-hidden="true" />
+          {displayState}
+        </span>
       </div>
 
       <dl className={styles.detailList}>
@@ -249,7 +255,7 @@ function PairingsSection({
       ) : (
         <div className={styles.emptyPanel}>
           <h3>No pending pairings</h3>
-          <p>A device enrollment request will appear here when a client starts pairing.</p>
+          <p>New pairing requests will show up here.</p>
         </div>
       )}
     </section>
@@ -294,9 +300,7 @@ function DevicesSection({
       ) : (
         <div className={styles.emptyPanel}>
           <h3>No enrolled devices</h3>
-          <p>
-            Approved device credentials will appear here. This page does not invent device status.
-          </p>
+          <p>Approved computers will appear here.</p>
         </div>
       )}
     </section>
@@ -351,7 +355,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <div className={styles.page}>
         <header className={styles.pageHeader}>
           <h1>Devices</h1>
-          <p>Manage computers and target selections.</p>
+          <p>Computers and where skills run.</p>
         </header>
         <LoadingState />
       </div>
@@ -363,7 +367,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <div className={styles.page}>
         <header className={styles.pageHeader}>
           <h1>Devices</h1>
-          <p>Manage computers and target selections.</p>
+          <p>Computers and where skills run.</p>
         </header>
         <ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
       </div>
@@ -378,7 +382,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <header className={styles.pageHeader}>
         <div>
           <h1>Devices</h1>
-          <p>Manage computers and target selections.</p>
+          <p>Computers and where skills run.</p>
         </div>
       </header>
 
