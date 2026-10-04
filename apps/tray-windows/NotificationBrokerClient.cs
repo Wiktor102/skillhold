@@ -12,11 +12,9 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
     private readonly NotificationPipeClient _client;
     private readonly string _instanceId;
     private readonly Func<NotificationItem, bool> _showNotification;
-    private readonly Func<TrayNotificationCursor, Task> _cursorAdvanced;
     private readonly Func<bool> _nativeNotificationsAvailable;
     private readonly CancellationTokenSource _stopping = new();
     private Task? _subscription;
-    private long _cursor;
     private bool _enabled;
     private bool _returning = true;
     private bool _disposed;
@@ -24,18 +22,14 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
     public NotificationBrokerClient(
         Guid deviceId,
         string instanceId,
-        long cursor,
         bool enabled,
         Func<NotificationItem, bool> showNotification,
-        Func<TrayNotificationCursor, Task> cursorAdvanced,
         Func<bool> nativeNotificationsAvailable)
     {
         _client = new NotificationPipeClient(deviceId);
         _instanceId = RequireInstanceId(instanceId);
-        _cursor = Math.Max(0, cursor);
         _enabled = enabled;
         _showNotification = showNotification;
-        _cursorAdvanced = cursorAdvanced;
         _nativeNotificationsAvailable = nativeNotificationsAvailable;
     }
 
@@ -96,13 +90,11 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
                 var accepted = AcceptDelivery(delivery);
                 if (accepted && delivery.AcknowledgeThrough > delivery.Cursor)
                 {
-                    var acknowledged = await _client.AcknowledgeAsync(
+                    await _client.AcknowledgeAsync(
                         delivery.AcknowledgeThrough,
                         trayInstanceId: _instanceId,
                         timeout: TimeSpan.FromSeconds(3),
                         cancellationToken);
-                    _cursor = Math.Max(_cursor, acknowledged.AcknowledgedSequence);
-                    await _cursorAdvanced(new TrayNotificationCursor(_cursor));
                 }
 
                 if (accepted && !delivery.HasMore)
@@ -115,26 +107,7 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
             {
                 break;
             }
-            catch (OperationCanceledException)
-            {
-                _returning = true;
-                if (IsConnected)
-                {
-                    IsConnected = false;
-                    AvailabilityChanged?.Invoke(this, "Notifications are waiting for the background agent.");
-                }
-
-                try
-                {
-                    await Task.Delay(retry, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    break;
-                }
-                retry = TimeSpan.FromSeconds(Math.Min(30, retry.TotalSeconds * 2));
-            }
-            catch (Exception exception) when (exception is IOException or TimeoutException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is OperationCanceledException or IOException or TimeoutException or InvalidDataException or UnauthorizedAccessException)
             {
                 if (IsConnected)
                 {
@@ -196,5 +169,3 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
         return value;
     }
 }
-
-internal sealed record TrayNotificationCursor(long Sequence);

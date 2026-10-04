@@ -22,9 +22,8 @@ public sealed class BrokerTests
             var available = 0;
             var fetched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var shown = new TaskCompletionSource<NotificationItem>(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var broker = new NotificationBrokerClient(device, "fixture-tray", 0, true,
+            await using var broker = new NotificationBrokerClient(device, "fixture-tray", true,
                 item => { shown.TrySetResult(item); return true; },
-                _ => Task.CompletedTask,
                 () => Volatile.Read(ref available) == 1);
             broker.AvailabilityChanged += (_, _) => fetched.TrySetResult();
             broker.Start();
@@ -32,11 +31,20 @@ public sealed class BrokerTests
             // Let the initial rejected delivery complete before native availability returns.
             await Task.Delay(100);
             Assert.False(shown.Task.IsCompleted);
+            Assert.Equal(historical ? appended.Sequence!.Value : 0,
+                (await journal.GetCursorAsync(device)).AcknowledgedSequence);
             Volatile.Write(ref available, 1);
             var notification = await shown.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(notification.IsUnresolved);
             Assert.True(notification.IsCatchUp);
             Assert.Equal(appended.Sequence, notification.LastSequence);
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+            while ((await journal.GetCursorAsync(device)).AcknowledgedSequence < appended.Sequence!.Value &&
+                   DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+            Assert.Equal(appended.Sequence, (await journal.GetCursorAsync(device)).AcknowledgedSequence);
         }
         finally
         {

@@ -405,11 +405,11 @@ public sealed class NotificationJournal : IAsyncDisposable
         return new(deviceId, cursor, latest, checked((int)pending), checked((int)unresolved));
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         disposed = true;
         initializationGate.Dispose();
-        await ValueTask.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)

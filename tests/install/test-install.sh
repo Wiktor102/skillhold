@@ -228,6 +228,38 @@ run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "
 [ "$("$PINNED_APP/current/bin/Skillhold.Agent" --version)" = pinned-agent ] ||
     fail "pinned release did not use its versioned manifest and artifact directory"
 
+# The hosted script must remain standalone when read from stdin. Its embedded
+# fingerprint implementation also rejects oversized sparse files before reading.
+PIPE_APP=$ROOT/piped-app
+cat "$INSTALLER" | HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+    SKILLHOLD_NO_SYSTEMD=1 sh -s -- install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$PIPE_APP" \
+    --config-root "$ROOT/piped-config" --data-root "$ROOT/piped-data" \
+    --systemd-user-dir "$ROOT/piped-units" --no-start >"$ROOT/piped.out" 2>"$ROOT/piped.err"
+assert_file "$PIPE_APP/current/bin/Skillhold.Agent"
+grep -F 'bootstrap was piped' "$ROOT/piped.err" >/dev/null || fail "piped bootstrap was not exercised"
+run_piped_lifecycle() {
+    run_client "$@" --install-root "$PIPE_APP" --config-root "$ROOT/piped-config" \
+        --data-root "$ROOT/piped-data" --systemd-user-dir "$ROOT/piped-units" --no-start
+}
+run_piped_lifecycle repair >/dev/null 2>"$ROOT/piped-repair.err"
+truncate -s 2147483649 "$PIPE_APP/current/oversized-fixture"
+if run_piped_lifecycle repair >/dev/null 2>"$ROOT/oversized-repair.err"; then
+    fail "repair accepted an oversized release"
+fi
+grep -F 'too many files or bytes' "$ROOT/oversized-repair.err" >/dev/null || fail "repair size bound missing"
+if run_piped_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" >/dev/null 2>"$ROOT/oversized-install.err"; then
+    fail "reinstall accepted an oversized release"
+fi
+grep -F 'too many files or bytes' "$ROOT/oversized-install.err" >/dev/null || fail "reinstall size bound missing"
+run_piped_lifecycle uninstall >/dev/null 2>"$ROOT/oversized-uninstall.err"
+assert_file "$PIPE_APP/releases/0.6.0/oversized-fixture"
+grep -F 'too many files or bytes' "$ROOT/oversized-uninstall.err" >/dev/null || fail "uninstall size bound missing"
+rm "$PIPE_APP/current/oversized-fixture"
+run_piped_lifecycle uninstall >/dev/null 2>"$ROOT/piped-uninstall.err"
+[ ! -e "$PIPE_APP" ] || fail "verified piped release survived uninstall"
+
 run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
     --origin "$ORIGIN_URL" --no-start >"$ROOT/client-install.out" 2>"$ROOT/client-install.err"
 CLIENT_DATA=$ROOT/home/data/skillhold
@@ -357,6 +389,14 @@ if run_client install --development --public-key "$ROOT/public-key.pem" --ca-fil
     fail "tampered release was accepted"
 fi
 grep -F 'different contents' "$ROOT/tampered.err" >/dev/null || fail "tamper rejection missing"
+
+UNIT_BEFORE=$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")
+if run_client repair --no-start >/dev/null 2>"$ROOT/tampered-repair.err"; then
+    fail "repair registered a modified release"
+fi
+grep -F 'active release contents changed' "$ROOT/tampered-repair.err" >/dev/null || fail "repair fingerprint rejection missing"
+[ "$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")" = "$UNIT_BEFORE" ] ||
+    fail "modified release repair rewrote registration"
 
 # A different signed version cannot replace the active process in this stage;
 # Stage 07 owns quiesce/switch/restart/rollback.

@@ -19,6 +19,8 @@
     <Compile Include="../../apps/tray-windows/TrayActivationStore.cs" Link="TrayActivationStore.cs" />
     <Compile Include="../../apps/tray-windows/TrayArguments.cs" Link="TrayArguments.cs" />
     <Compile Include="../../apps/tray-windows/TrayPaths.cs" Link="TrayPaths.cs" />
+    <Compile Include="../../apps/tray-windows/TrayDeviceInfo.cs" Link="TrayDeviceInfo.cs" />
+    <Compile Include="../../apps/tray-windows/AgentStatusReader.cs" Link="AgentStatusReader.cs" />
     <Compile Include="../../apps/tray-windows/TrayPreferences.cs" Link="TrayPreferences.cs" />
   </ItemGroup>
 </Project>

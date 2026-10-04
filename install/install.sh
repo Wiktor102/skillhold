@@ -845,45 +845,79 @@ copy_lifecycle_helper() {
     fi
 }
 
-release_tree_hash() {
-    release_root=$1
-    python3 - "$release_root" <<'PY'
+# Embedded so piped installations and retained helpers use the same algorithm.
+release_tree_python() {
+    cat <<'PY'
 import hashlib
 import json
 import os
 import pathlib
 import stat
+
+def release_tree_hash(release):
+    if release.is_symlink() or not release.is_dir():
+        raise ValueError("release is not a real directory")
+    rows = []
+    total_bytes = 0
+    regular_files = 0
+    def walk_error(error):
+        raise error
+
+    for directory, directories, files in os.walk(release, topdown=True, followlinks=False, onerror=walk_error):
+        directory_path = pathlib.Path(directory)
+        kept_directories = []
+        for name in directories:
+            path = directory_path / name
+            if path.is_symlink():
+                raise ValueError(f"symbolic link in release: {path}")
+            kept_directories.append(name)
+        directories[:] = kept_directories
+        for name in files:
+            path = directory_path / name
+            relative = path.relative_to(release).as_posix()
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"non-regular release file: {relative}")
+            if relative in (".skillhold-release", "metadata/release.json", "metadata/tree.sha256"):
+                continue
+            regular_files += 1
+            expected_size = path.stat().st_size
+            total_bytes += expected_size
+            if regular_files > 20000 or total_bytes > 2 * 1024 * 1024 * 1024:
+                raise ValueError("release contains too many files or bytes")
+            digest = hashlib.sha256()
+            size = 0
+            with path.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    size += len(chunk)
+                    if total_bytes - expected_size + size > 2 * 1024 * 1024 * 1024:
+                        raise ValueError("release contains too many files or bytes")
+                    digest.update(chunk)
+            total_bytes += size - expected_size
+            rows.append({
+                "path": relative,
+                "sha256": digest.hexdigest(),
+                "sizeBytes": size,
+                "mode": stat.S_IMODE(path.stat().st_mode),
+            })
+    rows.sort(key=lambda row: row["path"])
+    encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+PY
+}
+
+release_tree_hash() {
+    {
+        release_tree_python
+        cat <<'PY'
 import sys
 
-root = pathlib.Path(sys.argv[1])
-rows = []
-for directory, directories, files in os.walk(root, topdown=True, followlinks=False):
-    directory_path = pathlib.Path(directory)
-    kept = []
-    for name in directories:
-        path = directory_path / name
-        if path.is_symlink():
-            raise SystemExit(f"release contains a symbolic link: {path.relative_to(root)}")
-        kept.append(name)
-    directories[:] = kept
-    for name in files:
-        path = directory_path / name
-        relative = path.relative_to(root).as_posix()
-        if path.is_symlink() or not path.is_file():
-            raise SystemExit(f"release contains a non-regular file: {relative}")
-        if relative in (".skillhold-release", "metadata/release.json", "metadata/tree.sha256"):
-            continue
-        data = path.read_bytes()
-        rows.append({
-            "path": relative,
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "sizeBytes": len(data),
-            "mode": stat.S_IMODE(path.stat().st_mode),
-        })
-rows.sort(key=lambda row: row["path"])
-encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
-print(hashlib.sha256(encoded).hexdigest())
+try:
+    print(release_tree_hash(pathlib.Path(sys.argv[1])))
+except (OSError, ValueError) as exc:
+    raise SystemExit(str(exc))
 PY
+    } | python3 - "$1"
 }
 
 check_active_release() {
@@ -1259,14 +1293,11 @@ remove_install_root() {
         warn "preserved unowned install root: $target_root"
         return 0
     fi
-    python3 - "$target_root" "$COMPONENT" <<'PY'
-import hashlib
-import json
-import os
-import pathlib
+    {
+        release_tree_python
+        cat <<'PY'
 import re
 import shutil
-import stat
 import sys
 
 root = pathlib.Path(os.path.abspath(sys.argv[1]))
@@ -1275,41 +1306,6 @@ allowed = {".skillhold-install-root", "current", "releases", "bin"}
 if root.is_symlink() or root == pathlib.Path(root.anchor):
     print(f"preserved unsafe install root: {root}", file=sys.stderr)
     raise SystemExit(0)
-
-def release_tree_hash(release):
-    rows = []
-    total_bytes = 0
-    regular_files = 0
-    for directory, directories, files in os.walk(release, topdown=True, followlinks=False):
-        directory_path = pathlib.Path(directory)
-        kept_directories = []
-        for name in directories:
-            path = directory_path / name
-            if path.is_symlink():
-                raise ValueError(f"symbolic link in release: {path}")
-            kept_directories.append(name)
-        directories[:] = kept_directories
-        for name in files:
-            path = directory_path / name
-            relative = path.relative_to(release).as_posix()
-            if path.is_symlink() or not path.is_file():
-                raise ValueError(f"non-regular release file: {relative}")
-            if relative in (".skillhold-release", "metadata/release.json", "metadata/tree.sha256"):
-                continue
-            data = path.read_bytes()
-            regular_files += 1
-            total_bytes += len(data)
-            if regular_files > 20000 or total_bytes > 2 * 1024 * 1024 * 1024:
-                raise ValueError("release contains too many files or bytes")
-            rows.append({
-                "path": relative,
-                "sha256": hashlib.sha256(data).hexdigest(),
-                "sizeBytes": len(data),
-                "mode": stat.S_IMODE(path.stat().st_mode),
-            })
-    rows.sort(key=lambda row: row["path"])
-    encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
-    return hashlib.sha256(encoded).hexdigest()
 
 def verify_release(release):
     if release.is_symlink() or not release.is_dir():
@@ -1443,6 +1439,7 @@ else:
         except OSError:
             pass
 PY
+    } | python3 - "$target_root" "$COMPONENT"
 }
 
 user_bin_link=$HOME/.local/bin
@@ -1767,6 +1764,13 @@ do_diagnostics() {
 do_repair() {
     prepare_temp
     active_layout
+    active_release=$(readlink -f "$ACTIVE_LAYOUT_LINK")
+    tree_file=$active_release/metadata/tree.sha256
+    [ -f "$tree_file" ] && [ ! -L "$tree_file" ] || die "active release fingerprint is missing or unsafe"
+    tree_hash=$(release_tree_hash "$active_release") || die "active release fingerprint could not be verified"
+    [ "$(cat "$tree_file")" = "$tree_hash" ] &&
+        grep -Fqx "treeSha256=$tree_hash" "$active_release/.skillhold-release" ||
+        die "active release contents changed; lifecycle registration was retained"
     if [ "$MODE" = client ]; then
         CURRENT_LINK=$ACTIVE_LAYOUT_LINK
         write_client_unit

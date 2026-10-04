@@ -92,3 +92,10 @@ Linux acceptance used an isolated server and two foreground clients, with byte-i
 Signed self-contained package generation, HTTPS installers, per-user lifecycle helpers and the Windows WinForms/App SDK tray are implemented. The durable metadata notification journal supports replay deduplication, bounded catch-up summaries, failures/conflicts and offered-sequence acknowledgements over current-user named pipes. Tray status polling is read-only and does not keep a stopped agent online. The dashboard shows signed-host install/pair commands within the Stage 05B design.
 
 Acceptance used disposable signed Linux packages, a real packaged server/client, pairing, SIGTERM/restart, repeat install, repair and uninstall preservation. PowerShell trust and archive tests ran on Linux; native Windows package/Task Scheduler checks have their own workflow. Real user systemd/lingering and interactive Windows toast/session behavior remain unverified. Production signing/hosting are operator prerequisites. Updates and rollback remain Stage 07 work.
+
+PR #8 code-quality follow-up removes redundant tray cursor persistence, unused
+settings/API and duplicate shutdown/retry handling. Preference storage, device
+parsing and status reading have separate responsibilities. Linux release
+fingerprinting is shared by install, repair and uninstall, with standalone
+bootstrap coverage. Production pipe stream restrictions now have regression
+checks. The Stage 06 handoff records validation and native-platform limits.

@@ -66,7 +66,6 @@ public sealed class NotificationPipeServer : IAsyncDisposable
     }
 
     public string PipeName => pipeName;
-    public bool UsesCurrentUserOnly => pipeName.Length > 0;
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -256,11 +255,11 @@ public sealed class NotificationPipeServer : IAsyncDisposable
         await WriteFrameAsync(stream, response, cancellationToken);
     }
 
-    private NamedPipeServerStream CreateServerStream()
+    internal NamedPipeServerStream CreateServerStream()
     {
         // CurrentUserOnly verifies both account and elevation level on
-        // Windows. It also creates a 0600 Unix socket on runtimes that expose
-        // named pipes over Unix sockets, which keeps test fixtures narrow.
+        // Windows. On Unix it verifies the peer user identity; socket file
+        // permissions alone do not establish the current-user restriction.
         return new NamedPipeServerStream(
             pipeName,
             PipeDirection.InOut,
@@ -355,7 +354,6 @@ public sealed class NotificationPipeClient
     }
 
     public string PipeName => pipeName;
-    public bool UsesCurrentUserOnly => pipeName.Length > 0;
 
     public async Task<NotificationDelivery> FetchAsync(
         bool isReturning = false,
@@ -399,24 +397,6 @@ public sealed class NotificationPipeClient
         return new(deviceId, acknowledged, acknowledged >= sequence);
     }
 
-    public async Task<NotificationDelivery> FetchAndAcknowledgeAsync(
-        Func<NotificationDelivery, Task<bool>> accepted,
-        bool isReturning = false,
-        bool isQuiet = false,
-        bool enabled = true,
-        string? trayInstanceId = null,
-        TimeSpan? timeout = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(accepted);
-        var delivery = await FetchAsync(isReturning, isQuiet, enabled, trayInstanceId, timeout, cancellationToken);
-        if (delivery.AcknowledgeThrough > delivery.Cursor && await accepted(delivery))
-        {
-            await AcknowledgeAsync(delivery.AcknowledgeThrough, trayInstanceId, timeout, cancellationToken);
-        }
-        return delivery;
-    }
-
     private async Task<NotificationPipeResponse> SendAsync(
         NotificationPipeRequest request,
         TimeSpan? timeout,
@@ -424,16 +404,18 @@ public sealed class NotificationPipeClient
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         linked.CancelAfter(timeout ?? TimeSpan.FromSeconds(10));
-        await using var client = new NamedPipeClientStream(
-            ".",
-            pipeName,
-            PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var client = CreateClientStream();
         await client.ConnectAsync(linked.Token);
         await NotificationPipeServer.WriteFrameAsync(client, request, linked.Token);
         return await NotificationPipeServer.ReadFrameAsync<NotificationPipeResponse>(client, linked.Token)
             ?? throw new NotificationPipeException("empty_notification_pipe_response");
     }
+
+    internal NamedPipeClientStream CreateClientStream() => new(
+        ".",
+        pipeName,
+        PipeDirection.InOut,
+        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
     private static string? NormalizeTrayInstanceId(string? value)
     {

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Reflection;
 using System.Text.Json;
 using Skillhold.Notifications;
 
@@ -7,6 +8,26 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class NotificationPipeTests
 {
+    [Fact]
+    public async Task ProductionStreamsRestrictAccessToCurrentUser()
+    {
+        var device = Guid.NewGuid();
+        await using var journal = new NotificationJournal(
+            Path.Combine(Path.GetTempPath(), $"skillhold-unused-{Guid.NewGuid():N}.sqlite3"));
+        await using var server = new NotificationPipeServer(journal, device);
+        var client = new NotificationPipeClient(device);
+        await using var serverStream = server.CreateServerStream();
+        await using var clientStream = client.CreateClientStream();
+
+        // Inspect the runtime's restriction on the real production streams.
+        // A pipe name or a separately declared option cannot establish this.
+        var restriction = typeof(PipeStream).GetProperty(
+            "IsCurrentUserOnly", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(restriction);
+        Assert.Equal(true, restriction.GetValue(serverStream));
+        Assert.Equal(true, restriction.GetValue(clientStream));
+    }
+
     [Fact]
     public async Task UserPipeFetchesAndAcknowledgesDurableDelivery()
     {
@@ -40,8 +61,6 @@ public sealed class NotificationPipeTests
         }
 
         Assert.NotNull(delivery);
-        Assert.True(server.UsesCurrentUserOnly);
-        Assert.True(client.UsesCurrentUserOnly);
         Assert.Single(delivery!.Items);
         await client.AcknowledgeAsync(delivery.AcknowledgeThrough);
         Assert.Empty((await journal.GetDeliveryAsync(device)).Items);

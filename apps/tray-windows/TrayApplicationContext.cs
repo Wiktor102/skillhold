@@ -123,10 +123,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 var broker = new NotificationBrokerClient(
                     device.DeviceId,
                     _preferences.InstanceId,
-                    _preferences.NotificationCursor,
                     _preferences.NotificationsEnabled,
                     ShowNotification,
-                    AdvanceCursorAsync,
                     () => _toastNotifier.IsSupported);
                 var disposeBroker = false;
                 lock (_brokerGate)
@@ -157,20 +155,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var result = _toastNotifier.Show(item);
         UpdateUi(() => _dashboard.SetNotificationStatus(_toastNotifier.Status));
         return result;
-    }
-
-    private async Task AdvanceCursorAsync(TrayNotificationCursor cursor)
-    {
-        _preferences = _preferences with { NotificationCursor = cursor.Sequence };
-        try
-        {
-            await _preferencesStore.SaveAsync(_preferences);
-        }
-        catch (IOException)
-        {
-            // The broker owns its acknowledged cursor. A local cursor write failure
-            // may replay one batch, which event ID de-duplication handles safely.
-        }
     }
 
     private void OnBrokerAvailabilityChanged(object? sender, string message)

@@ -20,7 +20,6 @@ internal sealed class BackgroundServiceRunner(
     private FileSystemWatcher? watcher;
     private BackgroundServiceInstanceLock? instanceLock;
     private NotificationPipeServer? notificationPipe;
-    private Task? notificationPipeTask;
 
     public async Task<int> RunAsync(bool once, CancellationToken cancellationToken)
     {
@@ -32,7 +31,7 @@ internal sealed class BackgroundServiceRunner(
             ConfigureWatcher();
             await ConnectPromptsAsync(cancellationToken);
             notificationPipe = new NotificationPipeServer(reconciler.NotificationJournal, config.DeviceId);
-            notificationPipeTask = notificationPipe.StartAsync(cancellationToken);
+            _ = notificationPipe.StartAsync(cancellationToken);
         }
 
         var retry = TimeSpan.FromSeconds(1);
@@ -226,11 +225,6 @@ internal sealed class BackgroundServiceRunner(
         if (notificationPipe is not null)
         {
             await notificationPipe.DisposeAsync();
-            if (notificationPipeTask is not null)
-            {
-                try { await notificationPipeTask; }
-                catch (OperationCanceledException) { }
-            }
         }
 
         prompt.Dispose();

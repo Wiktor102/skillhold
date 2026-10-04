@@ -78,12 +78,6 @@ public sealed record NotificationDelivery(
     IReadOnlyList<NotificationItem> Items,
     bool HasMore = false);
 
-public static class NotificationItemExtensions
-{
-    /// <summary>Compatibility name for native toast adapters.</summary>
-    public static string Body(this NotificationItem item) => item.Detail;
-}
-
 public sealed record NotificationAppendResult(
     bool Published,
     long? Sequence,
