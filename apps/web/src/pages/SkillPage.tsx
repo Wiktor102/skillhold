@@ -48,7 +48,12 @@ function SkillEditor({
     queryKey: ['library', skillId, 'history'],
     queryFn: ({ signal }) => getHistory(skillId, signal),
   });
-  const [draft, setDraft] = useState<SharedDraft | null>(() => readDraft(skillId));
+  const [draft, setDraft] = useState<SharedDraft | null>(null);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const [storageError, setStorageError] = useState('');
+  const storageGeneration = useRef(0);
+  const loadGeneration = useRef(0);
+  const draftRef = useRef<SharedDraft | null>(null);
   const [editSession, setEditSession] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -56,22 +61,78 @@ function SkillEditor({
   const [showHistory, setShowHistory] = useState(false);
   const actionOperation = useRef<{ key: string; id: string } | null>(null);
   const base = snapshot.data;
-  const current =
-    draft ??
-    (base
-      ? {
-          version: 1 as const,
-          baseRevisionId: base.revisionId,
-          name: base.name,
-          files: base.files,
-          operationId: '',
-        }
-      : null);
+  const current = !draftLoaded
+    ? null
+    : (draft ??
+      (base
+        ? {
+            version: 1 as const,
+            baseRevisionId: base.revisionId,
+            name: base.name,
+            files: base.files,
+            operationId: '',
+          }
+        : null));
   const dirty = draft !== null;
   useUnsavedChanges(dirty);
   useEffect(() => {
-    writeDraft(skillId, draft);
-  }, [skillId, draft]);
+    const loadState = loadGeneration;
+    const generation = ++loadState.current;
+    void readDraft(skillId)
+      .then((saved) => {
+        if (generation === loadGeneration.current) {
+          draftRef.current = saved;
+          setDraft(saved);
+          setDraftLoaded(true);
+          setStorageError('');
+        }
+      })
+      .catch(() => {
+        if (generation === loadGeneration.current) {
+          setStorageError(
+            'Could not load your browser draft. Retry to recover it, or continue with an in-memory draft.',
+          );
+        }
+      });
+    return () => {
+      loadState.current++;
+    };
+  }, [skillId]);
+  function persist(next: SharedDraft | null) {
+    const generation = ++storageGeneration.current;
+    void writeDraft(skillId, next)
+      .then(() => {
+        if (generation === storageGeneration.current) setStorageError('');
+      })
+      .catch(() => {
+        if (generation === storageGeneration.current)
+          setStorageError(
+            next
+              ? 'Could not store your draft in this browser. Keep this page open until you save on the server or retry storage.'
+              : 'Could not remove your browser draft. Retry removal before leaving, or it may reappear.',
+          );
+      });
+  }
+  function retryStorage() {
+    if (draftLoaded) persist(draft);
+    else {
+      const generation = ++loadGeneration.current;
+      void readDraft(skillId)
+        .then((saved) => {
+          if (generation !== loadGeneration.current) return;
+          draftRef.current = saved;
+          setDraft(saved);
+          setDraftLoaded(true);
+          setStorageError('');
+        })
+        .catch(() => {
+          if (generation !== loadGeneration.current) return;
+          setStorageError(
+            'Could not load your browser draft. Retry to recover it, or continue with an in-memory draft.',
+          );
+        });
+    }
+  }
   useEffect(() => {
     const failure = detail.error ?? snapshot.error ?? history.error;
     if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
@@ -81,7 +142,11 @@ function SkillEditor({
   function change(patch: Partial<Pick<SharedDraft, 'name' | 'files'>>) {
     if (!current) return;
     const operationId = newOperationId();
-    setDraft((previous) => ({ ...(previous ?? current), ...patch, operationId }));
+    loadGeneration.current++;
+    const next = { ...(draftRef.current ?? current), ...patch, operationId };
+    draftRef.current = next;
+    setDraft(next);
+    persist(next);
     setMessage('');
   }
   async function mutate(action: 'save' | 'delete' | 'restore', revisionId?: string) {
@@ -128,8 +193,10 @@ function SkillEditor({
             isDeleted: accepted.isTombstone,
           },
         });
+      loadGeneration.current++;
+      draftRef.current = null;
       setDraft(null);
-      writeDraft(skillId, null);
+      persist(null);
       setMessage(
         action === 'save'
           ? 'Saved on server. Device delivery is shown in Devices.'
@@ -148,8 +215,10 @@ function SkillEditor({
   function discard() {
     if (!dirty || window.confirm('Discard your unsaved changes and load the server version?')) {
       setEditSession((value) => value + 1);
+      loadGeneration.current++;
+      draftRef.current = null;
       setDraft(null);
-      writeDraft(skillId, null);
+      persist(null);
       void detail.refetch();
       void snapshot.refetch();
       setMessage('');
@@ -184,6 +253,22 @@ function SkillEditor({
           </button>
         </p>
       )}
+      {storageError && (
+        <p role="alert">
+          {storageError} <button onClick={retryStorage}>Retry draft storage</button>
+          {!draftLoaded && (
+            <button
+              onClick={() => {
+                loadGeneration.current++;
+                setDraftLoaded(true);
+              }}
+            >
+              Continue without recovered draft
+            </button>
+          )}
+        </p>
+      )}
+      {!draftLoaded && !storageError && <p role="status">Loading browser draft…</p>}
       {stale && (
         <div className={styles.notice} role="status">
           The server has a newer revision. Your draft is unchanged.{' '}
