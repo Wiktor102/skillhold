@@ -105,7 +105,7 @@ internal sealed class NotificationBrokerClient : IAsyncDisposable
                     await _cursorAdvanced(new TrayNotificationCursor(_cursor));
                 }
 
-                if (!delivery.HasMore)
+                if (accepted && !delivery.HasMore)
                 {
                     _returning = false;
                 }
