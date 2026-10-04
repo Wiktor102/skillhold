@@ -1679,8 +1679,37 @@ active_layout() {
     ACTIVE_LAYOUT_BINARY=$ACTIVE_LAYOUT_LINK/bin/$binary_name
     ACTIVE_BINARY=$ACTIVE_LAYOUT_BINARY
     [ -d "$target_root" ] || die "Skillhold is not installed at $target_root"
-    [ -f "$target_root/.skillhold-install-root" ] || die "install root is not marked as Skillhold-owned"
+    [ -f "$target_root/.skillhold-install-root" ] &&
+        [ ! -L "$target_root/.skillhold-install-root" ] &&
+        grep -Fqx "component=$COMPONENT" "$target_root/.skillhold-install-root" ||
+        die "install root is not marked as Skillhold-owned"
     [ -L "$ACTIVE_LAYOUT_LINK" ] || die "active release symlink is missing or unsafe"
+    python3 - "$ACTIVE_LAYOUT_LINK" "$target_root/releases" "$COMPONENT" <<'PYLAYOUT'
+import os
+import pathlib
+import sys
+
+current, releases, component = sys.argv[1:]
+release_root = pathlib.Path(releases)
+if release_root.is_symlink() or not release_root.is_dir():
+    raise SystemExit("owned releases directory is missing or unsafe")
+target = pathlib.Path(os.path.realpath(current))
+try:
+    relative = target.relative_to(release_root.resolve(strict=True))
+except ValueError:
+    raise SystemExit("active release symlink points outside the owned releases directory")
+if len(relative.parts) != 1:
+    raise SystemExit("active release symlink does not point to one version directory")
+entry = release_root / relative.name
+if entry.is_symlink() or not entry.is_dir():
+    raise SystemExit("active release target is not a real owned release directory")
+marker = target / ".skillhold-release"
+if marker.is_symlink() or not marker.is_file():
+    raise SystemExit("active release ownership marker is missing or unsafe")
+lines = marker.read_text(encoding="utf-8").splitlines()
+if f"component={component}" not in lines or f"version={relative.name}" not in lines:
+    raise SystemExit("active release ownership marker does not match this installation")
+PYLAYOUT
     [ -x "$ACTIVE_LAYOUT_BINARY" ] || die "active Skillhold executable is missing"
 }
 

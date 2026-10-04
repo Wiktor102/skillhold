@@ -238,6 +238,27 @@ assert_link "$CLIENT_APP/current"
 assert_file "$ROOT/home/config/systemd/user/skillhold-agent.service"
 grep -F -- '--config-root' "$ROOT/home/config/systemd/user/skillhold-agent.service" >/dev/null || fail "client unit has no explicit config root"
 grep -F -- '--data-root' "$ROOT/home/config/systemd/user/skillhold-agent.service" >/dev/null || fail "client unit has no explicit data root"
+# Repair must not register an executable outside this installation, nested
+# below a version, or in an unmarked version directory.
+ORIGINAL_CURRENT=$(readlink "$CLIENT_APP/current")
+mkdir -p "$ROOT/foreign/bin" "$CLIENT_APP/releases/unmarked/bin" "$CLIENT_APP/releases/0.6.0/nested/bin"
+for candidate in "$ROOT/foreign" "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"; do
+    cp "$CLIENT_APP/current/bin/Skillhold.Agent" "$candidate/bin/Skillhold.Agent"
+done
+UNIT_BEFORE=$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")
+for candidate in "$ROOT/foreign" "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"; do
+    rm "$CLIENT_APP/current"
+    ln -s "$candidate" "$CLIENT_APP/current"
+    if run_client repair --no-start >/dev/null 2>"$ROOT/unsafe-repair.err"; then
+        fail "repair registered an unsafe active release: $candidate"
+    fi
+    [ "$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")" = "$UNIT_BEFORE" ] ||
+        fail "unsafe repair rewrote the unit"
+done
+rm "$CLIENT_APP/current"
+ln -s "$ORIGINAL_CURRENT" "$CLIENT_APP/current"
+rm -rf "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"
+
 run_client repair --no-start >"$ROOT/repair.out" 2>"$ROOT/repair.err"
 grep -F 'repaired the skillhold-agent.service registration' "$ROOT/repair.out" >/dev/null || fail "repair did not complete"
 HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
