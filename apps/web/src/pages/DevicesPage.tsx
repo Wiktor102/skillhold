@@ -157,14 +157,27 @@ function DeviceCard({
   action: DeviceAction | undefined;
   onAction: (nextAction: DeviceAction) => void;
 }) {
-  const revoked = device.revokedAt !== null || device.state.toLowerCase() === 'revoked';
+  const reportedState = device.state.toLowerCase();
+  const revoked = device.revokedAt !== null || reportedState === 'revoked';
   const heartbeatRecent =
     device.lastSeenAt !== null && observedAt - new Date(device.lastSeenAt).getTime() < 90_000;
+  const healthLabel =
+    reportedState === 'degraded' ? 'Degraded' : reportedState === 'error' ? 'Error' : null;
+  const reachable = heartbeatRecent && (reportedState === 'online' || healthLabel !== null);
   const displayState = revoked
     ? 'Revoked'
-    : heartbeatRecent && device.state.toLowerCase() === 'online'
-      ? 'Online'
+    : reachable
+      ? healthLabel
+        ? `Online · ${healthLabel}`
+        : 'Online'
       : 'Offline';
+  const stateClass = revoked
+    ? styles.stateRevoked
+    : reachable && healthLabel
+      ? reportedState === 'error'
+        ? styles.stateError
+        : styles.stateDegraded
+      : '';
   const revokePending = action?.type === 'revoke' && action.id === device.deviceId;
 
   return (
@@ -174,9 +187,7 @@ function DeviceCard({
           <h3>{device.name}</h3>
           <p>{device.platform}</p>
         </div>
-        <span className={revoked ? `${styles.state} ${styles.stateRevoked}` : styles.state}>
-          {displayState}
-        </span>
+        <span className={`${styles.state} ${stateClass}`}>{displayState}</span>
       </div>
 
       <dl className={styles.detailList}>

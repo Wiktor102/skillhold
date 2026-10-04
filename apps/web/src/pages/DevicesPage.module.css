@@ -135,6 +135,14 @@
   text-transform: capitalize;
 }
 
+.stateDegraded {
+  color: var(--warning);
+}
+
+.stateError {
+  color: var(--error);
+}
+
 .stateRevoked {
   color: var(--text-muted);
 }
