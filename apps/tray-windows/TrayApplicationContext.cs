@@ -14,6 +14,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly WindowsToastNotifier _toastNotifier = new();
     private readonly TrayDashboardForm _dashboard;
     private readonly object _brokerGate = new();
+    private readonly TrayDeviceDiscovery _deviceDiscovery;
     private TrayDeviceInfo? _device;
     private TrayPreferences _preferences;
     private NotificationBrokerClient? _broker;
@@ -25,6 +26,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     public TrayApplicationContext(TrayPaths paths, string? agentPath)
     {
         _paths = paths;
+        _deviceDiscovery = new TrayDeviceDiscovery(paths.ConfigPath);
         _preferencesStore = new TrayPreferencesStore(paths.PreferencesPath);
         _statusReader = new AgentStatusReader(paths, agentPath);
         _preferences = _preferencesStore.LoadAsync().GetAwaiter().GetResult();
@@ -95,6 +97,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _notifyIcon.Dispose();
             _dashboard.Dispose();
             _toastNotifier.Dispose();
+            _deviceDiscovery.Stop();
             NotificationBrokerClient? broker;
             lock (_brokerGate)
             {
@@ -115,38 +118,37 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         _ = Task.Run(async () =>
         {
-            _device = await TrayDeviceInfo.ReadAsync(_paths.ConfigPath);
-            if (_device is null || _closing)
+            await _deviceDiscovery.TryConnectAsync(async device =>
             {
-                return;
-            }
-
-            var broker = new NotificationBrokerClient(
-                _device.DeviceId,
-                _preferences.InstanceId,
-                _preferences.NotificationCursor,
-                _preferences.NotificationsEnabled,
-                ShowNotification,
-                AdvanceCursorAsync,
-                () => _toastNotifier.IsSupported);
-            var disposeBroker = false;
-            lock (_brokerGate)
-            {
-                if (_closing)
+                var broker = new NotificationBrokerClient(
+                    device.DeviceId,
+                    _preferences.InstanceId,
+                    _preferences.NotificationCursor,
+                    _preferences.NotificationsEnabled,
+                    ShowNotification,
+                    AdvanceCursorAsync,
+                    () => _toastNotifier.IsSupported);
+                var disposeBroker = false;
+                lock (_brokerGate)
                 {
-                    disposeBroker = true;
+                    if (_closing || _broker is not null)
+                    {
+                        disposeBroker = true;
+                    }
+                    else
+                    {
+                        _device = device;
+                        _broker = broker;
+                        _broker.AvailabilityChanged += OnBrokerAvailabilityChanged;
+                        _broker.Start();
+                    }
                 }
-                else
+                if (disposeBroker)
                 {
-                    _broker = broker;
-                    _broker.AvailabilityChanged += OnBrokerAvailabilityChanged;
-                    _broker.Start();
+                    await broker.DisposeAsync();
                 }
-            }
-            if (disposeBroker)
-            {
-                await broker.DisposeAsync();
-            }
+                return !disposeBroker;
+            });
         });
     }
 
@@ -215,6 +217,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
 
+        ConnectNotifications();
         _toastNotifier.RefreshSetting();
         _dashboard.SetNotificationStatus(_toastNotifier.Status);
         _statusCheckPending = true;
