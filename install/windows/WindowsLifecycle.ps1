@@ -367,6 +367,35 @@ function Get-SkillholdTask {
     }
 }
 
+function Test-SkillholdTaskDefinitionOwnership {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Definition,
+        [Parameter(Mandatory = $true)][string[]]$AllowedUserIds
+    )
+
+    # XML uses schema enum values even when CIM properties stringify numerically.
+    try {
+        [xml]$definition = $Definition
+        $namespaces = [Xml.XmlNamespaceManager]::new($definition.NameTable)
+        $namespaces.AddNamespace('task', 'http://schemas.microsoft.com/windows/2004/02/mit/task')
+        $principals = $definition.SelectNodes('/task:Task/task:Principals/task:Principal', $namespaces)
+        $triggers = $definition.SelectNodes('/task:Task/task:Triggers/*', $namespaces)
+        if ($principals.Count -ne 1 -or $triggers.Count -ne 1 -or
+            $triggers[0].LocalName -ne 'LogonTrigger' -or
+            $principals[0].RunLevel -ne 'LeastPrivilege' -or
+            $principals[0].LogonType -ne 'InteractiveToken' -or
+            [string]$principals[0].UserId -notin $AllowedUserIds -or
+            [string]$triggers[0].UserId -notin $AllowedUserIds) {
+            return $false
+        }
+    }
+    catch {
+        return $false
+    }
+    return $true
+}
+
 function Test-SkillholdTaskOwnership {
     [CmdletBinding()]
     param(
@@ -388,12 +417,13 @@ function Test-SkillholdTaskOwnership {
         ($principal -ne $Paths.UserSid -and $principal -ne $currentName)) {
         return $false
     }
-    if ([string]$Task.Principal.RunLevel -ne 'Limited' -or
-        [string]$Task.Principal.LogonType -notin @('Interactive', 'InteractiveToken')) {
-        return $false
+    try {
+        $definition = [string]($Task | Export-ScheduledTask -ErrorAction Stop)
+        if (-not (Test-SkillholdTaskDefinitionOwnership -Definition $definition -AllowedUserIds @($Paths.UserSid, $currentName))) {
+            return $false
+        }
     }
-    $definition = [string]($Task | Export-ScheduledTask)
-    if ($definition -notmatch '<LogonTrigger>') {
+    catch {
         return $false
     }
     $actions = @($Task.Actions)

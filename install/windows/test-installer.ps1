@@ -112,12 +112,68 @@ $lifecycleErrors = $null
 $lifecycleTokens = $null
 $lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
 Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
-$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall')
+$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskDefinitionOwnership')
 $lifecycleDefinitions = @($lifecycleAst.FindAll(
         { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
         $true) | Where-Object Name -in $lifecycleNames)
 Assert-True ($lifecycleDefinitions.Count -eq $lifecycleNames.Count) 'Pure lifecycle uninstall functions were not found.'
 . ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+$xmlFixture = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>S-1-5-21-100-200-300-400</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>S-1-5-21-100-200-300-400</UserId></LogonTrigger></Triggers></Task>'
+$allowedUsers = @('S-1-5-21-100-200-300-400', 'synthetic-user')
+Assert-True (Test-SkillholdTaskDefinitionOwnership -Definition $xmlFixture -AllowedUserIds $allowedUsers) 'Namespaced Task Scheduler XML was rejected.'
+foreach ($replacement in @(
+    @('LeastPrivilege', 'HighestAvailable'),
+    @('InteractiveToken', 'Password'),
+    @('LogonTrigger', 'BootTrigger'),
+    @('S-1-5-21-100-200-300-400', 'S-1-5-18')
+)) {
+    Assert-True (-not (Test-SkillholdTaskDefinitionOwnership -Definition $xmlFixture.Replace($replacement[0], $replacement[1]) -AllowedUserIds $allowedUsers)) 'Unrelated Task Scheduler XML was accepted.'
+}
+
+# Ownership must accept the real CIM enum representation and namespaced XML.
+# Windows path and identity APIs require the native job for these assertions.
+if ($IsWindows) {
+    function Export-ScheduledTask {
+        [CmdletBinding()]
+        param([Parameter(ValueFromPipeline = $true)][object]$InputObject)
+        process { $script:taskXml }
+    }
+    $fixtureSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $taskPaths = [pscustomobject]@{
+        TaskPath = '\Skillhold\' + $fixtureSid + '\'
+        UserSid = $fixtureSid
+        VersionsRoot = 'C:\synthetic\app\versions'
+        ConfigRoot = 'C:\synthetic\config'
+        DataRoot = 'C:\synthetic'
+    }
+    $taskFixture = [pscustomobject]@{
+        TaskPath = $taskPaths.TaskPath
+        TaskName = 'BackgroundAgent'
+        Principal = [pscustomobject]@{ UserId = $fixtureSid; RunLevel = 0; LogonType = 3 }
+        Actions = @([pscustomobject]@{
+            Execute = 'C:\synthetic\app\versions\0.6.0\bin\Skillhold.Agent.exe'
+            WorkingDirectory = 'C:\synthetic\app\versions\0.6.0\bin'
+            Arguments = 'run --config-root "C:\synthetic\config" --data-root "C:\synthetic"'
+        })
+    }
+    $script:taskXml = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>' + $fixtureSid + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>' + $fixtureSid + '</UserId></LogonTrigger></Triggers></Task>'
+    $validTaskXml = $script:taskXml
+    Assert-True (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent) 'Real numeric CIM principal values were rejected.'
+    foreach ($replacement in @(
+        @('LeastPrivilege', 'HighestAvailable'),
+        @('InteractiveToken', 'Password'),
+        @('LogonTrigger', 'BootTrigger'),
+        @($fixtureSid, 'S-1-5-18')
+    )) {
+        $script:taskXml = $validTaskXml.Replace($replacement[0], $replacement[1])
+        Assert-True (-not (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent)) 'Unrelated task principal or trigger was accepted.'
+    }
+    $script:taskXml = $validTaskXml
+    $taskFixture.Actions[0].Execute = 'C:\unmanaged\Skillhold.Agent.exe'
+    Assert-True (-not (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent)) 'Unmanaged task action was accepted.'
+    Remove-Item Function:Export-ScheduledTask
+}
 
     $root = Join-Path ([IO.Path]::GetTempPath()) ('skillhold-installer-test-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root -Force | Out-Null
