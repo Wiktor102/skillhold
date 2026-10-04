@@ -22,7 +22,7 @@ The authenticated owner selects devices and a trusted release in the dashboard. 
 
 ## Delegation
 
-Workers: job/catalog backend, updater lifecycle, dashboard integration/tests. Coordinator owns trust/compatibility boundary and reviews every command execution path. Separate Luna-max reviewer attacks rollback and device authorization assumptions.
+`gpt-6.1-sol-low` workers own the job/catalog backend, updater lifecycle, and dashboard integration/tests. The coordinator owns the trust/compatibility boundary and reviews every command execution path. A separate `gpt-6.1-sol-low` reviewer attacks rollback and device authorization assumptions.
 
 ## Acceptance
 

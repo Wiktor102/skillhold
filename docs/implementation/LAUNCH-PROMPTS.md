@@ -4,40 +4,40 @@ Open each agent in the target repository. For stage 00, attach this pack or give
 
 ## Stage 00
 
-Implement stage 00 of the supplied skills-sync implementation pack. Read SHARED-BRIEF.md and prompts/00-foundation.md first. Copy the pack into docs/implementation as directed. Carry this stage through coding, tests, coordinator review, handoff and a PR when a remote is configured. Use your own model for coordination/review and delegate substantive coding to gpt-5.6-luna subagents at max reasoning, with explicit supported model overrides. Preserve unrelated work. Do not implement later stages, merge, publish releases or install into my real skill directories. Minimal modern dark dashboard, custom CSS, no title eyebrows or filler copy.
+Implement stage 00 of the supplied skills-sync implementation pack. Read SHARED-BRIEF.md and prompts/00-foundation.md first. Copy the pack into docs/implementation as directed. Carry this stage through coding, tests, coordinator review, handoff and a PR when a remote is configured. Use your own model for coordination/review and delegate substantive coding to `gpt-6.1-sol-low` subagents. Use `gpt-6-luna-xhigh` only for simple, bounded tasks. Preserve unrelated work. Do not implement later stages, merge, publish releases or install into my real skill directories. Minimal modern dark dashboard, custom CSS, no title eyebrows or filler copy.
 
 ## Stage 01
 
-Implement docs/implementation/prompts/01-server-auth.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/00.md under docs/implementation first. Follow the shared Luna-max delegation, worktree, review, PR and handoff workflow. Verify predecessor commits. Finish this stage only. Do not merge or deploy to real machines.
+Implement docs/implementation/prompts/01-server-auth.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/00.md under docs/implementation first. Follow the shared `gpt-6.1-sol-low` delegation, worktree, review, PR and handoff workflow. Verify predecessor commits. Finish this stage only. Do not merge or deploy to real machines.
 
 ## Stage 02
 
-Implement docs/implementation/prompts/02-library-revisions.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/01.md under docs/implementation first. Main agent coordinates/reviews; gpt-5.6-luna max workers implement substantive code. Follow the shared worktree/PR workflow. Complete and validate this stage, preserve unrelated work and write the handoff.
+Implement docs/implementation/prompts/02-library-revisions.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/01.md under docs/implementation first. The main agent coordinates/reviews; `gpt-6.1-sol-low` workers implement substantive code. Follow the shared worktree/PR workflow. Complete and validate this stage, preserve unrelated work and write the handoff.
 
 ## Stage 02B
 
-Implement docs/implementation/prompts/02b-skillhold-identity.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02.md under docs/implementation first. Use Luna-max workers with disjoint ownership; the coordinator owns shared contracts and migration integration. Migrate the full product identity to Skillhold while preserving Stage 02 data and credentials. Finish the PR and handoffs/02b.md before Stage 03. Do not rename the remote repository or claim a domain or trademark.
+Implement docs/implementation/prompts/02b-skillhold-identity.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02.md under docs/implementation first. Use `gpt-6.1-sol-low` workers with disjoint ownership; the coordinator owns shared contracts and migration integration. Migrate the full product identity to Skillhold while preserving Stage 02 data and credentials. Finish the PR and handoffs/02b.md before Stage 03. Do not rename the remote repository or claim a domain or trademark.
 
 ## Stage 03
 
-Implement docs/implementation/prompts/03-device-sync.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02b.md under docs/implementation first. Follow Luna-max delegation and the PR workflow. Prioritize durable sync, offline edits, conflicts and data preservation. Use real temporary filesystem/process tests. Finish this stage and its handoff; do not touch actual user skill folders.
+Implement docs/implementation/prompts/03-device-sync.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/02b.md under docs/implementation first. Follow `gpt-6.1-sol-low` delegation and the PR workflow. Prioritize durable sync, offline edits, conflicts and data preservation. Use real temporary filesystem/process tests. Finish this stage and its handoff; do not touch actual user skill folders.
 
 ## Stage 04
 
-Implement docs/implementation/prompts/04-agent-deployment.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/03.md under docs/implementation first. Delegate implementation to gpt-5.6-luna max; coordinate and review. Verify current discovery paths from authoritative sources. Use temporary homes and owned fixtures. Finish the stage PR/handoff without adopting or modifying real skills.
+Implement docs/implementation/prompts/04-agent-deployment.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/03.md under docs/implementation first. Delegate substantive implementation to `gpt-6.1-sol-low`; coordinate and review. Verify current discovery paths from authoritative sources. Use temporary homes and owned fixtures. Finish the stage PR/handoff without adopting or modifying real skills.
 
 ## Stage 05
 
-Implement docs/implementation/prompts/05-dashboard-editor.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/04.md under docs/implementation first. Use Luna-max coding workers and main-agent coordination/review. Finish the real API-backed dashboard/editor and verify in a browser. Preserve the visual system: minimal modern dark style, custom CSS, no title eyebrows or unnecessary text. Complete this stage PR and handoff only.
+Implement docs/implementation/prompts/05-dashboard-editor.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/04.md under docs/implementation first. Use `gpt-6.1-sol-low` coding workers and main-agent coordination/review. Finish the real API-backed dashboard/editor and verify in a browser. Preserve the visual system: minimal modern dark style, custom CSS, no title eyebrows or unnecessary text. Complete this stage PR and handoff only.
 
 ## Stage 06
 
-Implement docs/implementation/prompts/06-installation-notifications.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/05.md under docs/implementation first. Use gpt-5.6-luna max workers and main-agent coordination/review. Build hosted installers, lifecycle and all-Windows notifications. Test disposable installs only. Do not publish or install on real machines. Report native-platform coverage truthfully and create the PR/handoff.
+Implement docs/implementation/prompts/06-installation-notifications.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/05.md under docs/implementation first. Use `gpt-6.1-sol-low` workers and main-agent coordination/review. Build hosted installers, lifecycle and all-Windows notifications. Test disposable installs only. Do not publish or install on real machines. Report native-platform coverage truthfully and create the PR/handoff.
 
 ## Stage 07
 
-Implement docs/implementation/prompts/07-remote-updates.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/06.md under docs/implementation first. Use Luna-max workers and main-agent integration/review. Deliver Update selected devices, signed artifacts, recovery and rollback. Test real test-process replacement, not only mocked jobs. Do not publish releases or update real devices. Finish the PR/handoff.
+Implement docs/implementation/prompts/07-remote-updates.md. Read SHARED-BRIEF.md, PROGRESS.md and handoffs/06.md under docs/implementation first. Use `gpt-6.1-sol-low` workers and main-agent integration/review. Deliver Update selected devices, signed artifacts, recovery and rollback. Test real test-process replacement, not only mocked jobs. Do not publish releases or update real devices. Finish the PR/handoff.
 
 ## Stage 08
 
-Implement docs/implementation/prompts/08-release-acceptance.md. Read SHARED-BRIEF.md, REVIEW-CHECKLIST.md, PROGRESS.md and all handoffs under docs/implementation first. Use Luna-max workers for bounded audits/fixes; main agent owns acceptance/review. Validate available Windows/Linux environments, fix defects, document unverified real-machine checks and prepare a release-candidate PR/runbook. Do not claim unavailable checks passed. Do not publish, merge or deploy without explicit instruction.
+Implement docs/implementation/prompts/08-release-acceptance.md. Read SHARED-BRIEF.md, REVIEW-CHECKLIST.md, PROGRESS.md and all handoffs under docs/implementation first. Use `gpt-6.1-sol-low` workers for audits and fixes; simple, bounded tasks may use `gpt-6-luna-xhigh`. The main agent owns acceptance/review. Validate available Windows/Linux environments, fix defects, document unverified real-machine checks and prepare a release-candidate PR/runbook. Do not claim unavailable checks passed. Do not publish, merge or deploy without explicit instruction.

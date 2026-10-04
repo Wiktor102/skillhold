@@ -20,12 +20,12 @@ A buildable mixed TypeScript/C# monorepo with CI, explicit sync contracts, a res
 - Create the web shell with React Router, TanStack Query and custom CSS. Establish tokens, typography, focus states, spacing, buttons, fields, navigation and list styling. Use accessible primitives if useful. No title eyebrows, hero copy or ornamental metric cards.
 - Navigation can reserve Library, Devices, Activity and Settings. Unimplemented pages must clearly be unavailable, never look like successful mock integrations.
 - Add CI jobs for frontend and cross-platform .NET builds/tests. Include Windows and Linux runners; isolate Windows tray build. Add secret-free fixture conventions.
-- Document repository commands and boundaries in AGENTS.md, including mandatory Luna-max delegation for implementation tasks and main-agent review.
+- Document repository commands and boundaries in AGENTS.md, including mandatory `gpt-6.1-sol-low` delegation for substantive implementation tasks, `gpt-6-luna-xhigh` for simple, bounded tasks, and main-agent review.
 - Specify how workers handle migrations/contracts/worktrees and how stage handoffs are recorded.
 
 ## Delegation
 
-Parallel Luna-max workers may own .NET scaffolding, frontend shell and CI/docs. Coordinator first fixes contracts and ownership, then integrates. A separate worker reviews dependency boundaries and brief coverage.
+Parallel `gpt-6.1-sol-low` workers may own .NET scaffolding, frontend shell and CI/docs. The coordinator first fixes contracts and ownership, then integrates. A separate `gpt-6.1-sol-low` worker reviews dependency boundaries and brief coverage.
 
 ## Acceptance
 
