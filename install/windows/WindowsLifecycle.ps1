@@ -534,6 +534,7 @@ function Stop-SkillholdTasks {
     )
 
     $results = @()
+    $ownedNames = @()
     foreach ($name in @($script:SkillholdBackgroundTaskName, $script:SkillholdTrayTaskName)) {
         $task = Get-SkillholdTask -Paths $Paths -Name $name
         if ($null -eq $task) {
@@ -543,7 +544,14 @@ function Stop-SkillholdTasks {
             $results += "Preserved unrelated task $($Paths.TaskPath)$name because its executable is not app-owned."
             continue
         }
-        Stop-ScheduledTask -TaskPath $Paths.TaskPath -TaskName $name -ErrorAction SilentlyContinue
+        $ownedNames += $name
+    }
+    # Quiesce every owned task before removing any registration. A failed stop
+    # aborts uninstall before it can remove links or installed binaries.
+    foreach ($name in $ownedNames) {
+        Stop-ScheduledTask -TaskPath $Paths.TaskPath -TaskName $name -ErrorAction Stop
+    }
+    foreach ($name in $ownedNames) {
         Unregister-ScheduledTask -TaskPath $Paths.TaskPath -TaskName $name -Confirm:$false
         $results += "Removed app-owned task $($Paths.TaskPath)$name."
     }

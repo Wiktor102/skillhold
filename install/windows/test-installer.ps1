@@ -112,7 +112,7 @@ $lifecycleErrors = $null
 $lifecycleTokens = $null
 $lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
 Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
-$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskDefinitionOwnership')
+$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
 $lifecycleDefinitions = @($lifecycleAst.FindAll(
         { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
         $true) | Where-Object Name -in $lifecycleNames)
@@ -130,6 +130,47 @@ foreach ($replacement in @(
 )) {
     Assert-True (-not (Test-SkillholdTaskDefinitionOwnership -Definition $xmlFixture.Replace($replacement[0], $replacement[1]) -AllowedUserIds $allowedUsers)) 'Unrelated Task Scheduler XML was accepted.'
 }
+
+# A stop failure must abort uninstall before any task or binary is removed.
+$uninstallDefinition = $ast.FindAll(
+    { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
+    $true) | Where-Object Name -eq 'Uninstall-SkillholdWindowsClient'
+. ([scriptblock]::Create($uninstallDefinition.Extent.Text))
+$script:SkillholdBackgroundTaskName = 'BackgroundAgent'
+$script:SkillholdTrayTaskName = 'Tray'
+$script:stopCalls = @()
+$script:unregisterCalls = @()
+$script:removedLinks = $false
+$script:removedBinaries = $false
+$script:failStop = $true
+$KeepOwnedLinks = $false
+function Get-SkillholdTask { param($Paths, $Name) [pscustomobject]@{ TaskName = $Name } }
+function Test-SkillholdTaskOwnership { param($Task, $Paths, $Name) $true }
+function Stop-ScheduledTask {
+    [CmdletBinding()]
+    param($TaskPath, $TaskName)
+    $script:stopCalls += $TaskName
+    if ($script:failStop -and $TaskName -eq 'Tray') { Write-Error 'Synthetic stop failure.' }
+}
+function Unregister-ScheduledTask {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param($TaskPath, $TaskName)
+    $script:unregisterCalls += $TaskName
+}
+function Remove-SkillholdOwnedLinks { param($Paths) $script:removedLinks = $true }
+function Remove-SkillholdVersionedInstall { param($Paths) $script:removedBinaries = $true }
+$stopPaths = [pscustomobject]@{ TaskPath = '\Skillhold\synthetic\' }
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored a stop failure.'
+Assert-True ($script:stopCalls.Count -eq 2) 'Both owned tasks were not asked to stop.'
+Assert-True ($script:unregisterCalls.Count -eq 0) 'Uninstall removed a registration before all stops succeeded.'
+Assert-True (-not $script:removedLinks -and -not $script:removedBinaries) 'Uninstall deleted files after a stop failure.'
+$script:failStop = $false
+Uninstall-SkillholdWindowsClient -Paths $stopPaths | Out-Null
+Assert-True ($script:unregisterCalls.Count -eq 2 -and $script:removedLinks -and $script:removedBinaries) 'Successful stops did not permit uninstall.'
+foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall')) {
+    Remove-Item ('Function:' + $mock)
+}
+. ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
 
 # Ownership must accept the real CIM enum representation and namespaced XML.
 # Windows path and identity APIs require the native job for these assertions.

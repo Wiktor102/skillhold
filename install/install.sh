@@ -1240,10 +1240,15 @@ remove_owned_unit() {
         return 0
     fi
     if systemd_user_available; then
-        systemctl --user disable --now "$UNIT_NAME" >/dev/null 2>&1 || true
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
+        systemctl --user disable --now "$UNIT_NAME" >/dev/null 2>&1 ||
+            die "could not stop $UNIT_NAME; lifecycle registration and binaries were retained"
+    elif [ "$NO_SYSTEMD" -ne 1 ]; then
+        die "user systemd is unavailable; cannot verify $UNIT_NAME stopped; lifecycle registration and binaries were retained"
     fi
     rm -f "$UNIT_PATH"
+    if systemd_user_available; then
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
 }
 
 remove_install_root() {
@@ -1785,10 +1790,10 @@ do_service_action() {
 
 do_uninstall() {
     active_layout || true
+    remove_owned_unit
     if [ "$MODE" = client ]; then
         remove_owned_deployments "$DATA_ROOT/state"
     fi
-    remove_owned_unit
     if [ "$MODE" = client ]; then
         remove_owned_command_link skillhold-agent "$INSTALL_ROOT/bin/skillhold-agent"
         remove_install_root "$INSTALL_ROOT"

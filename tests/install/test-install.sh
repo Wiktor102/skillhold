@@ -271,6 +271,10 @@ mkdir -p "$ROOT/mock-bin"
 cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 #!/bin/sh
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
+case "$*" in
+    *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
+    *'disable --now'*) exit "${SYSTEMCTL_STOP_EXIT:-0}" ;;
+esac
 exit 0
 SHMOCK
 # The manager fixture represents a non-root enrolled user, including when the
@@ -310,6 +314,31 @@ run_lifecycle repair --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/l
     --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
 grep -F 'enable --now skillhold-agent.service' "$ROOT/systemctl.log" >/dev/null ||
     fail "ordinary repair did not enable and start the unit"
+
+# A failed stop leaves the lifecycle unit, helper and verified release intact.
+# An inaccessible real user manager cannot prove the service stopped either.
+if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" \
+    --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+    --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null 2>"$ROOT/unavailable-stop.err"; then
+    fail "uninstall succeeded without an available user manager"
+fi
+grep -F 'cannot verify' "$ROOT/unavailable-stop.err" >/dev/null || fail "unavailable manager error missing"
+assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
+assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+
+if SYSTEMCTL_STOP_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" \
+    --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+    --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null 2>"$ROOT/failed-stop.err"; then
+    fail "uninstall succeeded after a failed stop"
+fi
+grep -F 'could not stop' "$ROOT/failed-stop.err" >/dev/null || fail "failed stop error missing"
+assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
+assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
+run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+    --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
+[ ! -e "$ROOT/lifecycle-app" ] || fail "successful stop did not remove owned binaries"
+[ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "successful stop did not remove owned unit"
 
 # Repeat install preserves enrollment/settings/state and does not replace the
 # active binary behind a running service.  The fake config is synthetic.
