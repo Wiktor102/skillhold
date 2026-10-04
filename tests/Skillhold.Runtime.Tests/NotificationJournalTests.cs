@@ -5,6 +5,32 @@ namespace Skillhold.Runtime.Tests;
 public sealed class NotificationJournalTests
 {
     [Fact]
+    public async Task CompletedOperationsReleaseDatabaseHandlesAndRetainDurableState()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = Guid.NewGuid();
+        var appended = await fixture.Journal.AppendAsync(new NotificationEvent(
+            "handle-lifetime", NotificationKind.Failure, Code: "delivery_failed"));
+        var delivery = await fixture.Journal.GetDeliveryAsync(device);
+        await fixture.Journal.AcknowledgeAsync(device, delivery.AcknowledgeThrough);
+
+        // On Windows this fails if a disposed connection still leaves a pooled
+        // SQLite handle open. It also covers callers cleaning up before the
+        // journal itself leaves its await-using scope.
+        using (var exclusive = new FileStream(fixture.Journal.DatabasePath,
+            FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.True(exclusive.Length > 0);
+        }
+
+        await fixture.RestartAsync();
+        Assert.Equal(appended.Sequence, (await fixture.Journal.GetCursorAsync(device)).AcknowledgedSequence);
+        Assert.Equal(1, (await fixture.Journal.GetStatusAsync(device)).UnresolvedCount);
+        Assert.False((await fixture.Journal.AppendAsync(new NotificationEvent(
+            "handle-lifetime", NotificationKind.Failure))).Published);
+    }
+
+    [Fact]
     public async Task JournalRestartsReplaysAndDeduplicatesSourceEventIds()
     {
         await using var fixture = await Fixture.CreateAsync();

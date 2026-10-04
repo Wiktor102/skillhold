@@ -425,7 +425,9 @@ public sealed class NotificationJournal : IAsyncDisposable
             DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
-            Pooling = true,
+            // Each operation owns its connection. Pooling would keep the native
+            // database handle open after disposal and prevent Windows cleanup.
+            Pooling = false,
         }.ToString());
         await connection.OpenAsync(cancellationToken);
         RestrictUnixFile(databasePath);
