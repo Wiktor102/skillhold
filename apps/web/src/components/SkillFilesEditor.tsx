@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryFileInput } from '../api/library';
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from '../editor/files';
 import styles from './SkillFilesEditor.module.css';
@@ -10,6 +10,7 @@ export interface SkillFilesEditorProps {
   readOnly?: boolean;
   onSave?: () => void;
   saving?: boolean;
+  editSessionKey?: string | number;
 }
 export function SkillFilesEditor({
   files,
@@ -17,7 +18,19 @@ export function SkillFilesEditor({
   readOnly = false,
   onSave,
   saving = false,
+  editSessionKey,
 }: SkillFilesEditorProps) {
+  const latest = useRef({ files, onChange, readOnly, saving });
+  const uploadGeneration = useRef(0);
+  useLayoutEffect(() => {
+    latest.current = { files, onChange, readOnly, saving };
+  });
+  useLayoutEffect(() => {
+    uploadGeneration.current += 1;
+    return () => {
+      uploadGeneration.current += 1;
+    };
+  }, [editSessionKey, readOnly, saving]);
   const [selected, setSelected] = useState('SKILL.md');
   const [preview, setPreview] = useState(false);
   const [path, setPath] = useState('');
@@ -38,6 +51,10 @@ export function SkillFilesEditor({
     window.addEventListener('keydown', save);
     return () => window.removeEventListener('keydown', save);
   }, [onSave, readOnly, saving]);
+  function changeFiles(next: LibraryFileInput[]) {
+    latest.current = { ...latest.current, files: next };
+    onChange(next);
+  }
   function add(next: LibraryFileInput) {
     if (
       !next.relativePath ||
@@ -46,7 +63,7 @@ export function SkillFilesEditor({
       setError('Choose a new file path.');
       return;
     }
-    onChange([...files, next]);
+    changeFiles([...files, next]);
     setSelected(next.relativePath);
     setPath('');
     setError('');
@@ -124,7 +141,7 @@ export function SkillFilesEditor({
                     setError('Choose a new file path.');
                     return;
                   }
-                  onChange(
+                  changeFiles(
                     files.map((item) =>
                       item === file ? { ...item, relativePath: nextPath } : item,
                     ),
@@ -147,26 +164,40 @@ export function SkillFilesEditor({
                 multiple
                 onChange={async (event) => {
                   const uploaded = Array.from(event.target.files ?? []);
-                  const inputs = await Promise.all(
-                    uploaded.map(async (item) => ({
-                      relativePath: item.name,
-                      contentBase64: bytesToBase64(new Uint8Array(await item.arrayBuffer())),
-                      isExecutable: false,
-                    })),
-                  );
-                  if (
-                    inputs.some((item) =>
-                      files.some(
-                        (existing) =>
-                          existing.relativePath.toLowerCase() === item.relativePath.toLowerCase(),
-                      ),
-                    )
-                  ) {
-                    setError('A file with that name already exists.');
-                    return;
+                  const generation = uploadGeneration.current;
+                  const active = () =>
+                    generation === uploadGeneration.current &&
+                    !latest.current.readOnly &&
+                    !latest.current.saving;
+                  try {
+                    const inputs = await Promise.all(
+                      uploaded.map(async (item) => ({
+                        relativePath: item.name,
+                        contentBase64: bytesToBase64(new Uint8Array(await item.arrayBuffer())),
+                        isExecutable: false,
+                      })),
+                    );
+                    if (!active()) return;
+                    const current = latest.current;
+                    const paths = new Set(
+                      current.files.map((item) => item.relativePath.toLowerCase()),
+                    );
+                    for (const item of inputs) {
+                      const key = item.relativePath.toLowerCase();
+                      if (paths.has(key)) {
+                        setError('A file with that name already exists.');
+                        return;
+                      }
+                      paths.add(key);
+                    }
+                    const next = [...current.files, ...inputs];
+                    latest.current = { ...current, files: next };
+                    current.onChange(next);
+                    setError('');
+                    if (inputs[0]) setSelected(inputs[0].relativePath);
+                  } catch {
+                    if (active()) setError('Could not read the uploaded files. Try again.');
                   }
-                  onChange([...files, ...inputs]);
-                  if (inputs[0]) setSelected(inputs[0].relativePath);
                 }}
               />
             </label>
@@ -194,7 +225,7 @@ export function SkillFilesEditor({
                       type="checkbox"
                       checked={file.isExecutable}
                       onChange={(event) =>
-                        onChange(
+                        changeFiles(
                           files.map((item) =>
                             item === file ? { ...item, isExecutable: event.target.checked } : item,
                           ),
@@ -206,7 +237,7 @@ export function SkillFilesEditor({
                   <button
                     type="button"
                     disabled={file.relativePath === 'SKILL.md'}
-                    onClick={() => onChange(files.filter((item) => item !== file))}
+                    onClick={() => changeFiles(files.filter((item) => item !== file))}
                   >
                     Remove file
                   </button>
@@ -231,7 +262,7 @@ export function SkillFilesEditor({
                       if (!readOnly && !saving) onSave?.();
                     }}
                     onChange={(value) =>
-                      onChange(
+                      changeFiles(
                         files.map((item) => (item === file ? updateText(item, value) : item)),
                       )
                     }

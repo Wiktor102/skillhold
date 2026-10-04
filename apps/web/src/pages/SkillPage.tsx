@@ -49,6 +49,7 @@ function SkillEditor({
     queryFn: ({ signal }) => getHistory(skillId, signal),
   });
   const [draft, setDraft] = useState<SharedDraft | null>(() => readDraft(skillId));
+  const [editSession, setEditSession] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -79,7 +80,8 @@ function SkillEditor({
     !!current && !!detail.data && current.baseRevisionId !== detail.data.skill.revisionId;
   function change(patch: Partial<Pick<SharedDraft, 'name' | 'files'>>) {
     if (!current) return;
-    setDraft({ ...current, ...patch, operationId: newOperationId() });
+    const operationId = newOperationId();
+    setDraft((previous) => ({ ...(previous ?? current), ...patch, operationId }));
     setMessage('');
   }
   async function mutate(action: 'save' | 'delete' | 'restore', revisionId?: string) {
@@ -145,6 +147,7 @@ function SkillEditor({
   }
   function discard() {
     if (!dirty || window.confirm('Discard your unsaved changes and load the server version?')) {
+      setEditSession((value) => value + 1);
       setDraft(null);
       writeDraft(skillId, null);
       void detail.refetch();
@@ -219,6 +222,7 @@ function SkillEditor({
             )}
           </div>
           <SkillFilesEditor
+            editSessionKey={`${current.baseRevisionId}:${editSession}`}
             files={current.files}
             onChange={(files) => change({ files })}
             readOnly={busy || (detail.data?.skill.isDeleted && !dirty)}

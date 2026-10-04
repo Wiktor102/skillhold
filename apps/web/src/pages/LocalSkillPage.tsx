@@ -306,6 +306,7 @@ export function LocalSkillPage({
           </label>
           <Suspense fallback={<p>Loading editor…</p>}>
             <SkillFilesEditor
+              editSessionKey={`${deviceId}:${skillId}:${revision}`}
               files={files}
               onChange={(next) => {
                 setFiles(next);
