@@ -34,6 +34,7 @@
   flex-direction: column;
   gap: 1.25rem;
   height: 100vh;
+  min-width: 0;
   padding: 1.25rem;
   border-right: 1px solid var(--line);
   background: var(--paper-deep);
@@ -278,6 +279,7 @@
   .navigation {
     display: flex;
     gap: 0.4rem;
+    min-width: 0;
     overflow-x: auto;
     padding-bottom: 0.15rem;
   }
