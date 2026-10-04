@@ -37,56 +37,31 @@ internal static class Program
             return;
         }
 
-        var paths = TrayPaths.Resolve(parsed.ConfigRoot, parsed.DataRoot);
+        TrayPaths paths;
+        try
+        {
+            var executable = Environment.ProcessPath
+                ?? throw new InvalidOperationException("The tray executable path is unavailable.");
+            var activationStore = new TrayActivationStore(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skillhold", "tray", "activations"),
+                executable);
+            if (args.Any(TrayArguments.IsActivationMarker))
+            {
+                parsed = activationStore.Restore();
+            }
+            paths = TrayPaths.Resolve(parsed.ConfigRoot, parsed.DataRoot);
+            // App SDK cold activation launches this executable without scheduled
+            // task arguments. Save its installation context before registration.
+            activationStore.Save(paths, parsed.AgentPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+        {
+            MessageBox.Show($"The tray installation context could not be restored or saved. Start the tray from its installed task to repair it.\n\n{exception.Message}",
+                "Skillhold Tray", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
         using var context = new TrayApplicationContext(paths, parsed.AgentPath);
         Application.Run(context);
-    }
-}
-
-internal sealed record TrayArguments(
-    string? ConfigRoot,
-    string? DataRoot,
-    string? AgentPath,
-    bool ShowHelp,
-    string? Error)
-{
-    public static TrayArguments Parse(IReadOnlyList<string> args)
-    {
-        string? configRoot = null;
-        string? dataRoot = null;
-        string? agentPath = null;
-        for (var index = 0; index < args.Count; index++)
-        {
-            switch (args[index])
-            {
-                case "--help":
-                case "-h":
-                    return new(null, null, null, true, null);
-                case "--config-root" when index + 1 < args.Count:
-                    configRoot = args[++index];
-                    break;
-                case "--data-root" when index + 1 < args.Count:
-                    dataRoot = args[++index];
-                    break;
-                case "--agent-path" when index + 1 < args.Count:
-                    agentPath = args[++index];
-                    break;
-                case string option when option.StartsWith("----AppNotificationActivated:", StringComparison.Ordinal):
-                    // Windows App SDK uses this narrow activation marker when
-                    // a toast cold-launches an unpackaged process. The
-                    // registered NotificationInvoked handler receives the
-                    // validated notification argument after startup.
-                    break;
-                case "--config-root":
-                case "--data-root":
-                case "--agent-path":
-                    return new(null, null, null, false, $"A value is required for {args[index]}.");
-                default:
-                    return new(null, null, null, false, $"Unknown tray option: {args[index]}");
-            }
-        }
-
-        return new(configRoot, dataRoot, agentPath, false, null);
     }
 }
 

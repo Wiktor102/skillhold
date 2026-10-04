@@ -140,7 +140,12 @@ tray asks the durable broker for one catch-up summary and retries with bounded
 backoff; old individual routine successes are not replayed as a flood.
 
 The toast carries a fixed `action=dashboard` activation argument. Activation
-opens the tray dashboard after validating that action. Source device names and
+opens the tray dashboard after validating that action. Cold launches recover
+config, data and agent paths from a user-local activation record bound to the
+actual tray executable. The record is saved before notification registration,
+so custom installations keep their device context. Missing or corrupt
+activation settings stop with a repair message; start the tray through its
+installed scheduled task to restore them. Source device names and
 revision IDs are included in the body where present; skill bodies and
 credentials are never copied into the notification.
 

@@ -16,6 +16,8 @@
     <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
     <Compile Include="../../apps/tray-windows/NotificationBrokerClient.cs" Link="NotificationBrokerClient.cs" />
     <Compile Include="../../apps/tray-windows/TrayDeviceDiscovery.cs" Link="TrayDeviceDiscovery.cs" />
+    <Compile Include="../../apps/tray-windows/TrayActivationStore.cs" Link="TrayActivationStore.cs" />
+    <Compile Include="../../apps/tray-windows/TrayArguments.cs" Link="TrayArguments.cs" />
     <Compile Include="../../apps/tray-windows/TrayPaths.cs" Link="TrayPaths.cs" />
     <Compile Include="../../apps/tray-windows/TrayPreferences.cs" Link="TrayPreferences.cs" />
   </ItemGroup>
