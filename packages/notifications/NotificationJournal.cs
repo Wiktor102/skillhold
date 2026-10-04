@@ -78,6 +78,10 @@ public sealed class NotificationJournal : IAsyncDisposable
                     ON notification_events (resolved_at, kind, sequence);
                 CREATE INDEX IF NOT EXISTS ix_notification_events_entity
                     ON notification_events (entity_id, kind);
+                CREATE TABLE IF NOT EXISTS notification_entity_episodes (
+                    entity_id TEXT PRIMARY KEY,
+                    generation INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS notification_delivery_cursors (
                     device_id TEXT PRIMARY KEY,
                     acknowledged_sequence INTEGER NOT NULL DEFAULT 0,
@@ -94,9 +98,16 @@ public sealed class NotificationJournal : IAsyncDisposable
         }
     }
 
-    public async Task<NotificationAppendResult> AppendAsync(
+    public Task<NotificationAppendResult> AppendAsync(NotificationEvent notification,
+        CancellationToken cancellationToken = default) => AppendCoreAsync(notification, false, cancellationToken);
+
+    public Task<NotificationAppendResult> AppendEpisodeAsync(NotificationEvent notification,
+        CancellationToken cancellationToken = default) => AppendCoreAsync(notification, true, cancellationToken);
+
+    private async Task<NotificationAppendResult> AppendCoreAsync(
         NotificationEvent notification,
-        CancellationToken cancellationToken = default)
+        bool trackEntityEpisode,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
         await EnsureInitializedAsync(cancellationToken);
@@ -122,6 +133,17 @@ public sealed class NotificationJournal : IAsyncDisposable
 
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        if (trackEntityEpisode && entityId is Guid episodeEntity)
+        {
+            await using var episode = connection.CreateCommand();
+            episode.Transaction = transaction;
+            episode.CommandText = "SELECT generation FROM notification_entity_episodes WHERE entity_id = $entityId;";
+            AddGuid(episode, "$entityId", episodeEntity);
+            var generation = ScalarLongAsyncResult(await episode.ExecuteScalarAsync(cancellationToken));
+            var identity = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sourceEventId));
+            sourceEventId = $"episode:{Convert.ToHexString(identity)}:{generation}";
+        }
 
         // Keep source IDs in a small durable tombstone table even after the
         // delivery row is pruned.  A replay after acknowledgement must remain
@@ -212,11 +234,24 @@ public sealed class NotificationJournal : IAsyncDisposable
     {
         await EnsureInitializedAsync(cancellationToken);
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "UPDATE notification_events SET resolved_at = $resolvedAt WHERE entity_id = $entityId AND kind IN ('Conflict', 'Failure') AND resolved_at IS NULL;";
         AddText(command, "$resolvedAt", clock.GetUtcNow().ToUniversalTime().ToString("O"));
         AddText(command, "$entityId", entityId.ToString("D"));
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        if (await command.ExecuteNonQueryAsync(cancellationToken) > 0)
+        {
+            await using var advance = connection.CreateCommand();
+            advance.Transaction = transaction;
+            advance.CommandText = """
+                INSERT INTO notification_entity_episodes (entity_id, generation) VALUES ($entityId, 1)
+                ON CONFLICT(entity_id) DO UPDATE SET generation = generation + 1;
+                """;
+            AddGuid(advance, "$entityId", entityId);
+            await advance.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<NotificationDelivery> GetDeliveryAsync(

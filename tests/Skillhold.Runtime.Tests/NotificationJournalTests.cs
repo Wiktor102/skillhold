@@ -188,6 +188,26 @@ public sealed class NotificationJournalTests
         Assert.False(returning.HasMore);
     }
 
+    [Fact]
+    public async Task RecoveredDeploymentCanFailAgainWithTheSameOperationIdentity()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = Guid.NewGuid();
+        var entity = Guid.NewGuid();
+        var failure = new NotificationEvent("same-deployment-operation", NotificationKind.Failure,
+            EntityId: entity, Code: "deployment_unavailable");
+        var first = await fixture.Journal.AppendEpisodeAsync(failure);
+        Assert.False((await fixture.Journal.AppendEpisodeAsync(failure)).Published);
+        await fixture.Journal.ResolveEntityAsync(entity);
+        await fixture.Journal.AcknowledgeAsync(device, first.Sequence!.Value);
+        await fixture.RestartAsync();
+        var recurring = await fixture.Journal.AppendEpisodeAsync(failure);
+        Assert.True(recurring.Published);
+        Assert.True(recurring.Sequence > first.Sequence);
+        Assert.False((await fixture.Journal.AppendEpisodeAsync(failure)).Published);
+        Assert.Equal(1, (await fixture.Journal.GetStatusAsync(device)).UnresolvedCount);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(string root, NotificationJournal journal)

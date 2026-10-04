@@ -192,7 +192,7 @@ public sealed class DeploymentCoordinator
         if (report.Status == "pending" && report.ErrorCode == "revision_pending") return;
         if (report.Status is not ("failed" or "conflict" or "pending")) return;
         var kind = report.Status == "conflict" ? NotificationKind.Conflict : NotificationKind.Failure;
-        await sync.NotificationJournal.AppendAsync(new NotificationEvent(
+        await sync.NotificationJournal.AppendEpisodeAsync(new NotificationEvent(
             $"deployment:{report.TargetId}:{report.SkillId:D}:{report.OperationId:D}:{report.Status}:{report.ErrorCode}",
             kind,
             NotificationOrigin.BackgroundService,
