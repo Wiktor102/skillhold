@@ -49,6 +49,38 @@ public sealed class NotificationPipeTests
     }
 
     [Fact]
+    public async Task ImmediateFetchAcknowledgementReconnectsKeepTheListenerAvailable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-notification-reconnect-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        await using var journal = new NotificationJournal(Path.Combine(root, "notifications.sqlite3"));
+        var device = Guid.NewGuid();
+        await journal.AppendAsync(new NotificationEvent("reconnect-failure", NotificationKind.Failure));
+        await using var server = new NotificationPipeServer(journal, device);
+        using var stop = new CancellationTokenSource();
+        var serverTask = server.StartAsync(stop.Token);
+        var client = new NotificationPipeClient(device);
+        const string trayInstanceId = "tray-immediate-reconnect";
+        try
+        {
+            for (var index = 0; index < 64; index++)
+            {
+                var delivery = await client.FetchAsync(isReturning: true, trayInstanceId: trayInstanceId);
+                Assert.Single(delivery.Items);
+                var acknowledgement = await client.AcknowledgeAsync(delivery.AcknowledgeThrough, trayInstanceId);
+                Assert.Equal(delivery.AcknowledgeThrough, acknowledgement.AcknowledgedSequence);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await server.DisposeAsync();
+            await serverTask;
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LargeGroupedMetadataIsBoundedAndEachFittingPageCanAdvance()
     {
         var root = Path.Combine(Path.GetTempPath(), $"skillhold-notification-pipe-large-{Guid.NewGuid():N}");

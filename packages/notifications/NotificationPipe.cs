@@ -105,9 +105,12 @@ public sealed class NotificationPipeServer : IAsyncDisposable
     private async Task AcceptLoopAsync(CancellationToken cancellationToken)
     {
         await journal.InitializeAsync(cancellationToken);
+        // Keep the listener alive between requests. A client can reconnect as
+        // soon as it reads a response; replacing the Unix listener then would
+        // discard that queued connection before the next accept.
+        await using var server = CreateServerStream();
         while (!cancellationToken.IsCancellationRequested)
         {
-            await using var server = CreateServerStream();
             try
             {
                 await server.WaitForConnectionAsync(cancellationToken);
@@ -146,6 +149,10 @@ public sealed class NotificationPipeServer : IAsyncDisposable
             {
                 // Invalid acknowledgement sequences are rejected and the
                 // pipe is recycled.
+            }
+            finally
+            {
+                if (server.IsConnected) server.Disconnect();
             }
         }
     }
