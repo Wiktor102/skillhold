@@ -420,10 +420,8 @@ resolve_public_key() {
     if [ "$DEVELOPMENT" -eq 1 ] && [ "$PUBLIC_KEY_EXPLICIT" -ne 1 ]; then
         die "--development requires an explicit local --public-key file"
     fi
-    if [ -n "$PUBLIC_KEY_FILE" ]; then
+    if [ "$PUBLIC_KEY_EXPLICIT" -eq 1 ]; then
         PUBLIC_KEY_FILE=$(absolute_path "$PUBLIC_KEY_FILE")
-    elif [ -f "$SCRIPT_DIR/trust/release-public-key.pem" ]; then
-        PUBLIC_KEY_FILE=$SCRIPT_DIR/trust/release-public-key.pem
     elif [ "$EMBEDDED_RELEASE_PUBLIC_KEY" != "$UNCONFIGURED_KEY_MARKER" ]; then
         PUBLIC_KEY_FILE=$TMP_DIR/release-public-key.pem
         printf '%s\n' "$EMBEDDED_RELEASE_PUBLIC_KEY" > "$PUBLIC_KEY_FILE"

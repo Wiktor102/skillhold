@@ -39,6 +39,40 @@ tar -C "$SERVER_PACKAGE" -czf "$ORIGIN/Skillhold.Server-linux-x64.tar.gz" bin
 
 openssl genrsa -out "$ROOT/signing-key.pem" 3072 2>/dev/null
 openssl rsa -in "$ROOT/signing-key.pem" -pubout -out "$ROOT/public-key.pem" 2>/dev/null
+# Exercise production trust selection without bypassing the installer's root guard.
+python3 - "$INSTALLER" "$ROOT/functions.sh" <<'PYFIX'
+import pathlib
+import re
+import sys
+source = pathlib.Path(sys.argv[1]).read_text()
+names = ["die", "is_number", "reject_newline", "absolute_path", "resolve_public_key"]
+pathlib.Path(sys.argv[2]).write_text("\n".join(
+    re.search(r"^" + name + r"\(\) \{\n.*?^\}", source, re.M | re.S)[0]
+    for name in names))
+PYFIX
+mkdir -p "$ROOT/trust" "$ROOT/key-temp"
+printf '%s\n' invalid-ambient-key > "$ROOT/trust/release-public-key.pem"
+ROOT="$ROOT" sh -eu <<'SHFIX'
+. "$ROOT/functions.sh"
+DEVELOPMENT=0
+PUBLIC_KEY_EXPLICIT=0
+PUBLIC_KEY_FILE=$ROOT/trust/release-public-key.pem
+SCRIPT_DIR=$ROOT
+TMP_DIR=$ROOT/key-temp
+UNCONFIGURED_KEY_MARKER=unconfigured
+EMBEDDED_RELEASE_PUBLIC_KEY=$(cat "$ROOT/public-key.pem")
+resolve_public_key
+cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
+PUBLIC_KEY_FILE=
+resolve_public_key
+cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
+PUBLIC_KEY_EXPLICIT=1
+PUBLIC_KEY_FILE=$ROOT/public-key.pem
+EMBEDDED_RELEASE_PUBLIC_KEY=invalid-embedded-key
+resolve_public_key
+[ "$PUBLIC_KEY_FILE" = "$ROOT/public-key.pem" ]
+SHFIX
+
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/tls.key" -out "$ROOT/tls.crt" \
     -days 1 -subj /CN=127.0.0.1 >/dev/null 2>&1
 
