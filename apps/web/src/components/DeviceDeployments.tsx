@@ -47,9 +47,10 @@ export function DeviceDeployments({
       if (!csrfToken) throw new Error('Sign in again before changing selections.');
       return setDeployment(deviceId, change.target, change.skill, change.request, csrfToken);
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      // Keep selections disabled until their next expected operation is loaded.
+      await client.invalidateQueries({ queryKey: ['deployment', deviceId] });
       setRetry(null);
-      void client.invalidateQueries({ queryKey: ['deployment', deviceId] });
     },
     onError: (error) => {
       if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
