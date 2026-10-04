@@ -149,12 +149,9 @@ jobs:
                 throw "Task $name was not registered."
               }
               if (-not (Test-SkillholdTaskOwnership -Task $task -Paths $paths -Name $name)) {
-                # These disposable tasks contain synthetic paths and no credentials.
-                $task | Select-Object TaskPath, TaskName, Principal, Actions, Triggers | ConvertTo-Json -Depth 5 | Write-Host
-                $task | Export-ScheduledTask | Write-Host
                 throw "Task $name failed the ownership check."
               }
-              if ($task.Principal.UserId -notin @($paths.UserSid, [Security.Principal.WindowsIdentity]::GetCurrent().Name)) {
+              if (-not (Test-SkillholdTaskUserIdentity -UserId $task.Principal.UserId -AllowedUserIds @($paths.UserSid, [Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
                 throw "Task $name is not scoped to the current interactive user."
               }
             }

@@ -367,6 +367,31 @@ function Get-SkillholdTask {
     }
 }
 
+function Test-SkillholdTaskUserIdentity {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$UserId,
+        [Parameter(Mandatory = $true)][string[]]$AllowedUserIds
+    )
+
+    if ([string]::IsNullOrWhiteSpace($UserId)) {
+        return $false
+    }
+    if ($UserId -in $AllowedUserIds) {
+        return $true
+    }
+    # Task Scheduler can export a local principal as an unqualified account
+    # name. Resolve that name to its SID instead of trusting the name alone.
+    try {
+        $account = [Security.Principal.NTAccount]::new($UserId)
+        $sid = $account.Translate([Security.Principal.SecurityIdentifier]).Value
+        return $sid -in $AllowedUserIds
+    }
+    catch {
+        return $false
+    }
+}
+
 function Test-SkillholdTaskDefinitionOwnership {
     [CmdletBinding()]
     param(
@@ -385,8 +410,8 @@ function Test-SkillholdTaskDefinitionOwnership {
             $triggers[0].LocalName -ne 'LogonTrigger' -or
             $principals[0].RunLevel -ne 'LeastPrivilege' -or
             $principals[0].LogonType -ne 'InteractiveToken' -or
-            [string]$principals[0].UserId -notin $AllowedUserIds -or
-            [string]$triggers[0].UserId -notin $AllowedUserIds) {
+            -not (Test-SkillholdTaskUserIdentity -UserId ([string]$principals[0].UserId) -AllowedUserIds $AllowedUserIds) -or
+            -not (Test-SkillholdTaskUserIdentity -UserId ([string]$triggers[0].UserId) -AllowedUserIds $AllowedUserIds)) {
             return $false
         }
     }
@@ -414,7 +439,7 @@ function Test-SkillholdTaskOwnership {
     $principal = [string]$Task.Principal.UserId
     $currentName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     if ([string]::IsNullOrWhiteSpace($principal) -or
-        ($principal -ne $Paths.UserSid -and $principal -ne $currentName)) {
+        -not (Test-SkillholdTaskUserIdentity -UserId $principal -AllowedUserIds @($Paths.UserSid, $currentName))) {
         return $false
     }
     try {

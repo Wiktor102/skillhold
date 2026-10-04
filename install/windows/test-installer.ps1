@@ -112,7 +112,7 @@ $lifecycleErrors = $null
 $lifecycleTokens = $null
 $lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
 Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
-$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
+$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
 $lifecycleDefinitions = @($lifecycleAst.FindAll(
         { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
         $true) | Where-Object Name -in $lifecycleNames)
@@ -201,6 +201,16 @@ if ($IsWindows) {
     $script:taskXml = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>' + $fixtureSid + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>' + $fixtureSid + '</UserId></LogonTrigger></Triggers></Task>'
     $validTaskXml = $script:taskXml
     Assert-True (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent) 'Real numeric CIM principal values were rejected.'
+    $currentAccount = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $shortAccount = $currentAccount.Substring($currentAccount.LastIndexOf('\') + 1)
+    $taskFixture.Principal.UserId = $shortAccount
+    # Native export uses a short principal name and a qualified trigger name.
+    $script:taskXml = $validTaskXml.Replace('<Principal><UserId>' + $fixtureSid, '<Principal><UserId>' + $shortAccount).Replace('<LogonTrigger><UserId>' + $fixtureSid, '<LogonTrigger><UserId>' + $currentAccount)
+    Assert-True (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent) 'Scheduler-normalized local account names were rejected.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId 'skillhold-fixture-nonexistent-account' -AllowedUserIds @($fixtureSid))) 'An unresolved account was accepted.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId 'S-1-5-18' -AllowedUserIds @($fixtureSid))) 'Another account SID was accepted.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId ('skillhold-fixture-domain\' + $shortAccount) -AllowedUserIds @($fixtureSid))) 'An unrelated domain with the same account name was accepted.'
+    $taskFixture.Principal.UserId = $fixtureSid
     foreach ($replacement in @(
         @('LeastPrivilege', 'HighestAvailable'),
         @('InteractiveToken', 'Password'),
