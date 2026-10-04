@@ -263,43 +263,80 @@ public sealed class NotificationJournal : IAsyncDisposable
         var maximumItems = Math.Clamp(options.MaximumItems, 1, MaximumItems);
         await EnsureInitializedAsync(cancellationToken);
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        if (options.IsReturning)
+            return await GetReturningDeliveryAsync(connection, deviceId, options, cancellationToken);
         var cursor = await ReadCursorAsync(connection, deviceId, cancellationToken);
         var pending = await ReadEventsAsync(connection, $"sequence > {cursor}", null, MaximumReadEvents, cancellationToken);
-        var unresolved = options.IsReturning
-            ? await ReadUnresolvedSummariesAsync(connection, cursor, cancellationToken)
-            : [];
-
-        var merged = pending
-            .Concat(unresolved)
-            .GroupBy(eventItem => eventItem.Sequence)
-            .Select(group => group.First())
-            .OrderBy(eventItem => eventItem.Sequence)
-            .ToArray();
+        var merged = pending.ToArray();
         var pendingSequences = pending.Select(eventItem => eventItem.Sequence).ToHashSet();
         var hasRoutine = merged.Any(eventItem => eventItem.Kind == NotificationKind.SharedChange);
         var suppressedByQuiet = options.IsQuiet && hasRoutine;
         var visible = merged
             .Where(eventItem => eventItem.Kind != NotificationKind.SharedChange || (!options.IsQuiet && options.Enabled))
             .ToArray();
-        if (options.IsReturning)
-        {
-            // A returning tray gets one grouped success summary.  Its cursor
-            // is acknowledged as a single range after the tray accepts it,
-            // preventing an old-success toast storm.
-            visible = visible.Where(eventItem => eventItem.Kind != NotificationKind.SharedChange ||
-                pending.Any(pendingEvent => pendingEvent.Sequence == eventItem.Sequence)).ToArray();
-        }
-
         var grouping = Group(visible, pendingSequences, options.IsReturning, maximumItems);
         var acknowledgeThrough = ComputeAcknowledgeThrough(cursor, pending, options, grouping.OfferedSequences);
-        // Historical unresolved summaries are bounded aggregate rows and are
-        // always included in this delivery.  Only pending rows can require a
-        // later page, so an unresolved backlog cannot keep a returning tray in
-        // catch-up mode forever.
         var hasMore = pending.Count >= MaximumReadEvents ||
             pending.Count > 0 && acknowledgeThrough < pending[^1].Sequence;
         await TouchCursorAsync(connection, deviceId, cancellationToken);
         return new(deviceId, cursor, acknowledgeThrough, options.IsReturning, suppressedByQuiet, grouping.Items, hasMore);
+    }
+
+    private async Task<NotificationDelivery> GetReturningDeliveryAsync(SqliteConnection connection,
+        Guid deviceId, NotificationFetchOptions options, CancellationToken cancellationToken)
+    {
+        // Read a single SQLite snapshot. Aggregate the entire range in SQL,
+        // rather than turning each bounded read page into another toast.
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var cursor = await ReadCursorAsync(connection, deviceId, cancellationToken, transaction);
+        var events = new List<JournalEvent>();
+        var latest = cursor;
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT kind, MIN(sequence), MAX(sequence), COUNT(*),
+                       CASE WHEN MIN(code) = MAX(code) THEN MIN(code) ELSE NULL END,
+                       MAX(CASE WHEN resolved_at IS NULL THEN 1 ELSE 0 END)
+                  FROM notification_events WHERE sequence > $cursor GROUP BY kind;
+                """;
+            AddInteger(command, "$cursor", cursor);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var kind = Enum.Parse<NotificationKind>(reader.GetString(0));
+                var first = reader.GetInt64(1);
+                var last = reader.GetInt64(2);
+                latest = Math.Max(latest, last);
+                events.Add(new(first, string.Empty, kind, NotificationOrigin.BackgroundService,
+                    null, null, null, null, null, null, reader.IsDBNull(4) ? null : reader.GetString(4),
+                    clock.GetUtcNow(), reader.GetInt64(5) != 0,
+                    checked((int)Math.Min(int.MaxValue, reader.GetInt64(3))), last));
+            }
+        }
+        for (var index = 0; index < events.Count; index++)
+        {
+            var aggregate = events[index];
+            var sample = await ReadEventsAsync(connection, $"sequence = {aggregate.Sequence}", transaction, 1, cancellationToken);
+            events[index] = sample[0] with
+            {
+                EventCount = aggregate.EventCount,
+                LastSequence = aggregate.LastSequence,
+                Code = aggregate.Code,
+                IsUnresolved = aggregate.IsUnresolved,
+            };
+        }
+        var historical = await ReadUnresolvedSummariesAsync(connection, cursor, cancellationToken, transaction);
+        var routine = events.Any(item => item.Kind == NotificationKind.SharedChange);
+        var visible = events.Where(item => item.Kind != NotificationKind.SharedChange || (!options.IsQuiet && options.Enabled)).ToArray();
+        // There are at most three pending aggregates and two historical ones.
+        // Each has one metadata summary, keeping the IPC frame bounded even
+        // for arbitrary backlog sizes and codes.
+        var grouping = Group(visible.Concat(historical).ToArray(), visible.Select(item => item.Sequence).ToHashSet(), true, 3);
+        var items = grouping.Items;
+        await transaction.CommitAsync(cancellationToken);
+        await TouchCursorAsync(connection, deviceId, cancellationToken);
+        return new(deviceId, cursor, latest, true, options.IsQuiet && routine, items, false);
     }
 
     public async Task<NotificationAckResult> AcknowledgeAsync(
@@ -511,9 +548,11 @@ public sealed class NotificationJournal : IAsyncDisposable
     private static async Task<IReadOnlyList<JournalEvent>> ReadUnresolvedSummariesAsync(
         SqliteConnection connection,
         long cursor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SqliteTransaction? transaction = null)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT MIN(sequence), MAX(sequence), kind, COUNT(*)
               FROM notification_events
@@ -544,7 +583,8 @@ public sealed class NotificationJournal : IAsyncDisposable
                 null,
                 DateTimeOffset.UtcNow,
                 true,
-                checked((int)count)));
+                checked((int)count),
+                reader.GetInt64(1)));
         }
         return summaries;
     }
@@ -606,7 +646,7 @@ public sealed class NotificationJournal : IAsyncDisposable
             .Select(group =>
             {
                 var first = group.Min(eventItem => eventItem.Sequence);
-                var last = group.Max(eventItem => eventItem.Sequence);
+                var last = group.Max(eventItem => eventItem.LastSequence ?? eventItem.Sequence);
                 var count = group.Sum(eventItem => eventItem.EventCount);
                 var unresolved = group.Any(eventItem => eventItem.IsUnresolved);
                 var sources = group.Select(eventItem => new NotificationSourceSummary(
@@ -764,5 +804,6 @@ public sealed class NotificationJournal : IAsyncDisposable
         string? Code,
         DateTimeOffset OccurredAt,
         bool IsUnresolved,
-        int EventCount = 1);
+        int EventCount = 1,
+        long? LastSequence = null);
 }

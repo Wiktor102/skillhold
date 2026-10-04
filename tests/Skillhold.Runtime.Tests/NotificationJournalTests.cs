@@ -229,6 +229,35 @@ public sealed class NotificationJournalTests
         Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
     }
 
+    [Fact]
+    public async Task ReturningBacklogAggregatesWholeRangeAndHistoricalAlertsOnce()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = Guid.NewGuid();
+        await fixture.Journal.AppendAsync(new NotificationEvent("old-alert", NotificationKind.Failure, Code: "old"));
+        await fixture.Journal.AcknowledgeAsync(device, 1);
+        for (var index = 0; index < 2049; index++)
+            await fixture.Journal.AppendAsync(new NotificationEvent($"routine-{index}", NotificationKind.SharedChange,
+                SourceDeviceId: Guid.NewGuid(), SourceDeviceName: new string('s', 160),
+                SkillId: Guid.NewGuid(), SkillName: new string('n', 160), RevisionId: Guid.NewGuid()));
+        await fixture.Journal.AppendAsync(new NotificationEvent("new-alert", NotificationKind.Failure, Code: "new"));
+        await fixture.Journal.AppendAsync(new NotificationEvent("new-conflict", NotificationKind.Conflict, Code: "conflict"));
+        var options = new NotificationFetchOptions(IsReturning: true, MaximumItems: 1);
+        var delivery = await fixture.Journal.GetDeliveryAsync(device, options);
+        Assert.True(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(delivery).Length < 65536);
+        Assert.NotNull(delivery.Items.Single(item => item.Kind == NotificationKind.SharedChange).Sources[0].RevisionId);
+        Assert.False(delivery.HasMore);
+        Assert.Equal(2052, delivery.AcknowledgeThrough);
+        Assert.Equal(2049, Assert.Single(delivery.Items, item => item.Kind == NotificationKind.SharedChange).Count);
+        Assert.Equal(2, delivery.Items.Where(item => item.Kind == NotificationKind.Failure).Sum(item => item.Count));
+        Assert.Contains(delivery.Items, item => item.Kind == NotificationKind.Conflict);
+        var retry = await fixture.Journal.GetDeliveryAsync(device, options);
+        Assert.Equal(delivery.AcknowledgeThrough, retry.AcknowledgeThrough);
+        Assert.Equal(delivery.Items.Select(item => (item.Kind, item.Count)), retry.Items.Select(item => (item.Kind, item.Count)));
+        await fixture.Journal.AcknowledgeAsync(device, delivery.AcknowledgeThrough);
+        Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(string root, NotificationJournal journal)
