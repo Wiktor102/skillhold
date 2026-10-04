@@ -182,7 +182,16 @@ function AuthenticatedAppRoutes() {
   });
   const sessionQuery = useQuery({
     queryKey: sessionQueryKey,
-    queryFn: ({ signal }) => fetchSession(signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchSession(signal);
+      } catch (error) {
+        // A 401 is authoritative even when React Query retains older data.
+        // Keep it signed out through later network failures until login succeeds.
+        if (isUnauthenticatedSessionError(error)) return signedOutSession;
+        throw error;
+      }
+    },
     enabled: setupQuery.data?.isConfigured === true,
     refetchOnWindowFocus: false,
     retry: false,
@@ -207,12 +216,24 @@ function AuthenticatedAppRoutes() {
     });
   };
   if (retainedSession) {
-    const authenticated = sessionQuery.data?.isAuthenticated === true && !sessionQuery.isError;
+    const authenticated = sessionQuery.data?.isAuthenticated === true;
     const activeSession = authenticated
       ? sessionQuery.data!
       : { ...retainedSession, csrfToken: null };
     return (
       <>
+        {authenticated && sessionQuery.isError ? (
+          <p role="status">
+            Could not check your session. {describeApiError(sessionQuery.error)}{' '}
+            <button
+              type="button"
+              disabled={sessionQuery.isFetching}
+              onClick={() => void sessionQuery.refetch()}
+            >
+              Retry session check
+            </button>
+          </p>
+        ) : null}
         <div inert={!authenticated}>
           <Suspense fallback={<p role="status">Loading page…</p>}>
             <SignedInRoutes session={activeSession} onSignedOut={signOut} />

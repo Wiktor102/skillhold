@@ -16,6 +16,13 @@ export function useDashboardEvents() {
           predicate: (query) => !authKeys.has(String(query.queryKey[0])),
         });
     };
+    const refreshSession = () => {
+      if (!disposed) void queryClient.invalidateQueries({ queryKey: ['auth-session'] });
+    };
+    const refreshAfterRecovery = () => {
+      refreshSession();
+      refresh();
+    };
     // The event client is loaded only after authentication.
     void import('@microsoft/signalr')
       .then(({ HubConnectionBuilder, LogLevel }) => {
@@ -40,13 +47,13 @@ export function useDashboardEvents() {
         connection.onreconnecting(() => {
           if (!disposed) {
             setState('disconnected');
-            void queryClient.invalidateQueries({ queryKey: ['auth-session'] });
+            refreshSession();
           }
         });
         connection.onreconnected(() => {
           if (!disposed) {
             setState('connected');
-            refresh();
+            refreshAfterRecovery();
           }
         });
         const start = async () => {
@@ -57,10 +64,11 @@ export function useDashboardEvents() {
               return;
             }
             setState('connected');
-            refresh();
+            refreshAfterRecovery();
           } catch {
             if (!disposed) {
               setState('disconnected');
+              refreshSession();
               retry = setTimeout(() => void start(), 5000);
             }
           }
@@ -75,7 +83,7 @@ export function useDashboardEvents() {
       .catch(() => {
         if (!disposed) setState('disconnected');
       });
-    const reconnect = () => refresh();
+    const reconnect = () => refreshAfterRecovery();
     window.addEventListener('online', reconnect);
     return () => {
       disposed = true;
