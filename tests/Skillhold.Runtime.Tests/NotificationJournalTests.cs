@@ -208,6 +208,27 @@ public sealed class NotificationJournalTests
         Assert.Equal(1, (await fixture.Journal.GetStatusAsync(device)).UnresolvedCount);
     }
 
+    [Fact]
+    public async Task LimitedPagesDoNotOfferLaterRowsAcrossAnExcludedGroup()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = Guid.NewGuid();
+        foreach (var code in new[] { "a", "b", "a" })
+            await fixture.Journal.AppendAsync(new NotificationEvent(Guid.NewGuid().ToString(),
+                NotificationKind.Failure, Code: code));
+        for (var sequence = 1L; sequence <= 3; sequence++)
+        {
+            var page = await fixture.Journal.GetDeliveryAsync(device, new(MaximumItems: 1));
+            var item = Assert.Single(page.Items);
+            Assert.Equal(1, item.Count);
+            Assert.Equal(sequence, item.FirstSequence);
+            Assert.Equal(sequence, item.LastSequence);
+            Assert.Equal(sequence, page.AcknowledgeThrough);
+            await fixture.Journal.AcknowledgeAsync(device, page.AcknowledgeThrough);
+        }
+        Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(string root, NotificationJournal journal)

@@ -575,11 +575,16 @@ public sealed class NotificationJournal : IAsyncDisposable
         bool isCatchUp,
         int maximumItems)
     {
-        var groups = events
-            .GroupBy(eventItem => eventItem.Kind == NotificationKind.SharedChange
-                ? (Kind: eventItem.Kind, Code: (string?)null)
-                : (Kind: eventItem.Kind, Code: eventItem.Code))
-            .ToArray();
+        static (NotificationKind Kind, string? Code) Key(JournalEvent item) =>
+            (item.Kind, item.Kind == NotificationKind.SharedChange ? null : item.Code);
+        var selectedKeys = events.Where(item => pendingSequences.Contains(item.Sequence))
+            .OrderBy(item => item.Sequence).Select(Key).Distinct().Take(maximumItems).ToHashSet();
+        var firstExcluded = events.Where(item => pendingSequences.Contains(item.Sequence) && !selectedKeys.Contains(Key(item)))
+            .Select(item => item.Sequence).DefaultIfEmpty(long.MaxValue).Min();
+        // Offer only a contiguous prefix. A later row in an earlier group
+        // cannot be displayed until intervening groups fit in the delivery.
+        var groups = events.Where(item => !pendingSequences.Contains(item.Sequence) || item.Sequence < firstExcluded)
+            .GroupBy(Key).ToArray();
         var pendingGroups = groups
             .Where(group => group.Any(eventItem => pendingSequences.Contains(eventItem.Sequence)))
             .OrderBy(group => group.Min(eventItem => eventItem.Sequence))
