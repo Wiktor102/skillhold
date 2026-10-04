@@ -109,6 +109,7 @@ public partial class Program
         });
 
         builder.Services.AddSingleton<DeploymentStore>();
+        builder.Services.AddSingleton<LocalActivityStore>();
         builder.Services.AddSingleton<LocalSkillRelay>();
 
         var useForwardedHeaders = ConfigureForwardedHeaders(builder.Services, authority.KnownProxies);
@@ -301,6 +302,11 @@ public sealed class AuthorityServerSettings
         if (string.IsNullOrWhiteSpace(HubPath) || HubPath[0] != '/')
         {
             throw new InvalidOperationException("Authority:HubPath must be an absolute application path.");
+        }
+
+        if (DeviceAuthorityHubRoutes.IsOwnerPath(HubPath))
+        {
+            throw new InvalidOperationException("Authority:HubPath /hubs/dashboard is reserved for owner sessions.");
         }
     }
 }

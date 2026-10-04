@@ -214,7 +214,9 @@ public sealed class LocalSnapshotFile
         PortableLibraryLimits limits)
     {
         if (document is null || string.IsNullOrWhiteSpace(document.RelativePath) ||
-            string.IsNullOrWhiteSpace(document.ContentBase64) || document.SizeBytes < 0)
+            document.ContentBase64 is null ||
+            (document.ContentBase64.Length > 0 && string.IsNullOrWhiteSpace(document.ContentBase64)) ||
+            document.SizeBytes < 0)
         {
             throw new PortableLibraryValidationException(
                 PortableLibraryErrorCode.InvalidArchive,

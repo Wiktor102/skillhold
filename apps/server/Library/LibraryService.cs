@@ -46,6 +46,9 @@ internal sealed class LibraryService(
         CancellationToken cancellationToken) =>
         repository.ListChangesAsync(after, limit, cancellationToken);
 
+    public Task<LibraryChangeListResponse> ListRecentChangesAsync(int limit, CancellationToken cancellationToken) =>
+        repository.ListChangesAsync(0, limit, cancellationToken, recent: true);
+
     public async Task<DeviceLibrarySnapshotResponse> DownloadSnapshotAsync(
         Guid skillId,
         Guid? revisionId,

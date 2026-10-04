@@ -7,10 +7,13 @@ namespace Skillhold.Agent;
 internal sealed class BackgroundServiceRunner(
     BackgroundServicePaths paths,
     BackgroundServiceConfig config,
-    BackgroundServiceApiClient api) : IAsyncDisposable
+    BackgroundServiceApiClient api,
+    TimeProvider? timeProvider = null) : IAsyncDisposable
 {
     private readonly BackgroundServiceReconciler reconciler = new(paths, api);
     private readonly SemaphoreSlim prompt = new(0, 1);
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private long? lastHeartbeat;
     private DeploymentCoordinator? deployments;
     private HubConnection? connection;
     private FileSystemWatcher? watcher;
@@ -32,6 +35,7 @@ internal sealed class BackgroundServiceRunner(
         {
             try
             {
+                await SendHeartbeatIfDueAsync(cancellationToken);
                 await deployments.CaptureAsync(cancellationToken);
                 var result = await reconciler.ReconcileAsync(cancellationToken);
                 await deployments.ReconcileAsync(cancellationToken);
@@ -142,11 +146,25 @@ internal sealed class BackgroundServiceRunner(
         }
     }
 
+    internal async Task SendHeartbeatIfDueAsync(CancellationToken cancellationToken)
+    {
+        var now = clock.GetTimestamp();
+        if (lastHeartbeat is not null &&
+            clock.GetElapsedTime(lastHeartbeat.Value, now) < TimeSpan.FromSeconds(30))
+        {
+            return;
+        }
+
+        await api.HeartbeatAsync(Program.OnlineHeartbeat, cancellationToken);
+        lastHeartbeat = clock.GetTimestamp();
+    }
+
     private async Task WaitForPromptAsync(CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
         while (DateTimeOffset.UtcNow < deadline)
         {
+            await SendHeartbeatIfDueAsync(cancellationToken);
             if (deployments is not null) await deployments.PollCommandsAsync(cancellationToken);
             if (!await prompt.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken)) continue;
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);

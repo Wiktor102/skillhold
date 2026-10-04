@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 import {
   approvePairing,
-  DEVICES_ENDPOINT,
   fetchDevices,
   rejectPairing,
   revokeDevice,
@@ -12,6 +11,7 @@ import {
 } from '../api/devices';
 import { ApiRequestError, describeApiError } from '../api/request';
 import styles from './DevicesPage.module.css';
+import { DeviceDeployments } from '../components/DeviceDeployments';
 
 const devicesQueryKey = ['devices'] as const;
 
@@ -146,12 +146,38 @@ function DeviceCard({
   device,
   action,
   onAction,
+  csrfToken,
+  onSessionExpired,
+  observedAt,
 }: {
+  observedAt: number;
+  csrfToken: string | null;
+  onSessionExpired?: () => void;
   device: DeviceSummary;
   action: DeviceAction | undefined;
   onAction: (nextAction: DeviceAction) => void;
 }) {
-  const revoked = device.revokedAt !== null || device.state.toLowerCase() === 'revoked';
+  const reportedState = device.state.toLowerCase();
+  const revoked = device.revokedAt !== null || reportedState === 'revoked';
+  const heartbeatRecent =
+    device.lastSeenAt !== null && observedAt - new Date(device.lastSeenAt).getTime() < 90_000;
+  const healthLabel =
+    reportedState === 'degraded' ? 'Degraded' : reportedState === 'error' ? 'Error' : null;
+  const reachable = heartbeatRecent && (reportedState === 'online' || healthLabel !== null);
+  const displayState = revoked
+    ? 'Revoked'
+    : reachable
+      ? healthLabel
+        ? `Online · ${healthLabel}`
+        : 'Online'
+      : 'Offline';
+  const stateClass = revoked
+    ? styles.stateRevoked
+    : reachable && healthLabel
+      ? reportedState === 'error'
+        ? styles.stateError
+        : styles.stateDegraded
+      : '';
   const revokePending = action?.type === 'revoke' && action.id === device.deviceId;
 
   return (
@@ -161,9 +187,7 @@ function DeviceCard({
           <h3>{device.name}</h3>
           <p>{device.platform}</p>
         </div>
-        <span className={revoked ? `${styles.state} ${styles.stateRevoked}` : styles.state}>
-          {device.state}
-        </span>
+        <span className={`${styles.state} ${stateClass}`}>{displayState}</span>
       </div>
 
       <dl className={styles.detailList}>
@@ -173,7 +197,12 @@ function DeviceCard({
         <Detail label="Last seen">{formatDate(device.lastSeenAt)}</Detail>
         {revoked && <Detail label="Revoked">{formatDate(device.revokedAt)}</Detail>}
       </dl>
-      <Capabilities capabilities={device.capabilities} />
+      <DeviceDeployments
+        deviceId={device.deviceId}
+        csrfToken={csrfToken}
+        revoked={revoked}
+        onSessionExpired={onSessionExpired}
+      />
 
       {!revoked && (
         <div className={styles.cardActions}>
@@ -228,10 +257,16 @@ function PairingsSection({
 }
 
 function DevicesSection({
+  observedAt,
+  csrfToken,
+  onSessionExpired,
   devices,
   action,
   onAction,
 }: {
+  csrfToken: string | null;
+  onSessionExpired?: () => void;
+  observedAt: number;
   devices: DeviceSummary[];
   action: DeviceAction | undefined;
   onAction: (nextAction: DeviceAction) => void;
@@ -245,7 +280,15 @@ function DevicesSection({
       {devices.length > 0 ? (
         <div className={styles.cards}>
           {devices.map((device) => (
-            <DeviceCard action={action} device={device} key={device.deviceId} onAction={onAction} />
+            <DeviceCard
+              observedAt={observedAt}
+              csrfToken={csrfToken}
+              onSessionExpired={onSessionExpired}
+              action={action}
+              device={device}
+              key={device.deviceId}
+              onAction={onAction}
+            />
           ))}
         </div>
       ) : (
@@ -266,6 +309,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
     queryKey: devicesQueryKey,
     queryFn: ({ signal }) => fetchDevices(signal),
     refetchOnWindowFocus: false,
+    refetchInterval: 30_000,
     retry: false,
   });
   const actionMutation = useMutation({
@@ -307,7 +351,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <div className={styles.page}>
         <header className={styles.pageHeader}>
           <h1>Devices</h1>
-          <p>Approve pairings and revoke credentials for enrolled computers.</p>
+          <p>Manage computers and target selections.</p>
         </header>
         <LoadingState />
       </div>
@@ -319,7 +363,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <div className={styles.page}>
         <header className={styles.pageHeader}>
           <h1>Devices</h1>
-          <p>Approve pairings and revoke credentials for enrolled computers.</p>
+          <p>Manage computers and target selections.</p>
         </header>
         <ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
       </div>
@@ -334,7 +378,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
       <header className={styles.pageHeader}>
         <div>
           <h1>Devices</h1>
-          <p>Approve pairings and revoke credentials for enrolled computers.</p>
+          <p>Manage computers and target selections.</p>
         </div>
       </header>
 
@@ -353,6 +397,9 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
         }}
       />
       <DevicesSection
+        observedAt={devicesQuery.dataUpdatedAt}
+        csrfToken={csrfToken}
+        onSessionExpired={onSessionExpired}
         action={action}
         devices={devices.devices}
         onAction={(nextAction) => {
@@ -360,9 +407,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
           actionMutation.mutate(nextAction);
         }}
       />
-      <p className="visually-hidden" aria-live="polite">
-        Device data comes from {DEVICES_ENDPOINT}.
-      </p>
     </div>
   );
 }

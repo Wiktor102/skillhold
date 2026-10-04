@@ -1,4 +1,5 @@
 import type { components } from "./schema";
+export type { components, paths, operations } from "./schema";
 
 export type BootstrapResponse = components["schemas"]["BootstrapResponse"];
 export type ProtocolRange = components["schemas"]["ProtocolRange"];

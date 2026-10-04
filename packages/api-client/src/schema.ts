@@ -68,6 +68,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLocalActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/setup": {
         parameters: {
             query?: never;
@@ -348,6 +364,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetLibrarySkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/skills/{skillId}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DownloadOwnerLibrarySnapshot"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1021,6 +1053,7 @@ export interface components {
             committedAt: string;
             /** Format: uuid */
             conflictId?: null | string;
+            source?: null | string;
         };
         LibraryChangeListResponse: {
             /** Format: int64 */
@@ -1124,6 +1157,23 @@ export interface components {
             lastPublishedChangeAt: null | string;
             issues: components["schemas"]["LibraryWatcherIssue"][];
             message: null | string;
+        };
+        LocalActivityItem: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            sourceDeviceId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            revisionId: string;
+            /** Format: date-time */
+            committedAt: string;
+        };
+        LocalActivityListResponse: {
+            activities: components["schemas"]["LocalActivityItem"][];
         };
         LocalSkillCommand: {
             /** Format: uuid */
@@ -1353,6 +1403,7 @@ export interface operations {
             query?: {
                 after?: number | string;
                 limit?: number | string;
+                recent?: boolean;
             };
             header?: never;
             path?: never;
@@ -1367,6 +1418,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryChangeListResponse"];
+                };
+            };
+        };
+    };
+    GetLocalActivity: {
+        parameters: {
+            query?: {
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalActivityListResponse"];
                 };
             };
         };
@@ -1803,6 +1876,30 @@ export interface operations {
             };
         };
     };
+    DownloadOwnerLibrarySnapshot: {
+        parameters: {
+            query?: {
+                revisionId?: string;
+            };
+            header?: never;
+            path: {
+                skillId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLibrarySnapshotResponse"];
+                };
+            };
+        };
+    };
     GetLibrarySkillFile: {
         parameters: {
             query?: {
@@ -1897,6 +1994,7 @@ export interface operations {
             query?: {
                 after?: number | string;
                 limit?: number | string;
+                recent?: boolean;
             };
             header?: never;
             path?: never;

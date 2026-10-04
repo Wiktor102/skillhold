@@ -110,6 +110,9 @@ internal static class SecretUtilities
 
     public static string CreateOpaqueSecret() => ToBase64Url(RandomNumberGenerator.GetBytes(OpaqueSecretBytes));
 
+    public static string DeriveSessionCsrf(string sessionToken) => ToBase64Url(
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes(sessionToken), "skillhold.browser-csrf.v1"u8));
+
     public static string CreateDisplayCode() =>
         RandomNumberGenerator.GetInt32(0, 100_000_000).ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
 

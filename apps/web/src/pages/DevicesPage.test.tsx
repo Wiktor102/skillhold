@@ -1,0 +1,92 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { DeviceSummary } from '../api/devices';
+import { DevicesPage } from './DevicesPage';
+vi.mock('../components/DeviceDeployments', () => ({ DeviceDeployments: () => null }));
+
+const observedAt = Date.parse('2026-10-04T12:00:00Z');
+const recentHeartbeat = new Date(observedAt - 10_000).toISOString();
+const staleHeartbeat = new Date(observedAt - 91_000).toISOString();
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(observedAt);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function renderDevice(overrides: Partial<DeviceSummary>) {
+  const device: DeviceSummary = {
+    deviceId: 'synthetic-device',
+    name: 'Synthetic computer',
+    state: 'online',
+    revokedAt: null,
+    platform: 'linux-x64',
+    agentVersion: '0.1.0',
+    negotiatedProtocol: 1,
+    capabilities: [],
+    createdAt: new Date(observedAt - 86_400_000).toISOString(),
+    lastSeenAt: recentHeartbeat,
+    ...overrides,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ devices: [device], pairings: [] }))),
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <DevicesPage csrfToken="synthetic-csrf" />
+    </QueryClientProvider>,
+  );
+  const heading = await screen.findByRole('heading', { name: 'Synthetic computer' });
+  return within(heading.closest('article')!);
+}
+
+it.each([
+  ['online', 'Online'],
+  ['degraded', 'Online · Degraded'],
+  ['error', 'Online · Error'],
+  ['DEGRADED', 'Online · Degraded'],
+])('shows recent %s heartbeats with accurate reachability and health', async (state, label) => {
+  const card = await renderDevice({ state });
+  expect(card.getByText(label)).toBeInTheDocument();
+  expect(card.queryByText('Offline')).not.toBeInTheDocument();
+});
+
+it.each(['online', 'degraded', 'error'])('shows stale %s heartbeats as offline', async (state) => {
+  const card = await renderDevice({ state, lastSeenAt: staleHeartbeat });
+  expect(card.getByText('Offline')).toBeInTheDocument();
+  expect(card.queryByText(/^Online/)).not.toBeInTheDocument();
+});
+
+it.each(['online', 'degraded', 'error'])(
+  'does not infer reachability for %s without a heartbeat',
+  async (state) => {
+    const card = await renderDevice({ state, lastSeenAt: null });
+    expect(card.getByText('Offline')).toBeInTheDocument();
+    expect(card.getByText('Never')).toBeInTheDocument();
+  },
+);
+
+it('honors explicit offline state despite a recent heartbeat', async () => {
+  const card = await renderDevice({ state: 'offline' });
+  expect(card.getByText('Offline')).toBeInTheDocument();
+  expect(card.queryByText(/^Online/)).not.toBeInTheDocument();
+});
+
+it.each([
+  { state: 'degraded', revokedAt: recentHeartbeat },
+  { state: 'error', revokedAt: recentHeartbeat },
+  { state: 'revoked', revokedAt: null },
+])('preserves revocation over recent heartbeat and state $state', async (overrides) => {
+  const card = await renderDevice(overrides);
+  expect(card.getAllByText('Revoked').length).toBeGreaterThan(0);
+  expect(card.queryByText(/^Online/)).not.toBeInTheDocument();
+  expect(card.queryByText('Offline')).not.toBeInTheDocument();
+  expect(card.queryByRole('button', { name: 'Revoke credential' })).not.toBeInTheDocument();
+});

@@ -25,6 +25,9 @@ public static class LibraryEndpointRouteBuilderExtensions
         owner.MapGet("/skills/{skillId:guid}", GetAsync)
             .WithName("GetLibrarySkill")
             .Produces<LibrarySkillDetail>();
+        owner.MapGet("/skills/{skillId:guid}/snapshot", DownloadDeviceSnapshotAsync)
+            .WithName("DownloadOwnerLibrarySnapshot")
+            .Produces<DeviceLibrarySnapshotResponse>();
         owner.MapGet("/skills/{skillId:guid}/files/{**relativePath}", GetFileAsync)
             .WithName("GetLibrarySkillFile")
             .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream");
@@ -189,9 +192,12 @@ public static class LibraryEndpointRouteBuilderExtensions
     private static async Task<IResult> ChangesAsync(
         long? after,
         int? limit,
+        bool? recent,
         LibraryService service,
         CancellationToken cancellationToken) =>
-        await InvokeAsync(() => service.ListChangesAsync(after ?? 0, limit ?? 100, cancellationToken));
+        await InvokeAsync(() => recent == true
+            ? service.ListRecentChangesAsync(limit ?? 100, cancellationToken)
+            : service.ListChangesAsync(after ?? 0, limit ?? 100, cancellationToken));
 
     private static async Task<IResult> CreateAsync(
         CreateSkillRequest request,

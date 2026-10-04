@@ -30,6 +30,8 @@ public static class AuthServiceCollectionExtensions
         services.AddSingleton(new AuthDatabase(connectionString));
         services.TryAddSingleton(timeProvider ?? TimeProvider.System);
         services.TryAddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+        services.AddSingleton<Skillhold.Server.Realtime.OwnerConnectionRegistry>();
+        services.AddSingleton<Microsoft.AspNetCore.SignalR.HubLifetimeManager<Skillhold.Server.Realtime.DeviceAuthorityHub>, Skillhold.Server.Realtime.OwnerAuthorizedHubLifetimeManager>();
         services.AddSingleton<AuthService>();
         return services;
     }

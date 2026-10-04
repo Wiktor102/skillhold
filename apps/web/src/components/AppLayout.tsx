@@ -5,6 +5,7 @@ type AppLayoutProps = {
   isLoggingOut: boolean;
   logoutError: string | null;
   onLogout: () => void;
+  connectionState?: 'connecting' | 'connected' | 'disconnected';
 };
 
 const navigation = [
@@ -14,7 +15,12 @@ const navigation = [
   { label: 'Settings', to: '/settings' },
 ];
 
-export function AppLayout({ isLoggingOut, logoutError, onLogout }: AppLayoutProps) {
+export function AppLayout({
+  isLoggingOut,
+  logoutError,
+  onLogout,
+  connectionState,
+}: AppLayoutProps) {
   return (
     <div className={styles.appShell}>
       <a className={styles.skipLink} href="#main-content">
@@ -69,15 +75,23 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout }: AppLayoutProp
             {logoutError}
           </p>
         )}
+        {connectionState === 'disconnected' ? (
+          <p role="status">
+            Live updates disconnected. Reconnecting…{' '}
+            <button type="button" onClick={() => window.dispatchEvent(new Event('online'))}>
+              Refresh data
+            </button>
+          </p>
+        ) : null}
         <Outlet />
       </main>
 
       <footer className={styles.footer}>
-        <span>Local-first control plane</span>
+        <span>Shared library and device selections</span>
         <span className={styles.footerDivider} aria-hidden="true">
           /
         </span>
-        <span>Server data only</span>
+        <span>Saved and applied states reported separately</span>
       </footer>
     </div>
   );

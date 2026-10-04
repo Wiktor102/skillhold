@@ -106,6 +106,13 @@
               ],
               "format": "int32"
             }
+          },
+          {
+            "name": "recent",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -115,6 +122,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LibraryChangeListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activity/local": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetLocalActivity",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalActivityListResponse"
                 }
               }
             }
@@ -671,6 +712,45 @@
         }
       }
     },
+    "/api/library/skills/{skillId}/snapshot": {
+      "get": {
+        "tags": [
+          "LibraryEndpointRouteBuilderExtensions"
+        ],
+        "operationId": "DownloadOwnerLibrarySnapshot",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceLibrarySnapshotResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/skills/{skillId}/files/{relativePath}": {
       "get": {
         "tags": [
@@ -832,6 +912,13 @@
                 "string"
               ],
               "format": "int32"
+            }
+          },
+          {
+            "name": "recent",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -2426,6 +2513,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2803,6 +2896,57 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LocalActivityItem": {
+        "required": [
+          "eventId",
+          "operationId",
+          "sourceDeviceId",
+          "skillId",
+          "revisionId",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceDeviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LocalActivityListResponse": {
+        "required": [
+          "activities"
+        ],
+        "type": "object",
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalActivityItem"
+            }
           }
         }
       },

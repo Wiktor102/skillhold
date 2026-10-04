@@ -58,6 +58,33 @@ a {
   color: var(--accent);
 }
 
+.reauth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 1rem;
+  background: #111617ee;
+}
+
+.reauth-panel {
+  width: min(100%, 36rem);
+}
+
+.draft-dialog {
+  width: min(28rem, calc(100% - 2rem));
+  color: var(--text-strong);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  padding: 1.5rem;
+}
+
+.draft-dialog::backdrop {
+  background: #000a;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

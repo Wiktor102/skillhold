@@ -1,0 +1,48 @@
+.panel {
+  margin-top: 1rem;
+  font-size: 0.83rem;
+}
+.meta {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+.target {
+  min-width: 0;
+  margin: 0.75rem 0;
+  border: 1px solid var(--border-subtle);
+  padding: 0.6rem;
+}
+.target legend {
+  color: var(--text-strong);
+}
+.paths {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  margin: 0.5rem 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-wrap: anywhere;
+}
+.row label {
+  flex: 1;
+  min-width: 9rem;
+}
+.row small {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+.panel button {
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  background: transparent;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+}

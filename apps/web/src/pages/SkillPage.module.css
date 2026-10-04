@@ -1,0 +1,88 @@
+.page {
+  max-width: 90rem;
+  margin: 0 auto;
+}
+.header,
+.actions,
+.controls,
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.header {
+  justify-content: space-between;
+  margin: 1rem 0;
+}
+.header h1 {
+  margin: 0;
+  font-size: 1.8rem;
+  overflow-wrap: anywhere;
+}
+.controls {
+  margin: 1rem 0;
+}
+.controls label {
+  display: grid;
+  gap: 0.4rem;
+  flex: 1;
+}
+.controls span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.page button,
+.page input {
+  font: inherit;
+  background: var(--surface-panel);
+  color: var(--text-strong);
+  border: 1px solid var(--border-strong);
+  padding: 0.55rem;
+}
+.page button {
+  cursor: pointer;
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--warning);
+}
+.footer {
+  justify-content: space-between;
+  margin: 1rem 0;
+}
+.history {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 1rem;
+}
+.history h2 {
+  font-size: 1.1rem;
+}
+.history ul {
+  padding: 0;
+  list-style: none;
+}
+.history li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.history li span {
+  flex: 1;
+  min-width: 12rem;
+}
+@media (max-width: 600px) {
+  .controls label {
+    flex-basis: 100%;
+  }
+  .header {
+    align-items: flex-start;
+  }
+}

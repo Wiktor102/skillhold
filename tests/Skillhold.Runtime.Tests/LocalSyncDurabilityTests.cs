@@ -8,6 +8,56 @@ namespace Skillhold.Runtime.Tests;
 public sealed class LocalSyncDurabilityTests
 {
     [Fact]
+    public async Task RestartPreservesZeroByteSupportingFileInSnapshotAndOutbox()
+    {
+        using var root = new TemporaryDirectory();
+        var skillId = SkillId.New();
+        var revisionId = RevisionId.New();
+        var operationId = OperationId.New();
+        var snapshot = PortableSkillSnapshot.Create(skillId, revisionId, "empty-reference",
+            [new PortableSkillFile("SKILL.md", "# Synthetic skill"u8.ToArray()),
+             new PortableSkillFile("references/notes.md", [])]);
+        var snapshotRoot = Path.Combine(root.Path, "snapshots");
+        await new LocalSnapshotStore(snapshotRoot).PublishAsync(snapshot);
+        var databasePath = Path.Combine(root.Path, "state.sqlite3");
+        await using (var database = new LocalSyncDatabase(databasePath))
+        {
+            await database.EnqueueAsync(new LocalOutboxRequest(operationId, skillId, null,
+                LocalOperationKind.Create, snapshot));
+        }
+
+        var restartedStore = new LocalSnapshotStore(snapshotRoot);
+        var restoredSnapshot = await restartedStore.ReadAsync(skillId, revisionId);
+        await using var restartedDatabase = new LocalSyncDatabase(databasePath);
+        var restoredOutbox = await restartedDatabase.GetOutboxAsync(operationId);
+        Assert.NotNull(restoredOutbox);
+        foreach (var restored in new[] { restoredSnapshot, restoredOutbox.Snapshot })
+        {
+            Assert.Equal(snapshot.ManifestSha256, restored.ManifestSha256);
+            Assert.Equal(2, restored.Files.Count);
+            Assert.Empty(restored.GetFile("references/notes.md").Content.ToArray());
+            Assert.Equal(snapshot.GetFile("SKILL.md").Content.ToArray(),
+                restored.GetFile("SKILL.md").Content.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData("invalid!")]
+    public void EmptyFileStillRejectsMissingOrInvalidEncodedContent(string? encodedContent)
+    {
+        var snapshot = PortableSkillSnapshot.Create(SkillId.New(), RevisionId.New(), "empty-reference",
+            [new PortableSkillFile("SKILL.md", "# Synthetic skill"u8.ToArray()),
+             new PortableSkillFile("references/notes.md", [])]);
+        var document = System.Text.Json.Nodes.JsonNode.Parse(LocalSnapshot.FromPortable(snapshot).ToJson())!;
+        var files = document["files"]!.AsArray();
+        var emptyFile = files.Single(file => file!["relativePath"]!.GetValue<string>() == "references/notes.md")!;
+        emptyFile["contentBase64"] = encodedContent;
+        Assert.Throws<PortableLibraryValidationException>(() => LocalSnapshot.FromJson(document.ToJsonString()));
+    }
+
+    [Fact]
     public async Task ConflictRowAndIdentityCommitTogetherAcrossRestart()
     {
         using var root = new TemporaryDirectory();

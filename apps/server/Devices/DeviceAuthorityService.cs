@@ -103,6 +103,7 @@ public sealed class DeviceAuthorityService
         await insert.ExecuteNonQueryAsync(cancellationToken);
         await insert.DisposeAsync();
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
 
         return new BeginPairingResponse(pairingId, pendingSecret, displayCode, expiresAt, negotiatedProtocol);
     }
@@ -239,6 +240,7 @@ public sealed class DeviceAuthorityService
             now,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
         return approve ? PairingDecisionOutcome.Approved : PairingDecisionOutcome.Rejected;
     }
 
@@ -356,6 +358,7 @@ public sealed class DeviceAuthorityService
             now,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
 
         return new ClaimPairingResponse(deviceId, credential, credentialExpiresAt, negotiatedProtocol);
     }
@@ -502,6 +505,7 @@ public sealed class DeviceAuthorityService
         }
 
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
         return new HeartbeatResponse(deviceId, negotiatedProtocol, now);
     }
 
@@ -566,6 +570,7 @@ public sealed class DeviceAuthorityService
             now,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
 
         // Closing an already-authorized socket is part of the security
         // transition. Do not let a caller cancellation leave it alive.
@@ -707,6 +712,7 @@ public sealed class DeviceAuthorityService
         }
 
         await transaction.CommitAsync(cancellationToken);
+        await NotifyDashboardAsync();
         if (changed == 1)
         {
             var eventPayload = new DeviceAuthorityEvent(Guid.NewGuid(), "device-revoked", deviceId, now);
@@ -729,6 +735,16 @@ public sealed class DeviceAuthorityService
         }
 
         return changed == 1;
+    }
+
+    private async Task NotifyDashboardAsync()
+    {
+        try
+        {
+            await _hubContext.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+                new DeploymentSyncPrompt(Guid.NewGuid(), 1, Guid.Empty, UtcNow()));
+        }
+        catch (Exception exception) { LogAuthorityEventFailure(_logger, exception); }
     }
 
     public async Task<AuditEventListResponse> GetAuditEventsAsync(

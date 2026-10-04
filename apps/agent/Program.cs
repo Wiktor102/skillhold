@@ -15,6 +15,9 @@ public static class Program
     private static readonly ProtocolRange SupportedProtocol = new(1, 1, 1);
     private static readonly string[] Capabilities = ["shared-library-sync-v1", "durable-outbox-v1"];
 
+    internal static HeartbeatRequest OnlineHeartbeat =>
+        new(AgentVersion.Value, SupportedProtocol, Capabilities, "online");
+
     public static async Task<int> Main(string[] args)
     {
         var command = AgentCommandLine.Parse(args);
@@ -166,9 +169,6 @@ public static class Program
             {
                 var bootstrap = await api.GetBootstrapAsync(stopping.Token);
                 EnsureProtocolCompatible(bootstrap.Protocol);
-                await api.HeartbeatAsync(
-                    new HeartbeatRequest(AgentVersion.Value, SupportedProtocol, Capabilities, "online"),
-                    stopping.Token);
                 break;
             }
             catch (Exception exception) when (!command.Once && !stopping.IsCancellationRequested &&
@@ -207,7 +207,7 @@ public static class Program
         {
             using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
             _ = await api.HeartbeatAsync(
-                new HeartbeatRequest(AgentVersion.Value, SupportedProtocol, Capabilities, "online"),
+                OnlineHeartbeat,
                 CancellationToken.None);
             connectionState = "connected";
         }
@@ -270,7 +270,7 @@ public static class Program
         var bootstrap = await api.GetBootstrapAsync(CancellationToken.None);
         EnsureProtocolCompatible(bootstrap.Protocol);
         _ = await api.HeartbeatAsync(
-            new HeartbeatRequest(AgentVersion.Value, SupportedProtocol, Capabilities, "online"),
+            OnlineHeartbeat,
             CancellationToken.None);
         Console.WriteLine("Configuration: valid");
         Console.WriteLine("Server authorization: valid");

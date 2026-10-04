@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       proxy: {
         '/api': apiProxyTarget,
+        '/hubs': { target: apiProxyTarget, ws: true },
       },
     },
   };

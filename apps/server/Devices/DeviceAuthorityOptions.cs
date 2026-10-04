@@ -85,10 +85,7 @@ public sealed class DeviceAuthorityOptions
             throw new ArgumentException("An owner authorization policy name is required.", nameof(OwnerPolicyName));
         }
 
-        if (string.IsNullOrWhiteSpace(HubPath) || HubPath[0] != '/')
-        {
-            throw new ArgumentException("The SignalR hub path must be an absolute application path.", nameof(HubPath));
-        }
+        DeviceAuthorityHubRoutes.ValidateDevicePath(HubPath);
     }
 }
 
@@ -133,6 +130,27 @@ public sealed class DeviceAuthorityRouteOptions
     public string OwnerPolicyName { get; init; } = "Owner";
 
     public string HubPath { get; init; } = "/hubs/device-authority";
+}
+
+internal static class DeviceAuthorityHubRoutes
+{
+    internal const string OwnerPath = "/hubs/dashboard";
+
+    internal static bool IsOwnerPath(string path) =>
+        string.Equals(path.TrimEnd('/'), OwnerPath, StringComparison.OrdinalIgnoreCase);
+
+    internal static void ValidateDevicePath(string hubPath)
+    {
+        if (string.IsNullOrWhiteSpace(hubPath) || hubPath[0] != '/')
+        {
+            throw new ArgumentException("The SignalR hub path must be an absolute application path.", nameof(hubPath));
+        }
+
+        if (IsOwnerPath(hubPath))
+        {
+            throw new ArgumentException("The SignalR hub path /hubs/dashboard is reserved for owner sessions.", nameof(hubPath));
+        }
+    }
 }
 
 internal sealed record AuthenticatedDevice(Guid DeviceId, Guid CredentialId, int NegotiatedProtocol);
