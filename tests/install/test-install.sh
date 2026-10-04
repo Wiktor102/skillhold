@@ -265,6 +265,52 @@ HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/
     SKILLHOLD_NO_SYSTEMD=1 "$CLIENT_APP/bin/skillhold-install" status --no-systemd >"$ROOT/helper-status.out"
 grep -F 'Component: client' "$ROOT/helper-status.out" >/dev/null || fail "retained lifecycle helper did not run"
 
+# An available disposable user manager records actual lifecycle calls. Pairing
+# is performed by the package fixture, so no real device is enrolled.
+mkdir -p "$ROOT/mock-bin"
+cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
+exit 0
+SHMOCK
+# The manager fixture represents a non-root enrolled user, including when the
+# test runner itself is root. Production root protection remains tested above.
+cat > "$ROOT/mock-bin/id" <<'SHID'
+#!/bin/sh
+if [ "$*" = -u ]; then
+    printf '%s\n' 1000
+else
+    /usr/bin/id "$@"
+fi
+SHID
+chmod 755 "$ROOT/mock-bin/systemctl" "$ROOT/mock-bin/id"
+run_lifecycle() {
+    HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+        PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
+        "$INSTALLER" "$@"
+}
+for pairing in plain paired; do
+    : > "$ROOT/systemctl.log"
+    if [ "$pairing" = paired ]; then
+        set -- --pair --server https://pairing.invalid
+    else
+        set --
+    fi
+    run_lifecycle install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+        --origin "$ORIGIN_URL" --install-root "$ROOT/lifecycle-app" \
+        --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+        --systemd-user-dir "$ROOT/lifecycle-units" --no-start "$@" >/dev/null
+    if grep -E 'enable|start' "$ROOT/systemctl.log" >/dev/null; then
+        fail "--no-start enabled or started the $pairing installation"
+    fi
+    grep -F 'daemon-reload' "$ROOT/systemctl.log" >/dev/null || fail "unit was not reloaded"
+done
+: > "$ROOT/systemctl.log"
+run_lifecycle repair --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+    --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
+grep -F 'enable --now skillhold-agent.service' "$ROOT/systemctl.log" >/dev/null ||
+    fail "ordinary repair did not enable and start the unit"
+
 # Repeat install preserves enrollment/settings/state and does not replace the
 # active binary behind a running service.  The fake config is synthetic.
 mkdir -p "$CLIENT_DATA/state"

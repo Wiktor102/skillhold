@@ -1019,13 +1019,9 @@ reload_and_register_unit() {
         warn "systemd user daemon-reload failed; unit remains at $UNIT_PATH"
         return 0
     }
-    if [ "$NO_START" -eq 1 ]; then
-        systemctl --user enable "$UNIT_NAME" >/dev/null 2>&1 ||
-            warn "could not enable $UNIT_NAME; run systemctl --user enable $UNIT_NAME"
-    else
-        systemctl --user enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
-            warn "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
-    fi
+    [ "$NO_START" -eq 1 ] && return 0
+    systemctl --user enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
+        warn "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
 }
 
 request_linger() {
@@ -1631,7 +1627,6 @@ EOF
     if [ "$PAIR_AFTER_INSTALL" -eq 1 ]; then
         [ "$MODE" = client ] || die "--pair applies only to a client install"
         pair_client
-        NO_START=0
     fi
     reload_and_register_unit
     if [ "$MODE" = client ]; then
