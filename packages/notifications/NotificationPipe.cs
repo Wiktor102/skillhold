@@ -111,9 +111,11 @@ public sealed class NotificationPipeServer : IAsyncDisposable
         await using var server = CreateServerStream();
         while (!cancellationToken.IsCancellationRequested)
         {
+            var accepted = false;
             try
             {
                 await server.WaitForConnectionAsync(cancellationToken);
+                accepted = true;
                 // Start the frame timeout only after a tray has connected. An
                 // idle named pipe must remain available indefinitely; otherwise
                 // the first connection after 30 seconds would inherit an
@@ -152,7 +154,10 @@ public sealed class NotificationPipeServer : IAsyncDisposable
             }
             finally
             {
-                if (server.IsConnected) server.Disconnect();
+                // A failed response write can mark the stream Broken, making
+                // IsConnected false. Disconnect still resets that accepted
+                // connection so the listener can accept another tray.
+                if (accepted) server.Disconnect();
             }
         }
     }

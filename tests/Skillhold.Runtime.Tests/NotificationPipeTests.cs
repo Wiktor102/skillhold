@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.IO.Pipes;
+using System.Text.Json;
 using Skillhold.Notifications;
 
 namespace Skillhold.Runtime.Tests;
@@ -46,6 +49,54 @@ public sealed class NotificationPipeTests
         stop.Cancel();
         await server.DisposeAsync();
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task TrayDroppingBeforeResponseDoesNotBlockLaterFetchAndAcknowledgement()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"skillhold-notification-drop-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        await using var journal = new NotificationJournal(Path.Combine(root, "notifications.sqlite3"));
+        var device = Guid.NewGuid();
+        await journal.AppendAsync(new NotificationEvent("drop-failure", NotificationKind.Failure));
+        await using var server = new NotificationPipeServer(journal, device);
+        using var stop = new CancellationTokenSource();
+        var serverTask = server.StartAsync(stop.Token);
+        var client = new NotificationPipeClient(device);
+        const string trayInstanceId = "tray-after-drop";
+        try
+        {
+            for (var index = 0; index < 16; index++)
+            {
+                using var requestTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await using (var dropped = new NamedPipeClientStream(".", server.PipeName,
+                    PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
+                {
+                    await dropped.ConnectAsync(requestTimeout.Token);
+                    var payload = JsonSerializer.SerializeToUtf8Bytes(new NotificationPipeRequest(
+                        NotificationPipeProtocol.Hello, NotificationPipeProtocol.Version, device,
+                        "tray-dropped", IsReturning: true), JsonSerializerOptions.Web);
+                    var frame = new byte[sizeof(int) + payload.Length];
+                    BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length);
+                    payload.CopyTo(frame.AsSpan(sizeof(int)));
+                    await dropped.WriteAsync(frame, requestTimeout.Token);
+                    // Close without reading the response, while the server is
+                    // still fetching the durable delivery for this request.
+                }
+
+                var delivery = await client.FetchAsync(isReturning: true, trayInstanceId: trayInstanceId);
+                Assert.Single(delivery.Items);
+                var acknowledgement = await client.AcknowledgeAsync(delivery.AcknowledgeThrough, trayInstanceId);
+                Assert.Equal(delivery.AcknowledgeThrough, acknowledgement.AcknowledgedSequence);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await server.DisposeAsync();
+            await serverTask;
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
