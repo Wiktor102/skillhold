@@ -11,19 +11,24 @@ public sealed class AuthService
     private readonly IPasswordHasher passwordHasher;
     private readonly AuthOptions options;
     private readonly TimeProvider timeProvider;
+    private readonly Skillhold.Server.Realtime.OwnerConnectionRegistry ownerConnections;
 
     public AuthService(
         AuthDatabase database,
         IPasswordHasher passwordHasher,
         AuthOptions options,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        Skillhold.Server.Realtime.OwnerConnectionRegistry ownerConnections)
     {
         this.database = database;
         this.passwordHasher = passwordHasher;
         this.options = options;
         this.timeProvider = timeProvider;
+        this.ownerConnections = ownerConnections;
         options.Validate();
     }
+
+    internal DateTimeOffset UtcNow => timeProvider.GetUtcNow();
 
     public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken = default)
     {
@@ -234,6 +239,7 @@ public sealed class AuthService
             return AuthOperationStatus.InvalidCsrf;
         }
 
+        using var authorityLease = await ownerConnections.AcquireAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -263,7 +269,10 @@ public sealed class AuthService
             now,
             "session-revoked",
             cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        // Once the authority transition is ready, request cancellation must
+        // not leave a committed revocation with live sockets.
+        await transaction.CommitAsync(CancellationToken.None);
+        ownerConnections.CloseSession(session.SessionId);
         return AuthOperationStatus.Success;
     }
 
@@ -278,6 +287,11 @@ public sealed class AuthService
             return false;
         }
 
+        return await IsSessionActiveAsync(session, cancellationToken);
+    }
+
+    public async Task<bool> IsSessionActiveAsync(SessionContext session, CancellationToken cancellationToken = default)
+    {
         await using var connection = await database.OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """

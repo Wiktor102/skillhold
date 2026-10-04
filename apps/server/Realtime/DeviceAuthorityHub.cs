@@ -26,28 +26,44 @@ public sealed class DeviceAuthorityHub : Hub<IDeviceAuthorityClient>
     private readonly DeviceAuthorityOptions _options;
     private readonly AuthService _auth;
     private readonly AuthOptions _authOptions;
+    private readonly OwnerConnectionRegistry _owners;
 
     public DeviceAuthorityHub(
         DeviceAuthorityService authority,
         DeviceConnectionRegistry connections,
         DeviceAuthorityOptions options,
         AuthService auth,
-        AuthOptions authOptions)
+        AuthOptions authOptions,
+        OwnerConnectionRegistry owners)
     {
         _authority = authority;
         _connections = connections;
         _options = options;
         _auth = auth;
         _authOptions = authOptions;
+        _owners = owners;
     }
 
     public override async Task OnConnectedAsync()
     {
         if (IsOwner(Context.User))
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, OwnerGroup);
+            if (Context.GetHttpContext()?.Items[OwnerSessionAuthenticationDefaults.SessionItem] is not SessionContext session ||
+                !await _owners.RegisterAsync(Context.ConnectionId, session, Context.Abort, _auth, Context.ConnectionAborted))
+            {
+                Context.Abort();
+                return;
+            }
             _ = MonitorOwnerAsync(Context, _auth, _authOptions);
-            await base.OnConnectedAsync();
+            try
+            {
+                await base.OnConnectedAsync();
+            }
+            catch
+            {
+                _owners.Unregister(Context.ConnectionId);
+                throw;
+            }
             return;
         }
         if (!DeviceAuthorityClaims.TryReadDevice(Context.User, out var deviceId, out var credentialId, out var protocol) ||
@@ -87,6 +103,7 @@ public sealed class DeviceAuthorityHub : Hub<IDeviceAuthorityClient>
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
+        _owners.Unregister(Context.ConnectionId);
         if (DeviceAuthorityClaims.TryReadDevice(Context.User, out var deviceId, out _, out _))
         {
             _connections.Unregister(deviceId, Context.ConnectionId);
@@ -155,7 +172,14 @@ public sealed class DeviceAuthorityHub : Hub<IDeviceAuthorityClient>
         {
             while (!context.ConnectionAborted.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromSeconds(30), context.ConnectionAborted);
+                var session = context.GetHttpContext()?.Items[OwnerSessionAuthenticationDefaults.SessionItem] as SessionContext;
+                var remaining = session is null ? TimeSpan.Zero : session.ExpiresAt - auth.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    context.Abort();
+                    return;
+                }
+                await Task.Delay(remaining < TimeSpan.FromSeconds(30) ? remaining : TimeSpan.FromSeconds(30), context.ConnectionAborted);
                 if (!await IsOwnerSessionActiveAsync(context, auth, options))
                 {
                     context.Abort();
