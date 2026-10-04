@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2"><PrivateAssets>all</PrivateAssets></PackageReference>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
+    <Compile Include="../../apps/tray-windows/NotificationBrokerClient.cs" Link="NotificationBrokerClient.cs" />
+    <Compile Include="../../apps/tray-windows/TrayDeviceDiscovery.cs" Link="TrayDeviceDiscovery.cs" />
+    <Compile Include="../../apps/tray-windows/TrayActivationStore.cs" Link="TrayActivationStore.cs" />
+    <Compile Include="../../apps/tray-windows/TrayArguments.cs" Link="TrayArguments.cs" />
+    <Compile Include="../../apps/tray-windows/TrayPaths.cs" Link="TrayPaths.cs" />
+    <Compile Include="../../apps/tray-windows/TrayDeviceInfo.cs" Link="TrayDeviceInfo.cs" />
+    <Compile Include="../../apps/tray-windows/AgentStatusReader.cs" Link="AgentStatusReader.cs" />
+    <Compile Include="../../apps/tray-windows/TrayPreferences.cs" Link="TrayPreferences.cs" />
+  </ItemGroup>
+</Project>

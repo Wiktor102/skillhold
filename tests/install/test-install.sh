@@ -1,0 +1,625 @@
+#!/bin/sh
+# Disposable hosted-installer coverage.  This deliberately does not contact a
+# real release host or a real user systemd manager.
+set -eu
+umask 077
+
+REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+INSTALLER=$REPO_ROOT/install/install.sh
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install-test.XXXXXX")
+SERVER_PID=
+
+cleanup() {
+    if [ -n "${SERVER_PID:-}" ]; then
+        kill "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$ROOT"
+}
+trap cleanup EXIT HUP INT TERM
+
+fail() {
+    printf '%s\n' "test-install: $*" >&2
+    exit 1
+}
+
+assert_file() { [ -f "$1" ] || fail "expected file: $1"; }
+assert_dir() { [ -d "$1" ] || fail "expected directory: $1"; }
+assert_link() { [ -L "$1" ] || fail "expected symbolic link: $1"; }
+
+ORIGIN=$ROOT/origin
+CLIENT_PACKAGE=$ORIGIN/client-package
+SERVER_PACKAGE=$ORIGIN/server-package
+mkdir -p "$CLIENT_PACKAGE/bin" "$SERVER_PACKAGE/bin/wwwroot"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" fake-agent' > "$CLIENT_PACKAGE/bin/Skillhold.Agent"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" fake-server' > "$SERVER_PACKAGE/bin/Skillhold.Server"
+printf '%s\n' '<html>synthetic</html>' > "$SERVER_PACKAGE/bin/wwwroot/index.html"
+chmod 755 "$CLIENT_PACKAGE/bin/Skillhold.Agent" "$SERVER_PACKAGE/bin/Skillhold.Server"
+tar -C "$CLIENT_PACKAGE" -czf "$ORIGIN/Skillhold.Agent-linux-x64.tar.gz" bin
+tar -C "$SERVER_PACKAGE" -czf "$ORIGIN/Skillhold.Server-linux-x64.tar.gz" bin
+
+openssl genrsa -out "$ROOT/signing-key.pem" 3072 2>/dev/null
+openssl rsa -in "$ROOT/signing-key.pem" -pubout -out "$ROOT/public-key.pem" 2>/dev/null
+# Exercise production trust selection without bypassing the installer's root guard.
+python3 - "$INSTALLER" "$ROOT/functions.sh" <<'PYFIX'
+import pathlib
+import re
+import sys
+source = pathlib.Path(sys.argv[1]).read_text()
+names = ["die", "is_number", "reject_newline", "absolute_path", "resolve_public_key"]
+pathlib.Path(sys.argv[2]).write_text("\n".join(
+    re.search(r"^" + name + r"\(\) \{\n.*?^\}", source, re.M | re.S)[0]
+    for name in names))
+PYFIX
+mkdir -p "$ROOT/trust" "$ROOT/key-temp"
+printf '%s\n' invalid-ambient-key > "$ROOT/trust/release-public-key.pem"
+ROOT="$ROOT" sh -eu <<'SHFIX'
+. "$ROOT/functions.sh"
+DEVELOPMENT=0
+PUBLIC_KEY_EXPLICIT=0
+PUBLIC_KEY_FILE=$ROOT/trust/release-public-key.pem
+SCRIPT_DIR=$ROOT
+TMP_DIR=$ROOT/key-temp
+UNCONFIGURED_KEY_MARKER=unconfigured
+EMBEDDED_RELEASE_PUBLIC_KEY=$(cat "$ROOT/public-key.pem")
+resolve_public_key
+cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
+PUBLIC_KEY_FILE=
+resolve_public_key
+cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
+PUBLIC_KEY_EXPLICIT=1
+PUBLIC_KEY_FILE=$ROOT/public-key.pem
+EMBEDDED_RELEASE_PUBLIC_KEY=invalid-embedded-key
+resolve_public_key
+[ "$PUBLIC_KEY_FILE" = "$ROOT/public-key.pem" ]
+SHFIX
+
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$ROOT/tls.key" -out "$ROOT/tls.crt" \
+    -days 1 -subj /CN=127.0.0.1 >/dev/null 2>&1
+
+CLIENT_HASH=$(sha256sum "$ORIGIN/Skillhold.Agent-linux-x64.tar.gz" | awk '{print $1}')
+CLIENT_SIZE=$(wc -c < "$ORIGIN/Skillhold.Agent-linux-x64.tar.gz" | tr -d ' ')
+SERVER_HASH=$(sha256sum "$ORIGIN/Skillhold.Server-linux-x64.tar.gz" | awk '{print $1}')
+SERVER_SIZE=$(wc -c < "$ORIGIN/Skillhold.Server-linux-x64.tar.gz" | tr -d ' ')
+python3 - "$ORIGIN/release.json" "$CLIENT_HASH" "$CLIENT_SIZE" "$SERVER_HASH" "$SERVER_SIZE" <<'PY'
+import json
+import pathlib
+import sys
+
+pathlib.Path(sys.argv[1]).write_text(json.dumps({
+    "schemaVersion": 1,
+    "version": "0.6.0",
+    "publishedAt": "2026-10-04T00:00:00Z",
+    "protocol": {"minimum": 1, "maximum": 1},
+    "trust": "development",
+    "artifacts": [
+        {
+            "component": "client", "platform": "linux", "architecture": "x64",
+            "fileName": "Skillhold.Agent-linux-x64.tar.gz",
+            "sha256": sys.argv[2], "sizeBytes": int(sys.argv[3]),
+        },
+        {
+            "component": "server", "platform": "linux", "architecture": "x64",
+            "fileName": "Skillhold.Server-linux-x64.tar.gz",
+            "sha256": sys.argv[4], "sizeBytes": int(sys.argv[5]),
+        },
+    ],
+}, separators=(",", ":")))
+PY
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/release.json" |
+    openssl base64 -A > "$ORIGIN/release.sig"
+
+# A pinned release lives below ORIGIN/VERSION and has a distinct archive so a
+# test accidentally using the root catalog cannot pass.
+PINNED_PACKAGE=$ORIGIN/pinned-client-package
+mkdir -p "$PINNED_PACKAGE/bin" "$ORIGIN/0.6.0"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" pinned-agent' > "$PINNED_PACKAGE/bin/Skillhold.Agent"
+chmod 755 "$PINNED_PACKAGE/bin/Skillhold.Agent"
+tar -C "$PINNED_PACKAGE" -czf "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" bin
+PINNED_HASH=$(sha256sum "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" | awk '{print $1}')
+PINNED_SIZE=$(wc -c < "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" | tr -d ' ')
+python3 - "$ORIGIN/0.6.0/release.json" "$PINNED_HASH" "$PINNED_SIZE" <<'PY'
+import json
+import pathlib
+import sys
+
+pathlib.Path(sys.argv[1]).write_text(json.dumps({
+    "schemaVersion": 1,
+    "version": "0.6.0",
+    "publishedAt": "2026-10-04T00:00:00Z",
+    "protocol": {"minimum": 1, "maximum": 1},
+    "trust": "development",
+    "artifacts": [{
+        "component": "client", "platform": "linux", "architecture": "x64",
+        "fileName": "Skillhold.Agent-pinned.tar.gz",
+        "sha256": sys.argv[2], "sizeBytes": int(sys.argv[3]),
+    }],
+}, separators=(",", ":")))
+PY
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/0.6.0/release.json" |
+    openssl base64 -A > "$ORIGIN/0.6.0/release.sig"
+
+cat > "$ROOT/https-server.py" <<'PY'
+import http.server
+import pathlib
+import ssl
+import sys
+
+root = pathlib.Path(sys.argv[1])
+port = int(sys.argv[2])
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(root), **kwargs)
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(sys.argv[3], sys.argv[4])
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()
+PY
+
+PORT=$(python3 - <<'PY'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)
+python3 "$ROOT/https-server.py" "$ORIGIN" "$PORT" "$ROOT/tls.crt" "$ROOT/tls.key" \
+    > "$ROOT/http.log" 2>&1 &
+SERVER_PID=$!
+sleep 1
+ORIGIN_URL=https://127.0.0.1:$PORT
+
+run_client() {
+    HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+        SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" "$@"
+}
+
+run_server() {
+    HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+        SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" "$@"
+}
+
+mkdir -p "$ROOT/home"
+
+# An unconfigured source copy must fail closed before it can fetch an artifact.
+# Root is allowed only for explicit disposable development fixtures, so the
+# root guard is the expected earlier failure in that environment.
+if [ "$(id -u)" = 0 ]; then
+    if HOME="$ROOT/home" SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" install --development --origin "$ORIGIN_URL" \
+        >/dev/null 2>"$ROOT/no-key.err"; then
+        fail "an installer without a pinned key unexpectedly succeeded"
+    fi
+    grep -F 'explicit local --public-key' "$ROOT/no-key.err" >/dev/null || fail "root fixture key error was not actionable"
+else
+    if HOME="$ROOT/home" SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" install --origin "$ORIGIN_URL" \
+        >/dev/null 2>"$ROOT/no-key.err"; then
+        fail "an installer without a pinned key unexpectedly succeeded"
+    fi
+    grep -F 'no pinned release public key' "$ROOT/no-key.err" >/dev/null || fail "missing-key error was not actionable"
+fi
+
+if [ "$(id -u)" = 0 ]; then
+    if HOME="$ROOT/home" SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" install --public-key "$ROOT/public-key.pem" \
+        --origin "$ORIGIN_URL" --no-start >/dev/null 2>"$ROOT/root-refusal.err"; then
+        fail "root installation was not refused"
+    fi
+    grep -F 'refusing an ordinary installation as root' "$ROOT/root-refusal.err" >/dev/null || fail "root refusal missing"
+fi
+
+# Development trust requires an explicit local key and the development switch.
+if [ "$(id -u)" = 0 ]; then
+    :
+elif run_client install --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" >/dev/null 2>"$ROOT/no-dev.err"; then
+    fail "development manifest was accepted without --development"
+else
+    grep -F 'development releases require --development' "$ROOT/no-dev.err" >/dev/null || fail "development rejection missing"
+fi
+
+PINNED_APP=$ROOT/pinned-app
+run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --release-version 0.6.0 --install-root "$PINNED_APP" \
+    --config-root "$ROOT/pinned-config" --data-root "$ROOT/pinned-data" \
+    --systemd-user-dir "$ROOT/pinned-units" --no-start >/dev/null 2>"$ROOT/pinned.err"
+[ "$("$PINNED_APP/current/bin/Skillhold.Agent" --version)" = pinned-agent ] ||
+    fail "pinned release did not use its versioned manifest and artifact directory"
+
+# The hosted script must remain standalone when read from stdin. Its embedded
+# fingerprint implementation also rejects oversized sparse files before reading.
+PIPE_APP=$ROOT/piped-app
+cat "$INSTALLER" | HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+    SKILLHOLD_NO_SYSTEMD=1 sh -s -- install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$PIPE_APP" \
+    --config-root "$ROOT/piped-config" --data-root "$ROOT/piped-data" \
+    --systemd-user-dir "$ROOT/piped-units" --no-start >"$ROOT/piped.out" 2>"$ROOT/piped.err"
+assert_file "$PIPE_APP/current/bin/Skillhold.Agent"
+grep -F 'bootstrap was piped' "$ROOT/piped.err" >/dev/null || fail "piped bootstrap was not exercised"
+run_piped_lifecycle() {
+    run_client "$@" --install-root "$PIPE_APP" --config-root "$ROOT/piped-config" \
+        --data-root "$ROOT/piped-data" --systemd-user-dir "$ROOT/piped-units" --no-start
+}
+run_piped_lifecycle repair >/dev/null 2>"$ROOT/piped-repair.err"
+truncate -s 2147483649 "$PIPE_APP/current/oversized-fixture"
+if run_piped_lifecycle repair >/dev/null 2>"$ROOT/oversized-repair.err"; then
+    fail "repair accepted an oversized release"
+fi
+grep -F 'too many files or bytes' "$ROOT/oversized-repair.err" >/dev/null || fail "repair size bound missing"
+if run_piped_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" >/dev/null 2>"$ROOT/oversized-install.err"; then
+    fail "reinstall accepted an oversized release"
+fi
+grep -F 'too many files or bytes' "$ROOT/oversized-install.err" >/dev/null || fail "reinstall size bound missing"
+run_piped_lifecycle uninstall >/dev/null 2>"$ROOT/oversized-uninstall.err"
+assert_file "$PIPE_APP/releases/0.6.0/oversized-fixture"
+grep -F 'too many files or bytes' "$ROOT/oversized-uninstall.err" >/dev/null || fail "uninstall size bound missing"
+rm "$PIPE_APP/current/oversized-fixture"
+run_piped_lifecycle uninstall >/dev/null 2>"$ROOT/piped-uninstall.err"
+[ ! -e "$PIPE_APP" ] || fail "verified piped release survived uninstall"
+
+run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --no-start >"$ROOT/client-install.out" 2>"$ROOT/client-install.err"
+CLIENT_DATA=$ROOT/home/data/skillhold
+CLIENT_CONFIG=$ROOT/home/config/skillhold
+CLIENT_APP=$CLIENT_DATA/app
+assert_file "$CLIENT_APP/releases/0.6.0/bin/Skillhold.Agent"
+assert_link "$CLIENT_APP/current"
+assert_file "$ROOT/home/config/systemd/user/skillhold-agent.service"
+grep -F -- '--config-root' "$ROOT/home/config/systemd/user/skillhold-agent.service" >/dev/null || fail "client unit has no explicit config root"
+grep -F -- '--data-root' "$ROOT/home/config/systemd/user/skillhold-agent.service" >/dev/null || fail "client unit has no explicit data root"
+# Repair must not register an executable outside this installation, nested
+# below a version, or in an unmarked version directory.
+ORIGINAL_CURRENT=$(readlink "$CLIENT_APP/current")
+mkdir -p "$ROOT/foreign/bin" "$CLIENT_APP/releases/unmarked/bin" "$CLIENT_APP/releases/0.6.0/nested/bin"
+for candidate in "$ROOT/foreign" "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"; do
+    cp "$CLIENT_APP/current/bin/Skillhold.Agent" "$candidate/bin/Skillhold.Agent"
+done
+UNIT_BEFORE=$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")
+for candidate in "$ROOT/foreign" "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"; do
+    rm "$CLIENT_APP/current"
+    ln -s "$candidate" "$CLIENT_APP/current"
+    if run_client repair --no-start >/dev/null 2>"$ROOT/unsafe-repair.err"; then
+        fail "repair registered an unsafe active release: $candidate"
+    fi
+    [ "$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")" = "$UNIT_BEFORE" ] ||
+        fail "unsafe repair rewrote the unit"
+done
+rm "$CLIENT_APP/current"
+ln -s "$ORIGINAL_CURRENT" "$CLIENT_APP/current"
+rm -rf "$CLIENT_APP/releases/unmarked" "$CLIENT_APP/releases/0.6.0/nested"
+
+run_client repair --no-start >"$ROOT/repair.out" 2>"$ROOT/repair.err"
+grep -F 'repaired the skillhold-agent.service registration' "$ROOT/repair.out" >/dev/null || fail "repair did not complete"
+HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+    SKILLHOLD_NO_SYSTEMD=1 "$CLIENT_APP/bin/skillhold-install" status --no-systemd >"$ROOT/helper-status.out"
+grep -F 'Component: client' "$ROOT/helper-status.out" >/dev/null || fail "retained lifecycle helper did not run"
+
+# An available disposable user manager records actual lifecycle calls. Pairing
+# is performed by the package fixture, so no real device is enrolled.
+mkdir -p "$ROOT/mock-bin"
+cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
+case "$*" in
+    *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
+    *'disable --now'*) exit "${SYSTEMCTL_STOP_EXIT:-0}" ;;
+esac
+exit 0
+SHMOCK
+# The manager fixture represents a non-root enrolled user, including when the
+# test runner itself is root. Production root protection remains tested above.
+cat > "$ROOT/mock-bin/id" <<'SHID'
+#!/bin/sh
+if [ "$*" = -u ]; then
+    printf '%s\n' 1000
+else
+    /usr/bin/id "$@"
+fi
+SHID
+chmod 755 "$ROOT/mock-bin/systemctl" "$ROOT/mock-bin/id"
+run_lifecycle() {
+    HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/home/config" XDG_DATA_HOME="$ROOT/home/data" \
+        PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
+        "$INSTALLER" "$@"
+}
+for pairing in plain paired; do
+    : > "$ROOT/systemctl.log"
+    if [ "$pairing" = paired ]; then
+        set -- --pair --server https://pairing.invalid
+    else
+        set --
+    fi
+    run_lifecycle install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+        --origin "$ORIGIN_URL" --install-root "$ROOT/lifecycle-app" \
+        --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+        --systemd-user-dir "$ROOT/lifecycle-units" --no-start "$@" >/dev/null
+    if grep -E 'enable|start' "$ROOT/systemctl.log" >/dev/null; then
+        fail "--no-start enabled or started the $pairing installation"
+    fi
+    grep -F 'daemon-reload' "$ROOT/systemctl.log" >/dev/null || fail "unit was not reloaded"
+done
+: > "$ROOT/systemctl.log"
+run_lifecycle repair --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+    --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
+grep -F 'enable --now skillhold-agent.service' "$ROOT/systemctl.log" >/dev/null ||
+    fail "ordinary repair did not enable and start the unit"
+
+# A failed stop leaves the lifecycle unit, helper and verified release intact.
+# An inaccessible real user manager cannot prove the service stopped either.
+if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" \
+    --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+    --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null 2>"$ROOT/unavailable-stop.err"; then
+    fail "uninstall succeeded without an available user manager"
+fi
+grep -F 'cannot verify' "$ROOT/unavailable-stop.err" >/dev/null || fail "unavailable manager error missing"
+assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
+assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+
+if SYSTEMCTL_STOP_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" \
+    --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
+    --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null 2>"$ROOT/failed-stop.err"; then
+    fail "uninstall succeeded after a failed stop"
+fi
+grep -F 'could not stop' "$ROOT/failed-stop.err" >/dev/null || fail "failed stop error missing"
+assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
+assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
+run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+    --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
+[ ! -e "$ROOT/lifecycle-app" ] || fail "successful stop did not remove owned binaries"
+[ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "successful stop did not remove owned unit"
+
+# Repeat install preserves enrollment/settings/state and does not replace the
+# active binary behind a running service.  The fake config is synthetic.
+mkdir -p "$CLIENT_DATA/state"
+printf '%s\n' durable-outbox-fixture > "$CLIENT_DATA/state/outbox-fixture"
+printf '%s\n' '{"deviceId":"00000000-0000-0000-0000-000000000001","credential":"synthetic"}' > "$CLIENT_CONFIG/device.json"
+run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --no-start >/dev/null 2>"$ROOT/reinstall.err"
+assert_file "$CLIENT_DATA/state/outbox-fixture"
+assert_file "$CLIENT_CONFIG/device.json"
+
+# A changed owned release is never silently adopted.
+printf '%s\n' tampered >> "$CLIENT_APP/current/bin/Skillhold.Agent"
+if run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --no-start >/dev/null 2>"$ROOT/tampered.err"; then
+    fail "tampered release was accepted"
+fi
+grep -F 'different contents' "$ROOT/tampered.err" >/dev/null || fail "tamper rejection missing"
+
+UNIT_BEFORE=$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")
+if run_client repair --no-start >/dev/null 2>"$ROOT/tampered-repair.err"; then
+    fail "repair registered a modified release"
+fi
+grep -F 'active release contents changed' "$ROOT/tampered-repair.err" >/dev/null || fail "repair fingerprint rejection missing"
+[ "$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")" = "$UNIT_BEFORE" ] ||
+    fail "modified release repair rewrote registration"
+
+# A different signed version cannot replace the active process in this stage;
+# Stage 07 owns quiesce/switch/restart/rollback.
+python3 - "$ORIGIN/release.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["version"] = "0.7.0"
+path.write_text(json.dumps(data, separators=(",", ":")))
+PY
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/release.json" |
+    openssl base64 -A > "$ORIGIN/release.sig"
+if run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --no-start >/dev/null 2>"$ROOT/active-version.err"; then
+    fail "active release was silently switched to a new version"
+fi
+grep -F 'belongs to Stage 07' "$ROOT/active-version.err" >/dev/null || fail "active-version rejection missing"
+
+# A unit name is not sufficient ownership evidence.  A marked unit that now
+# points to another installation is retained during uninstall.
+python3 - "$ROOT/home/config/systemd/user/skillhold-agent.service" <<'PY'
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+text = "\n".join(
+    "/other/skillhold-agent run --config-root /other/config --data-root /other/data"
+    if line.startswith("ExecStart=") else line
+    for line in text.splitlines()
+) + "\n"
+path.write_text(text)
+PY
+mkdir -p "$CLIENT_APP/releases/9.9.9"
+printf '%s\n' unowned-release-fixture > "$CLIENT_APP/releases/9.9.9/unknown.txt"
+
+# Prepare one exact owned link, one modified copy and one intact owned copy.
+# Uninstall removes the first and third while preserving the modified entry.
+SOURCE=$ROOT/home/personal-source
+TARGET_ROOT=$ROOT/home/personal-target
+mkdir -p "$SOURCE" "$TARGET_ROOT" "$CLIENT_DATA/state/deployments"
+printf '%s\n' preserved > "$SOURCE/SKILL.md"
+ln -s "$SOURCE" "$TARGET_ROOT/owned-skill"
+mkdir -p "$TARGET_ROOT/changed-copy/.skillhold"
+printf '%s\n' original > "$TARGET_ROOT/changed-copy/SKILL.md"
+printf '%s\n' '{"token":"copy-token","skillId":"00000000-0000-0000-0000-000000000002","targetId":"codex"}' > "$TARGET_ROOT/changed-copy/.skillhold/deployment.json"
+COPY_FINGERPRINT=$(python3 - "$TARGET_ROOT/changed-copy" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+path = root / "SKILL.md"
+rows = [{
+    "relativePath": "SKILL.md",
+    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    "sizeBytes": path.stat().st_size,
+    "isExecutable": bool(path.stat().st_mode & 0o111),
+}]
+print(hashlib.sha256(json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest())
+PY
+)
+printf '%s\n' changed > "$TARGET_ROOT/changed-copy/SKILL.md"
+mkdir -p "$TARGET_ROOT/owned-copy/.skillhold"
+printf '%s\n' owned > "$TARGET_ROOT/owned-copy/SKILL.md"
+printf '%s\n' '{"token":"owned-copy-token","skillId":"00000000-0000-0000-0000-000000000003","targetId":"codex"}' > "$TARGET_ROOT/owned-copy/.skillhold/deployment.json"
+OWNED_COPY_FINGERPRINT=$(python3 - "$TARGET_ROOT/owned-copy" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+path = root / "SKILL.md"
+rows = [{
+    "relativePath": "SKILL.md",
+    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    "sizeBytes": path.stat().st_size,
+    "isExecutable": bool(path.stat().st_mode & 0o111),
+}]
+print(hashlib.sha256(json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest())
+PY
+)
+python3 - "$CLIENT_DATA/state/deployments/deployments.json" "$TARGET_ROOT" "$SOURCE" \
+    "$COPY_FINGERPRINT" "$OWNED_COPY_FINGERPRINT" <<'PY'
+import json
+import pathlib
+import sys
+
+target = pathlib.Path(sys.argv[2])
+source = pathlib.Path(sys.argv[3])
+copy_fingerprint = sys.argv[4]
+owned_copy_fingerprint = sys.argv[5]
+json.dump([
+    {
+        "key": "codex:00000000-0000-0000-0000-000000000001",
+        "token": "link-token", "targetId": "codex",
+        "skillId": "00000000-0000-0000-0000-000000000001",
+        "appliedRevision": "00000000-0000-0000-0000-000000000001",
+        "operationId": "00000000-0000-0000-0000-000000000001",
+        "scope": 0, "path": str(target / "owned-skill"),
+        "sourceDirectory": str(source), "name": "owned-skill",
+        "snapshotName": "owned-skill", "mode": 0,
+        "manifestSha256": "0" * 64, "filesSha256": "0" * 64,
+    },
+    {
+        "key": "codex:00000000-0000-0000-0000-000000000002",
+        "token": "copy-token", "targetId": "codex",
+        "skillId": "00000000-0000-0000-0000-000000000002",
+        "appliedRevision": "00000000-0000-0000-0000-000000000002",
+        "operationId": "00000000-0000-0000-0000-000000000002",
+        "scope": 0, "path": str(target / "changed-copy"),
+        "sourceDirectory": str(source), "name": "changed-copy",
+        "snapshotName": "changed-copy", "mode": 1,
+        "manifestSha256": "0" * 64, "filesSha256": copy_fingerprint,
+    },
+    {
+        "key": "codex:00000000-0000-0000-0000-000000000003",
+        "token": "owned-copy-token", "targetId": "codex",
+        "skillId": "00000000-0000-0000-0000-000000000003",
+        "appliedRevision": "00000000-0000-0000-0000-000000000003",
+        "operationId": "00000000-0000-0000-0000-000000000003",
+        "scope": 0, "path": str(target / "owned-copy"),
+        "sourceDirectory": str(source), "name": "owned-copy",
+        "snapshotName": "owned-copy", "mode": 1,
+        "manifestSha256": "0" * 64, "filesSha256": owned_copy_fingerprint,
+    },
+], pathlib.Path(sys.argv[1]).open("w"))
+PY
+
+run_client uninstall --no-start >"$ROOT/uninstall.out" 2>"$ROOT/uninstall.err"
+[ ! -e "$TARGET_ROOT/owned-skill" ] || fail "owned link survived uninstall"
+[ ! -e "$TARGET_ROOT/owned-copy" ] || fail "intact owned copy survived uninstall"
+assert_file "$SOURCE/SKILL.md"
+assert_file "$TARGET_ROOT/changed-copy/SKILL.md"
+assert_file "$CLIENT_DATA/state/outbox-fixture"
+assert_file "$CLIENT_CONFIG/device.json"
+grep -F 'preserved modified deployment copy' "$ROOT/uninstall.err" >/dev/null || fail "modified copy preservation was not reported"
+assert_file "$CLIENT_APP/current/bin/Skillhold.Agent"
+assert_file "$CLIENT_APP/releases/9.9.9/unknown.txt"
+assert_file "$ROOT/home/config/systemd/user/skillhold-agent.service"
+grep -F 'points to another client installation' "$ROOT/uninstall.err" >/dev/null || fail "foreign marked unit was not preserved"
+
+# Server bootstrap uses a separate unit/config/data root and never prints the
+# initial secret.  The private env file is mode 600.
+printf '%s\n' synthetic-server-pfx > "$ROOT/server.pfx"
+printf '%s\n' 01234567890123456789012345678901 > "$ROOT/bootstrap.secret"
+run_server install --mode server --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --https-url https://server.invalid:8443 \
+    --tls-pfx "$ROOT/server.pfx" --bootstrap-secret-file "$ROOT/bootstrap.secret" --no-start \
+    >"$ROOT/server-install.out" 2>"$ROOT/server-install.err"
+SERVER_CONFIG=$ROOT/home/config/skillhold-server
+SERVER_DATA=$ROOT/home/data/skillhold-server
+assert_file "$SERVER_CONFIG/server.env"
+assert_file "$SERVER_CONFIG/skillhold-server.pfx"
+assert_file "$ROOT/home/config/systemd/user/skillhold-server.service"
+[ "$(stat -c '%a' "$SERVER_CONFIG/server.env")" = 600 ] || fail "server environment is not private"
+if grep -F '01234567890123456789012345678901' "$ROOT/server-install.out" "$ROOT/server-install.err" >/dev/null; then
+    fail "bootstrap secret was printed"
+fi
+assert_dir "$SERVER_DATA/data/backups"
+
+# A rejected server version change must not rewrite its private TLS or
+# bootstrap settings before Stage 07 takes over version switching.
+SERVER_ENV_BEFORE=$(sha256sum "$SERVER_CONFIG/server.env" | awk '{print $1}')
+cp "$ORIGIN/release.json" "$ROOT/server-release.json.good"
+cp "$ORIGIN/release.sig" "$ROOT/server-release.sig.good"
+python3 - "$ORIGIN/release.json" <<'PY'
+import json
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["version"] = "0.8.0"
+path.write_text(json.dumps(data, separators=(",", ":")))
+PY
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/release.json" |
+    openssl base64 -A > "$ORIGIN/release.sig"
+if run_server install --mode server --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --https-url https://server.invalid:9444 \
+    --tls-pfx "$ROOT/server.pfx" --bootstrap-secret-file "$ROOT/bootstrap.secret" --no-start \
+    >/dev/null 2>"$ROOT/server-version.err"; then
+    fail "server active release was silently switched to a new version"
+fi
+grep -F 'belongs to Stage 07' "$ROOT/server-version.err" >/dev/null || fail "server active-version rejection missing"
+[ "$(sha256sum "$SERVER_CONFIG/server.env" | awk '{print $1}')" = "$SERVER_ENV_BEFORE" ] ||
+    fail "server settings changed before active-version rejection"
+cp "$ROOT/server-release.json.good" "$ORIGIN/release.json"
+cp "$ROOT/server-release.sig.good" "$ORIGIN/release.sig"
+
+# After account setup the operator removes the bootstrap secret.  A later
+# server reinstall with changed HTTPS settings must preserve that absence.
+python3 - "$SERVER_CONFIG/server.env" <<'PY'
+import pathlib
+import sys
+path = pathlib.Path(sys.argv[1])
+path.write_text("\n".join(line for line in path.read_text().splitlines()
+                           if not line.startswith("Authority__BootstrapSecret=")) + "\n")
+PY
+run_server install --mode server --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --https-url https://server.invalid:9443 \
+    --tls-pfx "$ROOT/server.pfx" --no-start >/dev/null 2>"$ROOT/server-reinstall.err"
+if grep -F 'Authority__BootstrapSecret=' "$SERVER_CONFIG/server.env" >/dev/null; then
+    fail "server reinstall restored a removed bootstrap secret"
+fi
+
+# Broken signatures are rejected before an archive can be used.
+cp "$ORIGIN/release.sig" "$ROOT/release.sig.good"
+printf '%s\n' invalid > "$ORIGIN/release.sig"
+if run_server install --mode server --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --https-url https://server.invalid:8443 \
+    --tls-pfx "$ROOT/server.pfx" --bootstrap-secret-file "$ROOT/bootstrap.secret" --no-start \
+    >/dev/null 2>"$ROOT/bad-signature.err"; then
+    fail "invalid release signature was accepted"
+fi
+grep -F 'release signature' "$ROOT/bad-signature.err" >/dev/null || fail "signature rejection missing"
+
+SERVER_APP=$SERVER_DATA/app
+run_server uninstall --mode server --no-start >"$ROOT/server-uninstall.out" 2>"$ROOT/server-uninstall.err"
+[ ! -e "$SERVER_APP" ] || fail "verified server release survived uninstall"
+assert_file "$SERVER_CONFIG/server.env"
+assert_dir "$SERVER_DATA/data"
+
+printf '%s\n' 'install tests passed (systemd user manager intentionally unverified)'

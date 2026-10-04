@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Skillhold.Contracts.Events;
+using Skillhold.Notifications;
 
 namespace Skillhold.Agent;
 
@@ -10,7 +11,7 @@ internal sealed class BackgroundServiceRunner(
     BackgroundServiceApiClient api,
     TimeProvider? timeProvider = null) : IAsyncDisposable
 {
-    private readonly BackgroundServiceReconciler reconciler = new(paths, api);
+    private readonly BackgroundServiceReconciler reconciler = new(paths, api, config.DeviceId, config.DeviceName);
     private readonly SemaphoreSlim prompt = new(0, 1);
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private long? lastHeartbeat;
@@ -18,6 +19,7 @@ internal sealed class BackgroundServiceRunner(
     private HubConnection? connection;
     private FileSystemWatcher? watcher;
     private BackgroundServiceInstanceLock? instanceLock;
+    private NotificationPipeServer? notificationPipe;
 
     public async Task<int> RunAsync(bool once, CancellationToken cancellationToken)
     {
@@ -28,6 +30,8 @@ internal sealed class BackgroundServiceRunner(
         {
             ConfigureWatcher();
             await ConnectPromptsAsync(cancellationToken);
+            notificationPipe = new NotificationPipeServer(reconciler.NotificationJournal, config.DeviceId);
+            _ = notificationPipe.StartAsync(cancellationToken);
         }
 
         var retry = TimeSpan.FromSeconds(1);
@@ -216,6 +220,11 @@ internal sealed class BackgroundServiceRunner(
         if (connection is not null)
         {
             await connection.DisposeAsync();
+        }
+
+        if (notificationPipe is not null)
+        {
+            await notificationPipe.DisposeAsync();
         }
 
         prompt.Dispose();

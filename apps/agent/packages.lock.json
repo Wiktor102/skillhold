@@ -170,18 +170,24 @@
       "skillhold.agentadapters": {
         "type": "Project",
         "dependencies": {
-          "Skillhold.Contracts": "[0.1.0, )",
-          "Skillhold.SyncCore": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.6.0, )",
+          "Skillhold.SyncCore": "[0.6.0, )"
         }
       },
       "skillhold.contracts": {
         "type": "Project"
       },
+      "skillhold.notifications": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.12, )"
+        }
+      },
       "skillhold.synccore": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "Skillhold.Contracts": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.6.0, )"
         }
       }
     }

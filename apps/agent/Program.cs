@@ -6,7 +6,7 @@ namespace Skillhold.Agent;
 
 public static class AgentVersion
 {
-    public const string Value = "0.3.0";
+    public const string Value = Skillhold.Contracts.ProductVersion.Value;
     public const string DisplayName = $"Skillhold Background Service {Value}";
 }
 
@@ -206,9 +206,7 @@ public static class Program
         try
         {
             using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-            _ = await api.HeartbeatAsync(
-                OnlineHeartbeat,
-                CancellationToken.None);
+            _ = await api.GetDeploymentsAsync(CancellationToken.None);
             connectionState = "connected";
         }
         catch (Exception exception) when (exception is HttpRequestException or BackgroundServiceApiException or TaskCanceledException)
@@ -239,6 +237,7 @@ public static class Program
 
             using (statusLock)
             {
+                Console.WriteLine("Background service: stopped");
                 await using var database = new LocalSyncDatabase(paths.StateDatabasePath);
                 var skills = await database.ListSkillStatesAsync(CancellationToken.None);
                 var outstanding = await database.ListOutstandingOutboxAsync(CancellationToken.None);
@@ -248,6 +247,10 @@ public static class Program
                 Console.WriteLine($"Failed operations: {outstanding.Count(entry => entry.State == LocalOutboxState.Rejected)}");
                 Console.WriteLine($"Cursor: {await database.GetServerCursorAsync(CancellationToken.None)}");
             }
+        }
+        else
+        {
+            Console.WriteLine("Background service: stopped");
         }
 
         return 0;
@@ -269,9 +272,7 @@ public static class Program
         using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
         var bootstrap = await api.GetBootstrapAsync(CancellationToken.None);
         EnsureProtocolCompatible(bootstrap.Protocol);
-        _ = await api.HeartbeatAsync(
-            OnlineHeartbeat,
-            CancellationToken.None);
+        _ = await api.GetDeploymentsAsync(CancellationToken.None);
         Console.WriteLine("Configuration: valid");
         Console.WriteLine("Server authorization: valid");
         Console.WriteLine($"Protocol: {config.ProtocolVersion}");
@@ -308,17 +309,5 @@ public static class Program
         }
     }
 
-    private static CancellationTokenSource CreateConsoleCancellation()
-    {
-        var source = new CancellationTokenSource();
-        ConsoleCancelEventHandler? handler = null;
-        handler = (_, eventArgs) =>
-        {
-            eventArgs.Cancel = true;
-            source.Cancel();
-            Console.CancelKeyPress -= handler;
-        };
-        Console.CancelKeyPress += handler;
-        return source;
-    }
+    private static ConsoleLifetime CreateConsoleCancellation() => new();
 }

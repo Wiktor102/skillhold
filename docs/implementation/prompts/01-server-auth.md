@@ -20,7 +20,7 @@ A real persistent single-user server with authenticated browser access, secure d
 
 ## Delegation
 
-Separate Luna-max workers can own persistence/auth, pairing/device endpoints and minimal frontend wiring after contracts are agreed. Coordinator reviews authentication boundaries and migrations. Request adversarial review from a worker not owning auth.
+Separate `gpt-6.1-sol-low` workers can own persistence/auth, pairing/device endpoints and minimal frontend wiring after contracts are agreed. The coordinator reviews authentication boundaries and migrations. Request adversarial review from a `gpt-6.1-sol-low` worker not owning auth.
 
 ## Acceptance
 

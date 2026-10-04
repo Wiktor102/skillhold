@@ -13,10 +13,10 @@ The experience: install with one command, approve pairing, choose checkboxes per
 ## Team execution
 
 - Main agent coordinates, designs boundaries, assigns work, integrates commits, reviews code, validates and files the PR. It owns correctness.
-- Delegate substantive coding heavily to gpt-5.6-luna with reasoning effort max. Use explicit model overrides and fork_turns none with sufficient context, or another supported fork mode that permits model selection.
+- Delegate substantive coding to `gpt-6.1-sol-low`. Use `gpt-6-luna-xhigh` only for simple, bounded tasks. Set explicit model overrides and use `fork_turns` none with sufficient context, or another supported fork mode that permits model selection.
 - Parallelize only independent tasks. Respect concurrency limits. Give workers separate worktrees or genuinely disjoint file ownership. The coordinator owns migrations and shared contracts unless explicitly delegated.
-- Request a separate Luna-max review when useful, but the main agent must inspect the final diff itself.
-- If the exact worker model is unavailable, state that and obtain direction rather than silently substituting or doing all coding with the coordinator.
+- Request a separate `gpt-6.1-sol-low` review when useful, but the main agent must inspect the final diff itself.
+- If `gpt-6.1-sol-low` is unavailable for substantive work, state that and obtain direction. Do not silently substitute another model or have the coordinator do all the coding.
 - Use applicable skills: greenfield frontend design for stage 00, React best practices for React code, file-pr for PR creation. Later stages preserve the established UI. User requirements override decorative design defaults.
 - Ask only about real blockers. Choose routine details, record decisions and proceed. Do not re-ask settled product choices.
 

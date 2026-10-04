@@ -1,0 +1,52 @@
+name: Release package checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.112
+      - name: Restore workspace
+        run: pnpm restore
+      - name: Verify disposable installers
+        run: |
+          python3 tests/install/test-package.py
+          sh tests/install/test-install.sh
+      - name: Build signed development packages locally
+        shell: bash
+        run: |
+          trust_root=$(mktemp -d)
+          chmod 700 "$trust_root"
+          trap 'rm -rf "$trust_root"' EXIT
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$trust_root/private.pem" 2>/dev/null
+          openssl pkey -in "$trust_root/private.pem" -pubout -out "$trust_root/public.pem"
+          python3 scripts/package-release.py --platform linux --output "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem" --private-key "$trust_root/private.pem" --development
+          mkdir "$RUNNER_TEMP/skillhold-client-check"
+          tar -xzf "$RUNNER_TEMP/skillhold-packages/skillhold-client-0.6.0-linux-x64.tar.gz" -C "$RUNNER_TEMP/skillhold-client-check"
+          "$RUNNER_TEMP/skillhold-client-check/bin/Skillhold.Agent" --version
+          python3 tests/end-to-end/stage06-process-check.py --packages "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem"
+      - name: Retain development package evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: development-linux-x64
+          path: ${{ runner.temp }}/skillhold-packages
+          retention-days: 7

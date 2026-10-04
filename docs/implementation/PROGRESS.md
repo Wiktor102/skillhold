@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-03.
+Updated 2026-10-04.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
@@ -10,9 +10,10 @@ Updated 2026-10-03.
 | 02B | Complete and merged | PR [#2](https://github.com/Wiktor102/skills-sync/pull/2), implementation `9235871` | Linux restore, format, lint, build, 7 web tests, 101 .NET tests, contract and API drift checks passed; desktop and mobile browser verification passed |
 | 03 | Complete and merged | PR [#3](https://github.com/Wiktor102/skills-sync/pull/3), implementation `1faaf0a`, review fixes through `f7ea1db` | Linux build, format, lint, 7 web tests, 137 .NET tests, contract and API drift checks passed; three follow-up regressions fixed and all five review threads resolved |
 | 04 | Complete and merged | PR [#5](https://github.com/Wiktor102/skills-sync/pull/5), merge commit `55227f1`, PR head `e220cba`, based on Stage 03 merge `0a5ae0c` | Linux build, format, lint, 7 web and 225 .NET tests, 26 focused deployment regressions, event contracts and API drift checks passed; all 8 Linux and Windows CI jobs passed on the final PR head |
-| 05 | Complete; PR open for review | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
-| 05B | Complete locally; PR to be opened | Branch `stage/05b-web-redesign`, based on `main` at `b0ff72f` | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md) |
-| 06-08 | Not started | None | See the individual prompts |
+| 05 | Complete and merged | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
+| 05B | Complete and merged | PR [#7](https://github.com/Wiktor102/skills-sync/pull/7), merge `e8ba6be`, based on Stage 05 merge `b0ff72f` | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md) |
+| 06 | Complete locally; review fixes complete; native validation pending | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), implementation `50b2429`, review and CI fixes through `08bab1a`, base `e8ba6be` | Final 286 .NET and 82 web tests passed, including earlier review regressions; both installer suites, package tests, build/lint/format/contracts/API drift passed; Native Windows package/task CI passed; final CI rerunning, real systemd/Windows desktop checks pending; see [handoff](handoffs/06.md) |
+| 07-08 | Not started | None | See the individual prompts |
 
 ## Stage 00 result
 
@@ -85,3 +86,16 @@ PR review fixes preserve conflict resolutions received before copied-upload retr
 The dashboard now covers shared creation/import, complete-folder text and binary editing, drafts, preview, history, restore, deletion, conflict resolution, target selection, machine-local editing/promotion, activity and settings through real APIs. Owner SignalR prompts refresh query caches; expired sessions and remote revisions preserve dirty editors. Stable session CSRF supports concurrent tabs. Agent heartbeat and empty-file restart regressions found by the real workflow were fixed.
 
 Linux acceptance used an isolated server and two foreground clients, with byte-identical deployment, explicit local promotion, copied conflicts, disconnect/reconnect and revocation. T3 and headless Playwright screenshots were inspected at desktop and narrow widths. The [Stage 05 handoff](handoffs/05.md) records the exact Stage 04 base, delegated ownership, checks and native-platform limits. Stage 06 owns installation and OS lifecycle; Stage 07 owns update controls.
+
+## Stage 06 result
+
+Signed self-contained package generation, HTTPS installers, per-user lifecycle helpers and the Windows WinForms/App SDK tray are implemented. The durable metadata notification journal supports replay deduplication, bounded catch-up summaries, failures/conflicts and offered-sequence acknowledgements over current-user named pipes. Tray status polling is read-only and does not keep a stopped agent online. The dashboard shows signed-host install/pair commands within the Stage 05B design.
+
+Acceptance used disposable signed Linux packages, a real packaged server/client, pairing, SIGTERM/restart, repeat install, repair and uninstall preservation. PowerShell trust and archive tests ran on Linux; native Windows package/Task Scheduler checks have their own workflow. Real user systemd/lingering and interactive Windows toast/session behavior remain unverified. Production signing/hosting are operator prerequisites. Updates and rollback remain Stage 07 work.
+
+PR #8 code-quality follow-up removes redundant tray cursor persistence, unused
+settings/API and duplicate shutdown/retry handling. Preference storage, device
+parsing and status reading have separate responsibilities. Linux release
+fingerprinting is shared by install, repair and uninstall, with standalone
+bootstrap coverage. Production pipe stream restrictions now have regression
+checks. The Stage 06 handoff records validation and native-platform limits.

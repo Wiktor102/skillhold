@@ -7,9 +7,9 @@ Ten sequential tasks, each runnable by a fresh coordinating agent. This pack doe
 1. Open the Git repository where you want the app built. Skillhold is the chosen product name. Stage 02B migrates the earlier SkillSync working identity before durable clients are built.
 2. Give the first agent SHARED-BRIEF.md and prompts/00-foundation.md, or paste the stage 00 message in LAUNCH-PROMPTS.md. Stage 00 copies this pack into docs/implementation/.
 3. Review and merge its PR. Start a fresh agent with the next stage message. The committed brief and handoffs provide context.
-4. Continue through stage 08. Each coordinator delegates substantive coding to gpt-5.6-luna at max reasoning and owns integration, review and acceptance.
+4. Continue through stage 08. Each coordinator delegates substantive coding to `gpt-6.1-sol-low` and owns integration, review and acceptance. Use `gpt-6-luna-xhigh` only for simple, bounded tasks.
 
-If the exact worker model is unavailable, report that rather than silently substituting another model.
+If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather than silently substituting another model.
 
 ## Stages
 

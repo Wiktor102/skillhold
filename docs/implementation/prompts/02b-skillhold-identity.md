@@ -32,7 +32,7 @@ The product, code and runtime identify as Skillhold. Existing Stage 02 installat
 
 ## Delegation
 
-Use gpt-5.6-luna at max reasoning for substantive disjoint work. Suitable ownership splits are .NET project and runtime identity, web and pnpm identity, and migration compatibility tests. The coordinator owns shared contracts and migrations unless explicitly assigned, integrates the changes, reviews the whole diff and runs acceptance checks. Workers must not edit generated output by hand or migrate the same database concurrently.
+Use `gpt-6.1-sol-low` for substantive disjoint work. Use `gpt-6-luna-xhigh` only for simple, bounded tasks. Suitable ownership splits are .NET project and runtime identity, web and pnpm identity, and migration compatibility tests. The coordinator owns shared contracts and migrations unless explicitly assigned, integrates the changes, reviews the whole diff and runs acceptance checks. Workers must not edit generated output by hand or migrate the same database concurrently.
 
 ## Acceptance
 

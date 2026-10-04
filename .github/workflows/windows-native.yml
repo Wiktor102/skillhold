@@ -1,0 +1,164 @@
+name: Windows native lifecycle
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-native:
+    name: Windows App SDK, tray and Task Scheduler
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.112
+
+      - name: Set up Python for the release packager
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore tray and notification projects
+        shell: pwsh
+        run: dotnet restore apps/tray-windows/Skillhold.Tray.csproj -r win-x64 -p:NuGetLockFilePath=packages.release.lock.json -p:RestoreLockedMode=false
+
+      - name: Build the real Windows tray
+        shell: pwsh
+        run: dotnet build apps/tray-windows/Skillhold.Tray.csproj --configuration Release --no-restore -r win-x64 --self-contained true --nologo
+
+      - name: Package a signed self-contained Windows client
+        shell: pwsh
+        run: |
+          $trustRoot = Join-Path $env:RUNNER_TEMP 'skillhold-windows-trust'
+          $packageRoot = Join-Path $env:RUNNER_TEMP 'skillhold-windows-package'
+          $extract = Join-Path $env:RUNNER_TEMP 'skillhold-windows-package-check'
+          New-Item -ItemType Directory -Path $trustRoot, $packageRoot -Force | Out-Null
+          try {
+            $rsa = [Security.Cryptography.RSA]::Create(3072)
+            try {
+              [IO.File]::WriteAllText((Join-Path $trustRoot 'private.pem'), $rsa.ExportPkcs8PrivateKeyPem())
+              [IO.File]::WriteAllText((Join-Path $trustRoot 'public.pem'), $rsa.ExportSubjectPublicKeyInfoPem())
+            }
+            finally {
+              $rsa.Dispose()
+            }
+            python scripts/package-release.py --platform windows --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development
+            $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.zip' | Select-Object -First 1
+            if ($null -eq $archive) {
+              throw 'The Windows package was not produced.'
+            }
+            Expand-Archive -LiteralPath $archive.FullName -DestinationPath $extract -Force
+            foreach ($path in @(
+                (Join-Path $extract 'bin/Skillhold.Agent.exe'),
+                (Join-Path $extract 'bin/Skillhold.Tray.exe'),
+                (Join-Path $extract 'bin/tray/Skillhold.Tray.dll'),
+                (Join-Path $extract 'bin/tray/Skillhold.Tray.deps.json'),
+                (Join-Path $extract 'bin/tray/Skillhold.Tray.runtimeconfig.json'),
+                (Join-Path $extract 'version.json'))
+            ) {
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "The self-contained package is missing $path."
+              }
+            }
+            $trayHost = Join-Path $extract 'bin/Skillhold.Tray.exe'
+            $trayHostBytes = [IO.File]::ReadAllBytes($trayHost)
+            if ($trayHostBytes.Length -lt 2 -or $trayHostBytes[0] -ne 0x4d -or $trayHostBytes[1] -ne 0x5a) {
+              throw 'The flat tray entry point is not a Windows PE executable.'
+            }
+            $trayHostText = [Text.Encoding]::ASCII.GetString($trayHostBytes)
+            if (-not $trayHostText.Contains('tray/Skillhold.Tray.dll')) {
+              throw 'The flat tray apphost does not embed the required relative managed DLL path.'
+            }
+            $packagedInstaller = Get-Content -Raw (Join-Path $packageRoot 'install.ps1')
+            if ($packagedInstaller.Contains('__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__')) {
+              throw 'The packaged installer still contains the release key placeholder.'
+            }
+          }
+          finally {
+            Remove-Item -LiteralPath $trustRoot, $packageRoot, $extract -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Parse installers and verify trust marker policy
+        shell: pwsh
+        run: |
+          $errors = $null
+          $tokens = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'install/install.ps1'),
+            [ref]$tokens,
+            [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) {
+            throw ($errors | ForEach-Object Message | Out-String)
+          }
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'install/windows/WindowsLifecycle.ps1'),
+            [ref]$tokens,
+            [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) {
+            throw ($errors | ForEach-Object Message | Out-String)
+          }
+          $installer = Get-Content -Raw install/install.ps1
+          $marker = '__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
+          $occurrences = ([regex]::Matches($installer, [regex]::Escape($marker))).Count
+          if ($occurrences -ne 1) {
+            throw "Expected exactly one production key marker, found $occurrences."
+          }
+          if ($installer -match 'https?://[^\s]+:[^\s]+@') {
+            throw 'Installer contains a credential-shaped URL.'
+          }
+
+      - name: Exercise signed manifest and ZIP safety checks
+        shell: pwsh
+        run: pwsh -NoLogo -NoProfile -File install/windows/test-installer.ps1
+
+      - name: Register and clean up disposable per-user tasks
+        shell: pwsh
+        run: |
+          Set-StrictMode -Version Latest
+          $helper = Join-Path $PWD 'install/windows/WindowsLifecycle.ps1'
+          . $helper
+          $id = [guid]::NewGuid().ToString('N')
+          $installRoot = Join-Path $env:TEMP "skillhold-native-install-$id"
+          $dataRoot = Join-Path $env:TEMP "skillhold-native-data-$id"
+          $paths = $null
+          try {
+            $paths = Get-SkillholdWindowsPaths -InstallRoot $installRoot -DataRoot $dataRoot
+            $versionRoot = Join-Path $paths.VersionsRoot '0.6.0'
+            New-Item -ItemType Directory -Path (Join-Path $versionRoot 'bin') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Agent.exe') -Value 'synthetic test executable' -NoNewline
+            Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Tray.exe') -Value 'synthetic test executable' -NoNewline
+            Register-SkillholdTasks -Paths $paths -Version '0.6.0'
+            foreach ($name in @('BackgroundAgent', 'Tray')) {
+              $task = Get-SkillholdTask -Paths $paths -Name $name
+              if ($null -eq $task) {
+                throw "Task $name was not registered."
+              }
+              if (-not (Test-SkillholdTaskOwnership -Task $task -Paths $paths -Name $name)) {
+                throw "Task $name failed the ownership check."
+              }
+              if (-not (Test-SkillholdTaskUserIdentity -UserId $task.Principal.UserId -AllowedUserIds @($paths.UserSid, [Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
+                throw "Task $name is not scoped to the current interactive user."
+              }
+            }
+          }
+          finally {
+            if ($null -ne $paths) {
+              Stop-SkillholdTasks -Paths $paths | Out-Host
+            }
+            Remove-Item -LiteralPath $installRoot, $dataRoot -Recurse -Force -ErrorAction SilentlyContinue
+          }

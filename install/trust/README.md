@@ -1,0 +1,17 @@
+# Release trust setup
+
+No production public key or private signing key is committed. Unconfigured installers fail closed.
+
+Generate and protect an RSA key of at least 3072 bits outside the repository. The release job receives a private key file from its secret store. `scripts/package-release.py` embeds the matching SubjectPublicKeyInfo PEM public key into both hosted scripts and signs the exact `release.json` bytes with RSA-PSS, SHA-256 and a 32-byte salt. `release.sig` contains base64 text. HTTPS authenticates the bootstrap script; independently pinned signing keys authenticate the artifacts.
+
+The manifest binds version, component, OS, architecture, byte length, SHA-256 and protocol compatibility. Linux packages use `.tar.gz`; Windows clients use `.zip`. Only Linux x64 client/server and Windows x64 client are supported. Package generation runs locally and does not publish assets. Windows packages must be built on Windows with the native project installed. Server packages include the built web app.
+
+Build a complete catalog on Windows with `python scripts/package-release.py --platform windows --platform linux --output <release-directory> --public-key <public.pem> --private-key <private.pem>`. This emits all three artifacts under one signed manifest; Linux-only builds use `--platform linux`. Do not combine independent manifests by overwriting `release.json`. Client entry points are `bin/Skillhold.Agent.exe` and `bin/Skillhold.Tray.exe`; the native tray entry point loads `bin/tray/Skillhold.Tray.dll`, with its own complete runtime and dependencies. Agent and tray files never overwrite one another.
+
+For isolated tests, pass `--development` when packaging and explicitly opt in to development verification in installers. Use a temporary test key and disposable roots. Production installers reject development manifests by default. A production host must never publish fixture keys or development assets as trusted releases.
+
+Host versioned release directories and their embedded-key scripts at an operator-controlled HTTPS origin. Never add credentials to release URLs. The dashboard's `VITE_RELEASE_ORIGIN` can supply that location; without it the owner supplies an origin explicitly.
+
+Key rotation requires redistribution of bootstrap scripts and the upcoming updater's embedded trust set through an already trusted channel. Remove revoked keys from that trust set, stop signing with them and withdraw affected releases. Stage 06 provides signature verification, not an automatic key-rotation or anti-rollback service. Reinstall accepts the installed version only; newer running-client updates and rollback belong to Stage 07.
+
+The verification primitive follows [RSA.VerifyData](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rsa.verifydata?view=net-10.0). Production signing and HTTPS hosting remain operator prerequisites.

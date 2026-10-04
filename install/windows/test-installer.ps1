@@ -1,0 +1,380 @@
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) {
+        throw $Message
+    }
+}
+
+function Assert-Throws {
+    param([scriptblock]$Action, [string]$Message)
+    $threw = $false
+    try {
+        & $Action
+    }
+    catch {
+        $threw = $true
+    }
+    Assert-True $threw $Message
+}
+
+function Write-ZipEntry {
+    param(
+        [Parameter(Mandatory = $true)]
+        [IO.Compression.ZipArchive]$Archive,
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [string]$Content = 'fixture',
+        [int]$ExternalAttributes = 0
+    )
+
+    $entry = $Archive.CreateEntry($Name)
+    $entry.ExternalAttributes = $ExternalAttributes
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Content)
+    $stream = $entry.Open()
+    try {
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function New-Archive {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [Parameter(Mandatory = $true)]
+        [scriptblock]$Populate
+    )
+
+    $archive = [IO.Compression.ZipFile]::Open($Path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        & $Populate $archive
+    }
+    finally {
+        $archive.Dispose()
+    }
+}
+
+function Sign-Manifest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [Collections.IDictionary]$Manifest,
+        [Parameter(Mandatory = $true)]
+        [Security.Cryptography.RSA]$Rsa
+    )
+
+    $json = $Manifest | ConvertTo-Json -Depth 8 -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    $signature = $Rsa.SignData(
+        $bytes,
+        [Security.Cryptography.HashAlgorithmName]::SHA256,
+        [Security.Cryptography.RSASignaturePadding]::Pss)
+    [pscustomobject]@{ Bytes = $bytes; Signature = [Convert]::ToBase64String($signature) }
+}
+
+# Import only pure installer function definitions. Executing install.ps1 itself
+# would attempt Windows identity and Task Scheduler operations on this test host.
+$sourcePath = Join-Path $PSScriptRoot '..\install.ps1'
+$parseErrors = $null
+$tokens = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($sourcePath, [ref]$tokens, [ref]$parseErrors)
+Assert-True ($parseErrors.Count -eq 0) 'install.ps1 did not parse.'
+$requiredFunctions = @(
+    'Assert-SkillholdManifest',
+    'Assert-SkillholdArtifact',
+    'Get-SkillholdReleaseUrl',
+    'Get-SkillholdArtifactUrl',
+    'Assert-SkillholdZipEntryName',
+    'Test-SkillholdZipEntrySymlink',
+    'Expand-SkillholdWindowsArtifact',
+    'Test-SkillholdExtractedTreeMatches')
+$definitions = @($ast.FindAll(
+        { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
+        $true) | Where-Object Name -in $requiredFunctions)
+Assert-True ($definitions.Count -eq $requiredFunctions.Count) 'Pure installer test functions were not found.'
+. ([scriptblock]::Create(($definitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+$versionedManifestUri = Get-SkillholdReleaseUrl -BaseOrigin 'https://releases.example.test/skillhold' -RequestedVersion '0.6.0'
+Assert-True ($versionedManifestUri -eq 'https://releases.example.test/skillhold/0.6.0/release.json') 'Versioned manifest URL changed unexpectedly.'
+$versionedArtifactUri = Get-SkillholdArtifactUrl -ManifestUri $versionedManifestUri -FileName 'skillhold-client-0.6.0-windows-x64.zip'
+Assert-True ($versionedArtifactUri -eq 'https://releases.example.test/skillhold/0.6.0/skillhold-client-0.6.0-windows-x64.zip') 'Artifact URL was not resolved beside its versioned manifest.'
+Assert-Throws { Get-SkillholdArtifactUrl -ManifestUri $versionedManifestUri -FileName '../outside.zip' } 'Artifact URL traversal was accepted.'
+
+$lifecyclePath = Join-Path $PSScriptRoot 'WindowsLifecycle.ps1'
+$lifecycleErrors = $null
+$lifecycleTokens = $null
+$lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
+Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
+$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
+$lifecycleDefinitions = @($lifecycleAst.FindAll(
+        { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
+        $true) | Where-Object Name -in $lifecycleNames)
+Assert-True ($lifecycleDefinitions.Count -eq $lifecycleNames.Count) 'Pure lifecycle uninstall functions were not found.'
+. ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+$xmlFixture = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>S-1-5-21-100-200-300-400</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>S-1-5-21-100-200-300-400</UserId></LogonTrigger></Triggers></Task>'
+$allowedUsers = @('S-1-5-21-100-200-300-400', 'synthetic-user')
+Assert-True (Test-SkillholdTaskDefinitionOwnership -Definition $xmlFixture -AllowedUserIds $allowedUsers) 'Namespaced Task Scheduler XML was rejected.'
+foreach ($replacement in @(
+    @('LeastPrivilege', 'HighestAvailable'),
+    @('InteractiveToken', 'Password'),
+    @('LogonTrigger', 'BootTrigger'),
+    @('S-1-5-21-100-200-300-400', 'S-1-5-18')
+)) {
+    Assert-True (-not (Test-SkillholdTaskDefinitionOwnership -Definition $xmlFixture.Replace($replacement[0], $replacement[1]) -AllowedUserIds $allowedUsers)) 'Unrelated Task Scheduler XML was accepted.'
+}
+
+# A stop failure must abort uninstall before any task or binary is removed.
+$uninstallDefinition = $ast.FindAll(
+    { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
+    $true) | Where-Object Name -eq 'Uninstall-SkillholdWindowsClient'
+. ([scriptblock]::Create($uninstallDefinition.Extent.Text))
+$script:SkillholdBackgroundTaskName = 'BackgroundAgent'
+$script:SkillholdTrayTaskName = 'Tray'
+$script:stopCalls = @()
+$script:unregisterCalls = @()
+$script:removedLinks = $false
+$script:removedBinaries = $false
+$script:failStop = $true
+$KeepOwnedLinks = $false
+function Get-SkillholdTask { param($Paths, $Name) [pscustomobject]@{ TaskName = $Name } }
+function Test-SkillholdTaskOwnership { param($Task, $Paths, $Name) $true }
+function Stop-ScheduledTask {
+    [CmdletBinding()]
+    param($TaskPath, $TaskName)
+    $script:stopCalls += $TaskName
+    if ($script:failStop -and $TaskName -eq 'Tray') { Write-Error 'Synthetic stop failure.' }
+}
+function Unregister-ScheduledTask {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param($TaskPath, $TaskName)
+    $script:unregisterCalls += $TaskName
+}
+function Remove-SkillholdOwnedLinks { param($Paths) $script:removedLinks = $true }
+function Remove-SkillholdVersionedInstall { param($Paths) $script:removedBinaries = $true }
+$stopPaths = [pscustomobject]@{ TaskPath = '\Skillhold\synthetic\' }
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored a stop failure.'
+Assert-True ($script:stopCalls.Count -eq 2) 'Both owned tasks were not asked to stop.'
+Assert-True ($script:unregisterCalls.Count -eq 0) 'Uninstall removed a registration before all stops succeeded.'
+Assert-True (-not $script:removedLinks -and -not $script:removedBinaries) 'Uninstall deleted files after a stop failure.'
+$script:failStop = $false
+Uninstall-SkillholdWindowsClient -Paths $stopPaths | Out-Null
+Assert-True ($script:unregisterCalls.Count -eq 2 -and $script:removedLinks -and $script:removedBinaries) 'Successful stops did not permit uninstall.'
+foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall')) {
+    Remove-Item ('Function:' + $mock)
+}
+. ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+# Ownership must accept the real CIM enum representation and namespaced XML.
+# Windows path and identity APIs require the native job for these assertions.
+if ($IsWindows) {
+    function Export-ScheduledTask {
+        [CmdletBinding()]
+        param([Parameter(ValueFromPipeline = $true)][object]$InputObject)
+        process { $script:taskXml }
+    }
+    $fixtureSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $taskPaths = [pscustomobject]@{
+        TaskPath = '\Skillhold\' + $fixtureSid + '\'
+        UserSid = $fixtureSid
+        VersionsRoot = 'C:\synthetic\app\versions'
+        ConfigRoot = 'C:\synthetic\config'
+        DataRoot = 'C:\synthetic'
+    }
+    $taskFixture = [pscustomobject]@{
+        TaskPath = $taskPaths.TaskPath
+        TaskName = 'BackgroundAgent'
+        Principal = [pscustomobject]@{ UserId = $fixtureSid; RunLevel = 0; LogonType = 3 }
+        Actions = @([pscustomobject]@{
+            Execute = 'C:\synthetic\app\versions\0.6.0\bin\Skillhold.Agent.exe'
+            WorkingDirectory = 'C:\synthetic\app\versions\0.6.0\bin'
+            Arguments = 'run --config-root "C:\synthetic\config" --data-root "C:\synthetic"'
+        })
+    }
+    $script:taskXml = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>' + $fixtureSid + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>' + $fixtureSid + '</UserId></LogonTrigger></Triggers></Task>'
+    $validTaskXml = $script:taskXml
+    Assert-True (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent) 'Real numeric CIM principal values were rejected.'
+    $currentAccount = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $shortAccount = $currentAccount.Substring($currentAccount.LastIndexOf('\') + 1)
+    $taskFixture.Principal.UserId = $shortAccount
+    # Native export uses a short principal name and a qualified trigger name.
+    $script:taskXml = $validTaskXml.Replace('<Principal><UserId>' + $fixtureSid, '<Principal><UserId>' + $shortAccount).Replace('<LogonTrigger><UserId>' + $fixtureSid, '<LogonTrigger><UserId>' + $currentAccount)
+    Assert-True (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent) 'Scheduler-normalized local account names were rejected.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId 'skillhold-fixture-nonexistent-account' -AllowedUserIds @($fixtureSid))) 'An unresolved account was accepted.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId 'S-1-5-18' -AllowedUserIds @($fixtureSid))) 'Another account SID was accepted.'
+    Assert-True (-not (Test-SkillholdTaskUserIdentity -UserId ('skillhold-fixture-domain\' + $shortAccount) -AllowedUserIds @($fixtureSid))) 'An unrelated domain with the same account name was accepted.'
+    $taskFixture.Principal.UserId = $fixtureSid
+    foreach ($replacement in @(
+        @('LeastPrivilege', 'HighestAvailable'),
+        @('InteractiveToken', 'Password'),
+        @('LogonTrigger', 'BootTrigger'),
+        @($fixtureSid, 'S-1-5-18')
+    )) {
+        $script:taskXml = $validTaskXml.Replace($replacement[0], $replacement[1])
+        Assert-True (-not (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent)) 'Unrelated task principal or trigger was accepted.'
+    }
+    $script:taskXml = $validTaskXml
+    $taskFixture.Actions[0].Execute = 'C:\unmanaged\Skillhold.Agent.exe'
+    Assert-True (-not (Test-SkillholdTaskOwnership -Task $taskFixture -Paths $taskPaths -Name BackgroundAgent)) 'Unmanaged task action was accepted.'
+    Remove-Item Function:Export-ScheduledTask
+}
+
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('skillhold-installer-test-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $root -Force | Out-Null
+try {
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+    $validArchive = Join-Path $root 'valid.zip'
+    New-Archive -Path $validArchive -Populate {
+        param($archive)
+        Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Agent.exe' -Content 'agent'
+        Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Tray.exe' -Content 'tray'
+        Write-ZipEntry -Archive $archive -Name 'version.json' -Content '{"version":"0.6.0"}'
+    }
+    $validStage = Join-Path $root 'valid-stage'
+    New-Item -ItemType Directory -Path $validStage -Force | Out-Null
+    Expand-SkillholdWindowsArtifact -ArchivePath $validArchive -Destination $validStage
+    Assert-True (Test-Path (Join-Path $validStage 'bin/Skillhold.Agent.exe')) 'Valid agent entry was not extracted.'
+    Assert-True (Test-Path (Join-Path $validStage 'bin/Skillhold.Tray.exe')) 'Valid tray entry was not extracted.'
+
+    foreach ($case in @(
+        [pscustomobject]@{ Name = 'traversal'; Entry = '../escape.txt'; Attributes = 0 },
+        [pscustomobject]@{ Name = 'reserved'; Entry = 'bin/CON.txt'; Attributes = 0 },
+        [pscustomobject]@{ Name = 'reparse'; Entry = 'bin/link'; Attributes = 0x400 }
+    )) {
+        $archivePath = Join-Path $root ($case.Name + '.zip')
+        New-Archive -Path $archivePath -Populate {
+            param($archive)
+            Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Agent.exe' -Content 'agent'
+            Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Tray.exe' -Content 'tray'
+            Write-ZipEntry -Archive $archive -Name $case.Entry -Content 'unsafe' -ExternalAttributes $case.Attributes
+        }
+        $destination = Join-Path $root ($case.Name + '-stage')
+        New-Item -ItemType Directory -Path $destination -Force | Out-Null
+        Assert-Throws { Expand-SkillholdWindowsArtifact -ArchivePath $archivePath -Destination $destination } "$($case.Name) archive was accepted."
+    }
+
+    $duplicateArchive = Join-Path $root 'duplicate.zip'
+    New-Archive -Path $duplicateArchive -Populate {
+        param($archive)
+        Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Agent.exe' -Content 'agent'
+        Write-ZipEntry -Archive $archive -Name 'BIN/SKILLHOLD.AGENT.EXE' -Content 'duplicate'
+        Write-ZipEntry -Archive $archive -Name 'bin/Skillhold.Tray.exe' -Content 'tray'
+    }
+    $duplicateDestination = Join-Path $root 'duplicate-stage'
+    New-Item -ItemType Directory -Path $duplicateDestination -Force | Out-Null
+    Assert-Throws { Expand-SkillholdWindowsArtifact -ArchivePath $duplicateArchive -Destination $duplicateDestination } 'Case-insensitive duplicate archive paths were accepted.'
+
+    $actualStage = Join-Path $root 'actual-stage'
+    Copy-Item -LiteralPath $validStage -Destination $actualStage -Recurse
+    Set-Content -LiteralPath (Join-Path $actualStage 'bin/Skillhold.Agent.exe') -Value 'tampered' -NoNewline
+    Set-Content -LiteralPath (Join-Path $actualStage '.skillhold-artifact-sha256') -Value ('a' * 64) -NoNewline
+    Assert-True (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage)) 'Tampered release files were accepted as matching.'
+
+    $rsa = [Security.Cryptography.RSA]::Create(3072)
+    try {
+        $artifactBytes = [Text.Encoding]::UTF8.GetBytes('synthetic archive')
+        $manifest = [ordered]@{
+            schemaVersion = 1
+            version = '0.6.0'
+            publishedAt = '2026-10-04T00:00:00Z'
+            protocol = [ordered]@{ minimum = 1; maximum = 1 }
+            trust = 'production'
+            artifacts = @([ordered]@{
+                component = 'client'
+                platform = 'windows'
+                architecture = 'x64'
+                fileName = 'skillhold-client-0.6.0-windows-x64.zip'
+                sha256 = ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($artifactBytes))).ToLowerInvariant()
+                sizeBytes = $artifactBytes.Length
+            })
+        }
+        $signed = Sign-Manifest -Manifest $manifest -Rsa $rsa
+        $publicKey = $rsa.ExportSubjectPublicKeyInfoPem()
+        $verified = Assert-SkillholdManifest -ManifestBytes $signed.Bytes -SignatureText $signed.Signature -PublicKey $publicKey
+        Assert-True ([string]$verified.version -eq '0.6.0') 'A valid signed production manifest did not verify.'
+        $tampered = [byte[]]$signed.Bytes.Clone()
+        $tampered[$tampered.Length - 2] = [byte]([int]$tampered[$tampered.Length - 2] -bxor 1)
+        Assert-Throws { Assert-SkillholdManifest -ManifestBytes $tampered -SignatureText $signed.Signature -PublicKey $publicKey } 'Manifest bytes changed after signing were accepted.'
+
+        $development = [ordered]@{}
+        foreach ($key in $manifest.Keys) { $development[$key] = $manifest[$key] }
+        $development.trust = 'development'
+        $developmentSigned = Sign-Manifest -Manifest $development -Rsa $rsa
+        Assert-Throws { Assert-SkillholdManifest -ManifestBytes $developmentSigned.Bytes -SignatureText $developmentSigned.Signature -PublicKey $publicKey } 'Development trust was accepted without explicit opt-in.'
+        $null = Assert-SkillholdManifest -ManifestBytes $developmentSigned.Bytes -SignatureText $developmentSigned.Signature -PublicKey $publicKey -AllowDevelopmentManifest
+
+        $missingTrust = [ordered]@{}
+        foreach ($key in $manifest.Keys) {
+            if ($key -ne 'trust') { $missingTrust[$key] = $manifest[$key] }
+        }
+        $missingTrustSigned = Sign-Manifest -Manifest $missingTrust -Rsa $rsa
+        Assert-Throws { Assert-SkillholdManifest -ManifestBytes $missingTrustSigned.Bytes -SignatureText $missingTrustSigned.Signature -PublicKey $publicKey } 'A manifest without an explicit trust mode was accepted.'
+    }
+    finally {
+        $rsa.Dispose()
+    }
+
+    $savedLocalAppData = $env:LOCALAPPDATA
+    $fixtureLocalAppData = Join-Path $root 'fixture-localappdata'
+    $env:LOCALAPPDATA = $fixtureLocalAppData
+    try {
+        $fixtureInstallRoot = Join-Path $fixtureLocalAppData 'Skillhold\app'
+        $fixtureVersionsRoot = Join-Path $fixtureInstallRoot 'versions'
+        $fixtureVersionRoot = Join-Path $fixtureVersionsRoot '0.6.0'
+        New-Item -ItemType Directory -Path (Join-Path $fixtureVersionRoot 'bin') -Force | Out-Null
+        $fixtureFile = Join-Path $fixtureVersionRoot 'bin/Skillhold.Agent.exe'
+        [IO.File]::WriteAllText($fixtureFile, 'original', [Text.UTF8Encoding]::new($false))
+        $fixtureHash = (Get-FileHash -LiteralPath $fixtureFile -Algorithm SHA256).Hash.ToLowerInvariant()
+        $artifactHash = 'a' * 64
+        [IO.File]::WriteAllText((Join-Path $fixtureVersionRoot '.skillhold-artifact-sha256'), $artifactHash)
+        $fixtureMetadata = [ordered]@{
+            schemaVersion = 1
+            artifactSha256 = $artifactHash
+            files = @([ordered]@{
+                path = 'bin/Skillhold.Agent.exe'
+                sha256 = $fixtureHash
+                sizeBytes = 8
+            })
+        }
+        [IO.File]::WriteAllText(
+            (Join-Path $fixtureVersionRoot '.skillhold-release-files.json'),
+            ($fixtureMetadata | ConvertTo-Json -Depth 8 -Compress),
+            [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText((Join-Path $fixtureInstallRoot '.skillhold-install-root'), 'Skillhold per-user application root v1')
+        [IO.File]::WriteAllText((Join-Path $fixtureInstallRoot 'current.json'), '{"version":"0.6.0"}')
+        [IO.File]::WriteAllText($fixtureFile, 'tampered', [Text.UTF8Encoding]::new($false))
+        $fixturePaths = [pscustomobject]@{
+            InstallRoot = $fixtureInstallRoot
+            VersionsRoot = $fixtureVersionsRoot
+            CurrentVersionPath = Join-Path $fixtureInstallRoot 'current.json'
+            InstallMarkerPath = Join-Path $fixtureInstallRoot '.skillhold-install-root'
+        }
+        $uninstallResult = Remove-SkillholdVersionedInstall -Paths $fixturePaths
+        Assert-True (Test-Path -LiteralPath $fixtureVersionRoot -PathType Container) 'Uninstall removed a modified marked version tree.'
+        Assert-True ([string]$uninstallResult -match 'preserved') 'Uninstall did not report preservation of a modified version tree.'
+    }
+    finally {
+        if ($null -eq $savedLocalAppData) {
+            Remove-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:LOCALAPPDATA = $savedLocalAppData
+        }
+    }
+
+    Write-Output 'Windows installer pure safety/trust tests passed.'
+}
+finally {
+    if (Test-Path -LiteralPath $root) {
+        Remove-Item -LiteralPath $root -Recurse -Force
+    }
+}

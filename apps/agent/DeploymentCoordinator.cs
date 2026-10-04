@@ -4,6 +4,7 @@ using System.Text.Json;
 using Skillhold.AgentAdapters;
 using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
+using Skillhold.Notifications;
 using Skillhold.SyncCore;
 
 namespace Skillhold.Agent;
@@ -173,7 +174,35 @@ public sealed class DeploymentCoordinator
                 reports.Add(Report(selection, localRevision, existing, "failed", "deployment_unavailable"));
             }
         }
+        foreach (var report in reports)
+        {
+            await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
+        }
         await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
+    }
+
+    private async Task RecordNotificationAsync(DeploymentObservation report, string? skillName, CancellationToken ct)
+    {
+        var entity = StableOperation($"notification-deployment:{report.TargetId}:{report.SkillId:D}").Value;
+        if (report.Status is "applied" or "disabled" or "coupled")
+        {
+            await sync.NotificationJournal.ResolveEntityAsync(entity, ct);
+            return;
+        }
+        if (report.Status == "pending" && report.ErrorCode == "revision_pending") return;
+        if (report.Status is not ("failed" or "conflict" or "pending")) return;
+        var kind = report.Status == "conflict" ? NotificationKind.Conflict : NotificationKind.Failure;
+        await sync.NotificationJournal.AppendEpisodeAsync(new NotificationEvent(
+            $"deployment:{report.TargetId}:{report.SkillId:D}:{report.OperationId:D}:{report.Status}:{report.ErrorCode}",
+            kind,
+            NotificationOrigin.BackgroundService,
+            SourceDeviceId: sync.NotificationDeviceId,
+            SourceDeviceName: sync.NotificationDeviceName,
+            SkillId: report.SkillId,
+            SkillName: skillName,
+            RevisionId: report.LocalRevisionId,
+            EntityId: entity,
+            Code: report.ErrorCode), ct);
     }
 
     public async Task PollCommandsAsync(CancellationToken ct)

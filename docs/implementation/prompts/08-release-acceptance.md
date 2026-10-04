@@ -23,7 +23,7 @@ A reviewed release candidate with integrated failure tests, verified platform co
 
 ## Delegation
 
-Use Luna-max workers for independent sync/data-loss audit, install/update/auth audit and browser/accessibility testing. Give fixes bounded ownership. Main agent reproduces important findings, integrates and performs final review.
+Use `gpt-6.1-sol-low` workers for independent sync/data-loss, install/update/auth, and browser/accessibility audits. Give fixes bounded ownership. Simple, bounded tasks may use `gpt-6-luna-xhigh`. The main agent reproduces important findings, integrates and performs final review.
 
 ## Acceptance
 
