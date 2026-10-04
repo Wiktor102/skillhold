@@ -166,6 +166,9 @@ public partial class Program
         app.UseMiddleware<OwnerCsrfMiddleware>();
         app.UseAuthorization();
 
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
+
         app.MapOpenApi().AllowAnonymous();
         app.MapGet("/api/bootstrap", static () =>
                 TypedResults.Ok(BootstrapResponseFactory.Create()))
@@ -181,6 +184,9 @@ public partial class Program
         });
         app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
         app.MapDeploymentEndpoints(OwnerSessionAuthenticationDefaults.Policy);
+        app.Map("/api/{**path}", static () => Results.NotFound());
+        app.Map("/hubs/{**path}", static () => Results.NotFound());
+        app.MapFallbackToFile("index.html");
 
         LogServerStarting(app.Logger, ServerVersion.DisplayName, null);
         await app.RunAsync();
@@ -313,7 +319,7 @@ public sealed class AuthorityServerSettings
 
 public static class ServerVersion
 {
-    public const string Value = "0.1.0";
+    public const string Value = Skillhold.Contracts.ProductVersion.Value;
     public const string DisplayName = $"Skillhold Server {Value}";
 }
 

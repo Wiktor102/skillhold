@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "skillhold.contracts": {
+        "type": "Project"
+      },
+      "skillhold.releasetrust": {
+        "type": "Project",
+        "dependencies": {
+          "Skillhold.Contracts": "[0.6.0, )"
+        }
+      }
+    }
+  }
+}

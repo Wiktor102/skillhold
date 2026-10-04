@@ -534,35 +534,48 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.SignalR.Client": "[10.0.12, )",
-          "Skillhold.AgentAdapters": "[0.1.0, )",
-          "Skillhold.SyncCore": "[0.1.0, )",
+          "Skillhold.AgentAdapters": "[0.6.0, )",
+          "Skillhold.Notifications": "[0.6.0, )",
+          "Skillhold.SyncCore": "[0.6.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.0, )"
         }
       },
       "skillhold.agentadapters": {
         "type": "Project",
         "dependencies": {
-          "Skillhold.Contracts": "[0.1.0, )",
-          "Skillhold.SyncCore": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.6.0, )",
+          "Skillhold.SyncCore": "[0.6.0, )"
         }
       },
       "skillhold.contracts": {
         "type": "Project"
+      },
+      "skillhold.notifications": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Data.Sqlite": "[10.0.12, )"
+        }
+      },
+      "skillhold.releasetrust": {
+        "type": "Project",
+        "dependencies": {
+          "Skillhold.Contracts": "[0.6.0, )"
+        }
       },
       "skillhold.server": {
         "type": "Project",
         "dependencies": {
           "Microsoft.AspNetCore.OpenApi": "[10.0.12, )",
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "Skillhold.Contracts": "[0.1.0, )",
-          "Skillhold.SyncCore": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.6.0, )",
+          "Skillhold.SyncCore": "[0.6.0, )"
         }
       },
       "skillhold.synccore": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "Skillhold.Contracts": "[0.1.0, )"
+          "Skillhold.Contracts": "[0.6.0, )"
         }
       }
     }

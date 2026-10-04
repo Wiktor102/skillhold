@@ -7,6 +7,10 @@
 **/bin/
 **/obj/
 **/TestResults/
+**/packages.release.lock.json
+**/.mono/
+**/__pycache__/
+*.pyc
 
 node_modules/
 dist/

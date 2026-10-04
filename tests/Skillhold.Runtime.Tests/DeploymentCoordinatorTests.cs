@@ -51,6 +51,8 @@ public sealed class DeploymentCoordinatorTests
         Assert.Equal(desired.OperationId, applied.OperationId);
         Assert.Equal("applied", applied.Status);
         Assert.Equal(library.RevisionId, applied.AppliedRevisionId);
+        var notices = await sync.NotificationJournal.GetDeliveryAsync(enrolled.DeviceId);
+        Assert.DoesNotContain(notices.Items, item => item.Kind == Skillhold.Notifications.NotificationKind.Failure);
     }
 
     [Theory]
@@ -100,6 +102,10 @@ public sealed class DeploymentCoordinatorTests
         var observed = Assert.Single(deployments.Observed, item => item.SkillId == created.SkillId && item.TargetId == "codex");
         Assert.Equal(editedAgain ? "conflict" : "applied", observed.Status);
         Assert.Equal(editedAgain ? created.RevisionId : newer.RevisionId, observed.AppliedRevisionId);
+        var notification = await sync.NotificationJournal.GetDeliveryAsync(enrolled.DeviceId);
+        Assert.True(editedAgain == notification.Items.Any(item =>
+            item.Kind == Skillhold.Notifications.NotificationKind.Conflict && item.IsUnresolved),
+            System.Text.Json.JsonSerializer.Serialize(notification));
         await coordinator.CaptureAsync(CancellationToken.None);
         await coordinator.ReconcileAsync(CancellationToken.None);
         Assert.Equal(editedAgain ? "further copy edit" : "newer canonical bytes", await File.ReadAllTextAsync(copiedFile));

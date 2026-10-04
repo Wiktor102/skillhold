@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
+using Skillhold.Notifications;
 using Skillhold.SyncCore;
 
 namespace Skillhold.Agent;
@@ -24,20 +25,35 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
     private readonly LocalSkillScanner scanner = new();
     private readonly PortableLibraryLimits limits = PortableLibraryLimits.Default;
     private readonly WorkingTreeMaterializer materializer;
+    private readonly NotificationJournal notifications;
+    private readonly Guid? deviceId;
+    private readonly string? deviceName;
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    public BackgroundServiceReconciler(BackgroundServicePaths paths, BackgroundServiceApiClient api)
+    public BackgroundServiceReconciler(
+        BackgroundServicePaths paths,
+        BackgroundServiceApiClient api,
+        Guid? deviceId = null,
+        string? deviceName = null)
     {
         this.paths = paths;
         this.api = api;
+        this.deviceId = deviceId;
+        this.deviceName = deviceName;
         database = new LocalSyncDatabase(paths.StateDatabasePath);
         snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
         materializer = new WorkingTreeMaterializer(paths.StateRoot);
+        notifications = new NotificationJournal(Path.Combine(paths.StateRoot, "notifications.sqlite3"));
     }
+
+    public NotificationJournal NotificationJournal => notifications;
+    internal Guid? NotificationDeviceId => deviceId;
+    internal string? NotificationDeviceName => deviceName;
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(paths.SharedRoot);
+        await notifications.InitializeAsync(cancellationToken);
         await database.InitializeAsync(cancellationToken);
         await snapshots.RecoverAsync(cancellationToken);
         foreach (var pending in await materializer.RecoverAsync(cancellationToken))
@@ -410,6 +426,20 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                     }
                     var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
 
+                    await notifications.AppendAsync(new NotificationEvent(
+                        response.ConflictId is { } conflictId
+                            ? $"conflict:{conflictId:D}"
+                            : $"operation:{entry.OperationId.Value:D}:conflict",
+                        NotificationKind.Conflict,
+                        NotificationOrigin.BackgroundService,
+                        deviceId,
+                        deviceName,
+                        entry.SkillId.Value,
+                        state?.Name,
+                        response.RevisionId,
+                        response.ConflictId ?? entry.SkillId.Value,
+                        "revision_conflict"), cancellationToken);
+
                     await api.AcknowledgeAsync(new(
                         entry.OperationId.Value,
                         entry.SkillId.Value,
@@ -422,6 +452,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
 
                 if (response.RevisionId is { } responseRevisionId)
                 {
+                    await notifications.ResolveEntityAsync(entry.OperationId.Value, cancellationToken);
                     var serverSnapshot = PortableSkillSnapshot.Create(
                         entry.SkillId,
                         new RevisionId(responseRevisionId),
@@ -512,6 +543,16 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
                     exception.Code,
                     exception.Message,
                     cancellationToken);
+                await notifications.AppendAsync(new NotificationEvent(
+                    $"operation:{entry.OperationId.Value:D}:failure",
+                    NotificationKind.Failure,
+                    NotificationOrigin.BackgroundService,
+                    deviceId,
+                    deviceName,
+                    entry.SkillId.Value,
+                    (await database.GetSkillStateAsync(entry.SkillId, cancellationToken))?.Name,
+                    EntityId: entry.OperationId.Value,
+                    Code: exception.Code), cancellationToken);
                 if (entry.ExpectedBaseRevisionId is { } failedBase)
                 {
                     await api.AcknowledgeAsync(new(
@@ -563,14 +604,55 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
 
                 if (change.Kind == "conflict-detected")
                 {
+                    await RecordLibraryNotificationAsync(change, conflict: true, cancellationToken);
                     await database.RecordProcessedEventAsync(change.EventId, change.Cursor, cancellationToken: cancellationToken);
                     cursor = change.Cursor;
                     continue;
                 }
 
-                var changed = await ApplyRemoteChangeAsync(change, cancellationToken);
+                await RecordLibraryNotificationAsync(change, conflict: false, cancellationToken);
+                (bool Applied, bool Conflict) changed;
+                try
+                {
+                    changed = await ApplyRemoteChangeAsync(change, cancellationToken);
+                }
+                catch (BackgroundServiceApiException exception) when (
+                    exception.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+                {
+                    await notifications.AppendAsync(new NotificationEvent(
+                        $"event:{change.EventId:D}:failure",
+                        NotificationKind.Failure,
+                        NotificationOrigin.BackgroundService,
+                        deviceId,
+                        deviceName,
+                        change.SkillId,
+                        null,
+                        change.RevisionId,
+                        change.SkillId,
+                        exception.Code,
+                        change.CommittedAt), cancellationToken);
+                    throw;
+                }
+                catch (HttpRequestException)
+                {
+                    await notifications.AppendAsync(new NotificationEvent(
+                        $"event:{change.EventId:D}:failure",
+                        NotificationKind.Failure,
+                        NotificationOrigin.BackgroundService,
+                        deviceId,
+                        deviceName,
+                        change.SkillId,
+                        null,
+                        change.RevisionId,
+                        change.SkillId,
+                        "offline",
+                        change.CommittedAt), cancellationToken);
+                    throw;
+                }
+                await notifications.ResolveAsync($"event:{change.EventId:D}:failure", cancellationToken);
                 if (change.Kind == "conflict-resolved" && change.ConflictId is { } resolvedId)
                 {
+                    await notifications.ResolveEntityAsync(resolvedId, cancellationToken);
                     // Persist the exact identity before advancing the event cursor, including
                     // when the delayed publication has not yet revealed its conflict ID.
                     await database.RecordConflictResolutionAsync(new SkillId(change.SkillId), resolvedId, cancellationToken);
@@ -594,6 +676,46 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
         }
 
         return (applied, conflicts);
+    }
+
+    internal async Task RecordLibraryNotificationAsync(
+        LibraryChange change,
+        bool conflict,
+        CancellationToken cancellationToken)
+    {
+        var sourceDeviceId = ParseSourceDeviceId(change.Source);
+        var isWebEditor = string.Equals(change.Source, "owner", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(change.Source, "path-import", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(change.Source, "archive-import", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(change.Source, "conflict-resolution", StringComparison.OrdinalIgnoreCase);
+        var origin = sourceDeviceId is not null
+            ? NotificationOrigin.ExternalDevice
+            : isWebEditor ? NotificationOrigin.WebEditor : NotificationOrigin.Unknown;
+        await notifications.AppendAsync(new NotificationEvent(
+            conflict && change.ConflictId is { } conflictId
+                ? $"conflict:{conflictId:D}"
+                : change.EventId.ToString("D"),
+            conflict ? NotificationKind.Conflict : NotificationKind.SharedChange,
+            origin,
+            sourceDeviceId,
+            null,
+            change.SkillId,
+            null,
+            change.RevisionId,
+            conflict ? change.ConflictId ?? change.SkillId : change.SkillId,
+            conflict ? "revision_conflict" : null,
+            change.CommittedAt,
+            NormalSuccess: !conflict && isWebEditor),
+            cancellationToken);
+    }
+
+    private static Guid? ParseSourceDeviceId(string? source)
+    {
+        const string prefix = "device:";
+        return source is not null && source.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParse(source[prefix.Length..], out var deviceId)
+            ? deviceId
+            : null;
     }
 
     private async Task<(bool Applied, bool Conflict)> ApplyRemoteChangeAsync(

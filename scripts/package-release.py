@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Build local self-contained packages. This command never uploads a release."""
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def publish(project, destination, runtime, version):
+    run("dotnet", "publish", str(ROOT / project), "-c", "Release", "-r", runtime,
+        "--self-contained", "true", "-o", str(destination), f"-p:Version={version}",
+        "-p:PublishSingleFile=false", "-p:OpenApiGenerateDocumentsOnBuild=false",
+        "-p:NuGetLockFilePath=packages.release.lock.json", "-p:RestoreLockedMode=false")
+
+
+def archive_tree(folder, output, platform):
+    if platform == "linux":
+        with tarfile.open(output, "w:gz", format=tarfile.PAX_FORMAT) as archive:
+            for path in sorted(folder.rglob("*")):
+                if path.is_symlink():
+                    raise ValueError("Release packages cannot contain symlinks")
+                relative = path.relative_to(folder).as_posix()
+                info = archive.gettarinfo(str(path), arcname=relative)
+                info.mode = 0o755 if path.is_dir() or relative in ("bin/Skillhold.Agent", "bin/Skillhold.Server") else 0o644
+                if path.is_file():
+                    with path.open("rb") as content:
+                        archive.addfile(info, content)
+                else:
+                    archive.addfile(info)
+    else:
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(folder.rglob("*")):
+                if path.is_symlink():
+                    raise ValueError("Release packages cannot contain symlinks")
+                if path.is_file():
+                    archive.write(path, path.relative_to(folder).as_posix())
+
+
+def tray_entry_point(folder):
+    """Keep both runtimes isolated and expose the required native tray entry point."""
+    project = ROOT / "apps/tray-windows/Skillhold.Tray.csproj"
+    template = subprocess.check_output([
+        "dotnet", "msbuild", str(project), "-nologo", "-target:_GetAppHostPaths",
+        "-getProperty:AppHostSourcePath", "-p:Configuration=Release", "-p:RuntimeIdentifier=win-x64",
+        "-p:SelfContained=true", "-p:EnableWindowsTargeting=true",
+        "-p:NuGetLockFilePath=packages.release.lock.json"], cwd=ROOT, text=True).strip()
+    if not Path(template).is_file():
+        raise ValueError("The pinned .NET SDK did not resolve a Windows apphost template")
+    run("dotnet", "run", "--project", str(ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"),
+        "-c", "Release", "--", "apphost", template, str(folder / "bin/Skillhold.Tray.exe"),
+        "tray/Skillhold.Tray.dll", str(folder / "bin/tray/Skillhold.Tray.dll"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", choices=["linux", "windows"], action="append", required=True,
+                        help="Repeat on Windows to include Linux and Windows artifacts in one signed release")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--public-key", type=Path, required=True)
+    parser.add_argument("--private-key", type=Path, required=True)
+    parser.add_argument("--development", action="store_true")
+    args = parser.parse_args()
+    version = re.search(r'Value = "([^"]+)"', (ROOT / "packages/contracts/Releases.cs").read_text())[1]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?", version):
+        parser.error("ProductVersion must use the supported release version format")
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    public_key = args.public_key.resolve().read_text()
+    # Validate public-key shape before embedding. Verify matching private key below.
+    if not public_key.startswith("-----BEGIN PUBLIC KEY-----"):
+        parser.error("Use an RSA SubjectPublicKeyInfo PEM public key")
+    platforms = list(dict.fromkeys(args.platform))
+    artifacts = []
+    if "linux" in platforms:
+        run("pnpm", "build:web")
+    with tempfile.TemporaryDirectory(prefix="skillhold-package-") as temporary:
+        temporary = Path(temporary)
+        components = [(platform, component) for platform in platforms
+                      for component in (["client", "server"] if platform == "linux" else ["client"])]
+        for platform, component in components:
+            runtime = "linux-x64" if platform == "linux" else "win-x64"
+            folder = temporary / f"{platform}-{component}"
+            project = "apps/agent/Skillhold.Agent.csproj" if component == "client" else "apps/server/Skillhold.Server.csproj"
+            publish(project, folder / "bin", runtime, version)
+            if component == "client" and platform == "windows":
+                publish("apps/tray-windows/Skillhold.Tray.csproj", folder / "bin/tray", runtime, version)
+                tray_entry_point(folder)
+            if component == "server":
+                shutil.copytree(ROOT / "apps/web/dist", folder / "bin/wwwroot", dirs_exist_ok=True)
+            (folder / "version.json").write_text(json.dumps({"version": version, "protocol": 1, "component": component}) + "\n")
+            name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".zip")
+            archive_tree(folder, output / name, platform)
+            artifact_bytes = (output / name).read_bytes()
+            artifacts.append({"component": component, "platform": platform, "architecture": "x64",
+                              "fileName": name, "sha256": hashlib.sha256(artifact_bytes).hexdigest(), "sizeBytes": len(artifact_bytes)})
+    manifest = {"schemaVersion": 1, "version": version, "publishedAt": datetime.now(timezone.utc).isoformat(),
+                "protocol": {"minimum": 1, "maximum": 1}, "artifacts": artifacts,
+                "trust": "development" if args.development else "production"}
+    (output / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    tool = ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"
+    run("dotnet", "run", "--project", str(tool), "-c", "Release", "--", "sign", str(output / "release.json"),
+        str(args.private_key.resolve()), str(output / "release.sig"))
+    verify = ["dotnet", "run", "--project", str(tool), "-c", "Release", "--", "verify",
+              str(output / "release.json"), str(output / "release.sig"), str(args.public_key.resolve())]
+    if args.development:
+        verify.append("--development")
+    run(*verify)
+    for filename in ("install.sh", "install.ps1"):
+        source = ROOT / "install" / filename
+        if source.exists():
+            script = source.read_text()
+            token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
+            if script.count(token) != 1:
+                raise ValueError(f"Installer {filename} must have exactly one pinned-key embedding marker")
+            script = script.replace(token, public_key.strip())
+            if filename == "install.ps1":
+                helper_line = ". (Join-Path $PSScriptRoot 'windows\\WindowsLifecycle.ps1')"
+                if script.count(helper_line) != 1:
+                    raise ValueError("Windows installer must have one lifecycle embedding source")
+                script = script.replace(helper_line, (ROOT / "install/windows/WindowsLifecycle.ps1").read_text())
+            if filename == "install.sh":
+                script = script.replace("__SKILLHOLD_RELEASE_ORIGIN__", "")
+            (output / filename).write_text(script)
+    print(f"Local {manifest['trust']} packages written to {output}. No assets published.")
+
+
+if __name__ == "__main__":
+    main()

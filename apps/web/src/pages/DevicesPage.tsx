@@ -12,6 +12,7 @@ import {
 import { ApiRequestError, describeApiError } from '../api/request';
 import styles from './DevicesPage.module.css';
 import { DeviceDeployments } from '../components/DeviceDeployments';
+import { InstallInstructions } from '../components/InstallInstructions';
 
 const devicesQueryKey = ['devices'] as const;
 
@@ -391,6 +392,8 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
           {describeApiError(actionMutation.error)}
         </p>
       )}
+
+      <InstallInstructions />
 
       <PairingsSection
         action={action}

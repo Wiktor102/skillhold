@@ -1,0 +1,1809 @@
+#!/bin/sh
+# Skillhold hosted Linux bootstrap and lifecycle helper.
+#
+# This file is deliberately POSIX shell.  A release build replaces
+# the release-public-key marker with the production public key.  An
+# unconfigured copy fails closed instead of downloading a key from the origin.
+set -eu
+
+umask 077
+
+EMBEDDED_RELEASE_PUBLIC_KEY='__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
+UNCONFIGURED_KEY_MARKER='__SKILLHOLD_RELEASE_'"PUBLIC_KEY_PEM__"
+DEFAULT_RELEASE_ORIGIN='__SKILLHOLD_RELEASE_ORIGIN__'
+SCRIPT_PATH=$0
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" 2>/dev/null && pwd -P || pwd -P)
+
+COMMAND=install
+MODE=client
+ORIGIN=${SKILLHOLD_RELEASE_ORIGIN:-$DEFAULT_RELEASE_ORIGIN}
+PUBLIC_KEY_FILE=${SKILLHOLD_RELEASE_PUBLIC_KEY_FILE:-}
+PUBLIC_KEY_EXPLICIT=0
+CA_FILE=${SKILLHOLD_RELEASE_CA_FILE:-}
+DEVELOPMENT=0
+RELEASE_VERSION=
+INSTALL_ROOT_OVERRIDE=${SKILLHOLD_INSTALL_ROOT:-}
+CONFIG_ROOT_OVERRIDE=${SKILLHOLD_CONFIG_ROOT:-}
+DATA_ROOT_OVERRIDE=${SKILLHOLD_DATA_ROOT:-}
+SYSTEMD_USER_DIR=${SKILLHOLD_SYSTEMD_USER_DIR:-}
+NO_SYSTEMD=${SKILLHOLD_NO_SYSTEMD:-0}
+NO_START=0
+ENABLE_LINGER=0
+PAIR_AFTER_INSTALL=0
+SERVER_URL=
+DEVICE_NAME=
+ALLOW_HTTP=0
+HTTPS_URL=
+TLS_PFX=
+TLS_PASSWORD_FILE=
+BOOTSTRAP_SECRET_FILE=
+BOOTSTRAP_SECRET_STDIN=0
+SERVER_CONFIG_ROOT_OVERRIDE=${SKILLHOLD_SERVER_CONFIG_ROOT:-}
+SERVER_DATA_ROOT_OVERRIDE=${SKILLHOLD_SERVER_DATA_ROOT:-}
+
+usage() {
+    cat <<'EOF'
+Skillhold Linux installer and lifecycle helper
+
+Usage:
+  install.sh [install] [options]
+  install.sh status|diagnostics|repair|start|stop|restart|uninstall [options]
+  install.sh pair --server https://server.example [options]
+
+Client install options:
+  --origin URL                 Trusted HTTPS release origin
+  --public-key FILE            Pinned PEM public key (required for development)
+  --ca-file FILE               Additional CA bundle for a trusted HTTPS origin
+  --development                Accept a development manifest with --public-key
+  --release-version VERSION    Fetch VERSION from ORIGIN/VERSION (pinned install)
+  --install-root DIR           Versioned application root
+  --config-root DIR            Agent configuration root
+  --data-root DIR              Agent data root (shared skills and outbox)
+  --systemd-user-dir DIR       User unit directory
+  --pair --server URL           Pair after installing (pending secret is never in a URL)
+  --name NAME                  Device name used by pair
+  --allow-http                 Permit HTTP only for an explicit local test pairing
+  --no-start                   Write the unit without enabling or starting it
+  --enable-linger               Explicitly request loginctl enable-linger for this user
+
+Server bootstrap options (with --mode server):
+  --https-url URL              Native HTTPS URL, for example https://host:8443
+  --tls-pfx FILE               PKCS#12 certificate used by Kestrel
+  --tls-password-file FILE     File containing the PKCS#12 password
+  --bootstrap-secret-file FILE Owner-only file containing the initial secret
+  --bootstrap-secret-stdin     Read the initial secret without echoing it
+  --server-config-root DIR     Server environment/configuration root
+  --server-data-root DIR       Server database, revisions and canonical root
+
+The installer never invokes sudo.  Linger may require an administrator-approved
+loginctl command on the host.  Uninstall removes only the installer release,
+unit and verifiably owned links; config, state, outbox, shared skills and
+unverified copies are retained.
+EOF
+}
+
+die() {
+    printf '%s\n' "skillhold-install: $*" >&2
+    exit 1
+}
+
+warn() {
+    printf '%s\n' "skillhold-install: warning: $*" >&2
+}
+
+info() {
+    printf '%s\n' "skillhold-install: $*"
+}
+
+is_number() {
+    case ${1:-} in
+        ''|*[!0-9]*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+reject_newline() {
+    # POSIX shell patterns cannot portably spell a literal newline.  Reject
+    # every non-printable byte instead; this also keeps tabs out of unit files.
+    case ${1:-} in
+        *[![:print:]]*) die "a path or URL contains a non-printable character" ;;
+    esac
+}
+
+absolute_path() {
+    reject_newline "$1"
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        *) printf '%s/%s\n' "$(pwd -P)" "$1" ;;
+    esac
+}
+
+path_exists() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
+
+read_single_line_value() {
+    secret_path=$1
+    [ -f "$secret_path" ] || die "secret file does not exist: $secret_path"
+    python3 - "$secret_path" <<'PY'
+import pathlib
+import sys
+
+data = pathlib.Path(sys.argv[1]).read_bytes()
+if data.endswith(b"\n"):
+    data = data[:-1]
+if data.endswith(b"\r"):
+    data = data[:-1]
+if b"\n" in data or b"\r" in data or b"\x00" in data:
+    raise SystemExit("value file must contain exactly one line")
+sys.stdout.buffer.write(data)
+PY
+}
+
+read_single_line_secret() {
+    secret_value=$(read_single_line_value "$1") || return 1
+    validate_secret "$secret_value"
+    printf '%s' "$secret_value"
+}
+
+validate_secret() {
+    secret_value=$1
+    secret_bytes=$(printf '%s' "$secret_value" | wc -c | tr -d ' ')
+    is_number "$secret_bytes" || die "bootstrap secret length could not be measured"
+    [ "$secret_bytes" -ge 32 ] || die "bootstrap secret must contain at least 32 bytes"
+    case $secret_value in
+        *'\n'*|*'\r'*) die "bootstrap secret must be one line" ;;
+    esac
+}
+
+systemd_quote() {
+    # Paths are rejected for newlines before they reach this function.
+    value=$1
+    value=$(printf '%s' "$value" | sed 's/%/%%/g; s/\\/\\\\/g; s/"/\\"/g')
+    printf '"%s"' "$value"
+}
+
+env_quote() {
+    value=$1
+    value=$(printf '%s' "$value" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '"%s"' "$value"
+}
+
+read_server_env_value() {
+    env_path=$1
+    env_key=$2
+    python3 - "$env_path" "$env_key" <<'PY'
+import pathlib
+import shlex
+import sys
+
+path = pathlib.Path(sys.argv[1])
+key = sys.argv[2]
+for line in path.read_text(encoding="utf-8").splitlines():
+    if line.startswith(key + "="):
+        value = line.split("=", 1)[1]
+        parsed = shlex.split(value)
+        if parsed:
+            print(parsed[0], end="")
+        break
+PY
+}
+
+parse_args() {
+    if [ "$#" -gt 0 ]; then
+        case $1 in
+            install|status|diagnostics|repair|start|stop|restart|uninstall|pair)
+                COMMAND=$1
+                shift
+                ;;
+        esac
+    fi
+    while [ "$#" -gt 0 ]; do
+        option=$1
+        shift
+        case $option in
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            --mode)
+                [ "$#" -gt 0 ] || die "--mode requires client or server"
+                MODE=$1
+                shift
+                case $MODE in client|server) ;; *) die "--mode must be client or server" ;; esac
+                ;;
+            --origin)
+                [ "$#" -gt 0 ] || die "--origin requires a URL"
+                ORIGIN=$1
+                shift
+                ;;
+            --public-key)
+                [ "$#" -gt 0 ] || die "--public-key requires a PEM file"
+                PUBLIC_KEY_FILE=$1
+                PUBLIC_KEY_EXPLICIT=1
+                shift
+                ;;
+            --ca-file)
+                [ "$#" -gt 0 ] || die "--ca-file requires a file"
+                CA_FILE=$1
+                shift
+                ;;
+            --development)
+                DEVELOPMENT=1
+                ;;
+            --release-version|--version)
+                [ "$#" -gt 0 ] || die "$option requires a version"
+                RELEASE_VERSION=$1
+                shift
+                ;;
+            --install-root)
+                [ "$#" -gt 0 ] || die "--install-root requires a path"
+                INSTALL_ROOT_OVERRIDE=$1
+                shift
+                ;;
+            --config-root)
+                [ "$#" -gt 0 ] || die "--config-root requires a path"
+                CONFIG_ROOT_OVERRIDE=$1
+                shift
+                ;;
+            --data-root)
+                [ "$#" -gt 0 ] || die "--data-root requires a path"
+                DATA_ROOT_OVERRIDE=$1
+                shift
+                ;;
+            --systemd-user-dir)
+                [ "$#" -gt 0 ] || die "--systemd-user-dir requires a path"
+                SYSTEMD_USER_DIR=$1
+                shift
+                ;;
+            --no-systemd)
+                NO_SYSTEMD=1
+                ;;
+            --no-start)
+                NO_START=1
+                ;;
+            --enable-linger)
+                ENABLE_LINGER=1
+                ;;
+            --pair)
+                PAIR_AFTER_INSTALL=1
+                ;;
+            --server)
+                [ "$#" -gt 0 ] || die "--server requires a URL"
+                SERVER_URL=$1
+                shift
+                ;;
+            --name)
+                [ "$#" -gt 0 ] || die "--name requires a value"
+                DEVICE_NAME=$1
+                shift
+                ;;
+            --allow-http)
+                ALLOW_HTTP=1
+                ;;
+            --https-url|--server-url)
+                [ "$#" -gt 0 ] || die "$option requires an HTTPS URL"
+                HTTPS_URL=$1
+                shift
+                ;;
+            --tls-pfx)
+                [ "$#" -gt 0 ] || die "--tls-pfx requires a file"
+                TLS_PFX=$1
+                shift
+                ;;
+            --tls-password-file)
+                [ "$#" -gt 0 ] || die "--tls-password-file requires a file"
+                TLS_PASSWORD_FILE=$1
+                shift
+                ;;
+            --bootstrap-secret-file)
+                [ "$#" -gt 0 ] || die "--bootstrap-secret-file requires a file"
+                BOOTSTRAP_SECRET_FILE=$1
+                shift
+                ;;
+            --bootstrap-secret-stdin)
+                BOOTSTRAP_SECRET_STDIN=1
+                ;;
+            --server-config-root)
+                [ "$#" -gt 0 ] || die "--server-config-root requires a path"
+                SERVER_CONFIG_ROOT_OVERRIDE=$1
+                shift
+                ;;
+            --server-data-root)
+                [ "$#" -gt 0 ] || die "--server-data-root requires a path"
+                SERVER_DATA_ROOT_OVERRIDE=$1
+                shift
+                ;;
+            --)
+                [ "$#" -eq 0 ] || die "unexpected arguments after --"
+                ;;
+            *)
+                die "unknown option: $option"
+                ;;
+        esac
+    done
+}
+
+parse_args "$@"
+
+[ -n "${HOME:-}" ] || die "HOME is required for a user installation"
+case $NO_SYSTEMD in 0|1) ;; *) die "SKILLHOLD_NO_SYSTEMD must be 0 or 1" ;; esac
+if [ "$(id -u)" = 0 ] && [ "$COMMAND" = install ]; then
+    if [ "$DEVELOPMENT" -ne 1 ] || [ "$NO_SYSTEMD" -ne 1 ]; then
+        die "refusing an ordinary installation as root; run as the enrolled user (root is allowed only for --development --no-systemd disposable fixtures)"
+    fi
+fi
+if [ "$(id -u)" = 0 ] && [ "$ENABLE_LINGER" -eq 1 ]; then
+    die "refusing to configure lingering for root; run the installer as the enrolled user"
+fi
+
+XDG_CONFIG_HOME_VALUE=${XDG_CONFIG_HOME:-$HOME/.config}
+XDG_DATA_HOME_VALUE=${XDG_DATA_HOME:-$HOME/.local/share}
+CONFIG_ROOT=$(absolute_path "${CONFIG_ROOT_OVERRIDE:-$XDG_CONFIG_HOME_VALUE/skillhold}")
+DATA_ROOT=$(absolute_path "${DATA_ROOT_OVERRIDE:-$XDG_DATA_HOME_VALUE/skillhold}")
+INSTALL_ROOT=$(absolute_path "${INSTALL_ROOT_OVERRIDE:-$DATA_ROOT/app}")
+SYSTEMD_USER_DIR=$(absolute_path "${SYSTEMD_USER_DIR:-$XDG_CONFIG_HOME_VALUE/systemd/user}")
+
+if [ "$MODE" = server ]; then
+    SERVER_CONFIG_ROOT=$(absolute_path "${SERVER_CONFIG_ROOT_OVERRIDE:-$XDG_CONFIG_HOME_VALUE/skillhold-server}")
+    SERVER_DATA_ROOT=$(absolute_path "${SERVER_DATA_ROOT_OVERRIDE:-$XDG_DATA_HOME_VALUE/skillhold-server}")
+    SERVER_INSTALL_ROOT=$(absolute_path "${INSTALL_ROOT_OVERRIDE:-$SERVER_DATA_ROOT/app}")
+else
+    SERVER_CONFIG_ROOT=
+    SERVER_DATA_ROOT=
+    SERVER_INSTALL_ROOT=
+fi
+
+UNIT_NAME=skillhold-agent.service
+COMPONENT=client
+if [ "$MODE" = server ]; then
+    UNIT_NAME=skillhold-server.service
+    COMPONENT=server
+fi
+UNIT_PATH=$SYSTEMD_USER_DIR/$UNIT_NAME
+
+check_linux_x64() {
+    [ "$(uname -s 2>/dev/null || true)" = Linux ] || die "this installer supports Linux only"
+    machine=$(uname -m 2>/dev/null || true)
+    case $machine in
+        x86_64|amd64) ;;
+        *) die "unsupported architecture '$machine'; this release supports Linux x64" ;;
+    esac
+}
+
+require_command() {
+    command -v "$1" >/dev/null 2>&1 || die "required command is unavailable: $1"
+}
+
+require_install_commands() {
+    require_command curl
+    require_command openssl
+    require_command sha256sum
+    require_command python3
+    require_command mktemp
+    require_command tar
+}
+
+assert_no_symlink_ancestors() {
+    require_command python3
+    python3 - "$1" <<'PY'
+import os
+import pathlib
+import sys
+
+path = pathlib.Path(os.path.abspath(sys.argv[1]))
+current = path
+missing = []
+while True:
+    if current.is_symlink():
+        raise SystemExit(f"path contains a symbolic-link ancestor: {current}")
+    if not current.exists():
+        missing.append(current)
+    if current.parent == current:
+        break
+    current = current.parent
+for item in reversed(missing):
+    # The path can be created after this check only by this installer.
+    if item.is_symlink():
+        raise SystemExit(f"path became a symbolic link: {item}")
+PY
+}
+
+ensure_private_dir() {
+    target=$1
+    assert_no_symlink_ancestors "$target" || die "cannot safely use directory: $target"
+    mkdir -p "$target"
+    chmod 700 "$target"
+}
+
+resolve_public_key() {
+    if [ "$DEVELOPMENT" -eq 1 ] && [ "$PUBLIC_KEY_EXPLICIT" -ne 1 ]; then
+        die "--development requires an explicit local --public-key file"
+    fi
+    if [ -n "$PUBLIC_KEY_FILE" ]; then
+        PUBLIC_KEY_FILE=$(absolute_path "$PUBLIC_KEY_FILE")
+    elif [ -f "$SCRIPT_DIR/trust/release-public-key.pem" ]; then
+        PUBLIC_KEY_FILE=$SCRIPT_DIR/trust/release-public-key.pem
+    elif [ "$EMBEDDED_RELEASE_PUBLIC_KEY" != "$UNCONFIGURED_KEY_MARKER" ]; then
+        PUBLIC_KEY_FILE=$TMP_DIR/release-public-key.pem
+        printf '%s\n' "$EMBEDDED_RELEASE_PUBLIC_KEY" > "$PUBLIC_KEY_FILE"
+        chmod 600 "$PUBLIC_KEY_FILE"
+    else
+        die "no pinned release public key is configured; use a packaged installer or --public-key"
+    fi
+    [ -f "$PUBLIC_KEY_FILE" ] || die "pinned release public key is not a regular file"
+    if ! openssl rsa -pubin -in "$PUBLIC_KEY_FILE" -noout >/dev/null 2>&1; then
+        die "pinned release public key is not an RSA public key"
+    fi
+    key_bits=$(openssl rsa -pubin -in "$PUBLIC_KEY_FILE" -text -noout 2>/dev/null |
+        sed -n 's/.*(\([0-9][0-9]*\) bit).*/\1/p' | head -n 1)
+    is_number "$key_bits" || die "could not determine pinned RSA public-key size"
+    [ "$key_bits" -ge 3072 ] || die "pinned release public key must be at least 3072 bits"
+}
+
+fetch_https() {
+    source_url=$1
+    output_path=$2
+    maximum_bytes=$3
+    if [ -n "$CA_FILE" ]; then
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
+            --max-filesize "$maximum_bytes" --cacert "$CA_FILE" "$source_url" --output "$output_path"
+    else
+        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
+            --max-filesize "$maximum_bytes" "$source_url" --output "$output_path"
+    fi
+}
+
+validate_origin() {
+    case $ORIGIN in
+        https://*) ;;
+        *) die "release origin must use HTTPS" ;;
+    esac
+    case $ORIGIN in
+        *'?'*|*'#'*|*'@'*) die "release origin must not contain query, fragment or user-info" ;;
+    esac
+    ORIGIN=${ORIGIN%/}
+    [ -n "$ORIGIN" ] || die "release origin is empty"
+    [ -z "$CA_FILE" ] || { CA_FILE=$(absolute_path "$CA_FILE"); [ -f "$CA_FILE" ] || die "CA file is not a regular file"; }
+}
+
+validate_requested_version() {
+    [ -n "$RELEASE_VERSION" ] || return 0
+    if ! python3 - "$RELEASE_VERSION" <<'PY'
+import re
+import sys
+
+version = sys.argv[1]
+if not re.fullmatch(r"[0-9]+.[0-9]+.[0-9]+(?:-[A-Za-z0-9-]+(?:.[A-Za-z0-9-]+)*)?", version):
+    raise SystemExit("invalid version segment")
+PY
+    then
+        die "--release-version must be a safe semantic version"
+    fi
+}
+
+decode_signature() {
+    signature_path=$1
+    output_path=$2
+    python3 - "$signature_path" "$output_path" <<'PY'
+import base64
+import pathlib
+import sys
+
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+try:
+    compact = b"".join(raw.split())
+    if not compact:
+        raise ValueError("empty signature")
+    decoded = base64.b64decode(compact, validate=True)
+except Exception as exc:
+    raise SystemExit(f"release signature is not valid base64: {exc}")
+if not decoded:
+    raise SystemExit("release signature is empty")
+pathlib.Path(sys.argv[2]).write_bytes(decoded)
+PY
+}
+
+verify_manifest_signature() {
+    release_manifest=$1
+    release_signature=$2
+    signature_binary=$3
+    decode_signature "$release_signature" "$signature_binary" || die "release signature is not valid base64"
+    if ! openssl dgst -sha256 -verify "$PUBLIC_KEY_FILE" -signature "$signature_binary" \
+        -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$release_manifest" \
+        >/dev/null 2>"$TMP_DIR/signature-error"; then
+        die "release manifest signature verification failed"
+    fi
+}
+
+validate_manifest() {
+    release_manifest=$1
+    artifact_output=$2
+    python3 - "$release_manifest" "$MODE" "$RELEASE_VERSION" "$DEVELOPMENT" > "$artifact_output" <<'PY'
+import datetime
+import json
+import pathlib
+import re
+import sys
+
+manifest_path, mode, requested, development = sys.argv[1:]
+
+def object_no_duplicates(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON property")
+        result[key] = value
+    return result
+
+try:
+    manifest = json.loads(pathlib.Path(manifest_path).read_text(encoding="utf-8"),
+                          object_pairs_hook=object_no_duplicates)
+except Exception as exc:
+    raise SystemExit(f"release manifest JSON is invalid: {exc}")
+
+if not isinstance(manifest, dict) or set(manifest) != {
+    "schemaVersion", "version", "publishedAt", "protocol", "artifacts", "trust"
+}:
+    raise SystemExit("release manifest has an unsupported schema")
+if type(manifest["schemaVersion"]) is not int or manifest["schemaVersion"] != 1:
+    raise SystemExit("release manifest schemaVersion must be 1")
+version = manifest["version"]
+if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version):
+    raise SystemExit("release version is invalid")
+if requested and requested != version:
+    raise SystemExit(f"requested release {requested} is not the signed release {version}")
+published = manifest["publishedAt"]
+if not isinstance(published, str) or not published or not re.search(r"(?:Z|[+-][0-9]{2}:[0-9]{2})$", published):
+    raise SystemExit("publishedAt is required")
+try:
+    datetime.datetime.fromisoformat(published.replace("Z", "+00:00"))
+except ValueError:
+    raise SystemExit("publishedAt must be an ISO-8601 timestamp")
+protocol = manifest["protocol"]
+if (not isinstance(protocol, dict) or set(protocol) != {"minimum", "maximum"} or
+    type(protocol["minimum"]) is not int or type(protocol["maximum"]) is not int or
+    protocol != {"minimum": 1, "maximum": 1}):
+    raise SystemExit("release protocol must be exactly 1 to 1")
+trust = manifest["trust"]
+if trust not in ("production", "development"):
+    raise SystemExit("release trust must be production or development")
+if trust == "development" and (development != "1"):
+    raise SystemExit("development releases require --development")
+artifacts = manifest["artifacts"]
+if not isinstance(artifacts, list) or not 0 < len(artifacts) <= 8:
+    raise SystemExit("release artifact list is invalid")
+identities = set()
+file_names = set()
+selected = None
+for artifact in artifacts:
+    if not isinstance(artifact, dict) or set(artifact) != {
+        "component", "platform", "architecture", "fileName", "sha256", "sizeBytes"
+    }:
+        raise SystemExit("release artifact has an unsupported schema")
+    component = artifact["component"]
+    platform = artifact["platform"]
+    architecture = artifact["architecture"]
+    file_name = artifact["fileName"]
+    digest = artifact["sha256"]
+    size = artifact["sizeBytes"]
+    if component not in ("client", "server") or platform not in ("linux", "windows") or architecture != "x64":
+        raise SystemExit("release artifact targets an unsupported platform")
+    if component == "server" and platform != "linux":
+        raise SystemExit("server artifacts are Linux-only")
+    if not isinstance(file_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,180}", file_name):
+        raise SystemExit("release artifact file name is unsafe")
+    if ".." in file_name or not file_name.endswith(".tar.gz" if platform == "linux" else ".zip"):
+        raise SystemExit("release artifact file name has an invalid extension")
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise SystemExit("release artifact sha256 must be lowercase hexadecimal")
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0 or size > 1024 * 1024 * 1024:
+        raise SystemExit("release artifact size is invalid")
+    identity = (component, platform, architecture)
+    if identity in identities or file_name.lower() in file_names:
+        raise SystemExit("release manifest contains a duplicate artifact")
+    identities.add(identity)
+    file_names.add(file_name.lower())
+    if component == mode and platform == "linux" and architecture == "x64":
+        selected = (file_name, digest, str(size))
+if selected is None:
+    raise SystemExit(f"no Linux x64 {mode} artifact is present")
+print(version)
+print("\t".join(selected))
+PY
+}
+
+verify_artifact() {
+    artifact_path=$1
+    expected_hash=$2
+    expected_size=$3
+    actual_size=$(wc -c < "$artifact_path" | tr -d ' ')
+    [ "$actual_size" = "$expected_size" ] || die "release artifact size does not match the signed manifest"
+    actual_hash=$(sha256sum "$artifact_path" | awk '{print $1}')
+    [ "$actual_hash" = "$expected_hash" ] || die "release artifact hash does not match the signed manifest"
+}
+
+safe_extract_archive() {
+    archive_path=$1
+    destination=$2
+    python3 - "$archive_path" "$destination" "$MODE" <<'PY'
+import os
+import pathlib
+import posixpath
+import stat
+import tarfile
+import sys
+
+archive, destination, mode = sys.argv[1:]
+root = pathlib.Path(destination)
+root.mkdir(parents=True, exist_ok=False)
+seen = set()
+has_binary = False
+has_wwwroot = False
+regular_file_count = 0
+regular_file_bytes = 0
+
+def fail(message):
+    raise SystemExit(f"unsafe release archive: {message}")
+
+try:
+    with tarfile.open(archive, "r:gz") as stream:
+        members = stream.getmembers()
+        if not members:
+            fail("archive is empty")
+        for member in members:
+            name = member.name
+            if not name or "\x00" in name or "\\" in name or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+                fail("member name contains unsafe characters")
+            if name.startswith("/") or name.startswith("./") or "//" in name:
+                fail(f"member path is not relative: {name!r}")
+            parts = name.split("/")
+            if any(part in ("", ".", "..") for part in parts):
+                fail(f"member path traverses a parent: {name!r}")
+            normalized = posixpath.normpath(name)
+            if normalized != name:
+                fail(f"member path is not normalized: {name!r}")
+            if name in seen:
+                fail(f"duplicate member: {name}")
+            seen.add(name)
+            if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                fail(f"links or special files are not allowed: {name}")
+            target = root.joinpath(*parts)
+            try:
+                inside = os.path.commonpath((os.path.abspath(root), os.path.abspath(target))) == os.path.abspath(root)
+            except ValueError:
+                inside = False
+            if not inside:
+                fail(f"member escapes extraction root: {name}")
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=False)
+            elif member.isreg():
+                if member.size < 0 or member.size > 1024 * 1024 * 1024:
+                    fail(f"member is too large: {name}")
+                regular_file_count += 1
+                regular_file_bytes += member.size
+                if regular_file_count > 20000 or regular_file_bytes > 2 * 1024 * 1024 * 1024:
+                    fail("archive contains too many files or bytes")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = stream.extractfile(member)
+                if source is None:
+                    fail(f"member has no content: {name}")
+                with target.open("xb") as output:
+                    while True:
+                        block = source.read(1024 * 1024)
+                        if not block:
+                            break
+                        output.write(block)
+                os.chmod(target, stat.S_IMODE(member.mode) or 0o600)
+            else:
+                fail(f"unsupported member type: {name}")
+            if name == ("bin/Skillhold.Agent" if mode == "client" else "bin/Skillhold.Server"):
+                if not member.isreg():
+                    fail("required executable is not a regular file")
+                has_binary = True
+            if mode == "server" and (name == "wwwroot" or name.startswith("wwwroot/") or
+                                      name == "bin/wwwroot" or name.startswith("bin/wwwroot/")):
+                has_wwwroot = True
+except (tarfile.TarError, OSError) as exc:
+    fail(str(exc))
+
+if not has_binary:
+    fail("required Skillhold executable is missing")
+if mode == "server" and not has_wwwroot:
+    fail("server archive must contain wwwroot")
+PY
+}
+
+ensure_install_root() {
+    target_root=$1
+    target_component=$2
+    ensure_private_dir "$target_root"
+    marker=$target_root/.skillhold-install-root
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+        [ ! -L "$marker" ] && [ -f "$marker" ] || die "installer root marker is not a regular file: $target_root"
+        marker_component=$(sed -n 's/^component=//p' "$marker" | head -n 1)
+        [ "$marker_component" = "$target_component" ] || die "install root belongs to another Skillhold component"
+    else
+        # A non-empty unmarked directory could contain user files.  Do not adopt it.
+        for entry in "$target_root"/* "$target_root"/.[!.]* "$target_root"/..?*; do
+            [ -e "$entry" ] || [ -L "$entry" ] || continue
+            die "install root is non-empty and not owned by Skillhold: $target_root"
+        done
+        printf 'version=1\ncomponent=%s\n' "$target_component" > "$marker"
+        chmod 600 "$marker"
+    fi
+    ensure_private_dir "$target_root/releases"
+}
+
+install_release_tree() {
+    target_root=$1
+    version=$2
+    artifact_path=$3
+    artifact_hash=$4
+    release_manifest=$5
+    release_manifest_hash=$6
+    ensure_install_root "$target_root" "$COMPONENT"
+    releases_root=$target_root/releases
+    release_dir=$releases_root/$version
+    stage_dir=$TMP_DIR/release-stage
+    if [ -e "$release_dir" ] || [ -L "$release_dir" ]; then
+        [ -d "$release_dir" ] && [ ! -L "$release_dir" ] || die "release directory is not a safe directory: $release_dir"
+        release_marker=$release_dir/.skillhold-release
+        if [ -f "$release_marker" ] &&
+            [ ! -L "$release_marker" ] &&
+            grep -Fqx "version=$version" "$release_marker" &&
+            grep -Fqx "component=$COMPONENT" "$release_marker" &&
+            grep -Fqx "artifactSha256=$artifact_hash" "$release_marker" &&
+            grep -Fqx "manifestSha256=$release_manifest_hash" "$release_marker" &&
+            [ -f "$release_dir/metadata/release.json" ] &&
+            [ ! -L "$release_dir/metadata/release.json" ] &&
+            [ "$(sha256sum "$release_dir/metadata/release.json" | awk '{print $1}')" = "$release_manifest_hash" ] &&
+            [ -f "$release_dir/metadata/tree.sha256" ] &&
+            [ ! -L "$release_dir/metadata/tree.sha256" ] &&
+            tree_hash=$(release_tree_hash "$release_dir") &&
+            [ "$(cat "$release_dir/metadata/tree.sha256")" = "$tree_hash" ] &&
+            [ "$tree_hash" = "$(sed -n 's/^treeSha256=//p' "$release_marker" | head -n 1)" ]; then
+            :
+        else
+            die "release directory already exists with different contents: $release_dir"
+        fi
+    else
+        safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
+        binary_name=Skillhold.Agent
+        [ "$MODE" = server ] && binary_name=Skillhold.Server
+        [ -x "$stage_dir/bin/$binary_name" ] || chmod u+rx "$stage_dir/bin/$binary_name"
+        chmod -R u+rwX,go-rwx "$stage_dir"
+        mkdir -p "$stage_dir"/metadata
+        cp "$release_manifest" "$stage_dir/metadata/release.json"
+        chmod 600 "$stage_dir/metadata/release.json"
+        tree_hash=$(release_tree_hash "$stage_dir")
+        printf '%s\n' "$tree_hash" > "$stage_dir/metadata/tree.sha256"
+        chmod 600 "$stage_dir/metadata/tree.sha256"
+        {
+            printf 'version=%s\n' "$version"
+            printf 'artifactSha256=%s\n' "$artifact_hash"
+            printf 'manifestSha256=%s\n' "$release_manifest_hash"
+            printf 'treeSha256=%s\n' "$tree_hash"
+            printf 'component=%s\n' "$COMPONENT"
+        } > "$stage_dir/.skillhold-release"
+        chmod 600 "$stage_dir/.skillhold-release"
+        if ! mv "$stage_dir" "$release_dir"; then
+            die "could not publish the staged release directory"
+        fi
+    fi
+    CURRENT_LINK=$target_root/current
+    if [ -e "$CURRENT_LINK" ] || [ -L "$CURRENT_LINK" ]; then
+        [ -L "$CURRENT_LINK" ] || die "active release path is not an installer-owned symlink: $CURRENT_LINK"
+        current_target=$(readlink "$CURRENT_LINK" 2>/dev/null || true)
+        case $current_target in
+            /*) current_target_abs=$current_target ;;
+            *) current_target_abs=$(cd "$(dirname "$CURRENT_LINK")" && cd "$(dirname "$current_target")" && pwd -P)/$(basename "$current_target") ;;
+        esac
+        [ "$current_target_abs" = "$release_dir" ] || {
+            rm -f "$target_root/.current.tmp.$$"
+            ln -s "$release_dir" "$target_root/.current.tmp.$$"
+            mv -f "$target_root/.current.tmp.$$" "$CURRENT_LINK"
+        }
+    else
+        ln -s "$release_dir" "$CURRENT_LINK"
+    fi
+    BIN_ROOT=$target_root/bin
+    ensure_private_dir "$BIN_ROOT"
+    wrapper_name=skillhold-agent
+    binary_name=Skillhold.Agent
+    [ "$MODE" = server ] && wrapper_name=skillhold-server && binary_name=Skillhold.Server
+    wrapper=$BIN_ROOT/$wrapper_name
+    wrapper_target=../current/bin/$binary_name
+    if [ -e "$wrapper" ] || [ -L "$wrapper" ]; then
+        [ -L "$wrapper" ] || die "installer wrapper is not a symlink: $wrapper"
+        [ "$(readlink "$wrapper")" = "$wrapper_target" ] || die "installer wrapper points elsewhere: $wrapper"
+    else
+        ln -s "$wrapper_target" "$wrapper"
+    fi
+    ACTIVE_BINARY=$CURRENT_LINK/bin/$binary_name
+    chmod u+rx "$ACTIVE_BINARY"
+}
+
+copy_lifecycle_helper() {
+    target_root=$1
+    helper=$target_root/bin/skillhold-install
+    source_path=${SKILLHOLD_INSTALLER_SOURCE:-$SCRIPT_PATH}
+    source_path_abs=
+    if [ -f "$source_path" ]; then
+        source_path_abs=$(absolute_path "$source_path")
+    fi
+    if [ -n "$source_path_abs" ] && [ "$(head -n 1 "$source_path_abs" 2>/dev/null || true)" = '#!/bin/sh' ] &&
+        grep -Fq 'Skillhold hosted Linux bootstrap' "$source_path_abs"; then
+        if [ "$source_path_abs" != "$helper" ]; then
+            cp "$source_path_abs" "$helper"
+        fi
+        chmod 700 "$helper"
+        LIFECYCLE_HELPER=$helper
+    else
+        LIFECYCLE_HELPER=
+        warn "the bootstrap was piped to a shell, so no local lifecycle helper was retained; save install.sh to run status/repair/uninstall later"
+    fi
+}
+
+release_tree_hash() {
+    release_root=$1
+    python3 - "$release_root" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import stat
+import sys
+
+root = pathlib.Path(sys.argv[1])
+rows = []
+for directory, directories, files in os.walk(root, topdown=True, followlinks=False):
+    directory_path = pathlib.Path(directory)
+    kept = []
+    for name in directories:
+        path = directory_path / name
+        if path.is_symlink():
+            raise SystemExit(f"release contains a symbolic link: {path.relative_to(root)}")
+        kept.append(name)
+    directories[:] = kept
+    for name in files:
+        path = directory_path / name
+        relative = path.relative_to(root).as_posix()
+        if path.is_symlink() or not path.is_file():
+            raise SystemExit(f"release contains a non-regular file: {relative}")
+        if relative in (".skillhold-release", "metadata/release.json", "metadata/tree.sha256"):
+            continue
+        data = path.read_bytes()
+        rows.append({
+            "path": relative,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "sizeBytes": len(data),
+            "mode": stat.S_IMODE(path.stat().st_mode),
+        })
+rows.sort(key=lambda row: row["path"])
+encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
+print(hashlib.sha256(encoded).hexdigest())
+PY
+}
+
+check_active_release() {
+    target_root=$1
+    requested_version=$2
+    current_link=$target_root/current
+    [ -L "$current_link" ] || return 0
+    python3 - "$current_link" "$target_root/releases" "$requested_version" <<'PY'
+import os
+import pathlib
+import sys
+
+current, releases, requested = sys.argv[1:]
+target = pathlib.Path(os.path.realpath(current))
+release_root = pathlib.Path(os.path.realpath(releases))
+try:
+    relative = target.relative_to(release_root)
+except ValueError:
+    raise SystemExit("active release symlink points outside the owned releases directory")
+if len(relative.parts) != 1:
+    raise SystemExit("active release symlink does not point to one version directory")
+if relative.name != requested:
+    raise SystemExit(
+        f"active release {relative.name} is already selected; installing {requested} is an update and belongs to Stage 07")
+if not target.is_dir() or target.is_symlink():
+    raise SystemExit("active release symlink target is not a real release directory")
+PY
+}
+
+write_client_unit() {
+    ensure_private_dir "$SYSTEMD_USER_DIR"
+    if [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ]; then
+        [ ! -L "$UNIT_PATH" ] && [ -f "$UNIT_PATH" ] || die "existing user unit is not a regular file: $UNIT_PATH"
+        head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' ||
+            die "existing user unit is not owned by Skillhold: $UNIT_PATH"
+        grep -Fqx "$(client_unit_exec_line)" "$UNIT_PATH" ||
+            die "existing user unit points to a different client installation: $UNIT_PATH"
+    fi
+    unit_tmp=$TMP_DIR/skillhold-agent.service
+    {
+        printf '%s\n' '# Managed by Skillhold installer v1'
+        printf '%s\n' '[Unit]'
+        printf '%s\n' 'Description=Skillhold background synchronization agent'
+        printf '%s\n' 'After=default.target'
+        printf '%s\n' 'StartLimitIntervalSec=300'
+        printf '%s\n' 'StartLimitBurst=10'
+        printf '\n%s\n' '[Service]'
+        printf 'ExecStart=%s run --config-root %s --data-root %s\n' \
+            "$(systemd_quote "$ACTIVE_BINARY")" "$(systemd_quote "$CONFIG_ROOT")" "$(systemd_quote "$DATA_ROOT")"
+        printf '%s\n' 'Restart=on-failure'
+        printf '%s\n' 'RestartSec=5s'
+        printf '%s\n' 'KillSignal=SIGTERM'
+        printf '%s\n' 'TimeoutStopSec=30s'
+        printf '%s\n' 'NoNewPrivileges=yes'
+        printf '%s\n' 'PrivateTmp=yes'
+        printf '%s\n' 'UMask=0077'
+        printf '\n%s\n' '[Install]'
+        printf '%s\n' 'WantedBy=default.target'
+    } > "$unit_tmp"
+    chmod 600 "$unit_tmp"
+    mv "$unit_tmp" "$UNIT_PATH"
+}
+
+client_unit_exec_line() {
+    printf 'ExecStart=%s run --config-root %s --data-root %s' \
+        "$(systemd_quote "$INSTALL_ROOT/current/bin/Skillhold.Agent")" \
+        "$(systemd_quote "$CONFIG_ROOT")" "$(systemd_quote "$DATA_ROOT")"
+}
+
+server_unit_working_directory_line() {
+    printf 'WorkingDirectory=%s' "$(systemd_quote "$SERVER_INSTALL_ROOT/current/bin")"
+}
+
+server_unit_environment_file_line() {
+    printf 'EnvironmentFile=-%s' "$(systemd_quote "$SERVER_CONFIG_ROOT/server.env")"
+}
+
+server_unit_exec_line() {
+    printf 'ExecStart=%s' "$(systemd_quote "$SERVER_INSTALL_ROOT/current/bin/Skillhold.Server")"
+}
+
+write_server_unit() {
+    ensure_private_dir "$SYSTEMD_USER_DIR"
+    if [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ]; then
+        [ ! -L "$UNIT_PATH" ] && [ -f "$UNIT_PATH" ] || die "existing user unit is not a regular file: $UNIT_PATH"
+        head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' ||
+            die "existing user unit is not owned by Skillhold: $UNIT_PATH"
+        grep -Fqx "$(server_unit_working_directory_line)" "$UNIT_PATH" &&
+            grep -Fqx "$(server_unit_environment_file_line)" "$UNIT_PATH" &&
+            grep -Fqx "$(server_unit_exec_line)" "$UNIT_PATH" ||
+            die "existing user unit points to a different server installation: $UNIT_PATH"
+    fi
+    unit_tmp=$TMP_DIR/skillhold-server.service
+    {
+        printf '%s\n' '# Managed by Skillhold installer v1'
+        printf '%s\n' '[Unit]'
+        printf '%s\n' 'Description=Skillhold self-hosted server'
+        printf '%s\n' 'After=default.target'
+        printf '%s\n' 'StartLimitIntervalSec=300'
+        printf '%s\n' 'StartLimitBurst=10'
+        printf '\n%s\n' '[Service]'
+        # The release packaging layout keeps the published web root beside the
+        # server executable at current/bin/wwwroot.
+        printf 'WorkingDirectory=%s\n' "$(systemd_quote "$SERVER_CURRENT_LINK/bin")"
+        printf 'EnvironmentFile=-%s\n' "$(systemd_quote "$SERVER_ENV_FILE")"
+        printf 'ExecStart=%s\n' "$(systemd_quote "$ACTIVE_BINARY")"
+        printf '%s\n' 'Restart=on-failure'
+        printf '%s\n' 'RestartSec=5s'
+        printf '%s\n' 'KillSignal=SIGTERM'
+        printf '%s\n' 'TimeoutStopSec=30s'
+        printf '%s\n' 'NoNewPrivileges=yes'
+        printf '%s\n' 'PrivateTmp=yes'
+        printf '%s\n' 'UMask=0077'
+        printf '\n%s\n' '[Install]'
+        printf '%s\n' 'WantedBy=default.target'
+    } > "$unit_tmp"
+    chmod 600 "$unit_tmp"
+    mv "$unit_tmp" "$UNIT_PATH"
+}
+
+systemd_user_available() {
+    [ "$NO_SYSTEMD" -eq 0 ] || return 1
+    command -v systemctl >/dev/null 2>&1 || return 1
+    systemctl --user show-environment >/dev/null 2>&1
+}
+
+reload_and_register_unit() {
+    if ! systemd_user_available; then
+        warn "user systemd is unavailable; unit was written at $UNIT_PATH but was not enabled (run systemctl --user after a user session starts)"
+        return 0
+    fi
+    systemctl --user daemon-reload >/dev/null 2>&1 || {
+        warn "systemd user daemon-reload failed; unit remains at $UNIT_PATH"
+        return 0
+    }
+    if [ "$NO_START" -eq 1 ]; then
+        systemctl --user enable "$UNIT_NAME" >/dev/null 2>&1 ||
+            warn "could not enable $UNIT_NAME; run systemctl --user enable $UNIT_NAME"
+    else
+        systemctl --user enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
+            warn "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
+    fi
+}
+
+request_linger() {
+    [ "$ENABLE_LINGER" -eq 1 ] || return 0
+    require_command loginctl
+    user_name=${USER:-$(id -un)}
+    if ! loginctl enable-linger "$user_name" >/dev/null 2>&1; then
+        die "loginctl enable-linger failed; obtain administrator authorization and rerun --enable-linger (sudo is never invoked automatically)"
+    fi
+    info "user lingering enabled for $user_name"
+}
+
+remove_owned_deployments() {
+    state_root=$1
+    registry=$state_root/deployments.json
+    [ -f "$registry" ] || return 0
+    python3 - "$registry" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import stat
+import sys
+import unicodedata
+
+registry = pathlib.Path(sys.argv[1])
+try:
+    entries = json.loads(registry.read_text(encoding="utf-8"))
+except Exception:
+    print("preserved deployment entries: deployments.json is invalid", file=sys.stderr)
+    raise SystemExit(0)
+if not isinstance(entries, list):
+    print("preserved deployment entries: deployments.json is not a list", file=sys.stderr)
+    raise SystemExit(0)
+
+def safe_ancestors(path):
+    current = pathlib.Path(os.path.abspath(path))
+    while True:
+        if current.is_symlink():
+            return False
+        if current.parent == current:
+            return True
+        current = current.parent
+
+def files_fingerprint(root):
+    rows = []
+    regular_file_count = 0
+    total_bytes = 0
+    root = pathlib.Path(root)
+    reserved_device_names = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    }
+
+    def is_skillhold_metadata(relative):
+        for segment in relative.split("/"):
+            lowered = segment.lower()
+            if (lowered in (".skillhold", ".skillsync", ".skillhold-manifest.json",
+                            ".skillsync-manifest.json", ".skillhold-staging",
+                            ".skillsync-staging", ".skillhold-journals",
+                            ".skillsync-journals") or
+                    lowered.startswith((".skillhold-tmp-", ".skillsync-tmp-",
+                                         ".skillhold-journal-", ".skillsync-journal-",
+                                         ".skillhold-snapshot-", ".skillsync-snapshot-"))):
+                return True
+        return False
+
+    def canonical_relative(relative):
+        slash_path = relative.replace("\\", "/")
+        segments = slash_path.split("/")
+        canonical = []
+        for raw_segment in segments:
+            segment = unicodedata.normalize("NFC", raw_segment)
+            if (not segment or segment in (".", "..") or segment.endswith((" ", ".")) or
+                    ":" in segment or any(ord(character) < 32 or ord(character) == 127 or
+                                          character in '<>"|?*' for character in segment)):
+                raise ValueError(f"deployment path is not portable: {relative}")
+            stem = segment.split(".", 1)[0].rstrip(" .")
+            upper_stem = stem.upper()
+            if upper_stem in reserved_device_names or (
+                    len(stem) == 4 and stem[:3].upper() in ("COM", "LPT") and stem[3] in "¹²³"):
+                raise ValueError(f"deployment path uses a reserved device name: {relative}")
+            if len(segment.encode("utf-8", "strict")) > 255:
+                raise ValueError(f"deployment path segment is too long: {relative}")
+            canonical.append(segment)
+        result = "/".join(canonical)
+        if len(result.encode("utf-8", "strict")) > 4096:
+            raise ValueError(f"deployment path is too long: {relative}")
+        return result
+
+    for directory, directories, files in os.walk(root, topdown=True, followlinks=False):
+        directory_path = pathlib.Path(directory)
+        kept_directories = []
+        for name in directories:
+            path = directory_path / name
+            if path.is_symlink():
+                raise ValueError("a deployment copy contains a symlink")
+            relative = canonical_relative(path.relative_to(root).as_posix())
+            if is_skillhold_metadata(relative):
+                continue
+            kept_directories.append(name)
+        directories[:] = kept_directories
+        for name in files:
+            path = directory_path / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("a deployment copy contains a non-regular file")
+            relative = canonical_relative(path.relative_to(root).as_posix())
+            if is_skillhold_metadata(relative):
+                continue
+            file_size = path.stat().st_size
+            if file_size < 0 or file_size > 16 * 1024 * 1024:
+                raise ValueError("a deployment copy contains an oversized file")
+            data = path.read_bytes()
+            regular_file_count += 1
+            total_bytes += len(data)
+            if regular_file_count > 2000 or total_bytes > 64 * 1024 * 1024:
+                raise ValueError("a deployment copy contains too many files or bytes")
+            rows.append({
+                "relativePath": relative,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "sizeBytes": len(data),
+                "isExecutable": bool(path.stat().st_mode & 0o111),
+            })
+    exact_paths = set()
+    collision_keys = {}
+    prefix_keys = {}
+    for row in rows:
+        relative = row["relativePath"]
+        if relative in exact_paths:
+            raise ValueError(f"deployment contains a duplicate path: {relative}")
+        exact_paths.add(relative)
+        collision_key = relative.upper()
+        if collision_key in collision_keys and collision_keys[collision_key] != relative:
+            raise ValueError(f"deployment contains colliding paths: {relative}")
+        collision_keys[collision_key] = relative
+        segments = relative.split("/")
+        for index in range(len(segments)):
+            prefix = "/".join(segments[:index + 1])
+            prefix_key = prefix.upper()
+            if prefix_key in prefix_keys and prefix_keys[prefix_key] != prefix:
+                raise ValueError(f"deployment contains colliding path prefixes: {relative}")
+            prefix_keys[prefix_key] = prefix
+            if index + 1 < len(segments) and prefix in exact_paths:
+                raise ValueError(f"deployment contains a file/directory collision: {relative}")
+    rows.sort(key=lambda row: row["relativePath"].encode("utf-16-be", "surrogatepass"))
+    encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+for entry in entries:
+    if not isinstance(entry, dict):
+        continue
+    path_text = entry.get("path")
+    source_text = entry.get("sourceDirectory")
+    if not isinstance(path_text, str) or not os.path.isabs(path_text):
+        print("preserved an unrecognized deployment path", file=sys.stderr)
+        continue
+    path = pathlib.Path(path_text)
+    mode = entry.get("mode")
+    # System.Text.Json serializes the enum as an integer in this registry.
+    is_link = mode in (0, "link", "Link")
+    is_copy = mode in (1, "copy", "Copy")
+    if not safe_ancestors(path.parent) or path == pathlib.Path(path.anchor):
+        print(f"preserved unsafe deployment path: {path}", file=sys.stderr)
+        continue
+    try:
+        if is_link:
+            if not path.is_symlink() or not isinstance(source_text, str):
+                print(f"preserved unverified link: {path}", file=sys.stderr)
+                continue
+            if os.path.realpath(path) != os.path.abspath(source_text):
+                print(f"preserved link whose target changed: {path}", file=sys.stderr)
+                continue
+            path.unlink()
+            print(f"removed owned link: {path}")
+        elif is_copy:
+            marker = path / ".skillhold" / "deployment.json"
+            if not path.is_dir() or path.is_symlink() or not marker.is_file() or marker.is_symlink():
+                print(f"preserved unverified deployment copy: {path}", file=sys.stderr)
+                continue
+            marker_data = json.loads(marker.read_text(encoding="utf-8"))
+            if not isinstance(marker_data, dict) or marker_data.get("token") != entry.get("token") or \
+               str(marker_data.get("skillId", "")).lower() != str(entry.get("skillId", "")).lower() or \
+               marker_data.get("targetId") != entry.get("targetId"):
+                print(f"preserved deployment copy with a mismatched marker: {path}", file=sys.stderr)
+                continue
+            expected = entry.get("filesSha256")
+            if not isinstance(expected, str) or files_fingerprint(path) != expected:
+                print(f"preserved modified deployment copy: {path}", file=sys.stderr)
+                continue
+            shutil.rmtree(path)
+            print(f"removed owned deployment copy: {path}")
+        else:
+            print(f"preserved deployment with unknown mode: {path}", file=sys.stderr)
+    except Exception as exc:
+        print(f"preserved deployment path {path}: {exc}", file=sys.stderr)
+PY
+}
+
+remove_owned_unit() {
+    [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ] || return 0
+    if [ -L "$UNIT_PATH" ] || [ ! -f "$UNIT_PATH" ] || ! head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1'; then
+        warn "preserved an unowned user unit at $UNIT_PATH"
+        return 0
+    fi
+    if [ "$MODE" = client ]; then
+        if ! grep -Fqx "$(client_unit_exec_line)" "$UNIT_PATH"; then
+            warn "preserved a Skillhold-marked unit that points to another client installation: $UNIT_PATH"
+            return 0
+        fi
+    elif ! grep -Fqx "$(server_unit_working_directory_line)" "$UNIT_PATH" ||
+        ! grep -Fqx "$(server_unit_environment_file_line)" "$UNIT_PATH" ||
+        ! grep -Fqx "$(server_unit_exec_line)" "$UNIT_PATH"; then
+        warn "preserved a Skillhold-marked unit that points to another server installation: $UNIT_PATH"
+        return 0
+    fi
+    if systemd_user_available; then
+        systemctl --user disable --now "$UNIT_NAME" >/dev/null 2>&1 || true
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+    rm -f "$UNIT_PATH"
+}
+
+remove_install_root() {
+    target_root=$1
+    [ -d "$target_root" ] || return 0
+    marker=$target_root/.skillhold-install-root
+    if [ ! -f "$marker" ] || ! grep -Fqx "component=$COMPONENT" "$marker"; then
+        warn "preserved unowned install root: $target_root"
+        return 0
+    fi
+    python3 - "$target_root" "$COMPONENT" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import stat
+import sys
+
+root = pathlib.Path(os.path.abspath(sys.argv[1]))
+component = sys.argv[2]
+allowed = {".skillhold-install-root", "current", "releases", "bin"}
+if root.is_symlink() or root == pathlib.Path(root.anchor):
+    print(f"preserved unsafe install root: {root}", file=sys.stderr)
+    raise SystemExit(0)
+
+def release_tree_hash(release):
+    rows = []
+    total_bytes = 0
+    regular_files = 0
+    for directory, directories, files in os.walk(release, topdown=True, followlinks=False):
+        directory_path = pathlib.Path(directory)
+        kept_directories = []
+        for name in directories:
+            path = directory_path / name
+            if path.is_symlink():
+                raise ValueError(f"symbolic link in release: {path}")
+            kept_directories.append(name)
+        directories[:] = kept_directories
+        for name in files:
+            path = directory_path / name
+            relative = path.relative_to(release).as_posix()
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"non-regular release file: {relative}")
+            if relative in (".skillhold-release", "metadata/release.json", "metadata/tree.sha256"):
+                continue
+            data = path.read_bytes()
+            regular_files += 1
+            total_bytes += len(data)
+            if regular_files > 20000 or total_bytes > 2 * 1024 * 1024 * 1024:
+                raise ValueError("release contains too many files or bytes")
+            rows.append({
+                "path": relative,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "sizeBytes": len(data),
+                "mode": stat.S_IMODE(path.stat().st_mode),
+            })
+    rows.sort(key=lambda row: row["path"])
+    encoded = json.dumps(rows, ensure_ascii=True, separators=(",", ":"), sort_keys=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+def verify_release(release):
+    if release.is_symlink() or not release.is_dir():
+        return False, "release is not a real directory"
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", release.name):
+        return False, "release directory name is not a version"
+    marker = release / ".skillhold-release"
+    manifest = release / "metadata" / "release.json"
+    tree_file = release / "metadata" / "tree.sha256"
+    if any(path.is_symlink() or not path.is_file() for path in (marker, manifest, tree_file)):
+        return False, "release metadata is not made of regular files"
+    try:
+        marker_lines = marker.read_text(encoding="utf-8").splitlines()
+        fields = {}
+        for line in marker_lines:
+            key, separator, value = line.partition("=")
+            if not separator or key in fields:
+                return False, "release marker is malformed"
+            fields[key] = value
+        if set(fields) != {"version", "artifactSha256", "manifestSha256", "treeSha256", "component"}:
+            return False, "release marker has unexpected fields"
+        if fields["version"] != release.name or fields["component"] != component:
+            return False, "release marker ownership does not match"
+        for key in ("artifactSha256", "manifestSha256", "treeSha256"):
+            if not re.fullmatch(r"[a-f0-9]{64}", fields[key]):
+                return False, f"release marker {key} is invalid"
+        if hashlib.sha256(manifest.read_bytes()).hexdigest() != fields["manifestSha256"]:
+            return False, "release manifest hash changed"
+        computed = release_tree_hash(release)
+        if tree_file.read_bytes() != (computed + "\n").encode("ascii"):
+            return False, "release tree hash changed"
+        if computed != fields["treeSha256"]:
+            return False, "release marker tree hash changed"
+    except (OSError, UnicodeError, ValueError) as exc:
+        return False, str(exc)
+    return True, "verified"
+
+def remove_verified_releases(releases):
+    if releases.is_symlink() or not releases.is_dir():
+        print(f"preserved unsafe releases directory: {releases}", file=sys.stderr)
+        return
+    for release in list(releases.iterdir()):
+        verified, reason = verify_release(release)
+        if verified:
+            try:
+                shutil.rmtree(release)
+            except OSError as exc:
+                print(f"preserved verified release {release}: {exc}", file=sys.stderr)
+        else:
+            print(f"preserved unverified release {release}: {reason}", file=sys.stderr)
+    try:
+        releases.rmdir()
+    except OSError:
+        pass
+
+# Validate and remove the active link before removing any release directory it
+# references.  Directory iteration order is filesystem-dependent.
+current = root / "current"
+if current.exists() or current.is_symlink():
+    try:
+        if not current.is_symlink():
+            print(f"preserved non-symlink active release: {current}", file=sys.stderr)
+        else:
+            releases = root / "releases"
+            target = pathlib.Path(os.path.realpath(current))
+            try:
+                relative = target.relative_to(releases)
+            except ValueError:
+                print(f"preserved active release link outside owned releases: {current}", file=sys.stderr)
+            else:
+                if len(relative.parts) != 1:
+                    print(f"preserved active release link with an unsafe target: {current}", file=sys.stderr)
+                else:
+                    verified, reason = verify_release(target)
+                    if not verified:
+                        print(f"preserved active release link {current}: {reason}", file=sys.stderr)
+                    else:
+                        current.unlink()
+    except OSError as exc:
+        print(f"preserved installer entry {current}: {exc}", file=sys.stderr)
+
+for child in list(root.iterdir()):
+    if child.name == "current":
+        continue
+    if child.name not in allowed:
+        print(f"preserved unknown installer entry: {child}", file=sys.stderr)
+        continue
+    try:
+        if child.name == "releases":
+            remove_verified_releases(child)
+        elif child.name == "bin":
+            if child.is_dir() and not child.is_symlink():
+                wrapper_name = "skillhold-agent" if component == "client" else "skillhold-server"
+                binary_name = "Skillhold.Agent" if component == "client" else "Skillhold.Server"
+                expected_wrapper = "../current/bin/" + binary_name
+                for item in child.iterdir():
+                    if item.name == wrapper_name and item.is_symlink() and os.readlink(item) == expected_wrapper:
+                        item.unlink()
+                    elif item.is_file() and not item.is_symlink() and item.name == "skillhold-install":
+                        content = item.read_bytes()
+                        if content.startswith(b"#!/bin/sh\n") and b"Skillhold hosted Linux bootstrap" in content[:4096]:
+                            item.unlink()
+                        else:
+                            print(f"preserved unknown installer binary: {item}", file=sys.stderr)
+                    else:
+                        print(f"preserved unknown installer binary: {item}", file=sys.stderr)
+                try:
+                    child.rmdir()
+                except OSError:
+                    pass
+            else:
+                print(f"preserved unsafe installer bin directory: {child}", file=sys.stderr)
+    except OSError as exc:
+        print(f"preserved installer entry {child}: {exc}", file=sys.stderr)
+
+marker = root / ".skillhold-install-root"
+try:
+    remaining = list(root.iterdir())
+except OSError as exc:
+    print(f"preserved install root {root}: {exc}", file=sys.stderr)
+else:
+    if remaining == [marker] and marker.is_file() and not marker.is_symlink():
+        try:
+            marker.unlink()
+            root.rmdir()
+        except OSError as exc:
+            print(f"preserved empty install root {root}: {exc}", file=sys.stderr)
+    else:
+        try:
+            root.rmdir()
+        except OSError:
+            pass
+PY
+}
+
+user_bin_link=$HOME/.local/bin
+remove_owned_command_link() {
+    link_name=$1
+    expected=$2
+    link=$user_bin_link/$link_name
+    if [ -L "$link" ] && [ "$(readlink "$link")" = "$expected" ]; then
+        rm -f "$link"
+    elif [ -e "$link" ] || [ -L "$link" ]; then
+        warn "preserved an unowned command at $link"
+    fi
+}
+
+service_state() {
+    if systemd_user_available; then
+        systemctl --user is-active "$UNIT_NAME" 2>/dev/null || true
+    else
+        printf '%s\n' unavailable
+    fi
+}
+
+prepare_temp() {
+    require_command mktemp
+    TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install.XXXXXX") || die "could not create a private temporary directory"
+    chmod 700 "$TMP_DIR"
+    trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+}
+
+configure_server_environment() {
+    SERVER_ENV_FILE=$SERVER_CONFIG_ROOT/server.env
+    SERVER_DATA_PATH=$SERVER_DATA_ROOT/data
+    SERVER_DATABASE_PATH=$SERVER_DATA_PATH/authority.sqlite3
+    SERVER_LIBRARY_STORE=$SERVER_DATA_PATH/library-store
+    SERVER_CANONICAL_ROOT=$SERVER_DATA_PATH/library
+    ensure_private_dir "$SERVER_CONFIG_ROOT"
+    ensure_private_dir "$SERVER_DATA_ROOT"
+    ensure_private_dir "$SERVER_DATA_PATH"
+    ensure_private_dir "$SERVER_DATA_PATH/backups"
+    [ ! -L "$SERVER_ENV_FILE" ] || die "server environment path is a symbolic link: $SERVER_ENV_FILE"
+    if [ -f "$SERVER_ENV_FILE" ] && [ -z "$HTTPS_URL" ] && [ -z "$TLS_PFX" ] && [ -z "$TLS_PASSWORD_FILE" ] &&
+        [ -z "$BOOTSTRAP_SECRET_FILE" ] && [ "$BOOTSTRAP_SECRET_STDIN" -eq 0 ]; then
+        # Preserve the exact private environment on an idempotent reinstall.
+        chmod 600 "$SERVER_ENV_FILE"
+        return 0
+    fi
+    if [ -f "$SERVER_ENV_FILE" ] && [ -z "$HTTPS_URL" ]; then
+        HTTPS_URL=$(read_server_env_value "$SERVER_ENV_FILE" ASPNETCORE_URLS)
+    fi
+    if [ -f "$SERVER_ENV_FILE" ] && [ -z "$TLS_PFX" ]; then
+        TLS_PFX=$(read_server_env_value "$SERVER_ENV_FILE" Kestrel__Certificates__Default__Path)
+    fi
+    if [ -z "$HTTPS_URL" ]; then
+        die "server bootstrap requires --https-url on a fresh install"
+    fi
+    case $HTTPS_URL in https://*) ;; *) die "--https-url must use HTTPS" ;; esac
+    case $HTTPS_URL in *'?'*|*'#'*|*'@'*) die "--https-url must not contain query, fragment or user-info" ;; esac
+    server_host=$(python3 - "$HTTPS_URL" <<'PY'
+import sys
+from urllib.parse import urlparse
+parsed = urlparse(sys.argv[1])
+if parsed.scheme != "https" or not parsed.hostname:
+    raise SystemExit("invalid HTTPS URL")
+print(parsed.hostname)
+PY
+    ) || die "--https-url is invalid"
+    if [ -z "$TLS_PFX" ]; then
+        die "server bootstrap requires --tls-pfx (use a separately configured HTTPS reverse proxy if native TLS is not desired)"
+    fi
+    TLS_PFX=$(absolute_path "$TLS_PFX")
+    [ -f "$TLS_PFX" ] || die "TLS PKCS#12 file is not a regular file"
+    TLS_DEST=$SERVER_CONFIG_ROOT/skillhold-server.pfx
+    [ ! -L "$TLS_DEST" ] || die "TLS destination is a symbolic link: $TLS_DEST"
+    if [ "$TLS_PFX" != "$TLS_DEST" ]; then
+        cp "$TLS_PFX" "$TLS_DEST"
+    fi
+    chmod 600 "$TLS_DEST"
+    TLS_PASSWORD=
+    BOOTSTRAP_SECRET=
+    if [ -n "$TLS_PASSWORD_FILE" ]; then
+        TLS_PASSWORD=$(read_single_line_value "$TLS_PASSWORD_FILE") || die "TLS password file is invalid"
+    elif [ -f "$SERVER_ENV_FILE" ]; then
+        TLS_PASSWORD=$(read_server_env_value "$SERVER_ENV_FILE" Kestrel__Certificates__Default__Password)
+    fi
+    if [ -n "$BOOTSTRAP_SECRET_FILE" ]; then
+        BOOTSTRAP_SECRET=$(read_single_line_secret "$BOOTSTRAP_SECRET_FILE") || die "bootstrap secret file is invalid"
+    elif [ "$BOOTSTRAP_SECRET_STDIN" -eq 1 ]; then
+        info "reading the owner bootstrap secret from stdin; input is not echoed"
+        IFS= read -r BOOTSTRAP_SECRET || true
+        validate_secret "$BOOTSTRAP_SECRET"
+    elif [ -f "$SERVER_ENV_FILE" ]; then
+        BOOTSTRAP_SECRET=$(python3 - "$SERVER_ENV_FILE" <<'PY'
+import pathlib
+import shlex
+import sys
+for line in pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    if line.startswith("Authority__BootstrapSecret="):
+        value = line.split("=", 1)[1]
+        parsed = shlex.split(value)
+        if parsed:
+            print(parsed[0], end="")
+        break
+PY
+        ) || die "existing server bootstrap secret could not be read safely"
+        if [ -n "$BOOTSTRAP_SECRET" ]; then
+            validate_secret "$BOOTSTRAP_SECRET"
+        fi
+    else
+        die "server bootstrap requires --bootstrap-secret-file or --bootstrap-secret-stdin"
+    fi
+    if [ -z "$BOOTSTRAP_SECRET" ] && [ ! -f "$SERVER_ENV_FILE" ]; then
+        die "server bootstrap requires --bootstrap-secret-file or --bootstrap-secret-stdin"
+    fi
+    if [ -n "$BOOTSTRAP_SECRET" ]; then
+        validate_secret "$BOOTSTRAP_SECRET"
+    fi
+    server_env_tmp=$TMP_DIR/server.env
+    {
+        printf 'ASPNETCORE_ENVIRONMENT=Production\n'
+        printf 'ASPNETCORE_URLS=%s\n' "$(env_quote "$HTTPS_URL")"
+        printf 'AllowedHosts=%s\n' "$(env_quote "$server_host")"
+        printf 'Authority__DatabasePath=%s\n' "$(env_quote "$SERVER_DATABASE_PATH")"
+        if [ -n "$BOOTSTRAP_SECRET" ]; then
+            printf 'Authority__BootstrapSecret=%s\n' "$(env_quote "$BOOTSTRAP_SECRET")"
+        fi
+        printf 'Library__StoreRoot=%s\n' "$(env_quote "$SERVER_LIBRARY_STORE")"
+        printf 'Library__CanonicalRoot=%s\n' "$(env_quote "$SERVER_CANONICAL_ROOT")"
+        printf 'Kestrel__Certificates__Default__Path=%s\n' "$(env_quote "$TLS_DEST")"
+        printf 'Kestrel__Certificates__Default__Password=%s\n' "$(env_quote "$TLS_PASSWORD")"
+    } > "$server_env_tmp"
+    chmod 600 "$server_env_tmp"
+    mv "$server_env_tmp" "$SERVER_ENV_FILE"
+}
+
+install_from_origin() {
+    check_linux_x64
+    require_install_commands
+    validate_origin
+    validate_requested_version
+    prepare_temp
+    resolve_public_key
+    manifest_file=$TMP_DIR/release.json
+    signature_file=$TMP_DIR/release.sig
+    signature_binary=$TMP_DIR/release.sig.bin
+    release_base=$ORIGIN
+    if [ -n "$RELEASE_VERSION" ]; then
+        release_base=$ORIGIN/$RELEASE_VERSION
+    fi
+    info "downloading and verifying the signed release manifest"
+    fetch_https "$release_base/release.json" "$manifest_file" 65536 || die "could not download release.json over HTTPS"
+    fetch_https "$release_base/release.sig" "$signature_file" 65536 || die "could not download release.sig over HTTPS"
+    verify_manifest_signature "$manifest_file" "$signature_file" "$signature_binary"
+    manifest_hash=$(sha256sum "$manifest_file" | awk '{print $1}')
+    artifact_selection=$TMP_DIR/artifact-selection
+    validate_manifest "$manifest_file" "$artifact_selection" || die "signed release manifest is invalid"
+    version=$(sed -n '1p' "$artifact_selection")
+    IFS='	' read -r artifact_file artifact_hash artifact_size <<EOF
+$(sed -n '2p' "$artifact_selection")
+EOF
+    artifact_path=$TMP_DIR/$artifact_file
+    info "downloading Skillhold $COMPONENT $version"
+    fetch_https "$release_base/$artifact_file" "$artifact_path" 1073741824 || die "could not download release artifact over HTTPS"
+    verify_artifact "$artifact_path" "$artifact_hash" "$artifact_size"
+    if [ "$MODE" = server ]; then
+        target_root=$SERVER_INSTALL_ROOT
+    else
+        target_root=$INSTALL_ROOT
+    fi
+    check_active_release "$target_root" "$version" || die "the active release cannot be changed safely"
+    if [ "$MODE" = server ]; then
+        configure_server_environment
+    else
+        ensure_private_dir "$CONFIG_ROOT"
+        ensure_private_dir "$DATA_ROOT"
+    fi
+    install_release_tree "$target_root" "$version" "$artifact_path" "$artifact_hash" "$manifest_file" "$manifest_hash"
+    if [ "$MODE" = server ]; then
+        SERVER_CURRENT_LINK=$target_root/current
+        copy_lifecycle_helper "$target_root"
+        write_server_unit
+    else
+        CURRENT_LINK=$target_root/current
+        copy_lifecycle_helper "$target_root"
+        write_client_unit
+    fi
+    request_linger
+    if [ "$PAIR_AFTER_INSTALL" -eq 1 ]; then
+        [ "$MODE" = client ] || die "--pair applies only to a client install"
+        pair_client
+        NO_START=0
+    fi
+    reload_and_register_unit
+    if [ "$MODE" = client ]; then
+        info "client installed at $target_root; config and data were preserved"
+        info "pair with: $ACTIVE_BINARY pair --server https://your-server.example"
+    else
+        info "server installed at $target_root"
+        info "complete account setup at $HTTPS_URL, then remove Authority__BootstrapSecret from $SERVER_ENV_FILE and restart $UNIT_NAME"
+        info "server data and backups are under $SERVER_DATA_ROOT/data"
+    fi
+}
+
+pair_client() {
+    [ "$MODE" = client ] || die "pair is available only for client installations"
+    [ -n "$SERVER_URL" ] || die "pair requires --server https://..."
+    case $SERVER_URL in
+        https://*) ;;
+        http://*) [ "$ALLOW_HTTP" -eq 1 ] || die "pairing requires HTTPS; use --allow-http only for a trusted local test" ;;
+        *) die "--server must be an absolute HTTP or HTTPS URL" ;;
+    esac
+    [ -x "$ACTIVE_BINARY" ] || die "installed Skillhold agent is missing"
+    if [ -n "$DEVICE_NAME" ]; then
+        if [ "$ALLOW_HTTP" -eq 1 ]; then
+            "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
+        else
+            "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+        fi
+    elif [ "$ALLOW_HTTP" -eq 1 ]; then
+        "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
+    else
+        "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+    fi
+}
+
+active_layout() {
+    if [ "$MODE" = server ]; then
+        target_root=$SERVER_INSTALL_ROOT
+        binary_name=Skillhold.Server
+    else
+        target_root=$INSTALL_ROOT
+        binary_name=Skillhold.Agent
+    fi
+    ACTIVE_LAYOUT_ROOT=$target_root
+    ACTIVE_LAYOUT_LINK=$target_root/current
+    ACTIVE_LAYOUT_BINARY=$ACTIVE_LAYOUT_LINK/bin/$binary_name
+    ACTIVE_BINARY=$ACTIVE_LAYOUT_BINARY
+    [ -d "$target_root" ] || die "Skillhold is not installed at $target_root"
+    [ -f "$target_root/.skillhold-install-root" ] || die "install root is not marked as Skillhold-owned"
+    [ -L "$ACTIVE_LAYOUT_LINK" ] || die "active release symlink is missing or unsafe"
+    [ -x "$ACTIVE_LAYOUT_BINARY" ] || die "active Skillhold executable is missing"
+}
+
+run_agent_status() {
+    [ "$MODE" = client ] || return 0
+    if [ -f "$CONFIG_ROOT/device.json" ]; then
+        "$ACTIVE_LAYOUT_BINARY" status --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" || true
+    else
+        printf '%s\n' 'Enrollment: unpaired'
+    fi
+}
+
+run_agent_diagnostics() {
+    [ "$MODE" = client ] || return 0
+    if [ -f "$CONFIG_ROOT/device.json" ]; then
+        "$ACTIVE_LAYOUT_BINARY" diagnostics --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+    else
+        printf '%s\n' 'Configuration: missing enrollment'
+        return 2
+    fi
+}
+
+do_status() {
+    active_layout
+    printf 'Component: %s\n' "$COMPONENT"
+    printf 'Install root: %s\n' "$ACTIVE_LAYOUT_ROOT"
+    printf 'Active executable: %s\n' "$ACTIVE_LAYOUT_BINARY"
+    printf 'User unit: %s\n' "$UNIT_PATH"
+    printf 'Service: %s\n' "$(service_state)"
+    if [ "$MODE" = client ]; then
+        printf 'Config root: %s\n' "$CONFIG_ROOT"
+        printf 'Data root: %s\n' "$DATA_ROOT"
+        run_agent_status
+    else
+        printf 'Server config: %s\n' "$SERVER_CONFIG_ROOT"
+        printf 'Server data: %s\n' "$SERVER_DATA_ROOT"
+    fi
+}
+
+do_diagnostics() {
+    active_layout
+    [ -f "$UNIT_PATH" ] || die "user unit is missing; run repair"
+    head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' || die "user unit is not Skillhold-owned"
+    if [ "$MODE" = client ]; then
+        run_agent_diagnostics
+    else
+        [ -f "$SERVER_CONFIG_ROOT/server.env" ] || die "server environment is missing"
+        [ -d "$SERVER_DATA_ROOT/data" ] || die "server data directory is missing"
+        printf '%s\n' 'Configuration: present (bootstrap secret is not displayed)'
+        printf '%s\n' 'TLS: configured through the private server environment'
+        printf '%s\n' "Data root: $SERVER_DATA_ROOT/data"
+    fi
+}
+
+do_repair() {
+    prepare_temp
+    active_layout
+    if [ "$MODE" = client ]; then
+        CURRENT_LINK=$ACTIVE_LAYOUT_LINK
+        write_client_unit
+    else
+        SERVER_CURRENT_LINK=$ACTIVE_LAYOUT_LINK
+        SERVER_ENV_FILE=$SERVER_CONFIG_ROOT/server.env
+        [ -f "$SERVER_ENV_FILE" ] || die "server environment is missing"
+        write_server_unit
+    fi
+    reload_and_register_unit
+    info "repaired the $UNIT_NAME registration; configuration, state and skills were not changed"
+}
+
+do_service_action() {
+    action=$1
+    if ! systemd_user_available; then
+        die "user systemd is unavailable; cannot perform '$action'"
+    fi
+    systemctl --user "$action" "$UNIT_NAME"
+}
+
+do_uninstall() {
+    active_layout || true
+    if [ "$MODE" = client ]; then
+        remove_owned_deployments "$DATA_ROOT/state"
+    fi
+    remove_owned_unit
+    if [ "$MODE" = client ]; then
+        remove_owned_command_link skillhold-agent "$INSTALL_ROOT/bin/skillhold-agent"
+        remove_install_root "$INSTALL_ROOT"
+        info "client binaries and lifecycle registration were removed; config, state, outbox and skill data were retained"
+    else
+        remove_owned_command_link skillhold-server "$SERVER_INSTALL_ROOT/bin/skillhold-server"
+        remove_install_root "$SERVER_INSTALL_ROOT"
+        info "server binaries and lifecycle registration were removed; server config, database and skill data were retained"
+    fi
+}
+
+case $COMMAND in
+    install)
+        install_from_origin
+        ;;
+    pair)
+        active_layout
+        prepare_temp
+        pair_client
+        reload_and_register_unit
+        ;;
+    status)
+        do_status
+        ;;
+    diagnostics)
+        do_diagnostics
+        ;;
+    repair)
+        do_repair
+        ;;
+    start|stop|restart)
+        do_service_action "$COMMAND"
+        ;;
+    uninstall)
+        do_uninstall
+        ;;
+    *)
+        die "unsupported command: $COMMAND"
+        ;;
+esac
