@@ -109,6 +109,7 @@ public partial class Program
         });
 
         builder.Services.AddSingleton<DeploymentStore>();
+        builder.Services.AddSingleton<LocalActivityStore>();
         builder.Services.AddSingleton<LocalSkillRelay>();
 
         var useForwardedHeaders = ConfigureForwardedHeaders(builder.Services, authority.KnownProxies);

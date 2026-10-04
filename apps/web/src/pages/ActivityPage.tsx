@@ -19,8 +19,29 @@ export function ActivityPage({
     if (query.error instanceof ApiRequestError && query.error.status === 401) onSessionExpired?.();
   }, [query.error, onSessionExpired]);
   const names = new Map(query.data?.library.skills.map((skill) => [skill.skillId, skill.name]));
-  const groups = new Map<string, NonNullable<typeof query.data>['changes']['changes']>();
-  for (const change of [...(query.data?.changes.changes ?? [])].reverse()) {
+  const localNames = new Map(
+    query.data?.deployments.flatMap(({ device, state }) =>
+      state.localSkills.map((skill) => [`${device.deviceId}/${skill.skillId}`, skill.name]),
+    ),
+  );
+  const entries = [
+    ...(query.data?.changes.changes ?? []).map((change) => ({
+      ...change,
+      local: false,
+      sourceDeviceId: String(change.source).startsWith('device:')
+        ? String(change.source).slice(7)
+        : null,
+      sourceLabel: String(change.source),
+    })),
+    ...(query.data?.localActivity.activities ?? []).map((change) => ({
+      ...change,
+      local: true,
+      kind: 'Local edit',
+      sourceLabel: 'Source device',
+    })),
+  ].sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt));
+  const groups = new Map<string, typeof entries>();
+  for (const change of entries) {
     const day = new Date(change.committedAt).toLocaleDateString();
     groups.set(day, [...(groups.get(day) ?? []), change]);
   }
@@ -34,7 +55,7 @@ export function ActivityPage({
       {query.error ? <p role="alert">{describeApiError(query.error)}</p> : null}
       {query.data && groups.size === 0 ? (
         <p>
-          No shared changes yet. <Link to="/library">Open library</Link>
+          No changes yet. <Link to="/library">Open library</Link>
         </p>
       ) : null}
       {[...groups].map(([day, changes]) => (
@@ -43,19 +64,26 @@ export function ActivityPage({
           <ul className={styles.list}>
             {changes.map((change) => (
               <li key={change.eventId}>
-                <Link to={`/skills/${change.skillId}`}>
-                  {names.get(change.skillId) ?? 'Deleted skill'}
+                <Link
+                  to={
+                    change.local
+                      ? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
+                      : `/skills/${change.skillId}`
+                  }
+                >
+                  {change.local
+                    ? (localNames.get(`${change.sourceDeviceId}/${change.skillId}`) ??
+                      'Local skill')
+                    : (names.get(change.skillId) ?? 'Deleted skill')}
                 </Link>
                 <span>{change.kind}</span>
                 <small>
                   {new Date(change.committedAt).toLocaleTimeString()} ·{' '}
-                  {'source' in change
-                    ? String(change.source).startsWith('device:')
-                      ? (query.data?.devices.devices.find(
-                          (device) => device.deviceId === String(change.source).slice(7),
-                        )?.name ?? 'Source device')
-                      : String(change.source)
-                    : 'Source unavailable'}
+                  {change.sourceDeviceId
+                    ? (query.data?.devices.devices.find(
+                        (device) => device.deviceId === change.sourceDeviceId,
+                      )?.name ?? 'Source device')
+                    : change.sourceLabel}
                 </small>
                 <details>
                   <summary>Revision details</summary>

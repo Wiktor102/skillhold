@@ -12,6 +12,9 @@ public static class DeploymentEndpoints
 {
     public static void MapDeploymentEndpoints(this IEndpointRouteBuilder endpoints, string ownerPolicy)
     {
+        endpoints.MapGet("/api/activity/local", static (int? limit, LocalActivityStore store, CancellationToken ct) =>
+            InvokeAsync(async () => Results.Ok(await store.ReadAsync(limit ?? 200, ct))))
+            .RequireAuthorization(ownerPolicy).WithName("GetLocalActivity").Produces<LocalActivityListResponse>();
         var owner = endpoints.MapGroup("/api/devices/{deviceId:guid}/deployment").RequireAuthorization(ownerPolicy);
         owner.MapGet("/", static (Guid deviceId, DeploymentStore store, CancellationToken ct) =>
             InvokeAsync(async () => Results.Ok(await store.ReadAsync(deviceId, ct))))
@@ -67,8 +70,14 @@ public static class DeploymentEndpoints
         device.MapGet("/local-commands", static (HttpContext context, LocalSkillRelay relay) => Results.Ok(relay.Poll(DeviceId(context))))
             .WithName("PollLocalSkillCommands").Produces<LocalSkillCommandListResponse>();
         device.MapPost("/local-commands/{requestId:guid}", static (HttpContext context, Guid requestId,
-            LocalSkillCommandResponse response, LocalSkillRelay relay) => InvokeAsync(() =>
-                Task.FromResult<IResult>(relay.Complete(DeviceId(context), requestId, response) ? Results.NoContent() : Results.NotFound())))
+            LocalSkillCommandResponse response, LocalSkillRelay relay,
+            IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub) => InvokeAsync(async () =>
+            {
+                if (!await relay.CompleteAsync(DeviceId(context), requestId, response)) return Results.NotFound();
+                await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+                    new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
+                return Results.NoContent();
+            }))
             .WithName("CompleteLocalSkillCommand")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024));
     }

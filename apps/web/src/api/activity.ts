@@ -12,10 +12,11 @@ function fetchRecentChanges(signal?: AbortSignal) {
   );
 }
 export async function fetchActivity(signal?: AbortSignal) {
-  const [changes, library, devices] = await Promise.all([
+  const [changes, library, devices, localActivity] = await Promise.all([
     fetchRecentChanges(signal),
     readDashboard<Schema['LibraryListResponse']>('/api/library/skills', signal),
     readDashboard<Schema['DeviceListResponse']>('/api/devices', signal),
+    readDashboard<Schema['LocalActivityListResponse']>('/api/activity/local?limit=200', signal),
   ]);
   const deployments = await Promise.all(
     devices.devices
@@ -28,7 +29,7 @@ export async function fetchActivity(signal?: AbortSignal) {
         ),
       })),
   );
-  return { changes, library, devices, deployments };
+  return { changes, library, devices, deployments, localActivity };
 }
 export function fetchSettings(signal?: AbortSignal) {
   return Promise.all([

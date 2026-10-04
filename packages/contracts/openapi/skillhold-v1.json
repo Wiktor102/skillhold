@@ -129,6 +129,40 @@
         }
       }
     },
+    "/api/activity/local": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetLocalActivity",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalActivityListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/setup": {
       "get": {
         "tags": [
@@ -2862,6 +2896,57 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LocalActivityItem": {
+        "required": [
+          "eventId",
+          "operationId",
+          "sourceDeviceId",
+          "skillId",
+          "revisionId",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceDeviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "committedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LocalActivityListResponse": {
+        "required": [
+          "activities"
+        ],
+        "type": "object",
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalActivityItem"
+            }
           }
         }
       },

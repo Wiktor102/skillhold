@@ -68,6 +68,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLocalActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/setup": {
         parameters: {
             query?: never;
@@ -1142,6 +1158,23 @@ export interface components {
             issues: components["schemas"]["LibraryWatcherIssue"][];
             message: null | string;
         };
+        LocalActivityItem: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            sourceDeviceId: string;
+            /** Format: uuid */
+            skillId: string;
+            /** Format: uuid */
+            revisionId: string;
+            /** Format: date-time */
+            committedAt: string;
+        };
+        LocalActivityListResponse: {
+            activities: components["schemas"]["LocalActivityItem"][];
+        };
         LocalSkillCommand: {
             /** Format: uuid */
             requestId: string;
@@ -1385,6 +1418,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryChangeListResponse"];
+                };
+            };
+        };
+    };
+    GetLocalActivity: {
+        parameters: {
+            query?: {
+                limit?: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalActivityListResponse"];
                 };
             };
         };

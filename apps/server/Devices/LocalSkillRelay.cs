@@ -3,8 +3,8 @@ using Skillhold.Server.Library;
 
 namespace Skillhold.Server.Devices;
 
-// Only live HTTP requests hold content. Nothing in this relay is persisted or logged.
-public sealed class LocalSkillRelay(TimeProvider timeProvider)
+// Only live HTTP requests hold file contents. Durable activity contains identity metadata only.
+public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStore? activity = null)
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, DateTimeOffset> polls = [];
@@ -34,13 +34,15 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider)
     public async Task<LocalSkillCommandResponse> RequestAsync(Guid deviceId, LocalSkillCommandRequest request, CancellationToken ct)
     {
         Validate(request);
+        if (activity is not null) await activity.ValidateOperationAsync(deviceId, request);
         var requestId = Guid.NewGuid();
-        var item = new Pending(deviceId, new(requestId, request));
+        var item = new Pending(deviceId, new(requestId, request), timeProvider.GetUtcNow());
         lock (gate)
         {
+            RemoveExpired();
             if (!polls.TryGetValue(deviceId, out var last) || timeProvider.GetUtcNow() - last > TimeSpan.FromSeconds(10))
                 throw new LibraryException(409, "device_offline", "The owning background service must be online.");
-            if (pending.Count >= 16 || pending.Values.Any(p => p.DeviceId == deviceId))
+            if (pending.Count >= 16 || pending.Values.Any(p => p.DeviceId == deviceId && !p.Abandoned))
                 throw new LibraryException(429, "local_request_busy", "A local skill request is already running.");
             pending.Add(requestId, item);
         }
@@ -54,7 +56,15 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider)
         }
         finally
         {
-            lock (gate) pending.Remove(requestId);
+            lock (gate)
+            {
+                if (request.Action != "edit" || !item.Delivered || item.Completion.Task.IsCompleted) pending.Remove(requestId);
+                else
+                {
+                    item.Command = item.Command with { Request = request with { Files = null } };
+                    item.Abandoned = true;
+                }
+            }
         }
     }
 
@@ -62,10 +72,11 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider)
     {
         lock (gate)
         {
+            RemoveExpired();
             polls[deviceId] = timeProvider.GetUtcNow();
             foreach (var expired in polls.Where(p => timeProvider.GetUtcNow() - p.Value > TimeSpan.FromMinutes(1)).Select(p => p.Key).ToArray())
                 polls.Remove(expired);
-            return new(pending.Values.Where(p => p.DeviceId == deviceId && !p.Delivered).Select(p =>
+            return new(pending.Values.Where(p => p.DeviceId == deviceId && !p.Delivered && !p.Abandoned).Select(p =>
             {
                 p.Delivered = true;
                 return p.Command;
@@ -73,7 +84,10 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider)
         }
     }
 
-    public bool Complete(Guid deviceId, Guid requestId, LocalSkillCommandResponse result)
+    public bool Complete(Guid deviceId, Guid requestId, LocalSkillCommandResponse result) =>
+        CompleteAsync(deviceId, requestId, result).GetAwaiter().GetResult();
+
+    public async Task<bool> CompleteAsync(Guid deviceId, Guid requestId, LocalSkillCommandResponse result)
     {
         if (result.Status is not ("ok" or "conflict" or "failed") || result.Name?.Length > 200 || result.ErrorCode?.Length > 128)
             throw new LibraryException(400, "invalid_local_response", "The local skill response is invalid.");
@@ -81,23 +95,48 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider)
         if (result.Status == "ok" && (result.SkillId is null || result.SkillId == Guid.Empty ||
             result.RevisionId is null || result.RevisionId == Guid.Empty || string.IsNullOrWhiteSpace(result.Name)))
             throw new LibraryException(400, "invalid_local_response", "A successful local response requires its identity and revision.");
+        Pending item;
         lock (gate)
         {
-            if (!pending.TryGetValue(requestId, out var item) || item.DeviceId != deviceId) return false;
+            if (!pending.TryGetValue(requestId, out item!) || item.DeviceId != deviceId) return false;
             if ((item.Command.Request.Action is "read" or "edit" && result.Status == "ok" &&
                 result.SkillId != item.Command.Request.SkillId) ||
                 (item.Command.Request.Action != "read" && result.Files is not null) ||
                 (item.Command.Request.Action == "read" && result.Status == "ok" && result.Files is null))
                 throw new LibraryException(400, "invalid_local_response", "The response does not match the requested local action.");
-            return item.Completion.TrySetResult(result);
         }
+        await item.CompletionGate.WaitAsync();
+        try
+        {
+            if (item.Completion.Task.IsCompleted) return item.Completion.Task.Result == result;
+            if (item.Command.Request.Action == "edit" && result.Status == "ok" && activity is not null)
+                await activity.RecordAsync(deviceId, item.Command.Request, result.RevisionId!.Value);
+            lock (gate)
+            {
+                var accepted = item.Completion.TrySetResult(result);
+                if (item.Abandoned) pending.Remove(requestId);
+                return accepted;
+            }
+        }
+        finally { item.CompletionGate.Release(); }
     }
 
-    private sealed class Pending(Guid deviceId, LocalSkillCommand command)
+    private void RemoveExpired()
+    {
+        foreach (var expired in pending.Where(p => timeProvider.GetUtcNow() - p.Value.CreatedAt > TimeSpan.FromMinutes(1)).Select(p => p.Key).ToArray())
+            pending.Remove(expired);
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+        Justification = "This asynchronous-only semaphore never creates a wait handle; pending entries can have concurrent completion waiters when removed.")]
+    private sealed class Pending(Guid deviceId, LocalSkillCommand command, DateTimeOffset createdAt)
     {
         public Guid DeviceId { get; } = deviceId;
-        public LocalSkillCommand Command { get; } = command;
+        public LocalSkillCommand Command { get; set; } = command;
+        public DateTimeOffset CreatedAt { get; } = createdAt;
+        public bool Abandoned { get; set; }
         public bool Delivered { get; set; }
+        public SemaphoreSlim CompletionGate { get; } = new(1, 1);
         public TaskCompletionSource<LocalSkillCommandResponse> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }
