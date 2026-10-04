@@ -63,6 +63,8 @@ public static class DeviceAuthorityEndpointRouteBuilderExtensions
             HubPath = configured.HubPath,
         };
 
+        DeviceAuthorityHubRoutes.ValidateDevicePath(routeOptions.HubPath);
+
         var pendingAuthorization = new AuthorizeAttribute
         {
             AuthenticationSchemes = DeviceAuthorityAuthenticationDefaults.PendingScheme,
@@ -127,7 +129,7 @@ public static class DeviceAuthorityEndpointRouteBuilderExtensions
 
         endpoints.MapHub<DeviceAuthorityHub>(routeOptions.HubPath)
             .RequireAuthorization(deviceAuthorization);
-        endpoints.MapHub<DeviceAuthorityHub>("/hubs/dashboard")
+        endpoints.MapHub<DeviceAuthorityHub>(DeviceAuthorityHubRoutes.OwnerPath)
             .RequireAuthorization(routeOptions.OwnerPolicyName);
         return endpoints;
     }

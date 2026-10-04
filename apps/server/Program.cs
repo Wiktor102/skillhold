@@ -302,6 +302,11 @@ public sealed class AuthorityServerSettings
         {
             throw new InvalidOperationException("Authority:HubPath must be an absolute application path.");
         }
+
+        if (DeviceAuthorityHubRoutes.IsOwnerPath(HubPath))
+        {
+            throw new InvalidOperationException("Authority:HubPath /hubs/dashboard is reserved for owner sessions.");
+        }
     }
 }
 
