@@ -89,31 +89,47 @@ export function LibraryPage({
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1>Library</h1>
-        <button onClick={() => setCreating(!creating)}>
+        <div className={styles.titleBlock}>
+          <h1>Library</h1>
+          <p className={styles.subline}>Shared skills, ready to shape and send to devices.</p>
+        </div>
+        <button className={styles.primary} onClick={() => setCreating(!creating)}>
           {creating ? 'Close' : 'Create or import'}
         </button>
       </header>
       <nav className={styles.scope} aria-label="Library scope">
-        <span aria-current="page">Shared</span>
-        <Link to="/devices">Machine-local</Link>
-        <Link to="/conflicts">Conflicts</Link>
+        <span aria-current="page" className={styles.activePill}>
+          Shared
+        </span>
+        <Link className={styles.pill} to="/devices">
+          Machine-local
+        </Link>
+        <Link className={styles.pill} to="/conflicts">
+          Conflicts
+        </Link>
       </nav>
       <div className={styles.filters}>
-        <label>
+        <label className={styles.search}>
           Search skills
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search skills…"
+          />
         </label>
-        <label>
-          Show
-          <select
-            value={deleted ? 'deleted' : 'live'}
-            onChange={(event) => setDeleted(event.target.value === 'deleted')}
-          >
-            <option value="live">Live skills</option>
-            <option value="deleted">Deleted skills</option>
-          </select>
-        </label>
+        <div className={styles.segmented}>
+          <label>
+            Show
+            <select
+              value={deleted ? 'deleted' : 'live'}
+              onChange={(event) => setDeleted(event.target.value === 'deleted')}
+            >
+              <option value="live">Live skills</option>
+              <option value="deleted">Deleted skills</option>
+            </select>
+          </label>
+        </div>
       </div>
       {creating && (
         <form
@@ -149,38 +165,50 @@ export function LibraryPage({
               onChange={(event) => setArchive(event.target.files?.[0] ?? null)}
             />
           </label>
-          <button disabled={busy || !csrfToken}>
+          <button className={styles.primary} disabled={busy || !csrfToken}>
             {busy ? 'Saving…' : archive ? 'Import ZIP' : 'Create skill'}
           </button>
         </form>
       )}
       {error && (
-        <p role="alert">
+        <p role="alert" className={styles.alert}>
           {error} <Link to="/conflicts">Conflicts</Link>
         </p>
       )}
-      {query.isPending && <p role="status">Loading skills…</p>}
+      {query.isPending && (
+        <p role="status" className={styles.statusLine}>
+          Loading skills…
+        </p>
+      )}
       {query.isError && (
-        <p role="alert">
+        <p role="alert" className={styles.alert}>
           {describeApiError(query.error)}{' '}
-          <button onClick={() => void query.refetch()}>Retry</button>
+          <button className={styles.quiet} onClick={() => void query.refetch()}>
+            Retry
+          </button>
         </p>
       )}
       {query.isSuccess &&
         (rows.length ? (
           <ul className={styles.rows}>
             {rows.map((skill) => (
-              <li key={skill.skillId}>
+              <li key={skill.skillId} className={styles.card}>
                 <Link to={`/skills/${skill.skillId}`}>
                   <strong>{skill.name}</strong>
-                  <span>{skill.description ?? 'No description'}</span>
+                  <span className={styles.desc}>{skill.description ?? 'No description'}</span>
+                  <span className={styles.status}>
+                    <span
+                      aria-hidden="true"
+                      className={`${styles.dot} ${skill.isDeleted ? styles.dotDeleted : ''}`}
+                    />
+                    {skill.isDeleted ? 'Deleted' : skill.validationStatus}
+                  </span>
                 </Link>
-                <span>{skill.isDeleted ? 'Deleted' : skill.validationStatus}</span>
               </li>
             ))}
           </ul>
         ) : (
-          <p>
+          <p className={styles.empty}>
             No {deleted ? 'deleted ' : ''}skills
             {search ? ' match your search' : '. Create a skill or import a ZIP'}.
           </p>

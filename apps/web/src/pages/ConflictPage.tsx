@@ -45,27 +45,28 @@ function Variant({ title, snapshot }: { title: string; snapshot: Snapshot }) {
       ),
   });
   return (
-    <section>
-      <h3>
-        {title} · {snapshot.name}
+    <section className={styles.variant}>
+      <h3 className={styles.variantTitle}>
+        <span className={styles.variantBadge}>{title}</span> · {snapshot.name}
       </h3>
       <p className={styles.meta}>
-        Revision {snapshot.revisionId}
+        Revision <code>{snapshot.revisionId}</code>
         {snapshot.isTombstone ? ' · Deleted' : ''}
       </p>
       {snapshot.files.map((file) => {
         const data = decode(file.contentBase64);
         return (
-          <details key={file.relativePath}>
+          <details key={file.relativePath} className={styles.file}>
             <summary>
-              {file.relativePath} · {data.text === null ? 'Binary' : 'Text'} · {data.bytes.length}{' '}
-              bytes{file.isExecutable ? ' · Executable' : ''}
+              <code>{file.relativePath}</code> · {data.text === null ? 'Binary' : 'Text'} ·{' '}
+              {data.bytes.length} bytes{file.isExecutable ? ' · Executable' : ''}
             </summary>
             <p className={styles.meta}>
-              SHA-256 {hashes.data?.[file.relativePath] ?? 'Calculating...'}
+              SHA-256 <code>{hashes.data?.[file.relativePath] ?? 'Calculating...'}</code>
             </p>
             {data.text === null ? (
               <a
+                className={styles.downloadLink}
                 download={file.relativePath.split('/').at(-1)}
                 href={`data:application/octet-stream;base64,${file.contentBase64}`}
               >
@@ -129,20 +130,27 @@ function ConflictDetails({
     );
   });
   return (
-    <article className={styles.row}>
-      <h2>{variants.data?.canonical.name ?? 'Skill conflict'}</h2>
-      <p>{new Date(conflict.createdAt).toLocaleString()}</p>
-      {variants.isPending ? <p role="status">Loading both variants...</p> : null}
+    <article className={styles.card}>
+      <h2 className={styles.cardTitle}>{variants.data?.canonical.name ?? 'Skill conflict'}</h2>
+      <p className={styles.meta}>{new Date(conflict.createdAt).toLocaleString()}</p>
+      {variants.isPending ? (
+        <p role="status" className={styles.notice}>
+          Loading both variants...
+        </p>
+      ) : null}
       {variants.error || mutation.error ? (
-        <p role="alert">{describeApiError(variants.error ?? mutation.error)}</p>
+        <p role="alert" className={styles.error}>
+          {describeApiError(variants.error ?? mutation.error)}
+        </p>
       ) : null}
       {mutation.isError && mutation.variables !== undefined ? (
-        <div role="status">
+        <div role="status" className={styles.retryPanel}>
           <p>
             The previous resolution is unconfirmed. Retry that same resolution, or refresh before
             choosing another.
           </p>
           <button
+            className={styles.secondaryButton}
             disabled={mutation.isPending}
             onClick={() => mutation.mutate(mutation.variables!)}
           >
@@ -151,6 +159,7 @@ function ConflictDetails({
         </div>
       ) : null}
       <button
+        className={styles.secondaryButton}
         disabled={variants.isFetching || mutation.isPending}
         onClick={() => {
           mutation.reset();
@@ -163,12 +172,12 @@ function ConflictDetails({
       </button>
       {variants.data ? (
         <>
-          <h3>Changed files</h3>
+          <h3 className={styles.sectionTitle}>Changed files</h3>
           {changed.length ? (
-            <ul>
+            <ul className={styles.changedFiles}>
               {changed.map((path) => (
                 <li key={path}>
-                  {path}{' '}
+                  <code>{path}</code>{' '}
                   {variants.data.files.find((file) => file.relativePath === path)?.sha256 ? (
                     <details>
                       <summary>Canonical SHA-256</summary>
@@ -181,7 +190,9 @@ function ConflictDetails({
               ))}
             </ul>
           ) : (
-            <p>File contents match. Names or deletion state may differ.</p>
+            <p className={styles.notice}>
+              File contents match. Names or deletion state may differ.
+            </p>
           )}
           <div className={styles.variants}>
             <Variant title="Canonical" snapshot={variants.data.canonical} />
@@ -189,18 +200,20 @@ function ConflictDetails({
           </div>
           <div className={styles.actions}>
             <button
+              className={styles.primaryButton}
               disabled={mutation.isPending || variants.isFetching || mutation.isError}
               onClick={() => mutation.mutate(0)}
             >
               Keep canonical
             </button>
             <button
+              className={styles.primaryButton}
               disabled={mutation.isPending || variants.isFetching || mutation.isError}
               onClick={() => mutation.mutate(1)}
             >
               Use incoming
             </button>
-            <label>
+            <label className={styles.nameField}>
               New skill name
               <input
                 disabled={mutation.isPending || mutation.isError}
@@ -209,6 +222,7 @@ function ConflictDetails({
               />
             </label>
             <button
+              className={styles.secondaryButton}
               disabled={
                 mutation.isPending || variants.isFetching || mutation.isError || !name.trim()
               }
@@ -217,7 +231,11 @@ function ConflictDetails({
               Keep both
             </button>
           </div>
-          {mutation.isPending ? <p role="status">Resolving conflict...</p> : null}
+          {mutation.isPending ? (
+            <p role="status" className={styles.notice}>
+              Resolving conflict...
+            </p>
+          ) : null}
         </>
       ) : null}
     </article>
@@ -236,12 +254,27 @@ export function ConflictPage(props: Props) {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <h1>Conflicts</h1>
-        <button onClick={() => void query.refetch()}>Refresh</button>
+        <div>
+          <h1>Conflicts</h1>
+          <p className={styles.subline}>Two versions of the same skill. Pick one.</p>
+        </div>
+        <button className={styles.secondaryButton} onClick={() => void query.refetch()}>
+          Refresh
+        </button>
       </header>
-      {query.isPending ? <p role="status">Loading conflicts...</p> : null}
-      {query.error ? <p role="alert">{describeApiError(query.error)}</p> : null}
-      {query.data?.conflicts.length === 0 ? <p>No unresolved conflicts.</p> : null}
+      {query.isPending ? (
+        <p role="status" className={styles.notice}>
+          Loading conflicts...
+        </p>
+      ) : null}
+      {query.error ? (
+        <p role="alert" className={styles.error}>
+          {describeApiError(query.error)}
+        </p>
+      ) : null}
+      {query.data?.conflicts.length === 0 ? (
+        <p className={styles.notice}>No unresolved conflicts.</p>
+      ) : null}
       {query.data?.conflicts.map((conflict) => (
         <ConflictDetails key={conflict.conflictId} conflict={conflict} {...props} />
       ))}

@@ -81,7 +81,7 @@ export function SkillFilesEditor({
   return (
     <section className={styles.editor} aria-label="Skill files">
       <aside className={styles.files}>
-        <label>
+        <label className={styles.field}>
           File
           <select
             value={file?.relativePath ?? ''}
@@ -92,11 +92,12 @@ export function SkillFilesEditor({
             ))}
           </select>
         </label>
-        <ul>
+        <ul className={styles.rail}>
           {files.map((item) => (
             <li key={item.relativePath}>
               <button
                 type="button"
+                className={file === item ? styles.activeFile : undefined}
                 aria-pressed={file === item}
                 onClick={() => setSelected(item.relativePath)}
               >
@@ -108,12 +109,13 @@ export function SkillFilesEditor({
         {!readOnly && (
           <>
             <form
+              className={styles.miniForm}
               onSubmit={(event) => {
                 event.preventDefault();
                 add(textFile(path.trim(), ''));
               }}
             >
-              <label>
+              <label className={styles.field}>
                 New file path
                 <input
                   value={path}
@@ -121,10 +123,13 @@ export function SkillFilesEditor({
                   placeholder="references/notes.md"
                 />
               </label>
-              <button disabled={!path.trim()}>Add text file</button>
+              <button className={styles.small} disabled={!path.trim()}>
+                Add text file
+              </button>
             </form>
             {file && file.relativePath !== 'SKILL.md' && (
               <form
+                className={styles.miniForm}
                 key={file.relativePath}
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -150,11 +155,11 @@ export function SkillFilesEditor({
                   setError('');
                 }}
               >
-                <label>
+                <label className={styles.field}>
                   File path
                   <input name="path" required defaultValue={file.relativePath} />
                 </label>
-                <button>Rename file</button>
+                <button className={styles.small}>Rename file</button>
               </form>
             )}
             <label className={styles.upload}>
@@ -210,17 +215,22 @@ export function SkillFilesEditor({
           <>
             <div className={styles.toolbar}>
               <strong>{file.relativePath}</strong>
-              <button type="button" onClick={download}>
+              <button type="button" className={styles.small} onClick={download}>
                 Download
               </button>
               {extension === 'md' && text !== null && (
-                <button type="button" aria-pressed={preview} onClick={() => setPreview(!preview)}>
+                <button
+                  type="button"
+                  className={preview ? styles.activeToggle : styles.small}
+                  aria-pressed={preview}
+                  onClick={() => setPreview(!preview)}
+                >
                   Preview
                 </button>
               )}
               {!readOnly && (
                 <>
-                  <label>
+                  <label className={styles.check}>
                     <input
                       type="checkbox"
                       checked={file.isExecutable}
@@ -236,6 +246,7 @@ export function SkillFilesEditor({
                   </label>
                   <button
                     type="button"
+                    className={styles.small}
                     disabled={file.relativePath === 'SKILL.md'}
                     onClick={() => changeFiles(files.filter((item) => item !== file))}
                   >
@@ -273,7 +284,7 @@ export function SkillFilesEditor({
             )}
           </>
         ) : (
-          <p>No files.</p>
+          <p className={styles.empty}>No files.</p>
         )}
       </div>
     </section>

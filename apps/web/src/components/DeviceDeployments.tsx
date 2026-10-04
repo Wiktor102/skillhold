@@ -65,12 +65,17 @@ export function DeviceDeployments({
       onSessionExpired?.();
   }, [inventory.error, library.error, onSessionExpired]);
   if (inventory.isPending || library.isPending)
-    return <p role="status">Loading target inventory…</p>;
+    return (
+      <p role="status" className={styles.notice}>
+        Loading target inventory…
+      </p>
+    );
   if (inventory.isError || library.isError)
     return (
-      <div role="alert">
+      <div role="alert" className={styles.error}>
         {describeApiError(inventory.error ?? library.error)}{' '}
         <button
+          className={styles.secondaryButton}
           type="button"
           onClick={() => {
             void inventory.refetch();
@@ -97,10 +102,11 @@ export function DeviceDeployments({
           : 'No inventory reported'}
       </p>
       {mutation.isError && (
-        <p role="alert">
+        <p role="alert" className={styles.error}>
           {describeApiError(mutation.error)}{' '}
           {retry && (
             <button
+              className={styles.secondaryButton}
               type="button"
               disabled={mutation.isPending}
               onClick={() => mutation.mutate(retry)}
@@ -109,6 +115,7 @@ export function DeviceDeployments({
             </button>
           )}{' '}
           <button
+            className={styles.secondaryButton}
             type="button"
             onClick={() => {
               setRetry(null);
@@ -120,25 +127,28 @@ export function DeviceDeployments({
           </button>
         </p>
       )}
-      {state.targets.length === 0 && <p>No target inventory yet.</p>}
+      {state.targets.length === 0 && <p className={styles.notice}>No target inventory yet.</p>}
       {state.targets.map((target) => (
         <fieldset className={styles.target} key={target.targetId}>
-          <legend>
-            {target.targetId} · {target.availability}
+          <legend className={styles.targetLegend}>
+            {target.targetId} <span className={styles.availability}>{target.availability}</span>
           </legend>
-          {target.constraint && <p>{target.constraint}</p>}
+          {target.constraint && <p className={styles.meta}>{target.constraint}</p>}
           {target.coupledTargetIds.length > 0 && (
-            <p>
-              Shares a deployment directory with {target.coupledTargetIds.join(', ')}. Selections
-              must agree.
+            <p className={styles.meta}>
+              Shares a directory with {target.coupledTargetIds.join(', ')}. Selections must agree.
             </p>
           )}
           <details className={styles.paths}>
             <summary>Target paths</summary>
-            <p>Managed deployment: {target.deploymentRoot}</p>
+            <p>
+              Managed deployment: <code className={styles.pathChip}>{target.deploymentRoot}</code>
+            </p>
             <ul>
               {target.discoveryRoots.map((root) => (
-                <li key={root}>{root}</li>
+                <li key={root}>
+                  <code className={styles.pathChip}>{root}</code>
+                </li>
               ))}
             </ul>
             <p>Live reload: {target.reloadVerified ? 'Verified' : 'Unverified'}</p>
@@ -181,6 +191,7 @@ export function DeviceDeployments({
                   {skill.name}
                 </label>
                 <Link
+                  className={styles.scopeLink}
                   to={
                     skill.scope === 'shared'
                       ? `/skills/${skill.skillId}`
@@ -189,7 +200,7 @@ export function DeviceDeployments({
                 >
                   {skill.scope === 'shared' ? 'Shared' : 'Machine-local'}
                 </Link>
-                <small>
+                <small className={styles.revisions}>
                   Desired{' '}
                   <span title={skill.revisionId ?? undefined}>
                     {skill.revisionId?.slice(0, 8) ?? 'unknown'}
@@ -208,17 +219,21 @@ export function DeviceDeployments({
               </div>
             );
           })}
-          <p className={styles.meta}>Unchecking removes the owned deployment from this target.</p>
+          <p className={styles.meta}>Unchecking removes the skill from this target.</p>
         </fieldset>
       ))}
-      <h4>Machine-local inventory</h4>
-      {state.localSkills.length === 0 && <p>No machine-local skills reported.</p>}
+      <h4 className={styles.inventoryHeading}>Machine-local inventory</h4>
+      {state.localSkills.length === 0 && (
+        <p className={styles.notice}>No machine-local skills reported.</p>
+      )}
       {state.localSkills.map((skill) => (
         <div className={styles.row} key={skill.skillId}>
-          <span>
+          <span className={styles.localName}>
             {skill.name} · {skill.kind} · {skill.status}
           </span>
-          <Link to={`/devices/${deviceId}/local/${skill.skillId}`}>Inspect metadata</Link>
+          <Link className={styles.scopeLink} to={`/devices/${deviceId}/local/${skill.skillId}`}>
+            Inspect metadata
+          </Link>
         </div>
       ))}
     </section>

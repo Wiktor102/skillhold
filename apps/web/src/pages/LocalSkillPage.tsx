@@ -163,37 +163,57 @@ export function LocalSkillPage({
   }
   return (
     <div className={styles.page}>
-      <Link to="/devices">Devices</Link>
-      <h1>{skill?.name ?? 'Machine-local skill'}</h1>
-      <p>Owned by {owner?.name ?? 'this device'}. Contents stay in this page's memory.</p>
+      <Link className={styles.backLink} to="/devices">
+        Devices
+      </Link>
+      <header className={styles.header}>
+        <h1>{skill?.name ?? 'Machine-local skill'}</h1>
+        <p className={styles.subline}>Owned by {owner?.name ?? 'this device'}.</p>
+      </header>
       {devices.isError && (
-        <p role="alert">
+        <p role="alert" className={styles.error}>
           {describeApiError(devices.error)}{' '}
-          <button type="button" onClick={() => void devices.refetch()}>
+          <button
+            className={styles.secondaryButton}
+            type="button"
+            onClick={() => void devices.refetch()}
+          >
             Retry device metadata
           </button>
         </p>
       )}
-      {inventory.isPending && <p role="status">Loading metadata…</p>}
+      {inventory.isPending && (
+        <p role="status" className={styles.notice}>
+          Loading metadata…
+        </p>
+      )}
       {inventory.isError && (
-        <p role="alert">
+        <p role="alert" className={styles.error}>
           {describeApiError(inventory.error)}{' '}
-          <button type="button" onClick={() => void inventory.refetch()}>
+          <button
+            className={styles.secondaryButton}
+            type="button"
+            onClick={() => void inventory.refetch()}
+          >
             Retry metadata
           </button>
         </p>
       )}
       {pendingImport && !reportedSkill && (
-        <p role="status">
+        <p role="status" className={styles.notice}>
           Imported on the owning device. Awaiting inventory report.{' '}
-          <button type="button" onClick={() => void inventory.refetch()}>
+          <button
+            className={styles.secondaryButton}
+            type="button"
+            onClick={() => void inventory.refetch()}
+          >
             Refresh inventory
           </button>
         </p>
       )}
       {skill && (
         <>
-          <dl>
+          <dl className={styles.metaGrid}>
             <dt>Kind / state</dt>
             <dd>
               {skill.kind} / {skill.status}
@@ -206,7 +226,7 @@ export function LocalSkillPage({
             </dd>
           </dl>
           {!online && (
-            <p>
+            <p className={styles.notice}>
               {revoked
                 ? 'This device is revoked. Local actions are unavailable.'
                 : 'Reconnect the owning device to read, import, edit or promote this skill.'}
@@ -215,6 +235,7 @@ export function LocalSkillPage({
           <div className={styles.actions}>
             {dirty && (
               <button
+                className={styles.secondaryButton}
                 type="button"
                 disabled={busy || pending !== null}
                 onClick={() => {
@@ -230,6 +251,7 @@ export function LocalSkillPage({
             )}
             {skill.kind === 'managed' ? (
               <button
+                className={styles.primaryButton}
                 type="button"
                 disabled={!online || busy || dirty || pending !== null}
                 onClick={() => command('read')}
@@ -238,6 +260,7 @@ export function LocalSkillPage({
               </button>
             ) : skill.kind === 'unmanaged' ? (
               <button
+                className={styles.primaryButton}
                 type="button"
                 disabled={!online || busy || !skill.revisionId || pending !== null}
                 onClick={() => command('import')}
@@ -245,10 +268,11 @@ export function LocalSkillPage({
                 Import original into managed local skills
               </button>
             ) : (
-              <p>Plugin and system skills cannot be edited here.</p>
+              <p className={styles.notice}>Plugin and system skills cannot be edited here.</p>
             )}
             {skill.kind === 'managed' && (
               <button
+                className={styles.secondaryButton}
                 type="button"
                 disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
                 onClick={() => command('promote')}
@@ -260,17 +284,23 @@ export function LocalSkillPage({
         </>
       )}
       {!inventory.isPending && inventory.data && !skill && (
-        <p>This skill is absent from the device inventory.</p>
+        <p className={styles.notice}>This skill is absent from the device inventory.</p>
       )}
       {error != null && (
-        <p role="alert">
+        <p role="alert" className={styles.error}>
           {describeApiError(error)}{' '}
           {pending && (
-            <button type="button" disabled={busy || !online} onClick={() => void execute(pending)}>
+            <button
+              className={styles.secondaryButton}
+              type="button"
+              disabled={busy || !online}
+              onClick={() => void execute(pending)}
+            >
               Retry same action
             </button>
           )}{' '}
           <button
+            className={styles.secondaryButton}
             type="button"
             disabled={busy}
             onClick={() => {
@@ -284,16 +314,24 @@ export function LocalSkillPage({
         </p>
       )}
       {revision && skill?.revisionId && revision !== skill.revisionId && (
-        <p role="status">
+        <p role="status" className={styles.notice}>
           The device reports a different revision. Your draft remains here. Save will check the
           loaded revision; discard your changes and read again to load the device copy.
         </p>
       )}
-      {message && <p role="status">{message}</p>}
-      {busy && <p role="status">Waiting for the owning device…</p>}
+      {message && (
+        <p role="status" className={styles.notice}>
+          {message}
+        </p>
+      )}
+      {busy && (
+        <p role="status" className={styles.notice}>
+          Waiting for the owning device…
+        </p>
+      )}
       {files && (
-        <>
-          <label>
+        <section className={styles.editorCard}>
+          <label className={styles.nameField}>
             Name
             <input
               value={name}
@@ -318,13 +356,14 @@ export function LocalSkillPage({
             />
           </Suspense>
           <button
+            className={styles.primaryButton}
             type="button"
             disabled={!online || busy || !dirty || pending !== null}
             onClick={() => command('edit')}
           >
             Save on owning device
           </button>
-        </>
+        </section>
       )}
     </div>
   );

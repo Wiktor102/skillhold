@@ -226,24 +226,47 @@ function SkillEditor({
   }
   return (
     <div className={styles.page}>
-      <Link to="/">Library</Link>
+      <Link to="/" className={styles.crumb}>
+        ← Library
+      </Link>
       <header className={styles.header}>
-        <h1>{detail.data?.skill.name ?? 'Skill'}</h1>
+        <div className={styles.titleBlock}>
+          <h1>{detail.data?.skill.name ?? 'Skill'}</h1>
+          {current && (
+            <span
+              className={`${styles.statusPill} ${dirty ? styles.statusDraft : styles.statusSaved} ${detail.data?.skill.isDeleted ? styles.statusDeleted : ''}`}
+            >
+              {dirty ? 'Unsaved draft' : 'Saved'}
+              {detail.data?.skill.isDeleted ? ' · Deleted' : ''}
+            </span>
+          )}
+        </div>
         <div className={styles.actions}>
-          <a href={exportUrl(skillId)}>Export ZIP</a>
-          <button onClick={() => void detail.refetch()} disabled={busy}>
+          <a className={styles.ghost} href={exportUrl(skillId)}>
+            Export ZIP
+          </a>
+          <button className={styles.ghost} onClick={() => void detail.refetch()} disabled={busy}>
             Refresh
           </button>
-          <button onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}>
+          <button
+            className={styles.ghost}
+            onClick={() => setShowHistory(!showHistory)}
+            aria-expanded={showHistory}
+          >
             History
           </button>
         </div>
       </header>
-      {detail.isPending || snapshot.isPending ? <p role="status">Loading skill…</p> : null}
+      {detail.isPending || snapshot.isPending ? (
+        <p role="status" className={styles.line}>
+          Loading skill…
+        </p>
+      ) : null}
       {(detail.isError || snapshot.isError) && (
-        <p role="alert">
+        <p role="alert" className={styles.alert}>
           {describeApiError(detail.error ?? snapshot.error)}{' '}
           <button
+            className={styles.ghost}
             onClick={() => {
               void detail.refetch();
               void snapshot.refetch();
@@ -254,7 +277,7 @@ function SkillEditor({
         </p>
       )}
       {storageError && (
-        <p role="alert">
+        <p role="alert" className={styles.alert}>
           {storageError} <button onClick={retryStorage}>Retry draft storage</button>
           {!draftLoaded && (
             <button
@@ -268,20 +291,31 @@ function SkillEditor({
           )}
         </p>
       )}
-      {!draftLoaded && !storageError && <p role="status">Loading browser draft…</p>}
+      {!draftLoaded && !storageError && (
+        <p role="status" className={styles.line}>
+          Loading browser draft…
+        </p>
+      )}
       {stale && (
         <div className={styles.notice} role="status">
-          The server has a newer revision. Your draft is unchanged.{' '}
-          <button onClick={discard}>Discard draft and reload</button>
-          <span>Save this draft to preserve it as a conflict.</span>
+          <strong>Newer version on the server.</strong>
+          <span>The server has a newer revision. Your draft is unchanged.</span>{' '}
+          <button className={styles.ghost} onClick={discard}>
+            Discard draft and reload
+          </button>
+          <span className={styles.hint}>Save this draft to preserve it as a conflict.</span>
         </div>
       )}
       {error && (
-        <p role="alert">
+        <p role="alert" className={styles.alert}>
           {error} <Link to="/conflicts">Open Conflicts</Link>
         </p>
       )}
-      {message && <p role="status">{message}</p>}
+      {message && (
+        <p role="status" className={styles.message}>
+          {message}
+        </p>
+      )}
       {current && (
         <>
           <div className={styles.controls}>
@@ -293,15 +327,19 @@ function SkillEditor({
                 onChange={(event) => change({ name: event.target.value })}
               />
             </label>
-            <span>
+            <span className={styles.saveState}>
               {dirty ? 'Unsaved draft' : 'Saved'}
               {detail.data?.skill.isDeleted ? ' · Deleted' : ''}
             </span>
-            <button disabled={!dirty || busy || !csrfToken} onClick={() => void mutate('save')}>
+            <button
+              className={styles.save}
+              disabled={!dirty || busy || !csrfToken}
+              onClick={() => void mutate('save')}
+            >
               {busy ? 'Saving…' : 'Save'}
             </button>
             {dirty && (
-              <button disabled={busy} onClick={discard}>
+              <button className={styles.ghost} disabled={busy} onClick={discard}>
                 Discard changes
               </button>
             )}
@@ -317,8 +355,11 @@ function SkillEditor({
             saving={busy}
           />
           <div className={styles.footer}>
-            <Link to="/devices">Manage device selections</Link>
+            <Link className={styles.ghost} to="/devices">
+              Manage device selections
+            </Link>
             <button
+              className={styles.danger}
               disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
               onClick={() => {
                 if (
@@ -335,9 +376,9 @@ function SkillEditor({
         </>
       )}
       {showHistory && (
-        <section className={styles.history}>
+        <section className={styles.history} aria-label="History">
           <h2>History</h2>
-          {history.isPending && <p>Loading history…</p>}
+          {history.isPending && <p className={styles.line}>Loading history…</p>}
           {history.isError && <p role="alert">{describeApiError(history.error)}</p>}
           <ul>
             {history.data?.revisions.map((revision) => (
@@ -346,8 +387,11 @@ function SkillEditor({
                   {new Date(revision.createdAt).toLocaleString()} · {revision.name} ·{' '}
                   {revision.isTombstone ? 'Deleted' : revision.source}
                 </span>
-                <a href={exportUrl(skillId, revision.revisionId)}>Export</a>
+                <a className={styles.ghost} href={exportUrl(skillId, revision.revisionId)}>
+                  Export
+                </a>
                 <button
+                  className={styles.ghost}
                   disabled={
                     busy ||
                     dirty ||

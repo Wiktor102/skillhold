@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import styles from './MarkdownPreview.module.css';
 function Highlight({ code, language }: { code: string; language: string }) {
   const [tokens, setTokens] = useState<Array<Array<{ content: string; color?: string }>> | null>(
     null,
@@ -41,7 +42,7 @@ function Highlight({ code, language }: { code: string; language: string }) {
 }
 export default function MarkdownPreview({ text }: { text: string }) {
   return (
-    <article aria-label="Markdown preview">
+    <article aria-label="Markdown preview" className={styles.prose}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         skipHtml
