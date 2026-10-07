@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
 
@@ -13,8 +14,8 @@ public static partial class ReleaseVersion
         var b = Parse(right);
         for (var i = 1; i <= 3; i++)
         {
-            var result = BigInteger.Parse(a.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture)
-                .CompareTo(BigInteger.Parse(b.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture));
+            var result = BigInteger.Parse(a.Groups[i].Value, CultureInfo.InvariantCulture)
+                .CompareTo(BigInteger.Parse(b.Groups[i].Value, CultureInfo.InvariantCulture));
             if (result != 0) return result;
         }
         var ap = a.Groups[4].Value;
@@ -25,9 +26,10 @@ public static partial class ReleaseVersion
         var bb = bp.Split('.');
         for (var i = 0; i < Math.Min(aa.Length, bb.Length); i++)
         {
-            var an = BigInteger.TryParse(aa[i], out var av);
-            var bn = BigInteger.TryParse(bb[i], out var bv);
-            var result = an && bn ? av.CompareTo(bv) : an != bn ? an ? -1 : 1
+            var an = aa[i].All(char.IsAsciiDigit);
+            var bn = bb[i].All(char.IsAsciiDigit);
+            var result = an && bn ? BigInteger.Parse(aa[i], NumberStyles.None, CultureInfo.InvariantCulture)
+                .CompareTo(BigInteger.Parse(bb[i], NumberStyles.None, CultureInfo.InvariantCulture)) : an != bn ? an ? -1 : 1
                 : StringComparer.Ordinal.Compare(aa[i], bb[i]);
             if (result != 0) return result;
         }

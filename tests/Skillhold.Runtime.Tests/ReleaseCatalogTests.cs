@@ -14,6 +14,16 @@ public sealed class ReleaseCatalogTests
     [InlineData("1.0.0", "1.0.0-rc.1", false)]
     [InlineData("2.0.0", "1.9.0", false)]
     [InlineData("1.0.0", "1.0.0", false)]
+    [InlineData("1.0.0--1", "1.0.0-1", false)]
+    [InlineData("1.0.0-1", "1.0.0--1", true)]
+    [InlineData("1.0.0--1", "1.0.0--2", true)]
+    [InlineData("1.0.0--2", "1.0.0--1", false)]
+    [InlineData("1.0.0-rc-2", "1.0.0-rc-10", false)]
+    [InlineData("1.0.0-rc-10", "1.0.0-rc-2", true)]
+    [InlineData("1.0.0-999999999999999999999999999999", "1.0.0-1000000000000000000000000000000", true)]
+    [InlineData("1.0.0-1000000000000000000000000000000", "1.0.0-999999999999999999999999999999", false)]
+    [InlineData("1.0.0-1000000000000000000000000000000", "1.0.0--1", true)]
+    [InlineData("1.0.0--1", "1.0.0-1000000000000000000000000000000", false)]
     public void UpgradePolicyUsesSemanticOrdering(string current, string target, bool expected) =>
         Assert.Equal(expected, ReleaseVersion.IsUpgrade(current, target));
 

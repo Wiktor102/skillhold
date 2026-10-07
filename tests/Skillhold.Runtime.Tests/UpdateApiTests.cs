@@ -113,6 +113,68 @@ public sealed class UpdateApiTests
         using var healthy = await Send("checkpoint", new ReportUpdateCheckpointRequest(5, "rolled-back", "start_failed", "0.6.0", true)); healthy.EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task FirstClaimCapturesInstalledRollbackVersionAndRetriesRetainIt()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var device = await fixture.EnrollAsync("Synthetic changed installation");
+        var catalog = (await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!;
+        var request = new CreateUpdateJobsRequest(Guid.NewGuid(), catalog.Releases.Single().ReleaseId, [device.DeviceId]);
+        using var created = await fixture.OwnerPostAsync("/api/updates", request);
+        created.EnsureSuccessStatusCode();
+        var job = Assert.Single((await created.Content.ReadFromJsonAsync<UpdateJobListResponse>())!.Jobs);
+        async Task<HttpResponseMessage> Send(string suffix, object? body = null)
+        {
+            using var message = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, $"/api/devices/me/updates/{job.JobId}/{suffix}", body is null ? null : JsonContent.Create(body));
+            return await fixture.DeviceClient.SendAsync(message);
+        }
+        async Task Heartbeat(string version)
+        {
+            using var message = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, "/api/devices/me/heartbeat",
+                JsonContent.Create(new HeartbeatRequest(version, new ProtocolRange(1, 1, 1), ["remote-updates-v1"], "online")));
+            using var response = await fixture.DeviceClient.SendAsync(message);
+            response.EnsureSuccessStatusCode();
+        }
+
+        await Heartbeat("0.6.1");
+        using (var claim = await Send("claim")) claim.EnsureSuccessStatusCode();
+        await Heartbeat("0.6.2");
+        using (var retry = await Send("claim"))
+        {
+            retry.EnsureSuccessStatusCode();
+            Assert.Equal("downloading", (await retry.Content.ReadFromJsonAsync<UpdateCommandResponse>())!.Job.State);
+        }
+        long checkpoint = 0;
+        foreach (var state in new[] { "verifying", "staged", "quiescing", "restarting" })
+        {
+            using var result = await Send("checkpoint", new ReportUpdateCheckpointRequest(++checkpoint, state, null, null, false));
+            result.EnsureSuccessStatusCode();
+        }
+        await Heartbeat("0.7.0");
+        using (var retry = await Send("claim"))
+        {
+            retry.EnsureSuccessStatusCode();
+            Assert.Equal("restarting", (await retry.Content.ReadFromJsonAsync<UpdateCommandResponse>())!.Job.State);
+        }
+        using (var rollback = await Send("checkpoint", new ReportUpdateCheckpointRequest(++checkpoint, "rolling-back", "start_failed", null, false))) rollback.EnsureSuccessStatusCode();
+        foreach (var version in new[] { "0.6.0", "0.6.2", "0.7.0" })
+        {
+            using var wrongVersion = await Send("checkpoint", new ReportUpdateCheckpointRequest(checkpoint + 1, "rolled-back", "start_failed", version, true));
+            Assert.Equal(HttpStatusCode.Conflict, wrongVersion.StatusCode);
+        }
+        using (var rollback = await Send("checkpoint", new ReportUpdateCheckpointRequest(++checkpoint, "rolled-back", "start_failed", "0.6.1", true)))
+        {
+            rollback.EnsureSuccessStatusCode();
+            Assert.Equal("rolled-back", (await rollback.Content.ReadFromJsonAsync<UpdateJobResponse>())!.State);
+        }
+        await Heartbeat("0.6.1");
+        using var next = await fixture.OwnerPostAsync("/api/updates", request with { OperationId = Guid.NewGuid() });
+        next.EnsureSuccessStatusCode();
+        var nextJob = Assert.Single((await next.Content.ReadFromJsonAsync<UpdateJobListResponse>())!.Jobs);
+        Assert.NotEqual(job.JobId, nextJob.JobId);
+        Assert.Equal("queued", nextJob.State);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly Factory factory;

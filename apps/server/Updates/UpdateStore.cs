@@ -102,21 +102,25 @@ public sealed class UpdateStore(AuthDatabase database, UpdateCatalog catalog, Ti
         if (Terminal.Contains(job.State)) throw Error("update_terminal", "The update job has completed or was cancelled.");
         await using var command = Command(connection, transaction, "SELECT envelope_json FROM client_update_jobs WHERE job_id=$j", ("$j", jobId.ToString("D")));
         var envelope = Parse<UpdateCommandResponse>((string)(await command.ExecuteScalarAsync(ct))!); catalog.Verify(envelope);
+        string installedVersion;
         await using (var device = Command(connection, transaction, "SELECT platform,negotiated_protocol,capabilities_json,agent_version FROM devices WHERE device_id=$d", ("$d", deviceId.ToString("D"))))
         {
             await using var reader = await device.ExecuteReaderAsync(ct); await reader.ReadAsync(ct);
             var platform = reader.GetString(0);
+            installedVersion = reader.GetString(3);
             if (platform is not ("linux-x64" or "windows-x64" or "win-x64") || !Parse<string[]>(reader.GetString(2)).Contains("remote-updates-v1", StringComparer.Ordinal)) throw Error("device_incompatible", "The device no longer supports remote updates.");
             try
             {
                 var manifest = ReleaseVerifier.Verify(Convert.FromBase64String(envelope.ManifestBase64), envelope.SignatureBase64, catalog.PublicKey, catalog.AllowDevelopment);
                 ReleaseVerifier.SelectArtifact(manifest, "client", platform == "win-x64" ? "windows" : platform.Split('-')[0], "x64", reader.GetInt32(1), catalog.AllowDevelopment);
-                if (job.State == "queued" && !ReleaseVersion.IsUpgrade(reader.GetString(3), manifest.Version)) throw new InvalidDataException();
+                if (job.State == "queued" && !ReleaseVersion.IsUpgrade(installedVersion, manifest.Version)) throw new InvalidDataException();
             }
             catch (InvalidDataException) { throw Error("release_incompatible", "The queued release is incompatible with the device."); }
         }
         if (job.State == "queued")
         {
+            await using var previous = Command(connection, transaction, "UPDATE client_update_jobs SET old_version=$v WHERE job_id=$j", ("$v", installedVersion), ("$j", jobId.ToString("D")));
+            await previous.ExecuteNonQueryAsync(ct);
             job = job with { State = "downloading", UpdatedAt = clock.GetUtcNow() };
             await Save(connection, transaction, job, null, ct); await Audit(connection, transaction, "client_update_claimed", deviceId, "device", ct);
         }
