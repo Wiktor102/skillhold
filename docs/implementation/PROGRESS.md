@@ -13,7 +13,7 @@ Updated 2026-10-07.
 | 05 | Complete and merged | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
 | 05B | Complete and merged | PR [#7](https://github.com/Wiktor102/skills-sync/pull/7), merge `e8ba6be`, based on Stage 05 merge `b0ff72f` | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md) |
 | 06 | Complete and merged | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), merge `5f19012`, final implementation `018c57e`, base `e8ba6be` | Final 288 .NET and 82 web tests passed; both installer suites, package tests, build/lint/format/contracts/API drift passed; native Windows package/task CI passed; real systemd/Windows desktop checks remain unverified; see [handoff](handoffs/06.md) |
-| 07 | In progress | `stage/07-remote-updates`, based on Stage 06 merge `5f19012` | Signed catalog, durable jobs, dashboard and updater implemented; process recovery acceptance underway |
+| 07 | Complete locally; native lifecycle validation unverified | `stage/07-remote-updates`, implementation `d7af257`, based on Stage 06 merge `5f19012` | 89 web and 312 .NET tests, restore/build/lint/format/API/contracts, real Linux update/rollback/interruption, signed self-contained packages/installers and desktop/mobile browser checks passed; see [handoff](handoffs/07.md) |
 | 08 | Not started | None | See the stage prompt |
 
 ## Stage 00 result
@@ -100,3 +100,23 @@ parsing and status reading have separate responsibilities. Linux release
 fingerprinting is shared by install, repair and uninstall, with standalone
 bootstrap coverage. Production pipe stream restrictions now have regression
 checks. The Stage 06 handoff records validation and native-platform limits.
+
+## Stage 07 result
+
+The owner can queue trusted releases for selected compatible computers from the
+Devices page and cancel before claim. Offline computers wait honestly. Own-device
+commands and immutable ordered checkpoints preserve job identity across retries,
+lost responses and reconnects. The independent helper verifies and stages signed
+versioned binaries, quiesces the owned lifecycle, checks actual local process
+health and restores the previous version after a failed start.
+
+Real Linux process acceptance preserved enrollment, local-only files and a
+durable offline edit through replacement and reconnection. It also covered
+failed health, executable-start errors, interrupted restart/rollback, tampered
+artifacts, incompatible state metadata, truncated downloads and cancellation.
+Signed self-contained package/install checks and real desktop/mobile browser
+queue-and-cancel checks passed. The [handoff](handoffs/07.md) records exact base,
+delegation, state transitions and trust policy. Real user-systemd recovery,
+Windows replacement/locked-file/session behavior and production key/origin setup
+remain prerequisites for a real rollout. Stage 08 owns integrated acceptance
+and release-candidate operations; the product is not marked production-ready.
