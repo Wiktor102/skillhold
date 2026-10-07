@@ -6,8 +6,9 @@ namespace Skillhold.Agent;
 
 public static class AgentVersion
 {
-    public const string Value = Skillhold.Contracts.ProductVersion.Value;
-    public const string DisplayName = $"Skillhold Background Service {Value}";
+    public static readonly string Value = typeof(Program).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
+    public static readonly string DisplayName = $"Skillhold Background Service {Value}";
 }
 
 public static class Program
@@ -162,29 +163,8 @@ public static class Program
 
         using var stopping = CreateConsoleCancellation();
         using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-        var retry = TimeSpan.FromSeconds(1);
-        while (true)
-        {
-            try
-            {
-                var bootstrap = await api.GetBootstrapAsync(stopping.Token);
-                EnsureProtocolCompatible(bootstrap.Protocol);
-                break;
-            }
-            catch (Exception exception) when (!command.Once && !stopping.IsCancellationRequested &&
-                (exception is HttpRequestException or TaskCanceledException ||
-                 exception is BackgroundServiceApiException apiException &&
-                 (apiException.StatusCode is System.Net.HttpStatusCode.RequestTimeout or System.Net.HttpStatusCode.TooManyRequests ||
-                  (int)apiException.StatusCode >= 500)))
-            {
-                Console.Error.WriteLine($"Server unavailable. Retrying in {retry.TotalSeconds:0} seconds.");
-                await Task.Delay(retry, stopping.Token);
-                retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
-            }
-        }
-
         Directory.CreateDirectory(paths.SharedRoot);
-        Console.WriteLine($"{AgentVersion.DisplayName} connected to {config.ServerUri.Host}.");
+        Console.WriteLine($"{AgentVersion.DisplayName} initialized for {config.ServerUri.Host}.");
         await using var runner = new BackgroundServiceRunner(paths, config, api);
         return await runner.RunAsync(command.Once, stopping.Token);
     }

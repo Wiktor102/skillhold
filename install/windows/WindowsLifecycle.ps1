@@ -751,3 +751,50 @@ function Remove-SkillholdVersionedInstall {
     }
     return 'Removed the app-owned versioned binaries. Config, state, shared skills and tray preferences were preserved.'
 }
+
+function Test-SkillholdUpdaterTaskOwnership {
+    param([object]$Task, [pscustomobject]$Paths)
+    if ($null -eq $Task -or $Task.TaskPath -ne $Paths.TaskPath -or $Task.TaskName -ne 'Updater' -or @($Task.Actions).Count -ne 1) { return $false }
+    $helper = Join-Path $Paths.InstallRoot 'updater\Skillhold.Updater.exe'
+    $arguments = '--config-root "' + $Paths.ConfigRoot + '"'
+    if ($Task.Actions[0].Execute -ne $helper -or $Task.Actions[0].Arguments -ne $arguments -or
+        $Task.Actions[0].WorkingDirectory -ne (Split-Path $helper)) { return $false }
+    $currentName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    try {
+        return Test-SkillholdTaskDefinitionOwnership -Definition ([string]($Task | Export-ScheduledTask -ErrorAction Stop)) -AllowedUserIds @($Paths.UserSid, $currentName)
+    }
+    catch { return $false }
+}
+
+function Register-SkillholdUpdaterTask {
+    param([pscustomobject]$Paths)
+    $helper = Join-Path $Paths.InstallRoot 'updater\Skillhold.Updater.exe'
+    if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return }
+    $existing = Get-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction SilentlyContinue
+    if ($null -ne $existing -and -not (Test-SkillholdUpdaterTaskOwnership -Task $existing -Paths $Paths)) { throw 'Unrelated updater task exists.' }
+    Ensure-SkillholdTaskFolder -Paths $Paths
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Seconds 0)
+    $action = New-ScheduledTaskAction -Execute $helper -Argument ('--config-root "' + $Paths.ConfigRoot + '"') -WorkingDirectory (Split-Path $helper)
+    $task = New-ScheduledTask -Action $action -Principal $principal -Trigger $trigger -Settings $settings -Description 'Skillhold per-user update recovery helper.'
+    Register-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -InputObject $task -Force | Out-Null
+}
+
+function Remove-SkillholdUpdaterTask {
+    param([pscustomobject]$Paths)
+    $task = Get-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction SilentlyContinue
+    if ($null -eq $task) { return }
+    if (-not (Test-SkillholdUpdaterTaskOwnership -Task $task -Paths $Paths)) { throw 'Refusing to remove unrelated updater task.' }
+    Stop-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction Stop
+    Unregister-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -Confirm:$false
+}
+
+function Stop-SkillholdUpdaterTask {
+    param([pscustomobject]$Paths)
+    $task = Get-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction SilentlyContinue
+    if ($null -eq $task) { return }
+    if (-not (Test-SkillholdUpdaterTaskOwnership -Task $task -Paths $Paths)) { throw 'Refusing to stop unrelated updater task.' }
+    Stop-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction Stop
+}

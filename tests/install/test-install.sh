@@ -349,6 +349,10 @@ grep -F 'enable --now skillhold-agent.service' "$ROOT/systemctl.log" >/dev/null 
 
 # A failed stop leaves the lifecycle unit, helper and verified release intact.
 # An inaccessible real user manager cannot prove the service stopped either.
+printf '%s\n' '# Managed by Skillhold installer v1' \
+    "ExecStart=\"$ROOT/lifecycle-app/updater/Skillhold.Updater\" --config-root \"$ROOT/lifecycle-config\"" \
+    > "$ROOT/lifecycle-units/skillhold-updater.service"
+printf '%s\n' '{"fixture":true}' > "$ROOT/lifecycle-config/update-config.json"
 if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" \
     --config-root "$ROOT/lifecycle-config" --data-root "$ROOT/lifecycle-data" \
     --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null 2>"$ROOT/unavailable-stop.err"; then
@@ -364,6 +368,8 @@ if SYSTEMCTL_STOP_EXIT=1 run_lifecycle uninstall --install-root "$ROOT/lifecycle
     fail "uninstall succeeded after a failed stop"
 fi
 grep -F 'could not stop' "$ROOT/failed-stop.err" >/dev/null || fail "failed stop error missing"
+assert_file "$ROOT/lifecycle-units/skillhold-updater.service"
+assert_file "$ROOT/lifecycle-config/update-config.json"
 assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
 assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
 assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
@@ -371,6 +377,7 @@ run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROO
     --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
 [ ! -e "$ROOT/lifecycle-app" ] || fail "successful stop did not remove owned binaries"
 [ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "successful stop did not remove owned unit"
+[ ! -e "$ROOT/lifecycle-units/skillhold-updater.service" ] || fail "successful stop did not remove owned updater unit"
 
 # Repeat install preserves enrollment/settings/state and does not replace the
 # active binary behind a running service.  The fake config is synthetic.

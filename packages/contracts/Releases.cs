@@ -2,7 +2,7 @@ namespace Skillhold.Contracts;
 
 public static class ProductVersion
 {
-    public const string Value = "0.6.0";
+    public const string Value = "0.7.0";
 }
 
 public sealed record ReleaseProtocol(int Minimum, int Maximum);

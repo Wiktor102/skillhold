@@ -163,6 +163,26 @@
         }
       }
     },
+    "/api/releases": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetReleases",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseCatalogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/setup": {
       "get": {
         "tags": [
@@ -1705,6 +1725,177 @@
           }
         }
       }
+    },
+    "/api/updates": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetUpdates",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateJobListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "CreateUpdates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUpdateJobsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateJobListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/updates/{jobId}/cancel": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "CancelUpdate",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateJobResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/updates": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetOwnUpdates",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateJobListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/updates/{jobId}/claim": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ClaimUpdate",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/me/updates/{jobId}/checkpoint": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ReportUpdateCheckpoint",
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportUpdateCheckpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateJobResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1906,6 +2097,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "CreateUpdateJobsRequest": {
+        "required": [
+          "operationId",
+          "releaseId",
+          "deviceIds"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "releaseId": {
+            "type": "string"
+          },
+          "deviceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -3289,6 +3504,107 @@
           }
         }
       },
+      "ReleaseArtifact": {
+        "required": [
+          "component",
+          "platform",
+          "architecture",
+          "fileName",
+          "sha256",
+          "sizeBytes"
+        ],
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "architecture": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "ReleaseCatalogResponse": {
+        "required": [
+          "releases",
+          "unavailableReason"
+        ],
+        "type": "object",
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseSummaryResponse"
+            }
+          },
+          "unavailableReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ReleaseSummaryResponse": {
+        "required": [
+          "releaseId",
+          "version",
+          "trustKeyId",
+          "protocolMinimum",
+          "protocolMaximum",
+          "artifacts"
+        ],
+        "type": "object",
+        "properties": {
+          "releaseId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "trustKeyId": {
+            "type": "string"
+          },
+          "protocolMinimum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "protocolMaximum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseArtifact"
+            }
+          }
+        }
+      },
       "RenameSkillRequest": {
         "required": [
           "operationId",
@@ -3307,6 +3623,44 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "ReportUpdateCheckpointRequest": {
+        "required": [
+          "checkpoint",
+          "state",
+          "errorCode",
+          "observedVersion",
+          "localHealthy"
+        ],
+        "type": "object",
+        "properties": {
+          "checkpoint": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "state": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localHealthy": {
+            "type": "boolean"
           }
         }
       },
@@ -3505,6 +3859,118 @@
           "reloadVerified": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "UpdateCommandResponse": {
+        "required": [
+          "job",
+          "releaseOrigin",
+          "manifestBase64",
+          "signatureBase64",
+          "trustKeyId"
+        ],
+        "type": "object",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/UpdateJobResponse"
+          },
+          "releaseOrigin": {
+            "type": "string"
+          },
+          "manifestBase64": {
+            "type": "string"
+          },
+          "signatureBase64": {
+            "type": "string"
+          },
+          "trustKeyId": {
+            "type": "string"
+          }
+        }
+      },
+      "UpdateJobListResponse": {
+        "required": [
+          "jobs"
+        ],
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpdateJobResponse"
+            }
+          }
+        }
+      },
+      "UpdateJobResponse": {
+        "required": [
+          "jobId",
+          "operationId",
+          "deviceId",
+          "releaseId",
+          "version",
+          "state",
+          "checkpoint",
+          "errorCode",
+          "observedVersion",
+          "localHealthy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "releaseId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "checkpoint": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localHealthy": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

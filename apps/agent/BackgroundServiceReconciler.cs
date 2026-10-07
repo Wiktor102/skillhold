@@ -93,6 +93,17 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable
     public Task<IReadOnlyList<LocalOutboxEntry>> ListPendingAsync(CancellationToken cancellationToken) =>
         database.ListOutstandingOutboxAsync(cancellationToken);
 
+    public async Task CaptureLocalChangesAsync(CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            await RetireResolvedOutboxAsync(cancellationToken);
+            await CaptureWorkingTreeChangesAsync(cancellationToken);
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task QueueDeploymentEditAsync(OperationId operationId, RevisionId expectedRevision,
         PortableSkillSnapshot snapshot, CancellationToken ct)
     {

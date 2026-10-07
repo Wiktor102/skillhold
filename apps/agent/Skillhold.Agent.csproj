@@ -17,5 +17,6 @@
     <ProjectReference Include="../../packages/agent-adapters/Skillhold.AgentAdapters.csproj" />
     <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
     <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
+    <ProjectReference Include="../updater/Skillhold.Updater.csproj" />
   </ItemGroup>
 </Project>

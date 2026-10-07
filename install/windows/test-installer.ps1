@@ -159,7 +159,13 @@ function Unregister-ScheduledTask {
 }
 function Remove-SkillholdOwnedLinks { param($Paths) $script:removedLinks = $true }
 function Remove-SkillholdVersionedInstall { param($Paths) $script:removedBinaries = $true }
-$stopPaths = [pscustomobject]@{ TaskPath = '\Skillhold\synthetic\' }
+function Stop-SkillholdUpdaterTask { param($Paths) if ($script:failUpdaterStop) { throw 'Synthetic updater stop failure.' } }
+function Remove-SkillholdUpdaterTask { param($Paths) }
+$stopPaths = [pscustomobject]@{ TaskPath = '\Skillhold\synthetic\'; ConfigRoot = (Join-Path ([IO.Path]::GetTempPath()) ('skillhold-unused-config-' + [guid]::NewGuid().ToString('N'))) }
+$script:failUpdaterStop = $true
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored an updater stop failure.'
+Assert-True ($script:stopCalls.Count -eq 0 -and $script:unregisterCalls.Count -eq 0) 'Uninstall changed agent tasks before the updater stopped.'
+$script:failUpdaterStop = $false
 Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored a stop failure.'
 Assert-True ($script:stopCalls.Count -eq 2) 'Both owned tasks were not asked to stop.'
 Assert-True ($script:unregisterCalls.Count -eq 0) 'Uninstall removed a registration before all stops succeeded.'
@@ -167,7 +173,7 @@ Assert-True (-not $script:removedLinks -and -not $script:removedBinaries) 'Unins
 $script:failStop = $false
 Uninstall-SkillholdWindowsClient -Paths $stopPaths | Out-Null
 Assert-True ($script:unregisterCalls.Count -eq 2 -and $script:removedLinks -and $script:removedBinaries) 'Successful stops did not permit uninstall.'
-foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall')) {
+foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall', 'Stop-SkillholdUpdaterTask', 'Remove-SkillholdUpdaterTask')) {
     Remove-Item ('Function:' + $mock)
 }
 . ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))

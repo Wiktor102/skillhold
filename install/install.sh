@@ -1257,6 +1257,19 @@ PY
 }
 
 remove_owned_unit() {
+    recovery_unit=
+    if [ "$MODE" = client ]; then
+        recovery_unit=$SYSTEMD_USER_DIR/skillhold-updater.service
+        if [ -e "$recovery_unit" ] || [ -L "$recovery_unit" ]; then
+            [ ! -L "$recovery_unit" ] && head -n 1 "$recovery_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "unowned updater unit exists; registration retained"
+            grep -Fqx "ExecStart=$(systemd_quote "$INSTALL_ROOT/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$recovery_unit" || die "updater unit points elsewhere; registration retained"
+            if systemd_user_available; then
+                systemctl --user stop skillhold-updater.service || die "could not stop updater recovery"
+            elif [ "$NO_SYSTEMD" -ne 1 ]; then
+                die "cannot verify updater stopped; registration retained"
+            fi
+        fi
+    fi
     [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ] || return 0
     if [ -L "$UNIT_PATH" ] || [ ! -f "$UNIT_PATH" ] || ! head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1'; then
         warn "preserved an unowned user unit at $UNIT_PATH"
@@ -1280,6 +1293,13 @@ remove_owned_unit() {
         die "user systemd is unavailable; cannot verify $UNIT_NAME stopped; lifecycle registration and binaries were retained"
     fi
     rm -f "$UNIT_PATH"
+    if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ]; then
+        if systemd_user_available; then
+            systemctl --user disable skillhold-updater.service || die "could not disable updater recovery"
+        fi
+        rm -f "$recovery_unit"
+        rm -f "$CONFIG_ROOT/update-config.json"
+    fi
     if systemd_user_available; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -1624,6 +1644,43 @@ EOF
         CURRENT_LINK=$target_root/current
         copy_lifecycle_helper "$target_root"
         write_client_unit
+        if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
+            ensure_private_dir "$target_root/updater"
+            if [ -f "$DATA_ROOT/state/update-journal.json" ]; then
+                python3 - "$DATA_ROOT/state/update-journal.json" <<'PYJOURNAL'
+import json, sys
+with open(sys.argv[1]) as source:
+    if json.load(source)['state'] not in ('healthy', 'failed', 'rolled-back'):
+        raise SystemExit('An update is pending. Resume it before reinstalling the helper.')
+PYJOURNAL
+            fi
+            cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
+            chmod u+x "$target_root/updater/Skillhold.Updater"
+            cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"
+            chmod 600 "$CONFIG_ROOT/release-public-key.pem"
+            python3 - "$target_root" "$CONFIG_ROOT" "$DATA_ROOT" "$ORIGIN" "$version" "$UNIT_PATH" <<'PYUPDATE'
+import json, pathlib, sys
+root, config, data, origin, version, unit = sys.argv[1:]
+value = dict(installRoot=root, configRoot=config, dataRoot=data, stateRoot=str(pathlib.Path(data) / 'state'),
+             releaseOrigin=origin, publicKeyPath=str(pathlib.Path(config) / 'release-public-key.pem'),
+             helperPath=str(pathlib.Path(root) / 'updater' / 'Skillhold.Updater'), currentVersion=version,
+             lifecycle='systemd-user', unitPath=unit, fixtureMode=False, healthTimeoutSeconds=60)
+path = pathlib.Path(config) / 'update-config.json'
+path.write_text(json.dumps(value))
+path.chmod(0o600)
+PYUPDATE
+            updater_unit=$SYSTEMD_USER_DIR/skillhold-updater.service
+            if [ -e "$updater_unit" ]; then
+                [ ! -L "$updater_unit" ] && head -n 1 "$updater_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "unrelated updater unit exists"
+                grep -Fqx "ExecStart=$(systemd_quote "$target_root/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$updater_unit" || die "updater unit points elsewhere"
+            fi
+            {
+                printf '%s\n' '# Managed by Skillhold installer v1' '[Unit]' 'Description=Skillhold update recovery helper' '[Service]'
+                printf 'ExecStart=%s --config-root %s\n' "$(systemd_quote "$target_root/updater/Skillhold.Updater")" "$(systemd_quote "$CONFIG_ROOT")"
+                printf '%s\n' 'Restart=on-failure' 'RestartSec=10s' '[Install]' 'WantedBy=default.target'
+            } > "$updater_unit"
+            chmod 600 "$updater_unit"
+        fi
     fi
     request_linger
     if [ "$PAIR_AFTER_INSTALL" -eq 1 ]; then
@@ -1631,6 +1688,9 @@ EOF
         pair_client
     fi
     reload_and_register_unit
+    if [ "$MODE" = client ] && [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && systemd_user_available; then
+        systemctl --user enable skillhold-updater.service || die "could not enable update recovery"
+    fi
     if [ "$MODE" = client ]; then
         info "client installed at $target_root; config and data were preserved"
         info "pair with: $ACTIVE_BINARY pair --server https://your-server.example"

@@ -34,7 +34,7 @@ def archive_tree(folder, output, platform):
                     raise ValueError("Release packages cannot contain symlinks")
                 relative = path.relative_to(folder).as_posix()
                 info = archive.gettarinfo(str(path), arcname=relative)
-                info.mode = 0o755 if path.is_dir() or relative in ("bin/Skillhold.Agent", "bin/Skillhold.Server") else 0o644
+                info.mode = 0o755 if path.is_dir() or relative in ("bin/Skillhold.Agent", "bin/Skillhold.Server", "bin/updater/Skillhold.Updater") else 0o644
                 if path.is_file():
                     with path.open("rb") as content:
                         archive.addfile(info, content)
@@ -95,12 +95,21 @@ def main():
             folder = temporary / f"{platform}-{component}"
             project = "apps/agent/Skillhold.Agent.csproj" if component == "client" else "apps/server/Skillhold.Server.csproj"
             publish(project, folder / "bin", runtime, version)
+            if component == "client":
+                publish("apps/updater/Skillhold.Updater.csproj", folder / "bin/updater", runtime, version)
+                (folder / "release-public-key.pem").write_text(public_key)
+                if platform == "windows":
+                    for helper in ("WindowsLifecycle.ps1", "UpdateLifecycle.ps1"):
+                        shutil.copy2(ROOT / "install/windows" / helper, folder / "bin/updater" / helper)
             if component == "client" and platform == "windows":
                 publish("apps/tray-windows/Skillhold.Tray.csproj", folder / "bin/tray", runtime, version)
                 tray_entry_point(folder)
             if component == "server":
                 shutil.copytree(ROOT / "apps/web/dist", folder / "bin/wwwroot", dirs_exist_ok=True)
-            (folder / "version.json").write_text(json.dumps({"version": version, "protocol": 1, "component": component}) + "\n")
+            metadata = {"version": version, "protocol": 1, "component": component}
+            if component == "client":
+                metadata.update(clientStateSchema=1, rollbackReadableSchema=1)
+            (folder / "version.json").write_text(json.dumps(metadata) + "\n")
             name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".zip")
             archive_tree(folder, output / name, platform)
             artifact_bytes = (output / name).read_bytes()

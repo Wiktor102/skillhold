@@ -11,6 +11,7 @@ using Skillhold.Server.Auth;
 using Skillhold.Server.Devices;
 using Skillhold.Server.Library;
 using Skillhold.Server.Persistence;
+using Skillhold.Server.Updates;
 
 namespace Skillhold.Server;
 
@@ -108,6 +109,9 @@ public partial class Program
             ReconciliationInterval = TimeSpan.FromSeconds(library.ReconcileSeconds),
         });
 
+        builder.Services.AddSingleton(builder.Configuration.GetSection("Skillhold:Updates").Get<UpdateSettings>() ?? new());
+        builder.Services.AddSingleton<UpdateCatalog>();
+        builder.Services.AddSingleton<UpdateStore>();
         builder.Services.AddSingleton<DeploymentStore>();
         builder.Services.AddSingleton<LocalActivityStore>();
         builder.Services.AddSingleton<LocalSkillRelay>();
@@ -184,6 +188,7 @@ public partial class Program
         });
         app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
         app.MapDeploymentEndpoints(OwnerSessionAuthenticationDefaults.Policy);
+        app.MapUpdateEndpoints(OwnerSessionAuthenticationDefaults.Policy);
         app.Map("/api/{**path}", static () => Results.NotFound());
         app.Map("/hubs/{**path}", static () => Results.NotFound());
         app.MapFallbackToFile("index.html");

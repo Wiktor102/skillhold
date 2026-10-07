@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-04.
+Updated 2026-10-07.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
@@ -12,8 +12,9 @@ Updated 2026-10-04.
 | 04 | Complete and merged | PR [#5](https://github.com/Wiktor102/skills-sync/pull/5), merge commit `55227f1`, PR head `e220cba`, based on Stage 03 merge `0a5ae0c` | Linux build, format, lint, 7 web and 225 .NET tests, 26 focused deployment regressions, event contracts and API drift checks passed; all 8 Linux and Windows CI jobs passed on the final PR head |
 | 05 | Complete and merged | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
 | 05B | Complete and merged | PR [#7](https://github.com/Wiktor102/skills-sync/pull/7), merge `e8ba6be`, based on Stage 05 merge `b0ff72f` | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md) |
-| 06 | Complete locally; review fixes complete; native validation pending | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), implementation `50b2429`, review and CI fixes through `08bab1a`, base `e8ba6be` | Final 286 .NET and 82 web tests passed, including earlier review regressions; both installer suites, package tests, build/lint/format/contracts/API drift passed; Native Windows package/task CI passed; final CI rerunning, real systemd/Windows desktop checks pending; see [handoff](handoffs/06.md) |
-| 07-08 | Not started | None | See the individual prompts |
+| 06 | Complete and merged | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), merge `5f19012`, final implementation `018c57e`, base `e8ba6be` | Final 288 .NET and 82 web tests passed; both installer suites, package tests, build/lint/format/contracts/API drift passed; native Windows package/task CI passed; real systemd/Windows desktop checks remain unverified; see [handoff](handoffs/06.md) |
+| 07 | In progress | `stage/07-remote-updates`, based on Stage 06 merge `5f19012` | Signed catalog, durable jobs, dashboard and updater implemented; process recovery acceptance underway |
+| 08 | Not started | None | See the stage prompt |
 
 ## Stage 00 result
 

@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/setup": {
         parameters: {
             query?: never;
@@ -836,6 +852,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetUpdates"];
+        put?: never;
+        post: operations["CreateUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/updates/{jobId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOwnUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/updates/{jobId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ClaimUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/me/updates/{jobId}/checkpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReportUpdateCheckpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -891,6 +987,12 @@ export interface components {
             name: string;
             files: components["schemas"]["LibraryFileInput"][];
             provenance?: null | string;
+        };
+        CreateUpdateJobsRequest: {
+            /** Format: uuid */
+            operationId: string;
+            releaseId: string;
+            deviceIds: string[];
         };
         DeleteSkillRequest: {
             /** Format: uuid */
@@ -1262,12 +1364,43 @@ export interface components {
             files: components["schemas"]["LibraryFileInput"][];
             provenance?: null | string;
         };
+        ReleaseArtifact: {
+            component: string;
+            platform: string;
+            architecture: string;
+            fileName: string;
+            sha256: string;
+            /** Format: int64 */
+            sizeBytes: number | string;
+        };
+        ReleaseCatalogResponse: {
+            releases: components["schemas"]["ReleaseSummaryResponse"][];
+            unavailableReason: null | string;
+        };
+        ReleaseSummaryResponse: {
+            releaseId: string;
+            version: string;
+            trustKeyId: string;
+            /** Format: int32 */
+            protocolMinimum: number | string;
+            /** Format: int32 */
+            protocolMaximum: number | string;
+            artifacts: components["schemas"]["ReleaseArtifact"][];
+        };
         RenameSkillRequest: {
             /** Format: uuid */
             operationId: string;
             /** Format: uuid */
             expectedBaseRevisionId: string;
             name: string;
+        };
+        ReportUpdateCheckpointRequest: {
+            /** Format: int64 */
+            checkpoint: number | string;
+            state: string;
+            errorCode: null | string;
+            observedVersion: null | string;
+            localHealthy: boolean;
         };
         ResolveLibraryConflictRequest: {
             /** Format: uuid */
@@ -1324,6 +1457,36 @@ export interface components {
             constraint: null | string;
             /** @default false */
             reloadVerified: boolean;
+        };
+        UpdateCommandResponse: {
+            job: components["schemas"]["UpdateJobResponse"];
+            releaseOrigin: string;
+            manifestBase64: string;
+            signatureBase64: string;
+            trustKeyId: string;
+        };
+        UpdateJobListResponse: {
+            jobs: components["schemas"]["UpdateJobResponse"][];
+        };
+        UpdateJobResponse: {
+            /** Format: uuid */
+            jobId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            deviceId: string;
+            releaseId: string;
+            version: string;
+            state: string;
+            /** Format: int64 */
+            checkpoint: number | string;
+            errorCode: null | string;
+            observedVersion: null | string;
+            localHealthy: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
     };
     responses: never;
@@ -1440,6 +1603,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocalActivityListResponse"];
+                };
+            };
+        };
+    };
+    GetReleases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseCatalogResponse"];
                 };
             };
         };
@@ -2560,6 +2743,140 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    GetUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateJobListResponse"];
+                };
+            };
+        };
+    };
+    CreateUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUpdateJobsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateJobListResponse"];
+                };
+            };
+        };
+    };
+    CancelUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateJobResponse"];
+                };
+            };
+        };
+    };
+    GetOwnUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateJobListResponse"];
+                };
+            };
+        };
+    };
+    ClaimUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateCommandResponse"];
+                };
+            };
+        };
+    };
+    ReportUpdateCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportUpdateCheckpointRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateJobResponse"];
+                };
             };
         };
     };

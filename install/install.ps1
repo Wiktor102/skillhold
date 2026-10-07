@@ -611,7 +611,30 @@ function Install-SkillholdWindowsClient {
                 throw "Pairing failed with exit code $LASTEXITCODE. Background tasks were not started."
             }
         }
+        $updaterSource = Join-Path $versionRoot 'bin\updater'
+        if (Test-Path -LiteralPath (Join-Path $updaterSource 'Skillhold.Updater.exe') -PathType Leaf) {
+            $stableUpdater = Join-Path $Paths.InstallRoot 'updater'
+            Protect-SkillholdDirectory -Path $stableUpdater
+            $updateJournalPath = Join-Path $Paths.StateRoot 'update-journal.json'
+            if (Test-Path -LiteralPath $updateJournalPath -PathType Leaf) {
+                $pendingUpdate = Get-Content -LiteralPath $updateJournalPath -Raw | ConvertFrom-Json
+                if ($pendingUpdate.state -notin @('healthy', 'failed', 'rolled-back')) {
+                    throw 'An update is pending. Resume the update before reinstalling its helper.'
+                }
+            }
+            Copy-Item -Path (Join-Path $updaterSource '*') -Destination $stableUpdater -Recurse -Force
+            [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'release-public-key.pem'), $publicKey)
+            $updateConfig = [ordered]@{
+                installRoot = $Paths.InstallRoot; configRoot = $Paths.ConfigRoot; dataRoot = $Paths.DataRoot
+                stateRoot = $Paths.StateRoot; releaseOrigin = $Origin.TrimEnd('/'); currentVersion = [string]$manifest.version
+                publicKeyPath = Join-Path $Paths.ConfigRoot 'release-public-key.pem'
+                helperPath = Join-Path $stableUpdater 'Skillhold.Updater.exe'
+                lifecycle = 'task-scheduler'; fixtureMode = $false; healthTimeoutSeconds = 60
+            }
+            [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'update-config.json'), ($updateConfig | ConvertTo-Json))
+        }
         Register-SkillholdTasks -Paths $Paths -Version ([string]$manifest.version)
+        Register-SkillholdUpdaterTask -Paths $Paths
         if (-not $NoStart) {
             Start-SkillholdTasks -Paths $Paths
         }
@@ -653,7 +676,10 @@ function Show-SkillholdWindowsStatus {
 function Uninstall-SkillholdWindowsClient {
     param([Parameter(Mandatory = $true)][pscustomobject]$Paths)
 
+    Stop-SkillholdUpdaterTask -Paths $Paths
     Stop-SkillholdTasks -Paths $Paths | Out-Host
+    Remove-SkillholdUpdaterTask -Paths $Paths
+    Remove-Item -LiteralPath (Join-Path $Paths.ConfigRoot 'update-config.json') -Force -ErrorAction SilentlyContinue
     if (-not $KeepOwnedLinks) {
         Remove-SkillholdOwnedLinks -Paths $Paths | Out-Host
     }
