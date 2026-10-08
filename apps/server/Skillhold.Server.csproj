@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="../../packages/contracts/Skillhold.Contracts.csproj" />
     <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
+    <ProjectReference Include="../../packages/release-trust/Skillhold.ReleaseTrust.csproj" />
   </ItemGroup>
 
   <ItemGroup>

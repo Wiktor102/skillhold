@@ -7,6 +7,15 @@ namespace Skillhold.ReleaseTrust;
 
 public static partial class ReleaseVerifier
 {
+    public static string KeyId(string publicKeyPem)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(publicKeyPem);
+        if (rsa.KeySize < 3072)
+            throw new InvalidDataException("Release keys must be at least 3072 bits.");
+        return Convert.ToHexStringLower(SHA256.HashData(rsa.ExportSubjectPublicKeyInfo()));
+    }
+
     public const int MaximumManifestBytes = 64 * 1024;
     public const long MaximumArtifactBytes = 1024L * 1024 * 1024;
     public static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web)

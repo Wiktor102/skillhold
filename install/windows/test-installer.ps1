@@ -112,7 +112,7 @@ $lifecycleErrors = $null
 $lifecycleTokens = $null
 $lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
 Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
-$lifecycleNames = @('Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
+$lifecycleNames = @('Assert-SkillholdInstallRootOwnership', 'Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
 $lifecycleDefinitions = @($lifecycleAst.FindAll(
         { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
         $true) | Where-Object Name -in $lifecycleNames)
@@ -134,8 +134,8 @@ foreach ($replacement in @(
 # A stop failure must abort uninstall before any task or binary is removed.
 $uninstallDefinition = $ast.FindAll(
     { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
-    $true) | Where-Object Name -eq 'Uninstall-SkillholdWindowsClient'
-. ([scriptblock]::Create($uninstallDefinition.Extent.Text))
+    $true) | Where-Object Name -in @('Uninstall-SkillholdWindowsClient', 'Assert-SkillholdUpdateCanUninstall')
+. ([scriptblock]::Create(($uninstallDefinition | ForEach-Object { $_.Extent.Text }) -join "`n"))
 $script:SkillholdBackgroundTaskName = 'BackgroundAgent'
 $script:SkillholdTrayTaskName = 'Tray'
 $script:stopCalls = @()
@@ -143,6 +143,7 @@ $script:unregisterCalls = @()
 $script:removedLinks = $false
 $script:removedBinaries = $false
 $script:failStop = $true
+$script:createRequestOnStop = $false
 $KeepOwnedLinks = $false
 function Get-SkillholdTask { param($Paths, $Name) [pscustomobject]@{ TaskName = $Name } }
 function Test-SkillholdTaskOwnership { param($Task, $Paths, $Name) $true }
@@ -159,15 +160,65 @@ function Unregister-ScheduledTask {
 }
 function Remove-SkillholdOwnedLinks { param($Paths) $script:removedLinks = $true }
 function Remove-SkillholdVersionedInstall { param($Paths) $script:removedBinaries = $true }
-$stopPaths = [pscustomobject]@{ TaskPath = '\Skillhold\synthetic\' }
+function Stop-SkillholdUpdaterTask {
+    param($Paths)
+    if ($script:failUpdaterStop) { throw 'Synthetic updater stop failure.' }
+    if ($script:createRequestOnStop) { [IO.File]::WriteAllText((Join-Path $Paths.StateRoot 'update-request.json'), '{}') }
+}
+function Remove-SkillholdUpdaterTask { param($Paths) }
+$stopState = Join-Path ([IO.Path]::GetTempPath()) ('skillhold-uninstall-state-' + [guid]::NewGuid().ToString('N'))
+$stopPaths = [pscustomobject]@{ StateRoot = $stopState; TaskPath = '\Skillhold\synthetic\'; ConfigRoot = (Join-Path ([IO.Path]::GetTempPath()) ('skillhold-unused-config-' + [guid]::NewGuid().ToString('N'))) }
+New-Item -ItemType Directory -Path $stopState -Force | Out-Null
+New-Item -ItemType Directory -Path $stopPaths.ConfigRoot -Force | Out-Null
+$configFile = Join-Path $stopPaths.ConfigRoot 'update-config.json'
+[IO.File]::WriteAllText($configFile, 'synthetic recovery configuration')
+foreach ($case in @(
+    @('update-request.json', '{}'),
+    @('update-journal.json', '{"state":"restarting"}'),
+    @('update-journal.json', '{'),
+    @('update-journal.json', '{"state":"HEALTHY"}'),
+    @('update-journal.json', '{}'),
+    @('update-journal.json', 'null')
+)) {
+    $stateFile = Join-Path $stopState $case[0]
+    [IO.File]::WriteAllText($stateFile, $case[1])
+    Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Unsafe update state permitted uninstall.'
+    Assert-True ($script:stopCalls.Count -eq 0 -and $script:unregisterCalls.Count -eq 0 -and -not $script:removedBinaries -and -not $script:removedLinks) 'Unsafe update state changed registration or recovery files.'
+    Assert-True (Test-Path -LiteralPath $configFile) 'Unsafe update state removed recovery configuration.'
+    Remove-Item -LiteralPath $stateFile -Force
+}
+$journalFile = Join-Path $stopState 'update-journal.json'
+New-Item -ItemType Directory -Path $journalFile | Out-Null
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Unreadable journal permitted uninstall.'
+Remove-Item -LiteralPath $journalFile -Force
+$script:failUpdaterStop = $true
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored an updater stop failure.'
+Assert-True ($script:stopCalls.Count -eq 0 -and $script:unregisterCalls.Count -eq 0) 'Uninstall changed agent tasks before the updater stopped.'
+$script:failUpdaterStop = $false
 Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Uninstall ignored a stop failure.'
 Assert-True ($script:stopCalls.Count -eq 2) 'Both owned tasks were not asked to stop.'
 Assert-True ($script:unregisterCalls.Count -eq 0) 'Uninstall removed a registration before all stops succeeded.'
 Assert-True (-not $script:removedLinks -and -not $script:removedBinaries) 'Uninstall deleted files after a stop failure.'
 $script:failStop = $false
+$script:createRequestOnStop = $true
+Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Request created while stopping permitted uninstall.'
+Assert-True ($script:unregisterCalls.Count -eq 0 -and -not $script:removedBinaries -and (Test-Path -LiteralPath $configFile)) 'Post-stop request lost recovery support.'
+$script:createRequestOnStop = $false
+Remove-Item -LiteralPath (Join-Path $stopState 'update-request.json') -Force
+foreach ($lockName in @('updater.lock', 'background-service.lock')) {
+    $heldLock = [IO.FileStream]::new((Join-Path $stopState $lockName), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        Assert-Throws { Uninstall-SkillholdWindowsClient -Paths $stopPaths } 'Running recovery process permitted uninstall.'
+        Assert-True ($script:unregisterCalls.Count -eq 0 -and -not $script:removedBinaries -and (Test-Path -LiteralPath $configFile)) 'Busy recovery lock lost recovery support.'
+    }
+    finally { $heldLock.Dispose() }
+}
+[IO.File]::WriteAllText((Join-Path $stopState 'update-journal.json'), '{"state":"healthy"}')
 Uninstall-SkillholdWindowsClient -Paths $stopPaths | Out-Null
 Assert-True ($script:unregisterCalls.Count -eq 2 -and $script:removedLinks -and $script:removedBinaries) 'Successful stops did not permit uninstall.'
-foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall')) {
+Remove-Item -LiteralPath $stopState -Recurse -Force
+Remove-Item -LiteralPath $stopPaths.ConfigRoot -Recurse -Force
+foreach ($mock in @('Get-SkillholdTask', 'Test-SkillholdTaskOwnership', 'Stop-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-SkillholdOwnedLinks', 'Remove-SkillholdVersionedInstall', 'Stop-SkillholdUpdaterTask', 'Remove-SkillholdUpdaterTask')) {
     Remove-Item ('Function:' + $mock)
 }
 . ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
@@ -361,6 +412,22 @@ try {
         $uninstallResult = Remove-SkillholdVersionedInstall -Paths $fixturePaths
         Assert-True (Test-Path -LiteralPath $fixtureVersionRoot -PathType Container) 'Uninstall removed a modified marked version tree.'
         Assert-True ([string]$uninstallResult -match 'preserved') 'Uninstall did not report preservation of a modified version tree.'
+        Assert-SkillholdInstallRootOwnership -Paths $fixturePaths
+        # A clean version is removable, while the stable helper and unrelated
+        # files must retain the verified marker required by reinstall.
+        [IO.File]::WriteAllText($fixtureFile, 'original', [Text.UTF8Encoding]::new($false))
+        $updaterRoot = Join-Path $fixtureInstallRoot 'updater'
+        New-Item -ItemType Directory -Path $updaterRoot -Force | Out-Null
+        $helperFile = Join-Path $updaterRoot 'Skillhold.Updater.exe'
+        [IO.File]::WriteAllText($helperFile, 'synthetic helper')
+        $unrelatedFile = Join-Path $fixtureInstallRoot 'unrelated.txt'
+        [IO.File]::WriteAllText($unrelatedFile, 'preserve me')
+        Remove-SkillholdVersionedInstall -Paths $fixturePaths | Out-Null
+        Assert-True (-not (Test-Path -LiteralPath $fixtureVersionRoot)) 'Clean version remained after uninstall.'
+        Assert-True (Test-Path -LiteralPath $helperFile) 'Stable helper was removed without verified ownership.'
+        Assert-True ((Get-Content -LiteralPath $unrelatedFile -Raw) -eq 'preserve me') 'Unrelated content changed.'
+        Assert-SkillholdInstallRootOwnership -Paths $fixturePaths
+
     }
     finally {
         if ($null -eq $savedLocalAppData) {

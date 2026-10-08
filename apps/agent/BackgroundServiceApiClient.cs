@@ -36,6 +36,15 @@ public sealed class BackgroundServiceApiClient : IDisposable
         }
     }
 
+    public Task<UpdateJobListResponse> GetUpdatesAsync(CancellationToken token) =>
+        SendAsync<UpdateJobListResponse>(HttpMethod.Get, "api/devices/me/updates", null, token);
+
+    public Task<UpdateCommandResponse> ClaimUpdateAsync(Guid jobId, CancellationToken token) =>
+        SendAsync<UpdateCommandResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/claim", new { }, token);
+
+    public Task<UpdateJobResponse> ReportUpdateAsync(Guid jobId, ReportUpdateCheckpointRequest report, CancellationToken token) =>
+        SendAsync<UpdateJobResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/checkpoint", report, token);
+
     public Task<BootstrapResponse> GetBootstrapAsync(CancellationToken cancellationToken) =>
         SendAsync<BootstrapResponse>(HttpMethod.Get, "api/bootstrap", null, cancellationToken);
 

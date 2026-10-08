@@ -30,5 +30,6 @@
     <ProjectReference Include="../../packages/sync-core/Skillhold.SyncCore.csproj" />
     <ProjectReference Include="../../packages/release-trust/Skillhold.ReleaseTrust.csproj" />
     <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
+    <ProjectReference Include="..\..\apps\updater\Skillhold.Updater.csproj" />
   </ItemGroup>
 </Project>

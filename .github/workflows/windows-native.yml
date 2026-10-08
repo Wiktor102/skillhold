@@ -142,7 +142,14 @@ jobs:
             New-Item -ItemType Directory -Path (Join-Path $versionRoot 'bin') -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Agent.exe') -Value 'synthetic test executable' -NoNewline
             Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Tray.exe') -Value 'synthetic test executable' -NoNewline
+            New-Item -ItemType Directory -Path (Join-Path $paths.InstallRoot 'updater') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $paths.InstallRoot 'updater/Skillhold.Updater.exe') -Value 'synthetic test executable' -NoNewline
             Register-SkillholdTasks -Paths $paths -Version '0.6.0'
+            Register-SkillholdUpdaterTask -Paths $paths
+            $updaterTask = Get-ScheduledTask -TaskPath $paths.TaskPath -TaskName 'Updater' -ErrorAction Stop
+            if (-not (Test-SkillholdUpdaterTaskOwnership -Task $updaterTask -Paths $paths)) {
+              throw 'Updater task is not scoped to the installed helper and current interactive user.'
+            }
             foreach ($name in @('BackgroundAgent', 'Tray')) {
               $task = Get-SkillholdTask -Paths $paths -Name $name
               if ($null -eq $task) {
@@ -158,6 +165,7 @@ jobs:
           }
           finally {
             if ($null -ne $paths) {
+              Remove-SkillholdUpdaterTask -Paths $paths
               Stop-SkillholdTasks -Paths $paths | Out-Host
             }
             Remove-Item -LiteralPath $installRoot, $dataRoot -Recurse -Force -ErrorAction SilentlyContinue

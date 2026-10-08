@@ -420,3 +420,45 @@
     background: linear-gradient(0deg, rgb(255 197 61 / 0.1), rgb(255 197 61 / 0.1)), var(--card);
   }
 }
+
+.updateRelease {
+  display: grid;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.updateRelease select {
+  min-width: 0;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+}
+
+.updateDevices {
+  list-style: none;
+  padding: 0;
+}
+
+.updateDevices label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.65rem 0;
+  overflow-wrap: anywhere;
+}
+
+.updateDevices small {
+  display: block;
+  color: var(--ink-soft);
+  margin-top: 0.2rem;
+}
+
+.updateReleaseDetails code {
+  display: block;
+  overflow-wrap: anywhere;
+}

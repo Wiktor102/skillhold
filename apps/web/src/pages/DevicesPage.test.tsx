@@ -34,7 +34,18 @@ async function renderDevice(overrides: Partial<DeviceSummary>) {
   };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify({ devices: [device], pairings: [] }))),
+    vi.fn(
+      async (url) =>
+        new Response(
+          JSON.stringify(
+            url === '/api/releases'
+              ? { releases: [], unavailableReason: null }
+              : url === '/api/updates'
+                ? { jobs: [] }
+                : { devices: [device], pairings: [] },
+          ),
+        ),
+    ),
   );
   render(
     <QueryClientProvider

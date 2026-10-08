@@ -54,7 +54,7 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, )",
-          "Skillhold.Contracts": "[0.6.0, )"
+          "Skillhold.Contracts": "[0.7.0, )"
         }
       }
     }

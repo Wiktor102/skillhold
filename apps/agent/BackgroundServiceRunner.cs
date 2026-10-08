@@ -15,6 +15,7 @@ internal sealed class BackgroundServiceRunner(
     private readonly SemaphoreSlim prompt = new(0, 1);
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private long? lastHeartbeat;
+    private readonly AgentUpdates updates = new(paths, api);
     private DeploymentCoordinator? deployments;
     private HubConnection? connection;
     private FileSystemWatcher? watcher;
@@ -25,6 +26,9 @@ internal sealed class BackgroundServiceRunner(
     {
         instanceLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
         await reconciler.InitializeAsync(cancellationToken);
+        updates.EmitHealth();
+        updates.RecoverPending();
+        if (updates.ShouldStop) return 0;
         deployments = new DeploymentCoordinator(paths, api, reconciler);
         if (!once)
         {
@@ -39,11 +43,14 @@ internal sealed class BackgroundServiceRunner(
         {
             try
             {
-                await SendHeartbeatIfDueAsync(cancellationToken);
+                if (updates.ShouldStop) return 0;
                 await deployments.CaptureAsync(cancellationToken);
+                await reconciler.CaptureLocalChangesAsync(cancellationToken);
+                await SendHeartbeatIfDueAsync(cancellationToken);
                 var result = await reconciler.ReconcileAsync(cancellationToken);
                 await deployments.ReconcileAsync(cancellationToken);
                 await deployments.PollCommandsAsync(cancellationToken);
+                await updates.PollAsync(cancellationToken);
                 Console.WriteLine(
                     $"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
                     $"{result.Conflicts} conflicts, {result.FailedOperations} failed, " +
@@ -159,7 +166,7 @@ internal sealed class BackgroundServiceRunner(
             return;
         }
 
-        await api.HeartbeatAsync(Program.OnlineHeartbeat, cancellationToken);
+        await api.HeartbeatAsync(updates.Heartbeat, cancellationToken);
         lastHeartbeat = clock.GetTimestamp();
     }
 
@@ -168,6 +175,7 @@ internal sealed class BackgroundServiceRunner(
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
         while (DateTimeOffset.UtcNow < deadline)
         {
+            if (updates.ShouldStop) return;
             await SendHeartbeatIfDueAsync(cancellationToken);
             if (deployments is not null) await deployments.PollCommandsAsync(cancellationToken);
             if (!await prompt.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken)) continue;
