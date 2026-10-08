@@ -305,7 +305,16 @@ cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
 case "$*" in
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
-    *'disable --now'*) exit "${SYSTEMCTL_STOP_EXIT:-0}" ;;
+    *'stop skillhold-agent.service'*)
+        if [ -n "${SYSTEMCTL_RACE_STATE:-}" ]; then
+            printf '%s\n' '{"state":"restarting"}' > "$SYSTEMCTL_RACE_STATE/update-journal.json"
+        fi
+        exit "${SYSTEMCTL_STOP_EXIT:-0}" ;;
+    *'stop skillhold-updater.service'*)
+        if [ -n "${SYSTEMCTL_HELPER_RACE_STATE:-}" ]; then
+            printf '%s\n' '{"state":"rolling-back"}' > "$SYSTEMCTL_HELPER_RACE_STATE/update-journal.json"
+        fi ;;
+
 esac
 exit 0
 SHMOCK
@@ -373,11 +382,127 @@ assert_file "$ROOT/lifecycle-config/update-config.json"
 assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
 assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
 assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
-run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
-    --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
-[ ! -e "$ROOT/lifecycle-app" ] || fail "successful stop did not remove owned binaries"
-[ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "successful stop did not remove owned unit"
-[ ! -e "$ROOT/lifecycle-units/skillhold-updater.service" ] || fail "successful stop did not remove owned updater unit"
+# A rejected uninstall retains recovery and never disables registration.
+mkdir -p "$ROOT/lifecycle-data/state"
+assert_recovery_retained() {
+    assert_file "$ROOT/lifecycle-units/skillhold-updater.service"
+    assert_file "$ROOT/lifecycle-units/skillhold-agent.service"
+    assert_file "$ROOT/lifecycle-config/update-config.json"
+    assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+    assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
+    if grep -F 'disable' "$ROOT/systemctl.log" >/dev/null; then
+        fail "rejected uninstall disabled recovery registration"
+    fi
+}
+reject_update_uninstall() {
+    RECOVERY_BEFORE=$(sha256sum "$ROOT/lifecycle-units/skillhold-updater.service" \
+        "$ROOT/lifecycle-units/skillhold-agent.service" "$ROOT/lifecycle-config/update-config.json" \
+        "$ROOT/lifecycle-app/current/bin/Skillhold.Agent" "$ROOT/lifecycle-app/bin/skillhold-install")
+    : > "$ROOT/systemctl.log"
+    if run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+        --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" \
+        >/dev/null 2>"$ROOT/update-uninstall.err"; then
+        fail "uninstall accepted pending or unreadable update state"
+    fi
+    grep -F 'Resume or repair the update' "$ROOT/update-uninstall.err" >/dev/null ||
+        fail "update recovery rejection missing"
+    assert_recovery_retained
+    [ "$(sha256sum "$ROOT/lifecycle-units/skillhold-updater.service" \
+        "$ROOT/lifecycle-units/skillhold-agent.service" "$ROOT/lifecycle-config/update-config.json" \
+        "$ROOT/lifecycle-app/current/bin/Skillhold.Agent" "$ROOT/lifecycle-app/bin/skillhold-install")" = "$RECOVERY_BEFORE" ] ||
+        fail "rejected uninstall changed recovery registration, configuration or binaries"
+}
+for checkpoint in downloading verifying staged quiescing restarting rolling-back; do
+    printf '{"state":"%s"}\n' "$checkpoint" > "$ROOT/lifecycle-data/state/update-journal.json"
+    reject_update_uninstall
+    [ ! -s "$ROOT/systemctl.log" ] || fail "pending update preflight stopped a service"
+done
+printf '%s\n' '{"state":"healthy"}' > "$ROOT/lifecycle-data/state/update-journal.json"
+printf '%s\n' '{"synthetic":"pending"}' > "$ROOT/lifecycle-data/state/update-request.json"
+reject_update_uninstall
+rm "$ROOT/lifecycle-data/state/update-journal.json"
+reject_update_uninstall
+rm "$ROOT/lifecycle-data/state/update-request.json"
+for invalid in '{' '{}' '[]' '{"state":"unknown"}'; do
+    printf '%s\n' "$invalid" > "$ROOT/lifecycle-data/state/update-journal.json"
+    reject_update_uninstall
+done
+printf '%s\n' '{"state":"healthy"}' > "$ROOT/lifecycle-data/state/update-journal.json"
+chmod 000 "$ROOT/lifecycle-data/state/update-journal.json"
+reject_update_uninstall
+chmod 600 "$ROOT/lifecycle-data/state/update-journal.json"
+chmod 000 "$ROOT/lifecycle-data/state"
+reject_update_uninstall
+chmod 700 "$ROOT/lifecycle-data/state"
+rm "$ROOT/lifecycle-data/state/update-journal.json"
+ln -s "$ROOT/missing-journal" "$ROOT/lifecycle-data/state/update-journal.json"
+reject_update_uninstall
+rm "$ROOT/lifecycle-data/state/update-journal.json"
+# Either lifecycle process can persist intent after the initial clean check.
+SYSTEMCTL_RACE_STATE="$ROOT/lifecycle-data/state" reject_update_uninstall
+grep -F 'stop skillhold-updater.service' "$ROOT/systemctl.log" >/dev/null ||
+    fail "agent stop race did not stop recovery again"
+[ "$(grep -Fc 'stop skillhold-updater.service' "$ROOT/systemctl.log")" = 2 ] ||
+    fail "recovery was not stopped after the agent"
+rm "$ROOT/lifecycle-data/state/update-journal.json"
+SYSTEMCTL_HELPER_RACE_STATE="$ROOT/lifecycle-data/state" reject_update_uninstall
+rm "$ROOT/lifecycle-data/state/update-journal.json"
+# A missing or foreign agent registration returns early from unit cleanup.
+# Recovery can still write intent during its stop, so binary cleanup must recheck.
+cp "$ROOT/lifecycle-units/skillhold-agent.service" "$ROOT/owned-agent-unit"
+for registration in missing foreign mismatched; do
+    case "$registration" in
+        missing) rm "$ROOT/lifecycle-units/skillhold-agent.service" ;;
+        foreign) printf '%s\n' '# Synthetic foreign unit' > "$ROOT/lifecycle-units/skillhold-agent.service" ;;
+        mismatched)
+            printf '%s\n' '# Managed by Skillhold installer v1' 'ExecStart="/synthetic/foreign/agent"' \
+                > "$ROOT/lifecycle-units/skillhold-agent.service" ;;
+    esac
+    : > "$ROOT/systemctl.log"
+    if SYSTEMCTL_HELPER_RACE_STATE="$ROOT/lifecycle-data/state" run_lifecycle uninstall \
+        --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+        --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" \
+        >/dev/null 2>"$ROOT/early-return-uninstall.err"; then
+        fail "uninstall deleted recovery after $registration agent registration and stop-time update intent"
+    fi
+    grep -F 'Resume or repair the update' "$ROOT/early-return-uninstall.err" >/dev/null ||
+        fail "early-return recovery rejection missing"
+    assert_file "$ROOT/lifecycle-units/skillhold-updater.service"
+    assert_file "$ROOT/lifecycle-config/update-config.json"
+    assert_file "$ROOT/lifecycle-app/current/bin/Skillhold.Agent"
+    assert_file "$ROOT/lifecycle-app/bin/skillhold-install"
+    assert_file "$ROOT/lifecycle-data/state/update-journal.json"
+    if grep -F 'disable' "$ROOT/systemctl.log" >/dev/null; then
+        fail "early-return rejection disabled recovery registration"
+    fi
+    case "$registration" in
+        missing) [ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "missing registration was recreated" ;;
+        *) assert_file "$ROOT/lifecycle-units/skillhold-agent.service" ;;
+    esac
+    rm "$ROOT/lifecycle-data/state/update-journal.json"
+    cp "$ROOT/owned-agent-unit" "$ROOT/lifecycle-units/skillhold-agent.service"
+done
+# All supported terminal checkpoints permit ordinary removal. Retained state
+# also survives reinstalling into the same disposable roots.
+for terminal in healthy failed rolled-back; do
+    printf '{"state":"%s"}\n' "$terminal" > "$ROOT/lifecycle-data/state/update-journal.json"
+    run_lifecycle uninstall --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+        --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" >/dev/null
+    [ ! -e "$ROOT/lifecycle-app" ] || fail "successful stop did not remove owned binaries"
+    [ ! -e "$ROOT/lifecycle-units/skillhold-agent.service" ] || fail "successful stop did not remove owned unit"
+    [ ! -e "$ROOT/lifecycle-units/skillhold-updater.service" ] || fail "successful stop did not remove owned updater unit"
+    assert_file "$ROOT/lifecycle-data/state/update-journal.json"
+    [ ! -e "$ROOT/lifecycle-config/update-config.json" ] || fail "successful uninstall retained update configuration"
+    if [ "$terminal" != rolled-back ]; then
+        run_lifecycle install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+            --origin "$ORIGIN_URL" --install-root "$ROOT/lifecycle-app" --config-root "$ROOT/lifecycle-config" \
+            --data-root "$ROOT/lifecycle-data" --systemd-user-dir "$ROOT/lifecycle-units" --no-start >/dev/null
+        printf '%s\n' '# Managed by Skillhold installer v1' \
+            "ExecStart=\"$ROOT/lifecycle-app/updater/Skillhold.Updater\" --config-root \"$ROOT/lifecycle-config\"" \
+            > "$ROOT/lifecycle-units/skillhold-updater.service"
+        printf '%s\n' '{"fixture":true}' > "$ROOT/lifecycle-config/update-config.json"
+    fi
+done
 
 # Repeat install preserves enrollment/settings/state and does not replace the
 # active binary behind a running service.  The fake config is synthetic.

@@ -1256,6 +1256,47 @@ for entry in entries:
 PY
 }
 
+assert_update_cleanup_safe() {
+    [ "$MODE" = client ] || return 0
+    require_command python3
+    python3 - "$DATA_ROOT" <<'PYUPDATESTATE'
+import json
+import pathlib
+import stat
+import sys
+
+try:
+    data = pathlib.Path(sys.argv[1])
+    state = data / "state"
+    for directory in (data, state):
+        try:
+            mode = directory.lstat().st_mode
+        except FileNotFoundError:
+            raise SystemExit(0)
+        if not stat.S_ISDIR(mode) or not mode & 0o444 or not mode & 0o111:
+            raise ValueError("unsafe or unreadable state directory")
+        # Listing must succeed before absence can authorize cleanup.
+        list(directory.iterdir())
+    request = state / "update-request.json"
+    if request.exists() or request.is_symlink():
+        raise ValueError("pending update request")
+    journal = state / "update-journal.json"
+    try:
+        mode = journal.lstat().st_mode
+    except FileNotFoundError:
+        raise SystemExit(0)
+    if not stat.S_ISREG(mode) or not mode & 0o444:
+        raise ValueError("unsafe or unreadable update journal")
+    if journal.stat().st_size > 1048576:
+        raise ValueError("oversized update journal")
+    value = json.loads(journal.read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or value.get("state") not in ("healthy", "failed", "rolled-back"):
+        raise ValueError("pending or invalid update journal")
+except (OSError, ValueError, UnicodeError):
+    raise SystemExit("Update recovery is pending or state cannot be read safely. Resume or repair the update before uninstalling; registration, configuration and binaries were retained.")
+PYUPDATESTATE
+}
+
 remove_owned_unit() {
     recovery_unit=
     if [ "$MODE" = client ]; then
@@ -1287,12 +1328,23 @@ remove_owned_unit() {
         return 0
     fi
     if systemd_user_available; then
-        systemctl --user disable --now "$UNIT_NAME" >/dev/null 2>&1 ||
+        systemctl --user stop "$UNIT_NAME" >/dev/null 2>&1 ||
             die "could not stop $UNIT_NAME; lifecycle registration and binaries were retained"
     elif [ "$NO_SYSTEMD" -ne 1 ]; then
         die "user systemd is unavailable; cannot verify $UNIT_NAME stopped; lifecycle registration and binaries were retained"
     fi
-    rm -f "$UNIT_PATH"
+    # The agent can launch recovery while its stop is pending. Stop the helper
+    # again after the agent, then inspect durable state before disabling either.
+    if [ "$MODE" = client ]; then
+        if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ] && systemd_user_available; then
+            systemctl --user stop skillhold-updater.service || die "could not stop updater recovery"
+        fi
+        assert_update_cleanup_safe
+    fi
+    if systemd_user_available; then
+        systemctl --user disable "$UNIT_NAME" >/dev/null 2>&1 ||
+            die "could not disable $UNIT_NAME; lifecycle registration and binaries were retained"
+    fi
     if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ]; then
         if systemd_user_available; then
             systemctl --user disable skillhold-updater.service || die "could not disable updater recovery"
@@ -1300,6 +1352,7 @@ remove_owned_unit() {
         rm -f "$recovery_unit"
         rm -f "$CONFIG_ROOT/update-config.json"
     fi
+    rm -f "$UNIT_PATH"
     if systemd_user_available; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -1853,8 +1906,10 @@ do_service_action() {
 }
 
 do_uninstall() {
+    assert_update_cleanup_safe
     active_layout || true
     remove_owned_unit
+    assert_update_cleanup_safe
     if [ "$MODE" = client ]; then
         remove_owned_deployments "$DATA_ROOT/state"
     fi
