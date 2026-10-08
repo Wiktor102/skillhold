@@ -65,6 +65,11 @@ directories until the operator has checked data compatibility and recovery.
 The stable helper stays outside version directories and is replaced only by a
 verified installer operation when no update is pending. Uninstall removes its
 owned recovery registration and update configuration but preserves its files.
+Finish or recover a pending update before uninstalling. Pending requests,
+nonterminal journals and unreadable update state block cleanup so the recovery
+registration, configuration and binaries remain available. A retained Windows
+helper also retains the install-root ownership marker, allowing reinstall into
+that owned root.
 
 ## Recovery and health
 
@@ -86,7 +91,7 @@ Every local checkpoint has an immutable report file. The client uploads reports
 in sequence and persists acknowledgements, so a lost response replays exactly
 and network loss cannot skip phases. Server health acknowledgement requires the
 requested actual version and local health. Rollback acknowledgement requires
-the original version recorded when the owner created the job.
+the original version recorded when the device first claimed the job.
 
 Local health runs after durable state initialization and before HTTP
 reconciliation. A disconnected healthy process keeps running and reports when
