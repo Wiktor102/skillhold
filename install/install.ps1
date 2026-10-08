@@ -673,17 +673,55 @@ function Show-SkillholdWindowsStatus {
     }
 }
 
+function Assert-SkillholdUpdateCanUninstall {
+    param([Parameter(Mandatory = $true)][pscustomobject]$Paths)
+
+    # A request can exist before the helper creates its journal. Preserve both.
+    $requestPath = Join-Path $Paths.StateRoot 'update-request.json'
+    if (Test-Path -LiteralPath $requestPath -ErrorAction Stop) {
+        throw 'An update request is pending. Resume the update before uninstalling.'
+    }
+    $journalPath = Join-Path $Paths.StateRoot 'update-journal.json'
+    if (Test-Path -LiteralPath $journalPath -ErrorAction Stop) {
+        try {
+            $item = Get-Item -LiteralPath $journalPath -Force -ErrorAction Stop
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Invalid journal file.' }
+            $journal = Get-Content -LiteralPath $journalPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($null -eq $journal -or $journal -is [array] -or
+                $journal.state -cnotin @('healthy', 'failed', 'rolled-back')) { throw 'Nonterminal or invalid journal.' }
+        }
+        catch {
+            throw 'Update recovery state is pending or unreadable. Resume or repair the update before uninstalling.'
+        }
+    }
+}
+
 function Uninstall-SkillholdWindowsClient {
     param([Parameter(Mandatory = $true)][pscustomobject]$Paths)
 
+    Assert-SkillholdUpdateCanUninstall -Paths $Paths
+    # Keep registrations and recovery files until stopped processes release their
+    # state locks. Holding both locks prevents helper/agent startup during removal.
     Stop-SkillholdUpdaterTask -Paths $Paths
-    Stop-SkillholdTasks -Paths $Paths | Out-Host
-    Remove-SkillholdUpdaterTask -Paths $Paths
-    Remove-Item -LiteralPath (Join-Path $Paths.ConfigRoot 'update-config.json') -Force -ErrorAction SilentlyContinue
-    if (-not $KeepOwnedLinks) {
-        Remove-SkillholdOwnedLinks -Paths $Paths | Out-Host
+    Stop-SkillholdTasks -Paths $Paths -PreserveRegistration | Out-Host
+    $locks = @()
+    try {
+        New-Item -ItemType Directory -Path $Paths.StateRoot -Force | Out-Null
+        foreach ($name in @('updater.lock', 'background-service.lock')) {
+            $locks += [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        }
+        Assert-SkillholdUpdateCanUninstall -Paths $Paths
+        Stop-SkillholdTasks -Paths $Paths | Out-Host
+        Remove-SkillholdUpdaterTask -Paths $Paths
+        Remove-Item -LiteralPath (Join-Path $Paths.ConfigRoot 'update-config.json') -Force -ErrorAction SilentlyContinue
+        if (-not $KeepOwnedLinks) {
+            Remove-SkillholdOwnedLinks -Paths $Paths | Out-Host
+        }
+        Write-Output (Remove-SkillholdVersionedInstall -Paths $Paths)
     }
-    Write-Output (Remove-SkillholdVersionedInstall -Paths $Paths)
+    finally {
+        foreach ($lock in $locks) { $lock.Dispose() }
+    }
     Write-Output 'Config, state, shared skills, preferences and device credentials were preserved.'
     Write-Output 'Credential revocation remains an explicit dashboard action.'
 }

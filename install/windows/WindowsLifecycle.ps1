@@ -555,7 +555,8 @@ function Stop-SkillholdTasks {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [pscustomobject]$Paths
+        [pscustomobject]$Paths,
+        [switch]$PreserveRegistration
     )
 
     $results = @()
@@ -576,6 +577,7 @@ function Stop-SkillholdTasks {
     foreach ($name in $ownedNames) {
         Stop-ScheduledTask -TaskPath $Paths.TaskPath -TaskName $name -ErrorAction Stop
     }
+    if ($PreserveRegistration) { return $results }
     foreach ($name in $ownedNames) {
         Unregister-ScheduledTask -TaskPath $Paths.TaskPath -TaskName $name -Confirm:$false
         $results += "Removed app-owned task $($Paths.TaskPath)$name."
@@ -731,7 +733,7 @@ function Remove-SkillholdVersionedInstall {
             Remove-Item -LiteralPath $Paths.VersionsRoot -Force
         }
     }
-    foreach ($ownedFile in @($Paths.CurrentVersionPath, $Paths.InstallMarkerPath)) {
+    foreach ($ownedFile in @($Paths.CurrentVersionPath)) {
         if (Test-Path -LiteralPath $ownedFile -PathType Leaf) {
             $item = Get-Item -LiteralPath $ownedFile -Force
             if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
@@ -740,8 +742,10 @@ function Remove-SkillholdVersionedInstall {
         }
     }
     $remaining = @(Get-ChildItem -LiteralPath $Paths.InstallRoot -Force -ErrorAction SilentlyContinue)
-    if ($remaining.Count -eq 0) {
+    if ($remaining.Count -eq 1 -and $remaining[0].FullName -eq $Paths.InstallMarkerPath) {
+        Remove-Item -LiteralPath $Paths.InstallMarkerPath -Force
         Remove-Item -LiteralPath $Paths.InstallRoot -Force
+        $remaining = @()
     }
     if ($removed.Count -eq 0 -and $remaining.Count -ne 0) {
         return 'Preserved the marked install root because it contains no removable version directories and may contain unmanaged files.'
