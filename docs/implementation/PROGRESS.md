@@ -18,7 +18,8 @@ Updated 2026-10-09.
 
 ## Formatting prerequisite before Stage 08
 
-The `chore/format-on-commit` branch imports the JS/React and C# formatting
+PR [#10](https://github.com/Wiktor102/skills-sync/pull/10) on
+`chore/format-on-commit` imports the JS/React and C# formatting
 conventions from `Wiktor102/oko-szefa`, formats the existing repository and installs
 an obligatory staged-file hook through `pnpm install` and `pnpm restore`. CI checks
 the same rules and exercises the hook on Linux and Windows. The
