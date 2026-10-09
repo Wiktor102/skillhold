@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-08.
+Updated 2026-10-09.
 
 | Stage | Status | Branch or PR | Evidence |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ Updated 2026-10-08.
 | 05 | Complete and merged | PR [#6](https://github.com/Wiktor102/skills-sync/pull/6), implementation `e9091b0`, based on `b14ec10` | 31 web and 236 .NET tests, build/format/lint/contracts/API drift, real server/two clients, browser workflows and inspected screenshots passed; remote CI pending; see [handoff](handoffs/05.md) |
 | 05B | Complete and merged | PR [#7](https://github.com/Wiktor102/skills-sync/pull/7), merge `e8ba6be`, based on Stage 05 merge `b0ff72f` | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md) |
 | 06 | Complete and merged | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), merge `5f19012`, final implementation `018c57e`, base `e8ba6be` | Final 288 .NET and 82 web tests passed; both installer suites, package tests, build/lint/format/contracts/API drift passed; native Windows package/task CI passed; real systemd/Windows desktop checks remain unverified; see [handoff](handoffs/06.md) |
-| 07 | Complete locally; native lifecycle validation unverified | PR [#9](https://github.com/Wiktor102/skills-sync/pull/9), `stage/07-remote-updates`, implementation `d7af257`, based on Stage 06 merge `5f19012` | Review fixes capture the rollback version on first claim, reject hyphenated prerelease downgrades and preserve updater recovery during uninstall. Final review passed 89 web and 323 .NET tests; installer fixes `aa97d1e`/`34409b5` passed Linux/PowerShell regressions, package, format, API and contract checks. Stage acceptance includes real Linux update/rollback/interruption, signed packages/installers and desktop/mobile browser checks; installer-fix CI pending; see [handoff](handoffs/07.md) |
+| 07 | Complete and merged; native lifecycle validation unverified | PR [#9](https://github.com/Wiktor102/skills-sync/pull/9), merge `1a0abd2`, implementation `d7af257`, final installer fix `34409b5`, based on Stage 06 merge `5f19012` | Review fixes capture the rollback version on first claim, reject hyphenated prerelease downgrades and preserve updater recovery during uninstall. Final review passed 89 web and 323 .NET tests; installer fixes `aa97d1e`/`34409b5` passed Linux/PowerShell regressions, package, format, API and contract checks. Stage acceptance includes real Linux update/rollback/interruption, signed packages/installers and desktop/mobile browser checks; final installer-fix CI result not recorded in the handoff; see [handoff](handoffs/07.md) |
 | 08 | Not started | None | See the stage prompt |
 
 ## Stage 00 result
