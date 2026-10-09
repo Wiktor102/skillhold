@@ -10,12 +10,12 @@ Optional `targets.json` beside `device.json` sets explicit discovery inputs. Use
 
 ```json
 {
-  "homeDirectory": "/tmp/skillhold-fixture/home",
-  "environmentVariables": {},
-  "targetRootOverrides": {
-    "cursor": "/tmp/skillhold-fixture/home/.cursor/skills"
-  },
-  "additionalConsumedRoots": {}
+	"homeDirectory": "/tmp/skillhold-fixture/home",
+	"environmentVariables": {},
+	"targetRootOverrides": {
+		"cursor": "/tmp/skillhold-fixture/home/.cursor/skills"
+	},
+	"additionalConsumedRoots": {}
 }
 ```
 

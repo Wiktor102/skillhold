@@ -12,8 +12,7 @@ export type BeginPairingResponse = components["schemas"]["BeginPairingResponse"]
 export type PairingStatusResponse = components["schemas"]["PairingStatusResponse"];
 export type ClaimPairingResponse = components["schemas"]["ClaimPairingResponse"];
 export type DeviceSummaryResponse = components["schemas"]["DeviceSummaryResponse"];
-export type PendingPairingSummaryResponse =
-  components["schemas"]["PendingPairingSummaryResponse"];
+export type PendingPairingSummaryResponse = components["schemas"]["PendingPairingSummaryResponse"];
 export type DeviceListResponse = components["schemas"]["DeviceListResponse"];
 export type HeartbeatRequest = components["schemas"]["HeartbeatRequest"];
 export type HeartbeatResponse = components["schemas"]["HeartbeatResponse"];
@@ -22,17 +21,17 @@ export type AuditEventResponse = components["schemas"]["AuditEventResponse"];
 export type AuditEventListResponse = components["schemas"]["AuditEventListResponse"];
 
 export async function getBootstrap(
-  signal?: AbortSignal,
-  fetchImplementation: typeof fetch = fetch,
+	signal?: AbortSignal,
+	fetchImplementation: typeof fetch = fetch
 ): Promise<BootstrapResponse> {
-  const response = await fetchImplementation("/api/bootstrap", {
-    headers: { Accept: "application/json" },
-    signal,
-  });
+	const response = await fetchImplementation("/api/bootstrap", {
+		headers: { Accept: "application/json" },
+		signal
+	});
 
-  if (!response.ok) {
-    throw new Error(`Bootstrap request failed with HTTP ${response.status}.`);
-  }
+	if (!response.ok) {
+		throw new Error(`Bootstrap request failed with HTTP ${response.status}.`);
+	}
 
-  return (await response.json()) as BootstrapResponse;
+	return (await response.json()) as BootstrapResponse;
 }

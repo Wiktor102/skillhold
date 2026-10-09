@@ -1,11 +1,10 @@
 namespace Skillhold.Contracts.Transport;
 
-public sealed record ProtocolRange(int Minimum, int Maximum, int Preferred)
-{
-    public bool Supports(int version) => version >= Minimum && version <= Maximum;
+public sealed record ProtocolRange(int Minimum, int Maximum, int Preferred) {
+	public bool Supports(int version) => version >= Minimum && version <= Maximum;
 }
 
 public sealed record BootstrapResponse(
-    string ServerVersion,
-    ProtocolRange Protocol,
-    IReadOnlyList<string> Capabilities);
+	string ServerVersion,
+	ProtocolRange Protocol,
+	IReadOnlyList<string> Capabilities);

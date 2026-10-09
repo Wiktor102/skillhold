@@ -1,287 +1,287 @@
 .page {
-  display: grid;
-  gap: 1.5rem;
-  max-width: 64rem;
-  margin: 0 auto;
-  min-width: 0;
+	display: grid;
+	gap: 1.5rem;
+	max-width: 64rem;
+	margin: 0 auto;
+	min-width: 0;
 }
 
 .header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 1rem;
 }
 
 .page h1 {
-  margin: 0;
-  color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
+	margin: 0;
+	color: var(--ink);
+	font-family: Fraunces, Georgia, serif;
+	font-size: clamp(2rem, 4vw, 2.75rem);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1.05;
 }
 
 .subline {
-  margin: 0.5rem 0 0;
-  color: var(--ink-soft);
-  font-size: 1rem;
+	margin: 0.5rem 0 0;
+	color: var(--ink-soft);
+	font-size: 1rem;
 }
 
 .refreshButton {
-  flex: 0 0 auto;
-  border: 2px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 0.55rem 1rem;
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--card);
-  box-shadow: var(--shadow);
-  cursor: pointer;
+	flex: 0 0 auto;
+	border: 2px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.55rem 1rem;
+	font: inherit;
+	font-size: 0.85rem;
+	font-weight: 700;
+	color: var(--ink);
+	background: var(--card);
+	box-shadow: var(--shadow);
+	cursor: pointer;
 }
 
 .refreshButton:hover {
-  border-color: var(--brand);
-  color: var(--brand-strong);
+	border-color: var(--brand);
+	color: var(--brand-strong);
 }
 
 .refreshButton:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .dayGroup {
-  min-width: 0;
+	min-width: 0;
 }
 
 .dayHeading {
-  margin: 0 0 0.8rem;
-  color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
-  font-size: 1.4rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+	margin: 0 0 0.8rem;
+	color: var(--ink);
+	font-family: Fraunces, Georgia, serif;
+	font-size: 1.4rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
 }
 
 .list {
-  display: grid;
-  gap: 0.9rem;
-  list-style: none;
-  padding: 0;
-  margin: 0;
+	display: grid;
+	gap: 0.9rem;
+	list-style: none;
+	padding: 0;
+	margin: 0;
 }
 
 .entry {
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1rem 1.2rem;
-  background: var(--card);
-  box-shadow: var(--shadow);
-  min-width: 0;
+	border: 2px solid var(--line);
+	border-radius: var(--radius);
+	padding: 1rem 1.2rem;
+	background: var(--card);
+	box-shadow: var(--shadow);
+	min-width: 0;
 }
 
 .entryTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	flex-wrap: wrap;
 }
 
 .entryLink {
-  color: var(--brand-strong);
-  font-size: 1.02rem;
-  font-weight: 700;
-  overflow-wrap: anywhere;
+	color: var(--brand-strong);
+	font-size: 1.02rem;
+	font-weight: 700;
+	overflow-wrap: anywhere;
 }
 
 .entryLink:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .kindChip {
-  display: inline-block;
-  border: 2px solid var(--line-strong);
-  border-radius: 999px;
-  padding: 0.15rem 0.7rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  font-size: 0.75rem;
-  font-weight: 700;
-  white-space: nowrap;
+	display: inline-block;
+	border: 2px solid var(--line-strong);
+	border-radius: 999px;
+	padding: 0.15rem 0.7rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	font-size: 0.75rem;
+	font-weight: 700;
+	white-space: nowrap;
 }
 
 .entryMeta {
-  display: block;
-  margin-top: 0.45rem;
-  color: var(--ink-faint);
-  font-size: 0.82rem;
-  overflow-wrap: anywhere;
+	display: block;
+	margin-top: 0.45rem;
+	color: var(--ink-faint);
+	font-size: 0.82rem;
+	overflow-wrap: anywhere;
 }
 
 .revision {
-  margin-top: 0.6rem;
-  border-radius: var(--radius-sm);
-  padding: 0.45rem 0.65rem;
-  background: var(--paper);
+	margin-top: 0.6rem;
+	border-radius: var(--radius-sm);
+	padding: 0.45rem 0.65rem;
+	background: var(--paper);
 }
 
 .revision summary {
-  cursor: pointer;
-  color: var(--ink-soft);
-  font-size: 0.85rem;
-  font-weight: 700;
+	cursor: pointer;
+	color: var(--ink-soft);
+	font-size: 0.85rem;
+	font-weight: 700;
 }
 
 .revision summary:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .revision p {
-  margin: 0.45rem 0 0;
-  color: var(--ink-soft);
-  font-size: 0.85rem;
+	margin: 0.45rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.85rem;
 }
 
 .page code {
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  overflow-wrap: anywhere;
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	overflow-wrap: anywhere;
 }
 
 .delivery {
-  min-width: 0;
+	min-width: 0;
 }
 
 .deviceCard {
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1rem 1.2rem;
-  margin-top: 0.9rem;
-  background: var(--card);
-  box-shadow: var(--shadow);
-  min-width: 0;
+	border: 2px solid var(--line);
+	border-radius: var(--radius);
+	padding: 1rem 1.2rem;
+	margin-top: 0.9rem;
+	background: var(--card);
+	box-shadow: var(--shadow);
+	min-width: 0;
 }
 
 .deviceName {
-  margin: 0;
-  color: var(--ink);
-  font-size: 1.02rem;
-  font-weight: 700;
+	margin: 0;
+	color: var(--ink);
+	font-size: 1.02rem;
+	font-weight: 700;
 }
 
 .deviceState {
-  display: inline-block;
-  border: 2px solid var(--line-strong);
-  border-radius: 999px;
-  margin-left: 0.4rem;
-  padding: 0.1rem 0.6rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: capitalize;
+	display: inline-block;
+	border: 2px solid var(--line-strong);
+	border-radius: 999px;
+	margin-left: 0.4rem;
+	padding: 0.1rem 0.6rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	font-size: 0.72rem;
+	font-weight: 700;
+	text-transform: capitalize;
 }
 
 .selection {
-  margin-top: 0.8rem;
-  border-top: 2px solid var(--line);
-  padding-top: 0.8rem;
+	margin-top: 0.8rem;
+	border-top: 2px solid var(--line);
+	padding-top: 0.8rem;
 }
 
 .selectionTitle {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin: 0;
-  color: var(--ink);
-  font-weight: 700;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+	margin: 0;
+	color: var(--ink);
+	font-weight: 700;
 }
 
 .statusChip {
-  display: inline-block;
-  border-radius: 999px;
-  border: 2px solid var(--line-strong);
-  padding: 0.1rem 0.6rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  font-size: 0.72rem;
-  font-weight: 700;
+	display: inline-block;
+	border-radius: 999px;
+	border: 2px solid var(--line-strong);
+	padding: 0.1rem 0.6rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	font-size: 0.72rem;
+	font-weight: 700;
 }
 
 .statusOn {
-  border-color: var(--pine);
-  color: var(--pine);
+	border-color: var(--pine);
+	color: var(--pine);
 }
 
 .statusOff {
-  color: var(--ink-faint);
+	color: var(--ink-faint);
 }
 
 .selectionStatus {
-  margin: 0.45rem 0 0;
-  color: var(--ink-soft);
-  font-size: 0.88rem;
+	margin: 0.45rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.88rem;
 }
 
 .notice {
-  border: 2px dashed var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 0.8rem 1rem;
-  color: var(--ink-soft);
-  background: var(--card);
-  font-size: 0.9rem;
+	border: 2px dashed var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.8rem 1rem;
+	color: var(--ink-soft);
+	background: var(--card);
+	font-size: 0.9rem;
 }
 
 .notice a {
-  color: var(--brand-strong);
-  font-weight: 700;
+	color: var(--brand-strong);
+	font-weight: 700;
 }
 
 .error {
-  border: 2px solid var(--berry);
-  border-radius: var(--radius-sm);
-  padding: 0.8rem 1rem;
-  color: var(--berry);
-  background: var(--card);
-  font-size: 0.9rem;
+	border: 2px solid var(--berry);
+	border-radius: var(--radius-sm);
+	padding: 0.8rem 1rem;
+	color: var(--berry);
+	background: var(--card);
+	font-size: 0.9rem;
 }
 
 .row {
-  padding: 0;
-  border: none;
-  min-width: 0;
+	padding: 0;
+	border: none;
+	min-width: 0;
 }
 
 @media (max-width: 700px) {
-  .header {
-    flex-direction: column;
-    align-items: stretch;
-  }
+	.header {
+		flex-direction: column;
+		align-items: stretch;
+	}
 
-  .refreshButton {
-    width: 100%;
-  }
+	.refreshButton {
+		width: 100%;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entry,
-  .deviceCard,
-  .refreshButton {
-    box-shadow: none;
-  }
+	.entry,
+	.deviceCard,
+	.refreshButton {
+		box-shadow: none;
+	}
 }
 
 @media (prefers-color-scheme: dark) {
-  .revision,
-  .kindChip,
-  .statusChip,
-  .deviceState {
-    background: var(--paper-deep);
-  }
+	.revision,
+	.kindChip,
+	.statusChip,
+	.deviceState {
+		background: var(--paper-deep);
+	}
 }

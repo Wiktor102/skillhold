@@ -9,12 +9,12 @@ works before claim; a claimed replacement completes or rolls back locally.
 
 Configure these server settings through its environment or protected configuration:
 
-| Setting | Value |
-| --- | --- |
-| `Skillhold:Updates:CatalogRoot` | Local directory containing one subdirectory per published version |
-| `Skillhold:Updates:PublicKeyPath` | Protected RSA public-key PEM file, at least 3072 bits |
-| `Skillhold:Updates:ReleaseOrigin` | Operator-controlled HTTPS directory serving versioned artifacts |
-| `Skillhold:Updates:AllowDevelopment` | Fixture opt-in; only accepted in the Development environment |
+| Setting                              | Value                                                             |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| `Skillhold:Updates:CatalogRoot`      | Local directory containing one subdirectory per published version |
+| `Skillhold:Updates:PublicKeyPath`    | Protected RSA public-key PEM file, at least 3072 bits             |
+| `Skillhold:Updates:ReleaseOrigin`    | Operator-controlled HTTPS directory serving versioned artifacts   |
+| `Skillhold:Updates:AllowDevelopment` | Fixture opt-in; only accepted in the Development environment      |
 
 Each catalog version directory contains the exact signed `release.json` and its
 base64 RSA-PSS/SHA-256 signature in `release.sig`. Publish each artifact at
@@ -73,19 +73,19 @@ that owned root.
 
 ## Recovery and health
 
-| State | Durable behavior |
-| --- | --- |
-| `queued` | Server stores target and exact signed envelope; cancellation is permitted |
-| `downloading` | Device claims once; helper writes its journal and holds one updater lock |
-| `verifying` | Exact archive bytes must match the signed size and hash |
-| `staged` | Complete validated files occupy a separate version directory |
-| `quiescing` | Client stops at a synchronization boundary; config, edits and outbox stay in their existing roots |
-| `restarting` | Helper switches the version pointer and starts the owned client lifecycle |
-| `healthy` | New process has opened durable state and emitted the job, actual version, PID and fresh health nonce |
-| `rolling-back` | Helper restores the previous pointer and restarts the previous client |
-| `rolled-back` | Previous process confirms local health; both version directories remain available |
-| `failed` | Verification/staging failed or bounded rollback recovery failed; diagnostics identify the phase |
-| `cancelled` | The queued job cannot be claimed later |
+| State          | Durable behavior                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `queued`       | Server stores target and exact signed envelope; cancellation is permitted                            |
+| `downloading`  | Device claims once; helper writes its journal and holds one updater lock                             |
+| `verifying`    | Exact archive bytes must match the signed size and hash                                              |
+| `staged`       | Complete validated files occupy a separate version directory                                         |
+| `quiescing`    | Client stops at a synchronization boundary; config, edits and outbox stay in their existing roots    |
+| `restarting`   | Helper switches the version pointer and starts the owned client lifecycle                            |
+| `healthy`      | New process has opened durable state and emitted the job, actual version, PID and fresh health nonce |
+| `rolling-back` | Helper restores the previous pointer and restarts the previous client                                |
+| `rolled-back`  | Previous process confirms local health; both version directories remain available                    |
+| `failed`       | Verification/staging failed or bounded rollback recovery failed; diagnostics identify the phase      |
+| `cancelled`    | The queued job cannot be claimed later                                                               |
 
 Every local checkpoint has an immutable report file. The client uploads reports
 in sequence and persists acknowledgements, so a lost response replays exactly

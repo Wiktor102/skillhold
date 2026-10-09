@@ -12,659 +12,581 @@ using Skillhold.Server;
 
 namespace Skillhold.Runtime.Tests;
 
-public sealed class AuthorityIntegrationTests
-{
-    private const string BootstrapSecret = "fixture-bootstrap-secret-value-32-bytes";
-    private const string OwnerPassword = "fixture-owner-password";
-
-    [Fact]
-    public async Task ReadingSessionInAnotherTabDoesNotInvalidateExistingCsrf()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-        var sessions = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-            fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session")));
-        Assert.All(sessions, session =>
-        {
-            Assert.True(session!.IsAuthenticated);
-            Assert.Equal(fixture.CsrfToken, session.CsrfToken);
-        });
-        using var logout = CreatePost("/api/auth/logout", sessions[0]!.CsrfToken!);
-        using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
-        Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
-        var ended = await fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session");
-        Assert.False(ended!.IsAuthenticated);
-    }
-
-    [Fact]
-    public async Task OwnerDashboardRequiresOwnerSessionAndReceivesMetadataPrompts()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-        using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
-        using var denied = await anonymous.PostAsync("/hubs/dashboard/negotiate?negotiateVersion=1", null);
-        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
-        var device = await EnrollDeviceAsync(fixture, "Synthetic dashboard device");
-        using var bearer = new HttpRequestMessage(HttpMethod.Post, "/hubs/dashboard/negotiate?negotiateVersion=1");
-        bearer.Headers.Add("Authorization", $"Bearer {device.Credential}");
-        using var deviceDenied = await anonymous.SendAsync(bearer);
-        Assert.Equal(HttpStatusCode.Unauthorized, deviceDenied.StatusCode);
-
-        using var login = await fixture.OwnerClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
-        var session = (await login.Content.ReadFromJsonAsync<SessionResponse>())!;
-        var cookie = string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
-        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var connection = new HubConnectionBuilder().WithUrl(
-            new Uri(fixture.OwnerClient.BaseAddress!, "/hubs/dashboard"), options =>
-            {
-                options.Transports = HttpTransportType.LongPolling;
-                options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
-                options.Headers.Add("Cookie", cookie);
-            }).Build();
-        connection.On<Skillhold.Contracts.Events.DeploymentSyncPrompt>("DeploymentChanged", _ => received.TrySetResult());
-        await connection.StartAsync();
-        await connection.InvokeAsync("Ping");
-        using var pairing = await anonymous.PostAsJsonAsync("/api/pairings", new BeginPairingRequest(
-            "Synthetic prompt", "linux-x64", "0.1.0", new ProtocolRange(1, 1, 1), []));
-        pairing.EnsureSuccessStatusCode();
-        await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        using var logout = CreatePost("/api/auth/logout", session.CsrfToken!);
-        using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
-        Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
-        await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync("Ping"));
-    }
-
-    [Fact]
-    public async Task SetupPreventsTakeoverAndPersistsAcrossServerRestart()
-    {
-        var root = CreateTemporaryRoot();
-        try
-        {
-            var databasePath = Path.Combine(root, "authority.sqlite3");
-            await using (var factory = new AuthorityWebApplicationFactory(databasePath))
-            {
-                using var client = factory.CreateClient();
-                var initial = await client.GetFromJsonAsync<SetupStatusResponse>("/api/setup/status");
-                Assert.False(initial!.IsConfigured);
-
-                using var rejected = await SetupAsync(client, "wrong-bootstrap-secret", OwnerPassword);
-                Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
-
-                using var accepted = await SetupAsync(client, BootstrapSecret, OwnerPassword);
-                Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-                Assert.True(accepted.Headers.CacheControl?.NoStore);
-
-                using var replay = await SetupAsync(client, BootstrapSecret, "different-owner-password");
-                Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
-            }
-
-            await using (var restarted = new AuthorityWebApplicationFactory(databasePath))
-            {
-                using var client = restarted.CreateClient();
-                var persisted = await client.GetFromJsonAsync<SetupStatusResponse>("/api/setup/status");
-                Assert.True(persisted!.IsConfigured);
-
-                using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
-                Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-            }
-        }
-        finally
-        {
-            DeleteTemporaryRoot(root);
-        }
-    }
-
-    [Fact]
-    public async Task MissingBootstrapSecretDisablesFirstAccountSetup()
-    {
-        var root = CreateTemporaryRoot();
-        try
-        {
-            await using var factory = new AuthorityWebApplicationFactory(
-                Path.Combine(root, "authority.sqlite3"),
-                new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = string.Empty });
-            using var client = factory.CreateClient();
-            using var response = await client.PostAsJsonAsync(
-                "/api/setup",
-                new SetupRequest(string.Empty, OwnerPassword));
-            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        }
-        finally
-        {
-            DeleteTemporaryRoot(root);
-        }
-    }
-
-    [Fact]
-    public async Task ProductionRejectsDirectHttpRequests()
-    {
-        var root = CreateTemporaryRoot();
-        try
-        {
-            await using var factory = new AuthorityWebApplicationFactory(
-                Path.Combine(root, "authority.sqlite3"),
-                new Dictionary<string, string?> { ["Authority:AllowInsecureCookies"] = "false" },
-                "Production");
-            using var client = factory.CreateClient();
-            using var response = await client.GetAsync("/api/setup/status");
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-            Assert.Contains("https_required", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
-        }
-        finally
-        {
-            DeleteTemporaryRoot(root);
-        }
-    }
-
-    [Fact]
-    public async Task LoginThrottlingCsrfLogoutAndUnauthorizedRoutesAreEnforced()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-
-        using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            HandleCookies = false,
-        });
-        using var unauthorized = await anonymous.GetAsync("/api/devices");
-        Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
-
-        using var missingCsrf = await fixture.OwnerClient.PostAsync("/api/auth/logout", null);
-        Assert.Equal(HttpStatusCode.Forbidden, missingCsrf.StatusCode);
-
-        using var logout = CreatePost("/api/auth/logout", fixture.CsrfToken);
-        using var logoutResponse = await fixture.OwnerClient.SendAsync(logout);
-        Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
-
-        var session = await fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session");
-        Assert.False(session!.IsAuthenticated);
-
-        using (var oversized = await fixture.OwnerClient.PostAsJsonAsync(
-            "/api/auth/login",
-            new LoginRequest(new string('x', 1_025))))
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, oversized.StatusCode);
-        }
-
-        for (var attempt = 0; attempt < 4; attempt++)
-        {
-            using var wrong = await fixture.OwnerClient.PostAsJsonAsync(
-                "/api/auth/login",
-                new LoginRequest("fixture-wrong-password"));
-            Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
-        }
-
-        using var throttled = await fixture.OwnerClient.PostAsJsonAsync(
-            "/api/auth/login",
-            new LoginRequest(OwnerPassword));
-        Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
-        Assert.True(throttled.Headers.RetryAfter?.Delta > TimeSpan.Zero);
-    }
-
-    [Fact]
-    public async Task ExpiredBrowserSessionCannotReachOwnerRoutes()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync(new Dictionary<string, string?>
-        {
-            ["Authority:SessionHours"] = "0.0001",
-        });
-
-        await Task.Delay(TimeSpan.FromSeconds(1));
-
-        using var response = await fixture.OwnerClient.GetAsync("/api/devices");
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task PairingDenialExpiryReplayAndDuplicateApprovalCannotEnroll()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-
-        using (var incompatible = await fixture.OwnerClient.PostAsJsonAsync(
-            "/api/pairings",
-            new BeginPairingRequest(
-                "Incompatible device",
-                "fixture-linux",
-                "9.0.0-test",
-                new ProtocolRange(2, 3, 2),
-                [])))
-        {
-            Assert.Equal(HttpStatusCode.UpgradeRequired, incompatible.StatusCode);
-        }
-
-        var rejectedPairing = await BeginPairingAsync(fixture.OwnerClient, "Rejected device");
-        Assert.DoesNotContain(
-            fixture.Factory.LogMessages,
-            message => message.Contains(rejectedPairing.PendingSecret, StringComparison.Ordinal));
-        using (var reject = CreatePost(
-            $"/api/pairings/{rejectedPairing.PairingId:D}/reject",
-            fixture.CsrfToken))
-        using (var rejected = await fixture.OwnerClient.SendAsync(reject))
-        {
-            Assert.Equal(HttpStatusCode.NoContent, rejected.StatusCode);
-        }
-
-        using (var rejectedClaim = CreatePendingRequest(
-            HttpMethod.Post,
-            $"/api/pairings/{rejectedPairing.PairingId:D}/claim",
-            rejectedPairing.PendingSecret))
-        using (var denied = await fixture.OwnerClient.SendAsync(rejectedClaim))
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
-        }
-
-        var approvedPairing = await BeginPairingAsync(fixture.OwnerClient, "Approved device");
-        using (var approve = CreatePost(
-            $"/api/pairings/{approvedPairing.PairingId:D}/approve",
-            fixture.CsrfToken))
-        using (var approved = await fixture.OwnerClient.SendAsync(approve))
-        {
-            Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
-        }
-
-        using (var duplicate = CreatePost(
-            $"/api/pairings/{approvedPairing.PairingId:D}/approve",
-            fixture.CsrfToken))
-        using (var duplicateResponse = await fixture.OwnerClient.SendAsync(duplicate))
-        {
-            Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
-        }
-
-        var claim = await ClaimPairingAsync(fixture.OwnerClient, approvedPairing);
-        Assert.NotEqual(Guid.Empty, claim.DeviceId);
-
-        using (var replay = CreatePendingRequest(
-            HttpMethod.Post,
-            $"/api/pairings/{approvedPairing.PairingId:D}/claim",
-            approvedPairing.PendingSecret))
-        using (var replayResponse = await fixture.OwnerClient.SendAsync(replay))
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, replayResponse.StatusCode);
-        }
-
-        await using var expiringFixture = await AuthorityFixture.CreateAsync(new Dictionary<string, string?>
-        {
-            ["Authority:PairingMinutes"] = "0.001",
-        });
-        var expiring = await BeginPairingAsync(expiringFixture.OwnerClient, "Expiring device");
-        await Task.Delay(TimeSpan.FromMilliseconds(150));
-        using var expiredStatus = CreatePendingRequest(
-            HttpMethod.Get,
-            $"/api/pairings/{expiring.PairingId:D}/status",
-            expiring.PendingSecret);
-        using var expiredResponse = await expiringFixture.OwnerClient.SendAsync(expiredStatus);
-        Assert.Equal(HttpStatusCode.Unauthorized, expiredResponse.StatusCode);
-    }
-
-    [Fact]
-    public async Task DeviceCredentialIsScopedRotatableAndRevocable()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-        var first = await EnrollDeviceAsync(fixture, "First device");
-        var second = await EnrollDeviceAsync(fixture, "Second device");
-        Assert.DoesNotContain(
-            fixture.Factory.LogMessages,
-            message => message.Contains(first.Credential, StringComparison.Ordinal) ||
-                message.Contains(second.Credential, StringComparison.Ordinal));
-        using var deviceClient = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            HandleCookies = false,
-        });
-
-        using (var heartbeat = CreateDeviceRequest(
-            HttpMethod.Post,
-            "/api/devices/me/heartbeat",
-            first.Credential,
-            JsonContent.Create(new HeartbeatRequest(
-                "0.1.0-test",
-                new ProtocolRange(1, 1, 1),
-                ["heartbeat"],
-                "online"))))
-        using (var heartbeatResponse = await deviceClient.SendAsync(heartbeat))
-        {
-            Assert.Equal(HttpStatusCode.OK, heartbeatResponse.StatusCode);
-            var body = await heartbeatResponse.Content.ReadFromJsonAsync<HeartbeatResponse>();
-            Assert.Equal(first.DeviceId, body!.DeviceId);
-        }
-
-        using (var wrongProtocol = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", first.Credential))
-        {
-            wrongProtocol.Headers.Remove("X-Skillhold-Protocol");
-            wrongProtocol.Headers.Add("X-Skillhold-Protocol", "2");
-            using var wrongProtocolResponse = await deviceClient.SendAsync(wrongProtocol);
-            Assert.Equal(HttpStatusCode.UpgradeRequired, wrongProtocolResponse.StatusCode);
-        }
-
-        using (var impersonation = CreateDeviceRequest(
-            HttpMethod.Get,
-            $"/api/devices/{second.DeviceId:D}",
-            first.Credential))
-        using (var impersonationResponse = await deviceClient.SendAsync(impersonation))
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, impersonationResponse.StatusCode);
-        }
-
-        using (var updateAttempt = CreateDeviceRequest(HttpMethod.Post, "/api/updates", first.Credential))
-        using (var updateResponse = await deviceClient.SendAsync(updateAttempt))
-        {
-            Assert.Equal(HttpStatusCode.NotFound, updateResponse.StatusCode);
-        }
-
-        RotateCredentialResponse rotated;
-        using (var rotate = CreateDeviceRequest(
-            HttpMethod.Post,
-            "/api/devices/me/credential/rotate",
-            first.Credential))
-        using (var rotateResponse = await deviceClient.SendAsync(rotate))
-        {
-            Assert.Equal(HttpStatusCode.OK, rotateResponse.StatusCode);
-            rotated = (await rotateResponse.Content.ReadFromJsonAsync<RotateCredentialResponse>())!;
-        }
-
-        using (var oldCredential = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", first.Credential))
-        using (var oldCredentialResponse = await deviceClient.SendAsync(oldCredential))
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, oldCredentialResponse.StatusCode);
-        }
-
-        using (var replacement = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", rotated.Credential))
-        using (var replacementResponse = await deviceClient.SendAsync(replacement))
-        {
-            Assert.Equal(HttpStatusCode.OK, replacementResponse.StatusCode);
-        }
-
-        using (var revoke = CreatePost($"/api/devices/{first.DeviceId:D}/revoke", fixture.CsrfToken))
-        using (var revokeResponse = await fixture.OwnerClient.SendAsync(revoke))
-        {
-            Assert.Equal(HttpStatusCode.NoContent, revokeResponse.StatusCode);
-        }
-
-        using var revoked = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", rotated.Credential);
-        using var revokedResponse = await deviceClient.SendAsync(revoked);
-        Assert.Equal(HttpStatusCode.Unauthorized, revokedResponse.StatusCode);
-    }
-
-    [Fact]
-    public async Task RevocationInvalidatesAnActiveSignalRConnection()
-    {
-        await using var fixture = await AuthorityFixture.CreateAsync();
-        var device = await EnrollDeviceAsync(fixture, "Connected device");
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        await using var connection = new HubConnectionBuilder()
-            .WithUrl(
-                new Uri(fixture.OwnerClient.BaseAddress!, "/hubs/device-events"),
-                options =>
-                {
-                    options.Transports = HttpTransportType.LongPolling;
-                    options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
-                    options.Headers.Add("Authorization", $"Bearer {device.Credential}");
-                    options.Headers.Add("X-Skillhold-Protocol", "1");
-                })
-            .Build();
-        connection.Closed += _ =>
-        {
-            closed.TrySetResult();
-            return Task.CompletedTask;
-        };
-
-        await connection.StartAsync();
-        await connection.InvokeAsync("Ping");
-
-        using var revoke = CreatePost($"/api/devices/{device.DeviceId:D}/revoke", fixture.CsrfToken);
-        using var revokeResponse = await fixture.OwnerClient.SendAsync(revoke);
-        Assert.Equal(HttpStatusCode.NoContent, revokeResponse.StatusCode);
-
-        await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync("Ping"));
-        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(HubConnectionState.Disconnected, connection.State);
-    }
-
-    [Fact]
-    public async Task ErrorResponsesDoNotEchoSubmittedSecrets()
-    {
-        var root = CreateTemporaryRoot();
-        try
-        {
-            await using var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"));
-            using var client = factory.CreateClient();
-            const string submittedSecret = "fixture-secret-that-must-not-echo";
-            using var response = await SetupAsync(client, submittedSecret, "short");
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.DoesNotContain(submittedSecret, body, StringComparison.Ordinal);
-            Assert.DoesNotContain("short", body, StringComparison.Ordinal);
-            Assert.DoesNotContain(
-                factory.LogMessages,
-                message => message.Contains(submittedSecret, StringComparison.Ordinal) ||
-                    message.Contains("short", StringComparison.Ordinal));
-        }
-        finally
-        {
-            DeleteTemporaryRoot(root);
-        }
-    }
-
-    private static async Task<BeginPairingResponse> BeginPairingAsync(HttpClient client, string name)
-    {
-        using var response = await client.PostAsJsonAsync(
-            "/api/pairings",
-            new BeginPairingRequest(
-                name,
-                "fixture-linux",
-                "0.1.0-test",
-                new ProtocolRange(1, 1, 1),
-                ["heartbeat"]));
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
-    }
-
-    private static async Task<ClaimPairingResponse> ClaimPairingAsync(
-        HttpClient client,
-        BeginPairingResponse pairing)
-    {
-        using var request = CreatePendingRequest(
-            HttpMethod.Post,
-            $"/api/pairings/{pairing.PairingId:D}/claim",
-            pairing.PendingSecret);
-        using var response = await client.SendAsync(request);
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<ClaimPairingResponse>())!;
-    }
-
-    private static async Task<ClaimPairingResponse> EnrollDeviceAsync(
-        AuthorityFixture fixture,
-        string name)
-    {
-        var pairing = await BeginPairingAsync(fixture.OwnerClient, name);
-        using var approve = CreatePost(
-            $"/api/pairings/{pairing.PairingId:D}/approve",
-            fixture.CsrfToken);
-        using var response = await fixture.OwnerClient.SendAsync(approve);
-        response.EnsureSuccessStatusCode();
-        return await ClaimPairingAsync(fixture.OwnerClient, pairing);
-    }
-
-    private static HttpRequestMessage CreatePendingRequest(
-        HttpMethod method,
-        string path,
-        string pendingSecret)
-    {
-        var request = new HttpRequestMessage(method, path);
-        request.Headers.Authorization = new("Bearer", pendingSecret);
-        request.Headers.Add("X-Skillhold-Protocol", "1");
-        return request;
-    }
-
-    private static HttpRequestMessage CreateDeviceRequest(
-        HttpMethod method,
-        string path,
-        string credential,
-        HttpContent? content = null)
-    {
-        var request = new HttpRequestMessage(method, path) { Content = content };
-        request.Headers.Authorization = new("Bearer", credential);
-        request.Headers.Add("X-Skillhold-Protocol", "1");
-        return request;
-    }
-
-    private static HttpRequestMessage CreatePost(string path, string csrfToken)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, path);
-        request.Headers.Add("X-CSRF-Token", csrfToken);
-        return request;
-    }
-
-    private static Task<HttpResponseMessage> SetupAsync(
-        HttpClient client,
-        string bootstrapSecret,
-        string password)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/api/setup")
-        {
-            Content = JsonContent.Create(new SetupRequest(bootstrapSecret, password)),
-        };
-        request.Headers.Add("X-Skillhold-Bootstrap", bootstrapSecret);
-        return client.SendAsync(request);
-    }
-
-    private static string CreateTemporaryRoot()
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"skillhold-authority-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(path);
-        return path;
-    }
-
-    private static void DeleteTemporaryRoot(string path)
-    {
-        SqliteConnection.ClearAllPools();
-        if (Directory.Exists(path))
-        {
-            Directory.Delete(path, recursive: true);
-        }
-    }
-
-    private sealed class AuthorityWebApplicationFactory : WebApplicationFactory<Program>
-    {
-        private readonly Dictionary<string, string?> previousEnvironment = [];
-        private readonly RecordingLoggerProvider loggerProvider = new();
-
-        public AuthorityWebApplicationFactory(
-            string databasePath,
-            IReadOnlyDictionary<string, string?>? overrides = null,
-            string environmentName = "Development")
-        {
-            var values = new Dictionary<string, string?>
-            {
-                ["Authority:DatabasePath"] = databasePath,
-                ["Authority:BootstrapSecret"] = BootstrapSecret,
-                ["Authority:AllowInsecureCookies"] = "true",
-                ["Authority:AuditEventLimit"] = "100",
-            };
-            if (overrides is not null)
-            {
-                foreach (var (key, value) in overrides)
-                {
-                    values[key] = value;
-                }
-            }
-
-            foreach (var (key, value) in values)
-            {
-                var environmentKey = key.Replace(":", "__", StringComparison.Ordinal);
-                previousEnvironment[environmentKey] = Environment.GetEnvironmentVariable(environmentKey);
-                Environment.SetEnvironmentVariable(environmentKey, value);
-            }
-
-            EnvironmentName = environmentName;
-        }
-
-        public IReadOnlyCollection<string> LogMessages => loggerProvider.Messages;
-
-        private string EnvironmentName { get; }
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment(EnvironmentName);
-            builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-            foreach (var (key, value) in previousEnvironment)
-            {
-                Environment.SetEnvironmentVariable(key, value);
-            }
-        }
-    }
-
-    private sealed class RecordingLoggerProvider : ILoggerProvider
-    {
-        private readonly ConcurrentQueue<string> messages = new();
-
-        public IReadOnlyCollection<string> Messages => messages.ToArray();
-
-        public ILogger CreateLogger(string categoryName) => new RecordingLogger(messages);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class RecordingLogger(ConcurrentQueue<string> messages) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                LogLevel logLevel,
-                EventId eventId,
-                TState state,
-                Exception? exception,
-                Func<TState, Exception?, string> formatter)
-            {
-                messages.Enqueue(formatter(state, exception));
-            }
-        }
-    }
-
-    private sealed class AuthorityFixture : IAsyncDisposable
-    {
-        private AuthorityFixture(
-            string root,
-            AuthorityWebApplicationFactory factory,
-            HttpClient ownerClient,
-            string csrfToken)
-        {
-            Root = root;
-            Factory = factory;
-            OwnerClient = ownerClient;
-            CsrfToken = csrfToken;
-        }
-
-        public string Root { get; }
-
-        public AuthorityWebApplicationFactory Factory { get; }
-
-        public HttpClient OwnerClient { get; }
-
-        public string CsrfToken { get; }
-
-        public static async Task<AuthorityFixture> CreateAsync(
-            IReadOnlyDictionary<string, string?>? overrides = null)
-        {
-            var root = CreateTemporaryRoot();
-            var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"), overrides);
-            var client = factory.CreateClient();
-            using var response = await SetupAsync(client, BootstrapSecret, OwnerPassword);
-            response.EnsureSuccessStatusCode();
-            var session = await response.Content.ReadFromJsonAsync<SessionResponse>();
-            return new AuthorityFixture(root, factory, client, session!.CsrfToken!);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            OwnerClient.Dispose();
-            await Factory.DisposeAsync();
-            DeleteTemporaryRoot(Root);
-        }
-    }
+public sealed class AuthorityIntegrationTests {
+	private const string BootstrapSecret = "fixture-bootstrap-secret-value-32-bytes";
+	private const string OwnerPassword = "fixture-owner-password";
+
+	[Fact]
+	public async Task ReadingSessionInAnotherTabDoesNotInvalidateExistingCsrf() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+		var sessions = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+			fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session")));
+		Assert.All(sessions, session => {
+			Assert.True(session!.IsAuthenticated);
+			Assert.Equal(fixture.CsrfToken, session.CsrfToken);
+		});
+		using var logout = CreatePost("/api/auth/logout", sessions[0]!.CsrfToken!);
+		using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
+		Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
+		var ended = await fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session");
+		Assert.False(ended!.IsAuthenticated);
+	}
+
+	[Fact]
+	public async Task OwnerDashboardRequiresOwnerSessionAndReceivesMetadataPrompts() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+		using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
+		using var denied = await anonymous.PostAsync("/hubs/dashboard/negotiate?negotiateVersion=1", null);
+		Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+		var device = await EnrollDeviceAsync(fixture, "Synthetic dashboard device");
+		using var bearer = new HttpRequestMessage(HttpMethod.Post, "/hubs/dashboard/negotiate?negotiateVersion=1");
+		bearer.Headers.Add("Authorization", $"Bearer {device.Credential}");
+		using var deviceDenied = await anonymous.SendAsync(bearer);
+		Assert.Equal(HttpStatusCode.Unauthorized, deviceDenied.StatusCode);
+
+		using var login = await fixture.OwnerClient.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
+		var session = (await login.Content.ReadFromJsonAsync<SessionResponse>())!;
+		var cookie = string.Join("; ", login.Headers.GetValues("Set-Cookie").Select(value => value.Split(';')[0]));
+		var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using var connection = new HubConnectionBuilder().WithUrl(
+			new Uri(fixture.OwnerClient.BaseAddress!, "/hubs/dashboard"), options => {
+				options.Transports = HttpTransportType.LongPolling;
+				options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
+				options.Headers.Add("Cookie", cookie);
+			}).Build();
+		connection.On<Skillhold.Contracts.Events.DeploymentSyncPrompt>("DeploymentChanged", _ => received.TrySetResult());
+		await connection.StartAsync();
+		await connection.InvokeAsync("Ping");
+		using var pairing = await anonymous.PostAsJsonAsync("/api/pairings", new BeginPairingRequest(
+			"Synthetic prompt", "linux-x64", "0.1.0", new ProtocolRange(1, 1, 1), []));
+		pairing.EnsureSuccessStatusCode();
+		await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		using var logout = CreatePost("/api/auth/logout", session.CsrfToken!);
+		using var loggedOut = await fixture.OwnerClient.SendAsync(logout);
+		Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
+		await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync("Ping"));
+	}
+
+	[Fact]
+	public async Task SetupPreventsTakeoverAndPersistsAcrossServerRestart() {
+		var root = CreateTemporaryRoot();
+		try {
+			var databasePath = Path.Combine(root, "authority.sqlite3");
+			await using (var factory = new AuthorityWebApplicationFactory(databasePath)) {
+				using var client = factory.CreateClient();
+				var initial = await client.GetFromJsonAsync<SetupStatusResponse>("/api/setup/status");
+				Assert.False(initial!.IsConfigured);
+
+				using var rejected = await SetupAsync(client, "wrong-bootstrap-secret", OwnerPassword);
+				Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+
+				using var accepted = await SetupAsync(client, BootstrapSecret, OwnerPassword);
+				Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+				Assert.True(accepted.Headers.CacheControl?.NoStore);
+
+				using var replay = await SetupAsync(client, BootstrapSecret, "different-owner-password");
+				Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+			}
+
+			await using (var restarted = new AuthorityWebApplicationFactory(databasePath)) {
+				using var client = restarted.CreateClient();
+				var persisted = await client.GetFromJsonAsync<SetupStatusResponse>("/api/setup/status");
+				Assert.True(persisted!.IsConfigured);
+
+				using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
+				Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+			}
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Fact]
+	public async Task MissingBootstrapSecretDisablesFirstAccountSetup() {
+		var root = CreateTemporaryRoot();
+		try {
+			await using var factory = new AuthorityWebApplicationFactory(
+				Path.Combine(root, "authority.sqlite3"),
+				new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = string.Empty });
+			using var client = factory.CreateClient();
+			using var response = await client.PostAsJsonAsync(
+				"/api/setup",
+				new SetupRequest(string.Empty, OwnerPassword));
+			Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Fact]
+	public async Task ProductionRejectsDirectHttpRequests() {
+		var root = CreateTemporaryRoot();
+		try {
+			await using var factory = new AuthorityWebApplicationFactory(
+				Path.Combine(root, "authority.sqlite3"),
+				new Dictionary<string, string?> { ["Authority:AllowInsecureCookies"] = "false" },
+				"Production");
+			using var client = factory.CreateClient();
+			using var response = await client.GetAsync("/api/setup/status");
+			Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+			Assert.Contains("https_required", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Fact]
+	public async Task LoginThrottlingCsrfLogoutAndUnauthorizedRoutesAreEnforced() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+
+		using var anonymous = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions {
+			HandleCookies = false,
+		});
+		using var unauthorized = await anonymous.GetAsync("/api/devices");
+		Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+
+		using var missingCsrf = await fixture.OwnerClient.PostAsync("/api/auth/logout", null);
+		Assert.Equal(HttpStatusCode.Forbidden, missingCsrf.StatusCode);
+
+		using var logout = CreatePost("/api/auth/logout", fixture.CsrfToken);
+		using var logoutResponse = await fixture.OwnerClient.SendAsync(logout);
+		Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
+
+		var session = await fixture.OwnerClient.GetFromJsonAsync<SessionResponse>("/api/auth/session");
+		Assert.False(session!.IsAuthenticated);
+
+		using (var oversized = await fixture.OwnerClient.PostAsJsonAsync(
+			"/api/auth/login",
+			new LoginRequest(new string('x', 1_025)))) {
+			Assert.Equal(HttpStatusCode.Unauthorized, oversized.StatusCode);
+		}
+
+		for (var attempt = 0; attempt < 4; attempt++) {
+			using var wrong = await fixture.OwnerClient.PostAsJsonAsync(
+				"/api/auth/login",
+				new LoginRequest("fixture-wrong-password"));
+			Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+		}
+
+		using var throttled = await fixture.OwnerClient.PostAsJsonAsync(
+			"/api/auth/login",
+			new LoginRequest(OwnerPassword));
+		Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
+		Assert.True(throttled.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+	}
+
+	[Fact]
+	public async Task ExpiredBrowserSessionCannotReachOwnerRoutes() {
+		await using var fixture = await AuthorityFixture.CreateAsync(new Dictionary<string, string?> {
+			["Authority:SessionHours"] = "0.0001",
+		});
+
+		await Task.Delay(TimeSpan.FromSeconds(1));
+
+		using var response = await fixture.OwnerClient.GetAsync("/api/devices");
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+	}
+
+	[Fact]
+	public async Task PairingDenialExpiryReplayAndDuplicateApprovalCannotEnroll() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+
+		using (var incompatible = await fixture.OwnerClient.PostAsJsonAsync(
+			"/api/pairings",
+			new BeginPairingRequest(
+				"Incompatible device",
+				"fixture-linux",
+				"9.0.0-test",
+				new ProtocolRange(2, 3, 2),
+				[]))) {
+			Assert.Equal(HttpStatusCode.UpgradeRequired, incompatible.StatusCode);
+		}
+
+		var rejectedPairing = await BeginPairingAsync(fixture.OwnerClient, "Rejected device");
+		Assert.DoesNotContain(
+			fixture.Factory.LogMessages,
+			message => message.Contains(rejectedPairing.PendingSecret, StringComparison.Ordinal));
+		using (var reject = CreatePost(
+			$"/api/pairings/{rejectedPairing.PairingId:D}/reject",
+			fixture.CsrfToken))
+		using (var rejected = await fixture.OwnerClient.SendAsync(reject)) {
+			Assert.Equal(HttpStatusCode.NoContent, rejected.StatusCode);
+		}
+
+		using (var rejectedClaim = CreatePendingRequest(
+			HttpMethod.Post,
+			$"/api/pairings/{rejectedPairing.PairingId:D}/claim",
+			rejectedPairing.PendingSecret))
+		using (var denied = await fixture.OwnerClient.SendAsync(rejectedClaim)) {
+			Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+		}
+
+		var approvedPairing = await BeginPairingAsync(fixture.OwnerClient, "Approved device");
+		using (var approve = CreatePost(
+			$"/api/pairings/{approvedPairing.PairingId:D}/approve",
+			fixture.CsrfToken))
+		using (var approved = await fixture.OwnerClient.SendAsync(approve)) {
+			Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+		}
+
+		using (var duplicate = CreatePost(
+			$"/api/pairings/{approvedPairing.PairingId:D}/approve",
+			fixture.CsrfToken))
+		using (var duplicateResponse = await fixture.OwnerClient.SendAsync(duplicate)) {
+			Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+		}
+
+		var claim = await ClaimPairingAsync(fixture.OwnerClient, approvedPairing);
+		Assert.NotEqual(Guid.Empty, claim.DeviceId);
+
+		using (var replay = CreatePendingRequest(
+			HttpMethod.Post,
+			$"/api/pairings/{approvedPairing.PairingId:D}/claim",
+			approvedPairing.PendingSecret))
+		using (var replayResponse = await fixture.OwnerClient.SendAsync(replay)) {
+			Assert.Equal(HttpStatusCode.Unauthorized, replayResponse.StatusCode);
+		}
+
+		await using var expiringFixture = await AuthorityFixture.CreateAsync(new Dictionary<string, string?> {
+			["Authority:PairingMinutes"] = "0.001",
+		});
+		var expiring = await BeginPairingAsync(expiringFixture.OwnerClient, "Expiring device");
+		await Task.Delay(TimeSpan.FromMilliseconds(150));
+		using var expiredStatus = CreatePendingRequest(
+			HttpMethod.Get,
+			$"/api/pairings/{expiring.PairingId:D}/status",
+			expiring.PendingSecret);
+		using var expiredResponse = await expiringFixture.OwnerClient.SendAsync(expiredStatus);
+		Assert.Equal(HttpStatusCode.Unauthorized, expiredResponse.StatusCode);
+	}
+
+	[Fact]
+	public async Task DeviceCredentialIsScopedRotatableAndRevocable() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+		var first = await EnrollDeviceAsync(fixture, "First device");
+		var second = await EnrollDeviceAsync(fixture, "Second device");
+		Assert.DoesNotContain(
+			fixture.Factory.LogMessages,
+			message => message.Contains(first.Credential, StringComparison.Ordinal) ||
+				message.Contains(second.Credential, StringComparison.Ordinal));
+		using var deviceClient = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions {
+			HandleCookies = false,
+		});
+
+		using (var heartbeat = CreateDeviceRequest(
+			HttpMethod.Post,
+			"/api/devices/me/heartbeat",
+			first.Credential,
+			JsonContent.Create(new HeartbeatRequest(
+				"0.1.0-test",
+				new ProtocolRange(1, 1, 1),
+				["heartbeat"],
+				"online"))))
+		using (var heartbeatResponse = await deviceClient.SendAsync(heartbeat)) {
+			Assert.Equal(HttpStatusCode.OK, heartbeatResponse.StatusCode);
+			var body = await heartbeatResponse.Content.ReadFromJsonAsync<HeartbeatResponse>();
+			Assert.Equal(first.DeviceId, body!.DeviceId);
+		}
+
+		using (var wrongProtocol = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", first.Credential)) {
+			wrongProtocol.Headers.Remove("X-Skillhold-Protocol");
+			wrongProtocol.Headers.Add("X-Skillhold-Protocol", "2");
+			using var wrongProtocolResponse = await deviceClient.SendAsync(wrongProtocol);
+			Assert.Equal(HttpStatusCode.UpgradeRequired, wrongProtocolResponse.StatusCode);
+		}
+
+		using (var impersonation = CreateDeviceRequest(
+			HttpMethod.Get,
+			$"/api/devices/{second.DeviceId:D}",
+			first.Credential))
+		using (var impersonationResponse = await deviceClient.SendAsync(impersonation)) {
+			Assert.Equal(HttpStatusCode.Unauthorized, impersonationResponse.StatusCode);
+		}
+
+		using (var updateAttempt = CreateDeviceRequest(HttpMethod.Post, "/api/updates", first.Credential))
+		using (var updateResponse = await deviceClient.SendAsync(updateAttempt)) {
+			Assert.Equal(HttpStatusCode.NotFound, updateResponse.StatusCode);
+		}
+
+		RotateCredentialResponse rotated;
+		using (var rotate = CreateDeviceRequest(
+			HttpMethod.Post,
+			"/api/devices/me/credential/rotate",
+			first.Credential))
+		using (var rotateResponse = await deviceClient.SendAsync(rotate)) {
+			Assert.Equal(HttpStatusCode.OK, rotateResponse.StatusCode);
+			rotated = (await rotateResponse.Content.ReadFromJsonAsync<RotateCredentialResponse>())!;
+		}
+
+		using (var oldCredential = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", first.Credential))
+		using (var oldCredentialResponse = await deviceClient.SendAsync(oldCredential)) {
+			Assert.Equal(HttpStatusCode.Unauthorized, oldCredentialResponse.StatusCode);
+		}
+
+		using (var replacement = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", rotated.Credential))
+		using (var replacementResponse = await deviceClient.SendAsync(replacement)) {
+			Assert.Equal(HttpStatusCode.OK, replacementResponse.StatusCode);
+		}
+
+		using (var revoke = CreatePost($"/api/devices/{first.DeviceId:D}/revoke", fixture.CsrfToken))
+		using (var revokeResponse = await fixture.OwnerClient.SendAsync(revoke)) {
+			Assert.Equal(HttpStatusCode.NoContent, revokeResponse.StatusCode);
+		}
+
+		using var revoked = CreateDeviceRequest(HttpMethod.Get, "/api/devices/me", rotated.Credential);
+		using var revokedResponse = await deviceClient.SendAsync(revoked);
+		Assert.Equal(HttpStatusCode.Unauthorized, revokedResponse.StatusCode);
+	}
+
+	[Fact]
+	public async Task RevocationInvalidatesAnActiveSignalRConnection() {
+		await using var fixture = await AuthorityFixture.CreateAsync();
+		var device = await EnrollDeviceAsync(fixture, "Connected device");
+		var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		await using var connection = new HubConnectionBuilder()
+			.WithUrl(
+				new Uri(fixture.OwnerClient.BaseAddress!, "/hubs/device-events"),
+				options => {
+					options.Transports = HttpTransportType.LongPolling;
+					options.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
+					options.Headers.Add("Authorization", $"Bearer {device.Credential}");
+					options.Headers.Add("X-Skillhold-Protocol", "1");
+				})
+			.Build();
+		connection.Closed += _ => {
+			closed.TrySetResult();
+			return Task.CompletedTask;
+		};
+
+		await connection.StartAsync();
+		await connection.InvokeAsync("Ping");
+
+		using var revoke = CreatePost($"/api/devices/{device.DeviceId:D}/revoke", fixture.CsrfToken);
+		using var revokeResponse = await fixture.OwnerClient.SendAsync(revoke);
+		Assert.Equal(HttpStatusCode.NoContent, revokeResponse.StatusCode);
+
+		await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync("Ping"));
+		await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.Equal(HubConnectionState.Disconnected, connection.State);
+	}
+
+	[Fact]
+	public async Task ErrorResponsesDoNotEchoSubmittedSecrets() {
+		var root = CreateTemporaryRoot();
+		try {
+			await using var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"));
+			using var client = factory.CreateClient();
+			const string submittedSecret = "fixture-secret-that-must-not-echo";
+			using var response = await SetupAsync(client, submittedSecret, "short");
+			var body = await response.Content.ReadAsStringAsync();
+			Assert.DoesNotContain(submittedSecret, body, StringComparison.Ordinal);
+			Assert.DoesNotContain("short", body, StringComparison.Ordinal);
+			Assert.DoesNotContain(
+				factory.LogMessages,
+				message => message.Contains(submittedSecret, StringComparison.Ordinal) ||
+					message.Contains("short", StringComparison.Ordinal));
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	private static async Task<BeginPairingResponse> BeginPairingAsync(HttpClient client, string name) {
+		using var response = await client.PostAsJsonAsync(
+			"/api/pairings",
+			new BeginPairingRequest(
+				name,
+				"fixture-linux",
+				"0.1.0-test",
+				new ProtocolRange(1, 1, 1),
+				["heartbeat"]));
+		response.EnsureSuccessStatusCode();
+		return (await response.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
+	}
+
+	private static async Task<ClaimPairingResponse> ClaimPairingAsync(
+		HttpClient client,
+		BeginPairingResponse pairing) {
+		using var request = CreatePendingRequest(
+			HttpMethod.Post,
+			$"/api/pairings/{pairing.PairingId:D}/claim",
+			pairing.PendingSecret);
+		using var response = await client.SendAsync(request);
+		response.EnsureSuccessStatusCode();
+		return (await response.Content.ReadFromJsonAsync<ClaimPairingResponse>())!;
+	}
+
+	private static async Task<ClaimPairingResponse> EnrollDeviceAsync(
+		AuthorityFixture fixture,
+		string name) {
+		var pairing = await BeginPairingAsync(fixture.OwnerClient, name);
+		using var approve = CreatePost(
+			$"/api/pairings/{pairing.PairingId:D}/approve",
+			fixture.CsrfToken);
+		using var response = await fixture.OwnerClient.SendAsync(approve);
+		response.EnsureSuccessStatusCode();
+		return await ClaimPairingAsync(fixture.OwnerClient, pairing);
+	}
+
+	private static HttpRequestMessage CreatePendingRequest(
+		HttpMethod method,
+		string path,
+		string pendingSecret) {
+		var request = new HttpRequestMessage(method, path);
+		request.Headers.Authorization = new("Bearer", pendingSecret);
+		request.Headers.Add("X-Skillhold-Protocol", "1");
+		return request;
+	}
+
+	private static HttpRequestMessage CreateDeviceRequest(
+		HttpMethod method,
+		string path,
+		string credential,
+		HttpContent? content = null) {
+		var request = new HttpRequestMessage(method, path) { Content = content };
+		request.Headers.Authorization = new("Bearer", credential);
+		request.Headers.Add("X-Skillhold-Protocol", "1");
+		return request;
+	}
+
+	private static HttpRequestMessage CreatePost(string path, string csrfToken) {
+		var request = new HttpRequestMessage(HttpMethod.Post, path);
+		request.Headers.Add("X-CSRF-Token", csrfToken);
+		return request;
+	}
+
+	private static Task<HttpResponseMessage> SetupAsync(
+		HttpClient client,
+		string bootstrapSecret,
+		string password) {
+		var request = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
+			Content = JsonContent.Create(new SetupRequest(bootstrapSecret, password)),
+		};
+		request.Headers.Add("X-Skillhold-Bootstrap", bootstrapSecret);
+		return client.SendAsync(request);
+	}
+
+	private static string CreateTemporaryRoot() {
+		var path = Path.Combine(Path.GetTempPath(), $"skillhold-authority-{Guid.NewGuid():N}");
+		Directory.CreateDirectory(path);
+		return path;
+	}
+
+	private static void DeleteTemporaryRoot(string path) {
+		SqliteConnection.ClearAllPools();
+		if (Directory.Exists(path)) {
+			Directory.Delete(path, recursive: true);
+		}
+	}
+
+	private sealed class AuthorityWebApplicationFactory : WebApplicationFactory<Program> {
+		private readonly Dictionary<string, string?> previousEnvironment = [];
+		private readonly RecordingLoggerProvider loggerProvider = new();
+
+		public AuthorityWebApplicationFactory(
+			string databasePath,
+			IReadOnlyDictionary<string, string?>? overrides = null,
+			string environmentName = "Development") {
+			var values = new Dictionary<string, string?> {
+				["Authority:DatabasePath"] = databasePath,
+				["Authority:BootstrapSecret"] = BootstrapSecret,
+				["Authority:AllowInsecureCookies"] = "true",
+				["Authority:AuditEventLimit"] = "100",
+			};
+			if (overrides is not null) {
+				foreach (var (key, value) in overrides) {
+					values[key] = value;
+				}
+			}
+
+			foreach (var (key, value) in values) {
+				var environmentKey = key.Replace(":", "__", StringComparison.Ordinal);
+				previousEnvironment[environmentKey] = Environment.GetEnvironmentVariable(environmentKey);
+				Environment.SetEnvironmentVariable(environmentKey, value);
+			}
+
+			EnvironmentName = environmentName;
+		}
+
+		public IReadOnlyCollection<string> LogMessages => loggerProvider.Messages;
+
+		private string EnvironmentName { get; }
+
+		protected override void ConfigureWebHost(IWebHostBuilder builder) {
+			builder.UseEnvironment(EnvironmentName);
+			builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
+		}
+
+		protected override void Dispose(bool disposing) {
+			base.Dispose(disposing);
+			foreach (var (key, value) in previousEnvironment) {
+				Environment.SetEnvironmentVariable(key, value);
+			}
+		}
+	}
+
+	private sealed class RecordingLoggerProvider : ILoggerProvider {
+		private readonly ConcurrentQueue<string> messages = new();
+
+		public IReadOnlyCollection<string> Messages => messages.ToArray();
+
+		public ILogger CreateLogger(string categoryName) => new RecordingLogger(messages);
+
+		public void Dispose() {
+		}
+
+		private sealed class RecordingLogger(ConcurrentQueue<string> messages) : ILogger {
+			public IDisposable? BeginScope<TState>(TState state)
+				where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(
+				LogLevel logLevel,
+				EventId eventId,
+				TState state,
+				Exception? exception,
+				Func<TState, Exception?, string> formatter) {
+				messages.Enqueue(formatter(state, exception));
+			}
+		}
+	}
+
+	private sealed class AuthorityFixture : IAsyncDisposable {
+		private AuthorityFixture(
+			string root,
+			AuthorityWebApplicationFactory factory,
+			HttpClient ownerClient,
+			string csrfToken) {
+			Root = root;
+			Factory = factory;
+			OwnerClient = ownerClient;
+			CsrfToken = csrfToken;
+		}
+
+		public string Root { get; }
+
+		public AuthorityWebApplicationFactory Factory { get; }
+
+		public HttpClient OwnerClient { get; }
+
+		public string CsrfToken { get; }
+
+		public static async Task<AuthorityFixture> CreateAsync(
+			IReadOnlyDictionary<string, string?>? overrides = null) {
+			var root = CreateTemporaryRoot();
+			var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"), overrides);
+			var client = factory.CreateClient();
+			using var response = await SetupAsync(client, BootstrapSecret, OwnerPassword);
+			response.EnsureSuccessStatusCode();
+			var session = await response.Content.ReadFromJsonAsync<SessionResponse>();
+			return new AuthorityFixture(root, factory, client, session!.CsrfToken!);
+		}
+
+		public async ValueTask DisposeAsync() {
+			OwnerClient.Dispose();
+			await Factory.DisposeAsync();
+			DeleteTemporaryRoot(Root);
+		}
+	}
 }

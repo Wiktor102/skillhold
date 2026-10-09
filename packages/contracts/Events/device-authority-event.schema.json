@@ -1,17 +1,17 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillhold.invalid/schemas/device-authority-event.v1.json",
-  "title": "Device authority event",
-  "type": "object",
-  "required": ["eventId", "eventType", "deviceId", "occurredAt"],
-  "properties": {
-    "eventId": { "type": "string", "format": "uuid" },
-    "eventType": {
-      "type": "string",
-      "enum": ["pairing-approved", "pairing-rejected", "device-revoked"]
-    },
-    "deviceId": { "type": "string", "format": "uuid" },
-    "occurredAt": { "type": "string", "format": "date-time" }
-  },
-  "additionalProperties": false
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://skillhold.invalid/schemas/device-authority-event.v1.json",
+	"title": "Device authority event",
+	"type": "object",
+	"required": ["eventId", "eventType", "deviceId", "occurredAt"],
+	"properties": {
+		"eventId": { "type": "string", "format": "uuid" },
+		"eventType": {
+			"type": "string",
+			"enum": ["pairing-approved", "pairing-rejected", "device-revoked"]
+		},
+		"deviceId": { "type": "string", "format": "uuid" },
+		"occurredAt": { "type": "string", "format": "date-time" }
+	},
+	"additionalProperties": false
 }

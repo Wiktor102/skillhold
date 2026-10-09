@@ -52,6 +52,7 @@ Build: pnpm workspace and .NET solution, root orchestration commands, pinned too
 Distribution: self-contained platform packages, PowerShell/POSIX-shell installers, signed release manifest and separate updater helper.
 
 Suggested folders:
+
 - apps/web
 - apps/server
 - apps/agent

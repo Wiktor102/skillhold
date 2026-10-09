@@ -1,125 +1,125 @@
 .prose {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-  font-size: 0.94rem;
-  line-height: 1.65;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--ink);
+	font-size: 0.94rem;
+	line-height: 1.65;
 }
 
 .prose > :first-child {
-  margin-top: 0;
+	margin-top: 0;
 }
 
 .prose > :last-child {
-  margin-bottom: 0;
+	margin-bottom: 0;
 }
 
 .prose h1,
 .prose h2,
 .prose h3,
 .prose h4 {
-  margin: 1.2em 0 0.5em;
-  color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+	margin: 1.2em 0 0.5em;
+	color: var(--ink);
+	font-family: Fraunces, Georgia, serif;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
 }
 
 .prose p,
 .prose ul,
 .prose ol,
 .prose blockquote {
-  margin: 0.7em 0;
+	margin: 0.7em 0;
 }
 
 .prose ul,
 .prose ol {
-  padding-left: 1.4rem;
+	padding-left: 1.4rem;
 }
 
 .prose li + li {
-  margin-top: 0.3em;
+	margin-top: 0.3em;
 }
 
 .prose a {
-  color: var(--brand-strong);
-  font-weight: 600;
+	color: var(--brand-strong);
+	font-weight: 600;
 }
 
 .prose a:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .prose blockquote {
-  margin-left: 0;
-  border-left: 4px solid var(--line-strong);
-  padding: 0.4rem 0 0.4rem 1rem;
-  color: var(--ink-soft);
+	margin-left: 0;
+	border-left: 4px solid var(--line-strong);
+	padding: 0.4rem 0 0.4rem 1rem;
+	color: var(--ink-soft);
 }
 
 .prose code {
-  border-radius: 6px;
-  padding: 0.1em 0.4em;
-  color: var(--ink);
-  background: var(--paper-deep);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 0.85em;
+	border-radius: 6px;
+	padding: 0.1em 0.4em;
+	color: var(--ink);
+	background: var(--paper-deep);
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	font-size: 0.85em;
 }
 
 .prose pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  border: 2px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--paper-deep);
-  padding: 0.9rem 1rem;
-  max-height: 30rem;
-  overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	border: 2px solid var(--line);
+	border-radius: var(--radius-sm);
+	background: var(--paper-deep);
+	padding: 0.9rem 1rem;
+	max-height: 30rem;
+	overflow: auto;
 }
 
 .prose pre code {
-  padding: 0;
-  background: none;
-  font-size: 0.82rem;
-  line-height: 1.6;
+	padding: 0;
+	background: none;
+	font-size: 0.82rem;
+	line-height: 1.6;
 }
 
 .prose table {
-  display: block;
-  width: 100%;
-  overflow-x: auto;
-  border-collapse: collapse;
-  margin: 1em 0;
-  font-size: 0.86rem;
+	display: block;
+	width: 100%;
+	overflow-x: auto;
+	border-collapse: collapse;
+	margin: 1em 0;
+	font-size: 0.86rem;
 }
 
 .prose th,
 .prose td {
-  border: 2px solid var(--line);
-  padding: 0.45rem 0.7rem;
-  text-align: left;
+	border: 2px solid var(--line);
+	padding: 0.45rem 0.7rem;
+	text-align: left;
 }
 
 .prose th {
-  background: var(--paper);
-  color: var(--ink);
-  font-weight: 700;
+	background: var(--paper);
+	color: var(--ink);
+	font-weight: 700;
 }
 
 .prose tr:nth-child(even) td {
-  background: rgb(232 217 188 / 0.25);
+	background: rgb(232 217 188 / 0.25);
 }
 
 .prose hr {
-  border: none;
-  border-top: 2px solid var(--line);
-  margin: 1.2em 0;
+	border: none;
+	border-top: 2px solid var(--line);
+	margin: 1.2em 0;
 }
 
 .prose img {
-  max-width: 100%;
-  border: 2px solid var(--line);
-  border-radius: var(--radius-sm);
+	max-width: 100%;
+	border: 2px solid var(--line);
+	border-radius: var(--radius-sm);
 }

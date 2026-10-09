@@ -107,10 +107,10 @@ dashboard operation.
 The lifecycle helper creates a SID-scoped folder and uses the current user's
 interactive principal. It never registers a LocalSystem action:
 
-| Task | Trigger | Executable | Behavior |
-| --- | --- | --- | --- |
+| Task              | Trigger                  | Executable                                           | Behavior                                                                                       |
+| ----------------- | ------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `BackgroundAgent` | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Agent.exe run ...` | foreground sync process, restart 3 times at one-minute intervals, no three-day execution limit |
-| `Tray` | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Tray.exe ...` | interactive WinForms tray and native notification consumer |
+| `Tray`            | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Tray.exe ...`      | interactive WinForms tray and native notification consumer                                     |
 
 Task registration validates an existing same-name task before `-Force`; an
 unrelated executable, principal, path or arguments cause a refusal. The SID in
