@@ -8,12 +8,21 @@ Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the prev
 - `pnpm build` regenerates the API client, then builds the web and portable .NET projects.
 - `pnpm test` runs web and .NET tests.
 - `pnpm lint` runs workspace linters.
+- `pnpm format` applies the shared Prettier and C# EditorConfig rules throughout the repository.
 - `pnpm format:check` checks TypeScript, CSS, JSON and C# formatting.
+- `pnpm test:format-hook` verifies actual commits, staged formatting and preservation of unstaged edits in disposable Git repositories.
 - `pnpm dev` runs the Vite web app and ASP.NET server together.
 - `pnpm api:refresh` refreshes OpenAPI from the server and regenerates TypeScript.
 - `pnpm api:check` checks the committed generated API types for drift.
 
 Use Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 as selected by `global.json`.
+
+`pnpm install` and `pnpm restore` install the obligatory Husky pre-commit hook.
+Every commit formats staged web/repository files with Prettier and staged C#
+files with `dotnet format whitespace`. Keep the hook enabled. Formatting failures
+block the commit, and lint-staged preserves unstaged edits. CI verifies the same
+rules. See [formatting conventions](docs/formatting.md) for the source rules and
+generated-file handling.
 
 ## Boundaries
 

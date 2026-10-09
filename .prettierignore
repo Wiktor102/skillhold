@@ -1,0 +1,21 @@
+# Dependencies, build output and local state.
+node_modules/
+**/bin/
+**/obj/
+**/TestResults/
+**/dist/
+**/coverage/
+playwright-report/
+test-results/
+apps/server/data/
+docs/skills-sync-implementation/
+.husky/_/
+
+# The server owns OpenAPI JSON formatting and generation.
+packages/contracts/openapi/
+
+# Generated SDK/package lockfiles and CSS declarations.
+**/packages.lock.json
+**/packages.release.lock.json
+pnpm-lock.yaml
+apps/web/src/**/*.module.css.d.ts
