@@ -61,7 +61,7 @@ async function main() {
 		[
 			{
 				name: "web",
-				command: "pnpm --filter @skillhold/web dev --host 0.0.0.0 --port 5173 --strictPort",
+				command: "node scripts/dev-web.mjs",
 				env
 			},
 			{ name: "server", command: "pnpm dev:server", env }

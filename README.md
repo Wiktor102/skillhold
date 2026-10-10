@@ -19,6 +19,8 @@ pnpm dev
 
 Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. Windows clients can pair against the same network address on port 5173 with `--allow-http` for this development trial. Ctrl+C stops both services.
 
+The launcher waits for the backend to respond before starting Vite. The first .NET build can take longer than later starts; a backend startup failure stops the launcher.
+
 Development data persists in the ignored `.dev/data` directory. The launcher creates a private `.dev/bootstrap-secret` file for initial account setup and prints its path, never its contents. Open that file locally and enter the secret in the dashboard to create the owner account. Subsequent starts retain the account and library. Explicit `Authority__BootstrapSecret`, `Authority__DatabasePath`, `Library__StoreRoot` and `Library__CanonicalRoot` environment settings override these defaults.
 
 Use `pnpm build` for a release build and `pnpm test` for the test suites. The ASP.NET process exposes `GET /api/bootstrap`, which reports its build version and supported protocol range. See [server configuration](docs/server-configuration.md) for SQLite storage, HTTPS, trusted proxy and credential lifetime settings.
