@@ -157,6 +157,7 @@
 
 .secondaryButton:hover {
 	background: var(--sun);
+	color: var(--sun-ink);
 }
 
 .secondaryButton:active {

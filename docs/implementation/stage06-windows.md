@@ -97,7 +97,7 @@ re-registers only owned tasks. Uninstall stops and removes only tasks whose SID,
 task path, executable, arguments and Skillhold definition all match the
 current user's installation. It preserves config, state, shared skills,
 preferences and credentials. Coding-agent links are removed only when the
-agent's `state/deployments.json` registry records link mode, source directory
+agent's `state/deployments/deployments.json` registry records link mode, source directory
 and path, and the current reparse target still matches that record; changed or
 unmanaged links are preserved. Credential revocation remains an explicit
 dashboard operation.

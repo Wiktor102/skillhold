@@ -1,6 +1,6 @@
 # Personal skill deployment
 
-The foreground background service now reconciles per-device selections for Codex, Claude Code, Cursor and OpenCode. Start it with the existing `skillhold-agent run` command after pairing. Installation and OS lifecycle registration remain Stage 06 work.
+The foreground background service now reconciles per-device selections for Codex, Claude Code, Cursor and OpenCode. Start it with the existing `skillhold-agent run` command after pairing. Signed per-user installers provide OS lifecycle registration; see the [operations runbook](../operations/runbook.md).
 
 The [adapter matrix](implementation/adapter-capabilities.md) records the verified personal paths and provider limits. The service probes configuration directories and executable paths without launching a coding session. It scans personal roots only. `applied` means that Skillhold verified the files or link at the discovery path. It does not mean a running coding agent has reloaded them.
 

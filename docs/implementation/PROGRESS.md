@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-09.
+Updated 2026-10-10.
 
 | Stage | Status                                                      | Branch or PR                                                                                                                                                          | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,7 +14,7 @@ Updated 2026-10-09.
 | 05B   | Complete and merged                                         | PR [#7](https://github.com/Wiktor102/skills-sync/pull/7), merge `e8ba6be`, based on Stage 05 merge `b0ff72f`                                                          | Web-only redesign; 78 web tests, tsc, lint, format, vite build and preview smoke check passed; .NET suite not runnable in this container (no SDK; no .NET changes); see [handoff](handoffs/05B.md)                                                                                                                                                                                                                                                                                                                                            |
 | 06    | Complete and merged                                         | PR [#8](https://github.com/Wiktor102/skills-sync/pull/8), merge `5f19012`, final implementation `018c57e`, base `e8ba6be`                                             | Final 288 .NET and 82 web tests passed; both installer suites, package tests, build/lint/format/contracts/API drift passed; native Windows package/task CI passed; real systemd/Windows desktop checks remain unverified; see [handoff](handoffs/06.md)                                                                                                                                                                                                                                                                                       |
 | 07    | Complete and merged; native lifecycle validation unverified | PR [#9](https://github.com/Wiktor102/skills-sync/pull/9), merge `1a0abd2`, implementation `d7af257`, final installer fix `34409b5`, based on Stage 06 merge `5f19012` | Review fixes capture the rollback version on first claim, reject hyphenated prerelease downgrades and preserve updater recovery during uninstall. Final review passed 89 web and 323 .NET tests; installer fixes `aa97d1e`/`34409b5` passed Linux/PowerShell regressions, package, format, API and contract checks. Stage acceptance includes real Linux update/rollback/interruption, signed packages/installers and desktop/mobile browser checks; final installer-fix CI result not recorded in the handoff; see [handoff](handoffs/07.md) |
-| 08    | Not started                                                 | None                                                                                                                                                                  | See the stage prompt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 08    | Release candidate prepared; native gates unresolved         | PR [#11](https://github.com/Wiktor102/skills-sync/pull/11), implementation `dc63591`, exact base `10088173fe849239de0515d26b6fe6de15fccf7a`                           | Reviewed offline backup/restore and Linux two-client/browser/signed-package acceptance; 90 web and 325 .NET tests passed. Windows process/native package/task CI passed on `1c9b4cb`; Linux backup follow-up CI and real Windows desktop/Linux systemd acceptance remain gates; see the [handoff](handoffs/08.md).                                                                                                                                                                                                                            |
 
 ## Formatting prerequisite before Stage 08
 
@@ -24,7 +24,7 @@ conventions from `Wiktor102/oko-szefa`, formats the existing repository and inst
 an obligatory staged-file hook through `pnpm install` and `pnpm restore`. CI checks
 the same rules and exercises the hook on Linux and Windows. The
 [formatting handoff](handoffs/07F.md) records the exact Stage 07 base, source rules,
-delegation, validation and platform limits. Stage 08 remains not started.
+delegation, validation and platform limits. PR #10 merged at `10088173fe849239de0515d26b6fe6de15fccf7a`. Stage 08 is in progress on `stage/08-release-acceptance`, based on that merge.
 
 ## Stage 00 result
 
@@ -130,3 +130,25 @@ delegation, state transitions and trust policy. Real user-systemd recovery,
 Windows replacement/locked-file/session behavior and production key/origin setup
 remain prerequisites for a real rollout. Stage 08 owns integrated acceptance
 and release-candidate operations; the product is not marked production-ready.
+
+## Stage 08 result
+
+The release candidate adds repeatable real server/two-client, fresh-server restore
+and actual dashboard browser acceptance. Offline backup bundles cover SQLite,
+revision files, canonical projections and retained sibling roots; historical
+restore requires protected startup and fresh client re-enrollment with pending
+edits exported first. Corrupt snapshot journals cannot direct cleanup at foreign
+folders. Reauthentication preserves keyboard focus and drafts, and editor syntax
+and selections remain readable across light/dark mode changes.
+
+The [operations runbook](../../operations/runbook.md),
+[release checklist](../../operations/release-checklist.md) and
+[handoff](handoffs/08.md) record commands, evidence, trust and restore policy.
+Disposable signed Linux packages and real update/rollback processes passed.
+Windows process/native package/task CI passed. A protected same-user process
+caused Linux backup CI to fail; the follow-up preserves readable-storage refusal
+while warning about inaccessible descriptors. All 11 backup tests and fresh-server
+restore passed under an unprivileged user with that protected process active.
+Follow-up CI, production signing/HTTPS inputs, real Windows desktop notifications/
+session/locked-file updates and Linux user-systemd/lingering remain unresolved gates. No release, deployment or real-device enrollment was
+performed; the product is not marked production-ready.

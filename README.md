@@ -1,6 +1,8 @@
 # Skillhold
 
-Skillhold is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. This repository is in staged development. The portable background service can pair with the server and synchronize shared skill folders. Per-coding-agent deployment and OS installation arrive in later stages.
+Skillhold is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. The dashboard manages shared skills, machine-local skills, complete-folder editing, conflicts, device selections and signed client updates. Background clients synchronize and deploy personal skills to Codex, Claude Code, Cursor and OpenCode.
+
+Stage 08 prepares a release candidate. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
 
 ## Prerequisites
 
@@ -37,6 +39,8 @@ dotnet run --project apps/agent/Skillhold.Agent.csproj -- run
 
 Linux defaults follow `$XDG_CONFIG_HOME/skillhold`, `$XDG_DATA_HOME/skillhold` and `$XDG_STATE_HOME/skillhold`, with `~/.config`, `~/.local/share` and `~/.local/state` fallbacks. Windows uses `%LOCALAPPDATA%\Skillhold`. Credential files use owner-only Unix permissions. Windows encrypts the credential for the enrolled user with DPAPI.
 
-The background service synchronizes the managed shared cache only. It does not deploy skills into Codex, Claude Code, Cursor or OpenCode yet, and it does not scan local-only personal skill folders.
+Target selection uses the Devices page. The service inventories personal roots and changes only explicitly owned deployments. Machine-local contents stay on their owning computer until explicit promotion. Project skills are excluded. See [deployment configuration](docs/agent-deployment.md) for path overrides, shared discovery paths and copied-edit recovery.
+
+Signed installers provide per-user Linux systemd and Windows Task Scheduler registration. Windows notifications use a separate tray process. Start with the [first rollout procedure](operations/runbook.md#first-rollout); source installers deliberately fail until a verification key is supplied or embedded in prepared packages.
 
 See [AGENTS.md](AGENTS.md) for commands and dependency boundaries. Architecture decisions and stage handoffs live in `docs/implementation/`.

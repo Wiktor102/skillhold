@@ -218,3 +218,21 @@ it("rechecks authentication when a delayed initial connection succeeds", async (
 	expect(screen.getByRole("textbox", { name: "Draft file" })).toBe(fixture.editor);
 	expect(fixture.editor).toHaveValue("unsaved draft");
 });
+
+it("contains keyboard focus during reauthentication and restores editor focus", async () => {
+	const fixture = await openDirtyEditor();
+	fixture.editor.focus();
+	fixture.setState("expired");
+	await act(async () => transport.reconnecting?.());
+	const password = await screen.findByLabelText("Owner password");
+	expect(password).toHaveFocus();
+	await fixture.user.tab({ shift: true });
+	expect(screen.getByRole("button", { name: /^Sign in$/ })).toHaveFocus();
+	await fixture.user.tab();
+	expect(password).toHaveFocus();
+	fixture.setState("authenticated");
+	await act(async () => transport.reconnected?.());
+	await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
+	expect(fixture.editor).toHaveFocus();
+	expect(fixture.editor).toHaveValue("unsaved draft");
+});

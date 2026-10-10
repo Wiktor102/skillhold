@@ -217,8 +217,7 @@ public sealed class LocalSnapshotStore {
 				journal = null;
 			}
 
-			if (journal is null || journal.PublicationId.Length == 0 ||
-				journal.StagePath.Length == 0 || journal.DestinationPath.Length == 0) {
+			if (journal is null || !IsOwnedJournal(journalPath, journal)) {
 				DeleteFileIfPresent(journalPath);
 				discarded++;
 				continue;
@@ -290,6 +289,18 @@ public sealed class LocalSnapshotStore {
 			recovered,
 			discarded,
 			Directory.EnumerateFiles(journalRoot, JournalPrefix + "*" + JournalSuffix).Count());
+	}
+
+	private bool IsOwnedJournal(string journalPath, SnapshotJournal journal) {
+		// Recovery may remove incomplete directories. Never trust persisted paths
+		// until they match the exact publication and revision owned by this store.
+		if (!Guid.TryParseExact(journal.PublicationId, "N", out _) ||
+			journal.SkillId == Guid.Empty || journal.RevisionId == Guid.Empty)
+			return false;
+		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+		return string.Equals(journalPath, Path.Combine(journalRoot, JournalPrefix + journal.PublicationId + JournalSuffix), comparison) &&
+			string.Equals(journal.StagePath, Path.Combine(stagingRoot, journal.PublicationId), comparison) &&
+			string.Equals(journal.DestinationPath, GetDestination(new SkillId(journal.SkillId), new RevisionId(journal.RevisionId)), comparison);
 	}
 
 	private async Task EnsureDirectoriesAsync(CancellationToken cancellationToken) {

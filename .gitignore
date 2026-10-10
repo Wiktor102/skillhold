@@ -28,3 +28,6 @@ apps/server/data/
 
 # OpenAPI generation writes this transient document before normalization.
 packages/contracts/openapi/.generated/
+
+# Disposable acceptance build outputs.
+/.artifacts/

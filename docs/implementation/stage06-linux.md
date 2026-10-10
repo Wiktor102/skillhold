@@ -165,7 +165,7 @@ skills still use a separately paired normal client with the client roots above.
 | uninstall          | disables/removes owned unit         | removes file-owned unit marker       | preserves skills and config        |
 
 Uninstall never recursively scans arbitrary project folders. It reads the
-agent's deployment registry under `<data>/state/deployments.json`; an exact
+agent's deployment registry under `<data>/state/deployments/deployments.json`; an exact
 owned symlink is removed only when its target still matches. An owned copy is
 removed only when its `.skillhold/deployment.json` marker and file fingerprint
 match the registry. Modified copies, unexpected links, malformed registries,
