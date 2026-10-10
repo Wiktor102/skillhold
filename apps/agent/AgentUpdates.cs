@@ -4,81 +4,71 @@ using Skillhold.Updater;
 
 namespace Skillhold.Agent;
 
-internal sealed class AgentUpdates
-{
-    private readonly BackgroundServicePaths paths;
-    private readonly BackgroundServiceApiClient api;
-    private readonly UpdateInstallation? installation;
-    private readonly string journalPath;
-    private Process? helper;
-    public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api)
-    {
-        this.paths = paths;
-        this.api = api;
-        journalPath = Path.Combine(paths.StateRoot, "update-journal.json");
-        try
-        {
-            var configured = UpdateInstallation.Load(paths.ConfigRoot);
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (configured is not null &&
-                string.Equals(configured.ConfigRoot, paths.ConfigRoot, comparison) &&
-                string.Equals(configured.DataRoot, paths.DataRoot, comparison) &&
-                string.Equals(configured.StateRoot, paths.StateRoot, comparison)) installation = configured;
-        }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or System.Security.Cryptography.CryptographicException) { }
-    }
-    public HeartbeatRequest Heartbeat => installation is null ? Program.OnlineHeartbeat :
-        Program.OnlineHeartbeat with { Capabilities = ["shared-library-sync-v1", "durable-outbox-v1", "remote-updates-v1"] };
-    public void RecoverPending()
-    {
-        if (installation is null || !File.Exists(journalPath)) return;
-        var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
-        if (journal.State is not ("healthy" or "failed" or "rolled-back") || File.Exists(Path.Combine(paths.StateRoot, "update-stop.json")) || journal.State == "healthy" && installation.CurrentVersion != journal.Version) StartHelper();
-    }
-    public bool ShouldStop => installation is not null && File.Exists(Path.Combine(paths.StateRoot, "update-stop.json")) &&
-        (!File.Exists(journalPath) || UpdateFiles.Read<UpdateJournal>(journalPath).State is not ("healthy" or "failed" or "rolled-back"));
-    public void EmitHealth()
-    {
-        if (installation is null || !File.Exists(journalPath)) return;
-        var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
-        var expected = journal.State == "rolling-back" ? journal.OldVersion : journal.Version;
-        if (AgentVersion.Value != expected || journal.State is not ("restarting" or "rolling-back")) return;
-        UpdateFiles.Write(Path.Combine(paths.StateRoot, "update-health.json"),
-            new LocalUpdateHealth(journal.JobId, AgentVersion.Value, Environment.ProcessId, journal.HealthNonce ?? throw new InvalidDataException("Health nonce is missing.")));
-    }
-    public async Task PollAsync(CancellationToken token)
-    {
-        if (installation is null) return;
-        if (File.Exists(journalPath))
-        {
-            var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
-            if (journal.State is not ("healthy" or "failed" or "rolled-back")) StartHelper();
-            var checkpointRoot = Path.Combine(paths.StateRoot, "update-checkpoints", journal.JobId.ToString("N"));
-            var acknowledgementPath = Path.Combine(checkpointRoot, "ack.json");
-            var acknowledged = File.Exists(acknowledgementPath) ? UpdateFiles.Read<long>(acknowledgementPath) : journal.Command.Job.Checkpoint;
-            if (Directory.Exists(checkpointRoot))
-                foreach (var file in Directory.GetFiles(checkpointRoot, "*.json").Where(file => Path.GetFileName(file) != "ack.json").Order())
-                {
-                    var checkpoint = UpdateFiles.Read<UpdateJournal>(file);
-                    if (checkpoint.Checkpoint <= acknowledged) continue;
-                    await api.ReportUpdateAsync(checkpoint.JobId, new(checkpoint.Checkpoint, checkpoint.State, checkpoint.ErrorCode,
-                        checkpoint.State == "rolled-back" ? checkpoint.OldVersion : checkpoint.Version,
-                        checkpoint.State is "healthy" or "rolled-back"), token);
-                    UpdateFiles.Write(acknowledgementPath, checkpoint.Checkpoint);
-                }
-            if (journal.State is not ("healthy" or "failed" or "rolled-back")) { StartHelper(); return; }
-        }
-        var jobs = await api.GetUpdatesAsync(token);
-        var queued = jobs.Jobs.FirstOrDefault(job => job.State is "queued" or "downloading");
-        if (queued is null) return;
-        var command = await api.ClaimUpdateAsync(queued.JobId, token);
-        UpdateFiles.Write(Path.Combine(paths.StateRoot, "update-request.json"), command);
-        StartHelper();
-    }
-    private void StartHelper()
-    {
-        if (helper is not null && !helper.HasExited) return;
-        helper?.Dispose();
-        helper = UpdateLauncher.Start(installation!);
-    }
+internal sealed class AgentUpdates {
+	private readonly BackgroundServicePaths paths;
+	private readonly BackgroundServiceApiClient api;
+	private readonly UpdateInstallation? installation;
+	private readonly string journalPath;
+	private Process? helper;
+	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api) {
+		this.paths = paths;
+		this.api = api;
+		journalPath = Path.Combine(paths.StateRoot, "update-journal.json");
+		try {
+			var configured = UpdateInstallation.Load(paths.ConfigRoot);
+			var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+			if (configured is not null &&
+				string.Equals(configured.ConfigRoot, paths.ConfigRoot, comparison) &&
+				string.Equals(configured.DataRoot, paths.DataRoot, comparison) &&
+				string.Equals(configured.StateRoot, paths.StateRoot, comparison)) installation = configured;
+		} catch (Exception exception) when (exception is IOException or InvalidDataException or System.Security.Cryptography.CryptographicException) { }
+	}
+	public HeartbeatRequest Heartbeat => installation is null ? Program.OnlineHeartbeat :
+		Program.OnlineHeartbeat with { Capabilities = ["shared-library-sync-v1", "durable-outbox-v1", "remote-updates-v1"] };
+	public void RecoverPending() {
+		if (installation is null || !File.Exists(journalPath)) return;
+		var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
+		if (journal.State is not ("healthy" or "failed" or "rolled-back") || File.Exists(Path.Combine(paths.StateRoot, "update-stop.json")) || journal.State == "healthy" && installation.CurrentVersion != journal.Version) StartHelper();
+	}
+	public bool ShouldStop => installation is not null && File.Exists(Path.Combine(paths.StateRoot, "update-stop.json")) &&
+		(!File.Exists(journalPath) || UpdateFiles.Read<UpdateJournal>(journalPath).State is not ("healthy" or "failed" or "rolled-back"));
+	public void EmitHealth() {
+		if (installation is null || !File.Exists(journalPath)) return;
+		var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
+		var expected = journal.State == "rolling-back" ? journal.OldVersion : journal.Version;
+		if (AgentVersion.Value != expected || journal.State is not ("restarting" or "rolling-back")) return;
+		UpdateFiles.Write(Path.Combine(paths.StateRoot, "update-health.json"),
+			new LocalUpdateHealth(journal.JobId, AgentVersion.Value, Environment.ProcessId, journal.HealthNonce ?? throw new InvalidDataException("Health nonce is missing.")));
+	}
+	public async Task PollAsync(CancellationToken token) {
+		if (installation is null) return;
+		if (File.Exists(journalPath)) {
+			var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
+			if (journal.State is not ("healthy" or "failed" or "rolled-back")) StartHelper();
+			var checkpointRoot = Path.Combine(paths.StateRoot, "update-checkpoints", journal.JobId.ToString("N"));
+			var acknowledgementPath = Path.Combine(checkpointRoot, "ack.json");
+			var acknowledged = File.Exists(acknowledgementPath) ? UpdateFiles.Read<long>(acknowledgementPath) : journal.Command.Job.Checkpoint;
+			if (Directory.Exists(checkpointRoot))
+				foreach (var file in Directory.GetFiles(checkpointRoot, "*.json").Where(file => Path.GetFileName(file) != "ack.json").Order()) {
+					var checkpoint = UpdateFiles.Read<UpdateJournal>(file);
+					if (checkpoint.Checkpoint <= acknowledged) continue;
+					await api.ReportUpdateAsync(checkpoint.JobId, new(checkpoint.Checkpoint, checkpoint.State, checkpoint.ErrorCode,
+						checkpoint.State == "rolled-back" ? checkpoint.OldVersion : checkpoint.Version,
+						checkpoint.State is "healthy" or "rolled-back"), token);
+					UpdateFiles.Write(acknowledgementPath, checkpoint.Checkpoint);
+				}
+			if (journal.State is not ("healthy" or "failed" or "rolled-back")) { StartHelper(); return; }
+		}
+		var jobs = await api.GetUpdatesAsync(token);
+		var queued = jobs.Jobs.FirstOrDefault(job => job.State is "queued" or "downloading");
+		if (queued is null) return;
+		var command = await api.ClaimUpdateAsync(queued.JobId, token);
+		UpdateFiles.Write(Path.Combine(paths.StateRoot, "update-request.json"), command);
+		StartHelper();
+	}
+	private void StartHelper() {
+		if (helper is not null && !helper.HasExited) return;
+		helper?.Dispose();
+		helper = UpdateLauncher.Start(installation!);
+	}
 }

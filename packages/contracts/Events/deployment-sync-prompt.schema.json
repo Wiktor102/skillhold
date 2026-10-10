@@ -1,14 +1,14 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillhold.invalid/schemas/deployment-sync-prompt.v1.json",
-  "title": "Deployment sync prompt v1",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["eventId", "protocolVersion", "deviceId", "occurredAt"],
-  "properties": {
-    "eventId": { "type": "string", "format": "uuid" },
-    "protocolVersion": { "const": 1 },
-    "deviceId": { "type": "string", "format": "uuid" },
-    "occurredAt": { "type": "string", "format": "date-time" }
-  }
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://skillhold.invalid/schemas/deployment-sync-prompt.v1.json",
+	"title": "Deployment sync prompt v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["eventId", "protocolVersion", "deviceId", "occurredAt"],
+	"properties": {
+		"eventId": { "type": "string", "format": "uuid" },
+		"protocolVersion": { "const": 1 },
+		"deviceId": { "type": "string", "format": "uuid" },
+		"occurredAt": { "type": "string", "format": "date-time" }
+	}
 }

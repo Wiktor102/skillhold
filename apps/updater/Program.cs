@@ -2,25 +2,20 @@ using Skillhold.Contracts.Transport;
 
 namespace Skillhold.Updater;
 
-public static class Program
-{
-    public static async Task<int> Main(string[] args)
-    {
-        if (args.Length != 2 || args[0] != "--config-root") return 2;
-        try
-        {
-            var installation = UpdateInstallation.Load(args[1]) ?? throw new InvalidDataException("Update installation is missing.");
-            var request = Path.Combine(installation.StateRoot, "update-request.json");
-            if (!File.Exists(request) && !File.Exists(Path.Combine(installation.StateRoot, "update-journal.json"))) return 0;
-            var command = File.Exists(request) ? UpdateFiles.Read<UpdateCommandResponse>(request) : null;
-            await new UpdateEngine(installation).RunAsync(command, CancellationToken.None);
-            File.Delete(request);
-            return 0;
-        }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            Console.Error.WriteLine("Update helper could not complete. Durable recovery state was retained.");
-            return 3;
-        }
-    }
+public static class Program {
+	public static async Task<int> Main(string[] args) {
+		if (args.Length != 2 || args[0] != "--config-root") return 2;
+		try {
+			var installation = UpdateInstallation.Load(args[1]) ?? throw new InvalidDataException("Update installation is missing.");
+			var request = Path.Combine(installation.StateRoot, "update-request.json");
+			if (!File.Exists(request) && !File.Exists(Path.Combine(installation.StateRoot, "update-journal.json"))) return 0;
+			var command = File.Exists(request) ? UpdateFiles.Read<UpdateCommandResponse>(request) : null;
+			await new UpdateEngine(installation).RunAsync(command, CancellationToken.None);
+			File.Delete(request);
+			return 0;
+		} catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
+			Console.Error.WriteLine("Update helper could not complete. Durable recovery state was retained.");
+			return 3;
+		}
+	}
 }

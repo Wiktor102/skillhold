@@ -13,35 +13,26 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
 process.env.VITE_RELEASE_ORIGIN = "https://releases.example.invalid/skillhold";
 globalThis.window = {
-  location: { origin: "https://dashboard.example.invalid" },
+	location: { origin: "https://dashboard.example.invalid" }
 };
 const vite = await createServer({
-  root: app,
-  server: { middlewareMode: true },
-  appType: "custom",
+	root: app,
+	server: { middlewareMode: true },
+	appType: "custom"
 });
 try {
-  const { InstallInstructions } = await vite.ssrLoadModule(
-    "/src/components/InstallInstructions.tsx",
-  );
-  const html = renderToStaticMarkup(
-    React.createElement(InstallInstructions, {
-      serverOrigin: "https://dashboard.example.invalid",
-    }),
-  ).replace("<details ", "<details open ");
-  const assets = path.join(app, "dist/assets");
-  const cssFile = (await readdir(assets)).find((name) =>
-    /^index-.*\.css$/.test(name),
-  );
-  const css = await readFile(path.join(assets, cssFile), "utf8");
-  const output = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body>${html}</body></html>`;
-  await writeFile(
-    process.argv[2] ?? "/tmp/skillhold-stage06-devices.html",
-    output,
-  );
-  console.log(
-    "Rendered synthetic install instructions from actual product components.",
-  );
+	const { InstallInstructions } = await vite.ssrLoadModule("/src/components/InstallInstructions.tsx");
+	const html = renderToStaticMarkup(
+		React.createElement(InstallInstructions, {
+			serverOrigin: "https://dashboard.example.invalid"
+		})
+	).replace("<details ", "<details open ");
+	const assets = path.join(app, "dist/assets");
+	const cssFile = (await readdir(assets)).find(name => /^index-.*\.css$/.test(name));
+	const css = await readFile(path.join(assets, cssFile), "utf8");
+	const output = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body>${html}</body></html>`;
+	await writeFile(process.argv[2] ?? "/tmp/skillhold-stage06-devices.html", output);
+	console.log("Rendered synthetic install instructions from actual product components.");
 } finally {
-  await vite.close();
+	await vite.close();
 }

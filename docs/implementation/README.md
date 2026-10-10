@@ -13,18 +13,18 @@ If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather tha
 
 ## Stages
 
-| Stage | Deliverable | Depends on |
-| --- | --- | --- |
-| 00 | Monorepo, contracts, CI, architecture and visual foundations | None |
-| 01 | Server persistence, browser login, pairing and revocation | 00 |
-| 02 | Canonical library, imports, revisions, history and filesystem ingestion | 01 |
-| 02B | Skillhold identity migration and Stage 02 data compatibility | 02 |
-| 03 | Cross-platform agent and durable bidirectional synchronization | 02B |
-| 04 | Coding-agent adapters and machine-local personal skills | 03 |
-| 05 | Complete dark dashboard and Markdown editor | 04 |
-| 06 | Hosted installation, background lifecycle and Windows notifications | 05 |
-| 07 | Signed releases and dashboard-triggered client updates | 06 |
-| 08 | Cross-platform acceptance, recovery, documentation and release candidate | 07 |
+| Stage | Deliverable                                                              | Depends on |
+| ----- | ------------------------------------------------------------------------ | ---------- |
+| 00    | Monorepo, contracts, CI, architecture and visual foundations             | None       |
+| 01    | Server persistence, browser login, pairing and revocation                | 00         |
+| 02    | Canonical library, imports, revisions, history and filesystem ingestion  | 01         |
+| 02B   | Skillhold identity migration and Stage 02 data compatibility             | 02         |
+| 03    | Cross-platform agent and durable bidirectional synchronization           | 02B        |
+| 04    | Coding-agent adapters and machine-local personal skills                  | 03         |
+| 05    | Complete dark dashboard and Markdown editor                              | 04         |
+| 06    | Hosted installation, background lifecycle and Windows notifications      | 05         |
+| 07    | Signed releases and dashboard-triggered client updates                   | 06         |
+| 08    | Cross-platform acceptance, recovery, documentation and release candidate | 07         |
 
 Stage 00 establishes a restrained UI shell. Stage 02B gives it a small Skillhold mark; Stage 05 completes the dashboard against real APIs, preserving its visual system.
 

@@ -1,81 +1,101 @@
 name: .NET CI
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-  workflow_dispatch:
+    push:
+        branches:
+            - main
+    pull_request:
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: dotnet-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    group: dotnet-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
-  portable:
-    name: Portable .NET on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - windows-latest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+    portable:
+        name: Portable .NET on ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os:
+                    - ubuntu-latest
+                    - windows-latest
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 30
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v4
 
-      - name: Set up .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.112
+            - name: Set up .NET SDK
+              uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 10.0.112
 
-      - name: Restore portable solution
-        run: dotnet restore Skillhold.sln --locked-mode
+            - name: Set up Node.js for the formatting helper
+              uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
 
-      - name: Build portable solution
-        run: dotnet build Skillhold.sln --configuration Release --no-restore
+            - name: Restore portable solution
+              run: dotnet restore Skillhold.sln --locked-mode
 
-      - name: Check generated OpenAPI document for drift
-        run: git diff --exit-code -- packages/contracts/openapi/skillhold-v1.json
+            - name: Build portable solution
+              run: dotnet build Skillhold.sln --configuration Release --no-restore
 
-      - name: Test portable solution
-        run: dotnet test Skillhold.sln --configuration Release --no-build --no-restore --verbosity normal
+            - name: Check generated OpenAPI document for drift
+              run: git diff --exit-code -- packages/contracts/openapi/skillhold-v1.json
 
-      - name: Check C# formatting
-        run: dotnet format Skillhold.sln --verify-no-changes --no-restore
+            - name: Test portable solution
+              run: dotnet test Skillhold.sln --configuration Release --no-build --no-restore --verbosity normal
 
-  windows-tray:
-    name: Windows tray (isolated project check)
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+            - name: Check C# formatting
+              run: node scripts/format-dotnet.mjs --check
 
-      - name: Set up .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.112
+            - name: Set up pnpm for Windows commit-hook tests
+              if: runner.os == 'Windows'
+              uses: pnpm/action-setup@v4
+              with:
+                  version: 11.9.0
+                  run_install: false
 
-      - name: Build and test tray project when present
-        shell: pwsh
-        run: |
-          $project = Get-ChildItem apps/tray-windows -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($null -eq $project) {
-            Write-Host 'Windows tray project is intentionally not present yet. No tray build is claimed.'
-            exit 0
-          }
+            - name: Install commit-hook dependencies on Windows
+              if: runner.os == 'Windows'
+              run: pnpm install --frozen-lockfile
 
-          dotnet restore $project.FullName
-          dotnet build $project.FullName --configuration Release --no-restore
-          $tests = Get-ChildItem apps/tray-windows -Filter '*Tests.csproj' -File
-          if ($null -ne $tests) {
-            dotnet test $tests[0].FullName --configuration Release --no-restore --verbosity normal
-          } else {
-            Write-Host 'No tray test project is present.'
-          }
+            - name: Test commit formatting hook on Windows
+              if: runner.os == 'Windows'
+              run: pnpm test:format-hook
+
+    windows-tray:
+        name: Windows tray (isolated project check)
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v4
+
+            - name: Set up .NET SDK
+              uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 10.0.112
+
+            - name: Build and test tray project when present
+              shell: pwsh
+              run: |
+                  $project = Get-ChildItem apps/tray-windows -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                  if ($null -eq $project) {
+                    Write-Host 'Windows tray project is intentionally not present yet. No tray build is claimed.'
+                    exit 0
+                  }
+
+                  dotnet restore $project.FullName
+                  dotnet build $project.FullName --configuration Release --no-restore
+                  $tests = Get-ChildItem apps/tray-windows -Filter '*Tests.csproj' -File
+                  if ($null -ne $tests) {
+                    dotnet test $tests[0].FullName --configuration Release --no-restore --verbosity normal
+                  } else {
+                    Write-Host 'No tray test project is present.'
+                  }

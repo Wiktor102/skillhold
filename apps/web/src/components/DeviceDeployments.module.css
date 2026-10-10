@@ -1,239 +1,239 @@
 .panel {
-  margin-top: 1.1rem;
-  border-top: 2px solid var(--line);
-  padding-top: 1rem;
-  font-size: 0.88rem;
+	margin-top: 1.1rem;
+	border-top: 2px solid var(--line);
+	padding-top: 1rem;
+	font-size: 0.88rem;
 }
 
 .meta {
-  color: var(--ink-soft);
-  font-size: 0.8rem;
-  line-height: 1.5;
+	color: var(--ink-soft);
+	font-size: 0.8rem;
+	line-height: 1.5;
 }
 
 .notice {
-  border: 2px dashed var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.9rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  font-size: 0.85rem;
+	border: 2px dashed var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.7rem 0.9rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	font-size: 0.85rem;
 }
 
 .error {
-  border: 2px solid var(--berry);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.9rem;
-  color: var(--berry);
-  background: var(--card);
-  font-size: 0.85rem;
-  line-height: 1.5;
+	border: 2px solid var(--berry);
+	border-radius: var(--radius-sm);
+	padding: 0.7rem 0.9rem;
+	color: var(--berry);
+	background: var(--card);
+	font-size: 0.85rem;
+	line-height: 1.5;
 }
 
 .secondaryButton {
-  border: 2px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 0.35rem 0.7rem;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--card);
-  cursor: pointer;
+	border: 2px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.35rem 0.7rem;
+	font: inherit;
+	font-size: 0.8rem;
+	font-weight: 700;
+	color: var(--ink);
+	background: var(--card);
+	cursor: pointer;
 }
 
 .secondaryButton:hover {
-  border-color: var(--brand);
-  color: var(--brand-strong);
+	border-color: var(--brand);
+	color: var(--brand-strong);
 }
 
 .secondaryButton:disabled {
-  cursor: wait;
-  opacity: 0.55;
+	cursor: wait;
+	opacity: 0.55;
 }
 
 .secondaryButton:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .target {
-  min-width: 0;
-  margin: 0.9rem 0;
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.9rem 1rem;
-  background: var(--card);
-  box-shadow: var(--shadow);
+	min-width: 0;
+	margin: 0.9rem 0;
+	border: 2px solid var(--line);
+	border-radius: var(--radius);
+	padding: 0.9rem 1rem;
+	background: var(--card);
+	box-shadow: var(--shadow);
 }
 
 .targetLegend {
-  padding: 0 0.5rem;
-  color: var(--ink);
-  font-weight: 700;
-  font-size: 0.92rem;
+	padding: 0 0.5rem;
+	color: var(--ink);
+	font-weight: 700;
+	font-size: 0.92rem;
 }
 
 .availability {
-  display: inline-block;
-  border: 2px solid var(--line-strong);
-  border-radius: 999px;
-  margin-left: 0.4rem;
-  padding: 0.1rem 0.6rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: capitalize;
+	display: inline-block;
+	border: 2px solid var(--line-strong);
+	border-radius: 999px;
+	margin-left: 0.4rem;
+	padding: 0.1rem 0.6rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	font-size: 0.72rem;
+	font-weight: 700;
+	text-transform: capitalize;
 }
 
 .paths {
-  margin: 0.6rem 0;
-  border-radius: var(--radius-sm);
-  padding: 0.5rem 0.7rem;
-  color: var(--ink-soft);
-  background: var(--paper);
-  overflow-wrap: anywhere;
-  font-size: 0.82rem;
+	margin: 0.6rem 0;
+	border-radius: var(--radius-sm);
+	padding: 0.5rem 0.7rem;
+	color: var(--ink-soft);
+	background: var(--paper);
+	overflow-wrap: anywhere;
+	font-size: 0.82rem;
 }
 
 .paths summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--ink);
+	cursor: pointer;
+	font-weight: 700;
+	color: var(--ink);
 }
 
 .paths summary:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .paths ul {
-  margin: 0.4rem 0;
-  padding-left: 1.1rem;
+	margin: 0.4rem 0;
+	padding-left: 1.1rem;
 }
 
 .pathChip {
-  display: inline-block;
-  border-radius: 6px;
-  padding: 0.1rem 0.45rem;
-  color: var(--ink);
-  background: var(--paper-deep);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 0.76rem;
-  overflow-wrap: anywhere;
+	display: inline-block;
+	border-radius: 6px;
+	padding: 0.1rem 0.45rem;
+	color: var(--ink);
+	background: var(--paper-deep);
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	font-size: 0.76rem;
+	overflow-wrap: anywhere;
 }
 
 .row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.7rem 0;
-  border-bottom: 2px solid var(--line);
-  overflow-wrap: anywhere;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 1rem;
+	padding: 0.7rem 0;
+	border-bottom: 2px solid var(--line);
+	overflow-wrap: anywhere;
 }
 
 .row:last-of-type {
-  border-bottom: none;
+	border-bottom: none;
 }
 
 .row label {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  min-width: 12rem;
-  gap: 0.65rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-weight: 600;
-  cursor: pointer;
+	display: flex;
+	flex: 1;
+	align-items: center;
+	min-width: 12rem;
+	gap: 0.65rem;
+	padding: 0.55rem 0.7rem;
+	border-radius: var(--radius-sm);
+	color: var(--ink);
+	font-weight: 600;
+	cursor: pointer;
 }
 
 .row label:hover {
-  background: var(--paper);
+	background: var(--paper);
 }
 
-.row input[type='checkbox'] {
-  width: 1.35rem;
-  height: 1.35rem;
-  flex: 0 0 auto;
-  accent-color: var(--brand);
-  cursor: pointer;
+.row input[type="checkbox"] {
+	width: 1.35rem;
+	height: 1.35rem;
+	flex: 0 0 auto;
+	accent-color: var(--brand);
+	cursor: pointer;
 }
 
-.row input[type='checkbox']:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+.row input[type="checkbox"]:focus-visible {
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
-.row input[type='checkbox']:disabled {
-  cursor: not-allowed;
+.row input[type="checkbox"]:disabled {
+	cursor: not-allowed;
 }
 
 .scopeLink {
-  color: var(--brand-strong);
-  font-size: 0.82rem;
-  font-weight: 700;
+	color: var(--brand-strong);
+	font-size: 0.82rem;
+	font-weight: 700;
 }
 
 .scopeLink:focus-visible {
-  outline: 3px solid var(--sky);
-  outline-offset: 2px;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 .revisions {
-  flex-basis: 100%;
-  color: var(--ink-faint);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 0.72rem;
-  line-height: 1.6;
+	flex-basis: 100%;
+	color: var(--ink-faint);
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	font-size: 0.72rem;
+	line-height: 1.6;
 }
 
 .inventoryHeading {
-  margin: 1.2rem 0 0.4rem;
-  color: var(--ink);
-  font-family: Fraunces, Georgia, serif;
-  font-size: 1.05rem;
-  font-weight: 600;
+	margin: 1.2rem 0 0.4rem;
+	color: var(--ink);
+	font-family: Fraunces, Georgia, serif;
+	font-size: 1.05rem;
+	font-weight: 600;
 }
 
 .localName {
-  flex: 1;
-  min-width: 12rem;
-  color: var(--ink);
-  font-weight: 600;
+	flex: 1;
+	min-width: 12rem;
+	color: var(--ink);
+	font-weight: 600;
 }
 
 @media (max-width: 560px) {
-  .row label {
-    min-width: 0;
-    flex-basis: 100%;
-  }
+	.row label {
+		min-width: 0;
+		flex-basis: 100%;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .target {
-    box-shadow: none;
-  }
+	.target {
+		box-shadow: none;
+	}
 }
 
 @media (prefers-color-scheme: dark) {
-  .targetLegend,
-  .row label,
-  .localName,
-  .secondaryButton {
-    color: var(--ink);
-  }
+	.targetLegend,
+	.row label,
+	.localName,
+	.secondaryButton {
+		color: var(--ink);
+	}
 
-  .paths,
-  .row label:hover,
-  .notice {
-    background: var(--paper-deep);
-  }
+	.paths,
+	.row label:hover,
+	.notice {
+		background: var(--paper-deep);
+	}
 
-  .pathChip {
-    background: var(--paper);
-  }
+	.pathChip {
+		background: var(--paper);
+	}
 }

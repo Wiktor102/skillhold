@@ -1,65 +1,65 @@
 name: Prepare signed release artifacts
 
 on:
-  workflow_dispatch:
-    inputs:
-      production:
-        description: Use the protected release-signing environment and configured keys
-        type: boolean
-        default: false
+    workflow_dispatch:
+        inputs:
+            production:
+                description: Use the protected release-signing environment and configured keys
+                type: boolean
+                default: false
 
 permissions:
-  contents: read
+    contents: read
 
 jobs:
-  prepare:
-    runs-on: windows-latest
-    environment: ${{ inputs.production && 'release-signing' || 'release-fixtures' }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.18.0
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.112
-      - run: pnpm restore
-      - name: Prepare packages without publishing a release
-        shell: pwsh
-        env:
-          PRODUCTION: ${{ inputs.production }}
-          SIGNING_KEY: ${{ secrets.SKILLHOLD_RELEASE_PRIVATE_KEY_PEM }}
-          VERIFY_KEY: ${{ vars.SKILLHOLD_RELEASE_PUBLIC_KEY_PEM }}
-        run: |
-          $trust = Join-Path $env:RUNNER_TEMP ('skillhold-trust-' + [guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $trust | Out-Null
-          $privatePath = Join-Path $trust 'private.pem'
-          $publicPath = Join-Path $trust 'public.pem'
-          try {
-            $extra = @()
-            if ($env:PRODUCTION -eq 'true') {
-              if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY) -or [string]::IsNullOrWhiteSpace($env:VERIFY_KEY)) {
-                throw 'Configure the protected production signing secret and public key variable.'
-              }
-              [IO.File]::WriteAllText($privatePath, $env:SIGNING_KEY)
-              [IO.File]::WriteAllText($publicPath, $env:VERIFY_KEY)
-            } else {
-              $rsa = [Security.Cryptography.RSA]::Create(3072)
-              try {
-                [IO.File]::WriteAllText($privatePath, $rsa.ExportPkcs8PrivateKeyPem())
-                [IO.File]::WriteAllText($publicPath, $rsa.ExportSubjectPublicKeyInfoPem())
-              } finally { $rsa.Dispose() }
-              $extra = @('--development')
-            }
-            python scripts/package-release.py --platform windows --platform linux --output "$env:RUNNER_TEMP/skillhold-prepared" --public-key $publicPath --private-key $privatePath @extra
-            if ($LASTEXITCODE -ne 0) { throw 'Package preparation failed.' }
-          } finally { Remove-Item -LiteralPath $trust -Recurse -Force }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: prepared-signed-packages
-          path: ${{ runner.temp }}/skillhold-prepared
-          retention-days: 7
+    prepare:
+        runs-on: windows-latest
+        environment: ${{ inputs.production && 'release-signing' || 'release-fixtures' }}
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24.18.0
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 11.9.0
+            - uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 10.0.112
+            - run: pnpm restore
+            - name: Prepare packages without publishing a release
+              shell: pwsh
+              env:
+                  PRODUCTION: ${{ inputs.production }}
+                  SIGNING_KEY: ${{ secrets.SKILLHOLD_RELEASE_PRIVATE_KEY_PEM }}
+                  VERIFY_KEY: ${{ vars.SKILLHOLD_RELEASE_PUBLIC_KEY_PEM }}
+              run: |
+                  $trust = Join-Path $env:RUNNER_TEMP ('skillhold-trust-' + [guid]::NewGuid().ToString('N'))
+                  New-Item -ItemType Directory -Path $trust | Out-Null
+                  $privatePath = Join-Path $trust 'private.pem'
+                  $publicPath = Join-Path $trust 'public.pem'
+                  try {
+                    $extra = @()
+                    if ($env:PRODUCTION -eq 'true') {
+                      if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY) -or [string]::IsNullOrWhiteSpace($env:VERIFY_KEY)) {
+                        throw 'Configure the protected production signing secret and public key variable.'
+                      }
+                      [IO.File]::WriteAllText($privatePath, $env:SIGNING_KEY)
+                      [IO.File]::WriteAllText($publicPath, $env:VERIFY_KEY)
+                    } else {
+                      $rsa = [Security.Cryptography.RSA]::Create(3072)
+                      try {
+                        [IO.File]::WriteAllText($privatePath, $rsa.ExportPkcs8PrivateKeyPem())
+                        [IO.File]::WriteAllText($publicPath, $rsa.ExportSubjectPublicKeyInfoPem())
+                      } finally { $rsa.Dispose() }
+                      $extra = @('--development')
+                    }
+                    python scripts/package-release.py --platform windows --platform linux --output "$env:RUNNER_TEMP/skillhold-prepared" --public-key $publicPath --private-key $privatePath @extra
+                    if ($LASTEXITCODE -ne 0) { throw 'Package preparation failed.' }
+                  } finally { Remove-Item -LiteralPath $trust -Recurse -Force }
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: prepared-signed-packages
+                  path: ${{ runner.temp }}/skillhold-prepared
+                  retention-days: 7

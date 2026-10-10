@@ -1,73 +1,73 @@
 :root {
-  color-scheme: light dark;
+	color-scheme: light dark;
 
-  --paper: #faf4e8;
-  --paper-deep: #f1e7d2;
-  --card: #fffdf7;
-  --ink: #221a10;
-  --ink-soft: #6b5e4d;
-  --ink-faint: #9a8b74;
-  --line: #e8d9bc;
-  --line-strong: #d3be93;
-  --brand: #e4571d;
-  --brand-strong: #c74312;
-  --brand-ink: #fff8ef;
-  --pine: #1f5c3f;
-  --pine-ink: #e9f3eb;
-  --sun: #ffc53d;
-  --berry: #b4235b;
-  --sky: #2d6cdf;
-  --radius: 18px;
-  --radius-sm: 12px;
-  --shadow: 0 1px 0 rgba(34, 26, 16, 0.06), 0 12px 32px -16px rgba(34, 26, 16, 0.25);
-  --shadow-pop: 4px 4px 0 rgba(34, 26, 16, 0.9);
+	--paper: #faf4e8;
+	--paper-deep: #f1e7d2;
+	--card: #fffdf7;
+	--ink: #221a10;
+	--ink-soft: #6b5e4d;
+	--ink-faint: #9a8b74;
+	--line: #e8d9bc;
+	--line-strong: #d3be93;
+	--brand: #e4571d;
+	--brand-strong: #c74312;
+	--brand-ink: #fff8ef;
+	--pine: #1f5c3f;
+	--pine-ink: #e9f3eb;
+	--sun: #ffc53d;
+	--berry: #b4235b;
+	--sky: #2d6cdf;
+	--radius: 18px;
+	--radius-sm: 12px;
+	--shadow: 0 1px 0 rgba(34, 26, 16, 0.06), 0 12px 32px -16px rgba(34, 26, 16, 0.25);
+	--shadow-pop: 4px 4px 0 rgba(34, 26, 16, 0.9);
 
-  --font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  --font-body: 'Avenir Next', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+	--font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+	--font-body: "Avenir Next", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+	--font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Legacy aliases for components owned by other workers. */
-  --surface-page: var(--paper);
-  --surface-panel: var(--card);
-  --surface-error: #fbe9e4;
-  --border-subtle: var(--line);
-  --border-strong: var(--line-strong);
-  --border-error: var(--berry);
-  --text-strong: var(--ink);
-  --text-muted: var(--ink-soft);
-  --text-faint: var(--ink-faint);
-  --accent: var(--brand);
-  --accent-dim: var(--brand-strong);
-  --warning: #9a6b12;
-  --error: var(--berry);
+	/* Legacy aliases for components owned by other workers. */
+	--surface-page: var(--paper);
+	--surface-panel: var(--card);
+	--surface-error: #fbe9e4;
+	--border-subtle: var(--line);
+	--border-strong: var(--line-strong);
+	--border-error: var(--berry);
+	--text-strong: var(--ink);
+	--text-muted: var(--ink-soft);
+	--text-faint: var(--ink-faint);
+	--accent: var(--brand);
+	--accent-dim: var(--brand-strong);
+	--warning: #9a6b12;
+	--error: var(--berry);
 
-  color: var(--ink);
-  background: var(--paper);
-  font-family: var(--font-body);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+	color: var(--ink);
+	background: var(--paper);
+	font-family: var(--font-body);
+	font-synthesis: none;
+	text-rendering: optimizeLegibility;
 }
 
 * {
-  box-sizing: border-box;
+	box-sizing: border-box;
 }
 
 html {
-  min-width: 280px;
-  min-height: 100%;
-  background: var(--paper);
+	min-width: 280px;
+	min-height: 100%;
+	background: var(--paper);
 }
 
 body {
-  min-width: 280px;
-  min-height: 100vh;
-  margin: 0;
-  color: var(--ink);
-  background-color: var(--paper);
-  background-image: radial-gradient(rgba(34, 26, 16, 0.09) 1px, transparent 1.4px);
-  background-size: 22px 22px;
-  font-family: var(--font-body);
-  line-height: 1.5;
+	min-width: 280px;
+	min-height: 100vh;
+	margin: 0;
+	color: var(--ink);
+	background-color: var(--paper);
+	background-image: radial-gradient(rgba(34, 26, 16, 0.09) 1px, transparent 1.4px);
+	background-size: 22px 22px;
+	font-family: var(--font-body);
+	line-height: 1.5;
 }
 
 button,
@@ -75,18 +75,18 @@ a,
 input,
 textarea,
 select {
-  font: inherit;
+	font: inherit;
 }
 
 button {
-  border-radius: 999px;
-  cursor: pointer;
+	border-radius: 999px;
+	cursor: pointer;
 }
 
 input,
 textarea,
 select {
-  border-radius: 14px;
+	border-radius: 14px;
 }
 
 button:focus-visible,
@@ -94,118 +94,118 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 3px solid var(--brand);
-  outline-offset: 2px;
+	outline: 3px solid var(--brand);
+	outline-offset: 2px;
 }
 
 a {
-  color: var(--brand-strong);
+	color: var(--brand-strong);
 }
 
 ::selection {
-  color: var(--brand-ink);
-  background: var(--brand);
+	color: var(--brand-ink);
+	background: var(--brand);
 }
 
 .reauth-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  overflow: auto;
-  padding: 1rem;
-  background: rgba(34, 26, 16, 0.45);
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	display: grid;
+	place-items: center;
+	overflow: auto;
+	padding: 1rem;
+	background: rgba(34, 26, 16, 0.45);
 }
 
 .reauth-panel {
-  width: min(100%, 36rem);
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: var(--shadow-pop);
-  padding: 1.75rem;
-  color: var(--ink);
+	width: min(100%, 36rem);
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow-pop);
+	padding: 1.75rem;
+	color: var(--ink);
 }
 
 .draft-dialog {
-  width: min(28rem, calc(100% - 2rem));
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--card);
-  box-shadow: var(--shadow-pop);
-  color: var(--ink);
-  padding: 1.5rem;
+	width: min(28rem, calc(100% - 2rem));
+	border: 2px solid var(--ink);
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow-pop);
+	color: var(--ink);
+	padding: 1.5rem;
 }
 
 .draft-dialog::backdrop {
-  background: rgba(34, 26, 16, 0.45);
+	background: rgba(34, 26, 16, 0.45);
 }
 
 .visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  margin: -1px;
-  padding: 0;
-  border: 0;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	margin: -1px;
+	padding: 0;
+	border: 0;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #1c150c;
-    --paper-deep: #241a0e;
-    --card: #261c10;
-    --ink: #f7eedf;
-    --ink-soft: #cbb894;
-    --ink-faint: #9a8563;
-    --line: #4a3a25;
-    --line-strong: #6b5433;
-    --brand: #f4702f;
-    --brand-strong: #f4702f;
-    --brand-ink: #241203;
-    --pine: #7cc79c;
-    --pine-ink: #10241a;
-    --sun: #ffc53d;
-    --berry: #f27ba4;
-    --sky: #7aa5f5;
-    --shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 16px 36px -20px rgba(0, 0, 0, 0.7);
-    --shadow-pop: 4px 4px 0 rgba(0, 0, 0, 0.65);
+	:root {
+		--paper: #1c150c;
+		--paper-deep: #241a0e;
+		--card: #261c10;
+		--ink: #f7eedf;
+		--ink-soft: #cbb894;
+		--ink-faint: #9a8563;
+		--line: #4a3a25;
+		--line-strong: #6b5433;
+		--brand: #f4702f;
+		--brand-strong: #f4702f;
+		--brand-ink: #241203;
+		--pine: #7cc79c;
+		--pine-ink: #10241a;
+		--sun: #ffc53d;
+		--berry: #f27ba4;
+		--sky: #7aa5f5;
+		--shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 16px 36px -20px rgba(0, 0, 0, 0.7);
+		--shadow-pop: 4px 4px 0 rgba(0, 0, 0, 0.65);
 
-    --surface-page: var(--paper);
-    --surface-panel: var(--card);
-    --surface-error: #3a1e28;
-    --border-subtle: var(--line);
-    --border-strong: var(--line-strong);
-    --border-error: var(--berry);
-    --text-strong: var(--ink);
-    --text-muted: var(--ink-soft);
-    --text-faint: var(--ink-faint);
-    --accent: var(--brand);
-    --accent-dim: var(--brand);
-    --warning: var(--sun);
-    --error: var(--berry);
-  }
+		--surface-page: var(--paper);
+		--surface-panel: var(--card);
+		--surface-error: #3a1e28;
+		--border-subtle: var(--line);
+		--border-strong: var(--line-strong);
+		--border-error: var(--berry);
+		--text-strong: var(--ink);
+		--text-muted: var(--ink-soft);
+		--text-faint: var(--ink-faint);
+		--accent: var(--brand);
+		--accent-dim: var(--brand);
+		--warning: var(--sun);
+		--error: var(--berry);
+	}
 
-  body {
-    background-image: radial-gradient(rgba(247, 238, 223, 0.07) 1px, transparent 1.4px);
-  }
+	body {
+		background-image: radial-gradient(rgba(247, 238, 223, 0.07) 1px, transparent 1.4px);
+	}
 
-  a {
-    color: var(--brand);
-  }
+	a {
+		color: var(--brand);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-  }
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+		transition-duration: 0.01ms !important;
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+	}
 }

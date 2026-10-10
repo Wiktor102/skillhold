@@ -1,334 +1,334 @@
 .appShell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 17.5rem 1fr;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-body);
+	min-height: 100vh;
+	display: grid;
+	grid-template-columns: 17.5rem 1fr;
+	background: var(--paper);
+	color: var(--ink);
+	font-family: var(--font-body);
 }
 
 .skipLink {
-  position: fixed;
-  top: 0.75rem;
-  left: 0.75rem;
-  z-index: 10;
-  padding: 0.55rem 1rem;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  color: var(--ink);
-  background: var(--sun);
-  font-size: 0.82rem;
-  font-weight: 700;
-  transform: translateY(-220%);
-  transition: transform 120ms ease-out;
+	position: fixed;
+	top: 0.75rem;
+	left: 0.75rem;
+	z-index: 10;
+	padding: 0.55rem 1rem;
+	border: 2px solid var(--ink);
+	border-radius: 999px;
+	color: var(--ink);
+	background: var(--sun);
+	font-size: 0.82rem;
+	font-weight: 700;
+	transform: translateY(-220%);
+	transition: transform 120ms ease-out;
 }
 
 .skipLink:focus-visible {
-  transform: translateY(0);
+	transform: translateY(0);
 }
 
 .sidebar {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  height: 100vh;
-  min-width: 0;
-  padding: 1.25rem;
-  border-right: 1px solid var(--line);
-  background: var(--paper-deep);
+	position: sticky;
+	top: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	height: 100vh;
+	min-width: 0;
+	padding: 1.25rem;
+	border-right: 1px solid var(--line);
+	background: var(--paper-deep);
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  padding: 0.65rem 0.85rem;
-  background: var(--card);
-  box-shadow: var(--shadow);
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 1.3rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  text-decoration: none;
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius);
+	padding: 0.65rem 0.85rem;
+	background: var(--card);
+	box-shadow: var(--shadow);
+	color: var(--ink);
+	font-family: var(--font-display);
+	font-size: 1.3rem;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	text-decoration: none;
 }
 
 .brand:hover {
-  border-color: var(--ink);
+	border-color: var(--ink);
 }
 
 .brandMark {
-  display: block;
-  width: 2.25rem;
-  height: 2.25rem;
-  flex: none;
+	display: block;
+	width: 2.25rem;
+	height: 2.25rem;
+	flex: none;
 }
 
 .brandText {
-  line-height: 1.1;
+	line-height: 1.1;
 }
 
 .navigation {
-  display: grid;
-  gap: 0.45rem;
+	display: grid;
+	gap: 0.45rem;
 }
 
 .navLink {
-  display: flex;
-  align-items: center;
-  padding: 0.8rem 1.1rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  color: var(--ink-soft);
-  font-size: 1rem;
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background 120ms ease-out,
-    color 120ms ease-out,
-    border-color 120ms ease-out;
+	display: flex;
+	align-items: center;
+	padding: 0.8rem 1.1rem;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	color: var(--ink-soft);
+	font-size: 1rem;
+	font-weight: 600;
+	text-decoration: none;
+	transition:
+		background 120ms ease-out,
+		color 120ms ease-out,
+		border-color 120ms ease-out;
 }
 
 .navLink:hover {
-  border-color: var(--line);
-  background: var(--card);
-  color: var(--ink);
+	border-color: var(--line);
+	background: var(--card);
+	color: var(--ink);
 }
 
 .navLinkActive {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
+	border-color: var(--ink);
+	background: var(--ink);
+	color: var(--paper);
 }
 
 .navLinkActive:hover {
-  background: var(--ink);
-  color: var(--paper);
+	background: var(--ink);
+	color: var(--paper);
 }
 
 .sidebarFoot {
-  display: grid;
-  gap: 0.7rem;
-  margin-top: auto;
+	display: grid;
+	gap: 0.7rem;
+	margin-top: auto;
 }
 
 .connectionLive,
 .connectionBusy {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  width: fit-content;
-  margin: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  padding: 0.4rem 0.8rem;
-  background: var(--card);
-  font-size: 0.82rem;
-  font-weight: 700;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.55rem;
+	width: fit-content;
+	margin: 0;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	padding: 0.4rem 0.8rem;
+	background: var(--card);
+	font-size: 0.82rem;
+	font-weight: 700;
 }
 
 .connectionLive {
-  color: var(--pine);
+	color: var(--pine);
 }
 
 .connectionBusy {
-  color: var(--brand-strong);
+	color: var(--brand-strong);
 }
 
 .dotLive,
 .dotBusy {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  flex: none;
+	width: 0.6rem;
+	height: 0.6rem;
+	border-radius: 50%;
+	flex: none;
 }
 
 .dotLive {
-  background: var(--pine);
+	background: var(--pine);
 }
 
 .dotBusy {
-  background: var(--brand);
-  animation: pulse 1.2s ease-in-out infinite;
+	background: var(--brand);
+	animation: pulse 1.2s ease-in-out infinite;
 }
 
 @keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.35;
+	}
 }
 
 .logoutButton {
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  padding: 0.6rem 1rem;
-  background: var(--card);
-  box-shadow: 3px 3px 0 rgba(34, 26, 16, 0.9);
-  color: var(--ink);
-  font-size: 0.85rem;
-  font-weight: 700;
-  transition:
-    transform 80ms ease-out,
-    box-shadow 80ms ease-out;
+	border: 2px solid var(--ink);
+	border-radius: 999px;
+	padding: 0.6rem 1rem;
+	background: var(--card);
+	box-shadow: 3px 3px 0 rgba(34, 26, 16, 0.9);
+	color: var(--ink);
+	font-size: 0.85rem;
+	font-weight: 700;
+	transition:
+		transform 80ms ease-out,
+		box-shadow 80ms ease-out;
 }
 
 .logoutButton:hover {
-  background: var(--sun);
+	background: var(--sun);
 }
 
 .logoutButton:active {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
+	transform: translate(2px, 2px);
+	box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
 }
 
 .logoutButton:disabled {
-  cursor: wait;
-  opacity: 0.6;
+	cursor: wait;
+	opacity: 0.6;
 }
 
 .content {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 100vh;
 }
 
 .main {
-  width: min(100%, 62rem);
-  margin: 0 auto;
-  padding: 2.75rem 2rem 4rem;
+	width: min(100%, 62rem);
+	margin: 0 auto;
+	padding: 2.75rem 2rem 4rem;
 }
 
 .logoutError {
-  margin: 0 auto 1.25rem;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.9rem;
-  background: var(--card);
-  color: var(--berry);
-  font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.5;
+	margin: 0 auto 1.25rem;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius-sm);
+	padding: 0.7rem 0.9rem;
+	background: var(--card);
+	color: var(--berry);
+	font-size: 0.88rem;
+	font-weight: 600;
+	line-height: 1.5;
 }
 
 .offlineBanner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  margin: 0 auto 1.5rem;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius-sm);
-  padding: 0.7rem 0.9rem;
-  background: var(--sun);
-  color: var(--ink);
-  font-size: 0.9rem;
-  font-weight: 600;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.6rem;
+	margin: 0 auto 1.5rem;
+	border: 2px solid var(--ink);
+	border-radius: var(--radius-sm);
+	padding: 0.7rem 0.9rem;
+	background: var(--sun);
+	color: var(--ink);
+	font-size: 0.9rem;
+	font-weight: 600;
 }
 
 .refreshButton {
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  padding: 0.35rem 0.85rem;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 0.8rem;
-  font-weight: 700;
+	border: 2px solid var(--ink);
+	border-radius: 999px;
+	padding: 0.35rem 0.85rem;
+	background: var(--card);
+	color: var(--ink);
+	font-size: 0.8rem;
+	font-weight: 700;
 }
 
 .refreshButton:hover {
-  background: var(--ink);
-  color: var(--paper);
+	background: var(--ink);
+	color: var(--paper);
 }
 
 .footer {
-  margin-top: auto;
-  padding: 1.25rem 2rem 1.75rem;
-  color: var(--ink-faint);
-  font-size: 0.82rem;
-  text-align: center;
+	margin-top: auto;
+	padding: 1.25rem 2rem 1.75rem;
+	color: var(--ink-faint);
+	font-size: 0.82rem;
+	text-align: center;
 }
 
 @media (max-width: 860px) {
-  .appShell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
-  }
+	.appShell {
+		grid-template-columns: 1fr;
+		grid-template-rows: auto 1fr;
+	}
 
-  .sidebar {
-    position: static;
-    gap: 0.85rem;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 0.85rem 1rem;
-  }
+	.sidebar {
+		position: static;
+		gap: 0.85rem;
+		height: auto;
+		border-right: 0;
+		border-bottom: 1px solid var(--line);
+		padding: 0.85rem 1rem;
+	}
 
-  .brand {
-    font-size: 1.15rem;
-  }
+	.brand {
+		font-size: 1.15rem;
+	}
 
-  .navigation {
-    display: flex;
-    gap: 0.4rem;
-    min-width: 0;
-    overflow-x: auto;
-    padding-bottom: 0.15rem;
-  }
+	.navigation {
+		display: flex;
+		gap: 0.4rem;
+		min-width: 0;
+		overflow-x: auto;
+		padding-bottom: 0.15rem;
+	}
 
-  .navLink {
-    flex: 0 0 auto;
-    padding: 0.6rem 1rem;
-    font-size: 0.92rem;
-  }
+	.navLink {
+		flex: 0 0 auto;
+		padding: 0.6rem 1rem;
+		font-size: 0.92rem;
+	}
 
-  .sidebarFoot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    margin-top: 0;
-  }
+	.sidebarFoot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.6rem;
+		margin-top: 0;
+	}
 
-  .logoutButton {
-    padding: 0.5rem 0.9rem;
-  }
+	.logoutButton {
+		padding: 0.5rem 0.9rem;
+	}
 
-  .main {
-    padding: 2rem 1.1rem 3.5rem;
-  }
+	.main {
+		padding: 2rem 1.1rem 3.5rem;
+	}
 
-  .footer {
-    padding-right: 1.1rem;
-    padding-left: 1.1rem;
-  }
+	.footer {
+		padding-right: 1.1rem;
+		padding-left: 1.1rem;
+	}
 }
 
 @media (prefers-color-scheme: dark) {
-  .logoutButton,
-  .refreshButton {
-    box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.65);
-  }
+	.logoutButton,
+	.refreshButton {
+		box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.65);
+	}
 
-  .logoutButton:active {
-    box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.65);
-  }
+	.logoutButton:active {
+		box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.65);
+	}
 
-  .offlineBanner {
-    color: #221a10;
-  }
+	.offlineBanner {
+		color: #221a10;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dotBusy {
-    animation: none;
-  }
+	.dotBusy {
+		animation: none;
+	}
 }

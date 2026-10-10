@@ -1,28 +1,20 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://skillhold.invalid/schemas/library-sync-prompt.v1.json",
-  "title": "Library sync prompt v1",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "eventId",
-    "protocolVersion",
-    "kind",
-    "skillId",
-    "revisionId",
-    "operationId",
-    "occurredAt"
-  ],
-  "properties": {
-    "eventId": { "type": "string", "format": "uuid" },
-    "protocolVersion": { "const": 1 },
-    "kind": {
-      "type": "string",
-      "enum": ["revision-published", "skill-deleted", "conflict-detected"]
-    },
-    "skillId": { "type": "string", "format": "uuid" },
-    "revisionId": { "type": "string", "format": "uuid" },
-    "operationId": { "type": "string", "format": "uuid" },
-    "occurredAt": { "type": "string", "format": "date-time" }
-  }
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "https://skillhold.invalid/schemas/library-sync-prompt.v1.json",
+	"title": "Library sync prompt v1",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["eventId", "protocolVersion", "kind", "skillId", "revisionId", "operationId", "occurredAt"],
+	"properties": {
+		"eventId": { "type": "string", "format": "uuid" },
+		"protocolVersion": { "const": 1 },
+		"kind": {
+			"type": "string",
+			"enum": ["revision-published", "skill-deleted", "conflict-detected"]
+		},
+		"skillId": { "type": "string", "format": "uuid" },
+		"revisionId": { "type": "string", "format": "uuid" },
+		"operationId": { "type": "string", "format": "uuid" },
+		"occurredAt": { "type": "string", "format": "date-time" }
+	}
 }

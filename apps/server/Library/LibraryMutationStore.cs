@@ -5,110 +5,102 @@ using Skillhold.Contracts.Transport;
 namespace Skillhold.Server.Library;
 
 internal sealed class LibraryMutationStore(
-    LibraryDatabase database,
-    TimeProvider timeProvider)
-{
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+	LibraryDatabase database,
+	TimeProvider timeProvider) {
+	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public async Task<LibraryMutationResponse?> ReplayAsync(
-        Guid operationId,
-        string requestHash,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        return await ReplayAsync(connection, null, operationId, requestHash, cancellationToken);
-    }
+	public async Task<LibraryMutationResponse?> ReplayAsync(
+		Guid operationId,
+		string requestHash,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		return await ReplayAsync(connection, null, operationId, requestHash, cancellationToken);
+	}
 
-    public async Task<LibraryMutationResponse> CreateAsync(
-        PreparedLibraryRevision revision,
-        string requestHash,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
-        if (replay is not null)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return replay;
-        }
+	public async Task<LibraryMutationResponse> CreateAsync(
+		PreparedLibraryRevision revision,
+		string requestHash,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await using var transaction = connection.BeginTransaction(deferred: false);
+		var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
+		if (replay is not null) {
+			await transaction.RollbackAsync(cancellationToken);
+			return replay;
+		}
 
-        var now = Format(timeProvider.GetUtcNow());
-        await ExecuteAsync(connection, transaction, """
+		var now = Format(timeProvider.GetUtcNow());
+		await ExecuteAsync(connection, transaction, """
             INSERT INTO skills (
                 skill_id, name, canonical_revision_id, is_deleted, validation_status,
                 created_at, updated_at)
             VALUES ($skillId, $name, NULL, 0, 'valid', $now, $now);
             """, cancellationToken,
-            ("$skillId", revision.SkillId.ToString("D")),
-            ("$name", revision.Name),
-            ("$now", now));
-        await InsertRevisionAsync(connection, transaction, revision, null, cancellationToken);
-        await ExecuteAsync(connection, transaction, """
+			("$skillId", revision.SkillId.ToString("D")),
+			("$name", revision.Name),
+			("$now", now));
+		await InsertRevisionAsync(connection, transaction, revision, null, cancellationToken);
+		await ExecuteAsync(connection, transaction, """
             UPDATE skills
                SET canonical_revision_id = $revisionId
              WHERE skill_id = $skillId;
             """, cancellationToken,
-            ("$revisionId", revision.RevisionId.ToString("D")),
-            ("$skillId", revision.SkillId.ToString("D")));
+			("$revisionId", revision.RevisionId.ToString("D")),
+			("$skillId", revision.SkillId.ToString("D")));
 
-        var result = new LibraryMutationResponse(
-            revision.OperationId,
-            revision.SkillId,
-            revision.RevisionId,
-            "published");
-        await InsertCommittedRecordsAsync(
-            connection,
-            transaction,
-            revision,
-            requestHash,
-            "create",
-            "revision-published",
-            result,
-            cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return result;
-    }
+		var result = new LibraryMutationResponse(
+			revision.OperationId,
+			revision.SkillId,
+			revision.RevisionId,
+			"published");
+		await InsertCommittedRecordsAsync(
+			connection,
+			transaction,
+			revision,
+			requestHash,
+			"create",
+			"revision-published",
+			result,
+			cancellationToken);
+		await transaction.CommitAsync(cancellationToken);
+		return result;
+	}
 
-    public async Task<LibraryMutationResponse> PublishAsync(
-        PreparedLibraryRevision revision,
-        Guid expectedBaseRevisionId,
-        string requestHash,
-        string kind,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
-        if (replay is not null)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return replay;
-        }
+	public async Task<LibraryMutationResponse> PublishAsync(
+		PreparedLibraryRevision revision,
+		Guid expectedBaseRevisionId,
+		string requestHash,
+		string kind,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await using var transaction = connection.BeginTransaction(deferred: false);
+		var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
+		if (replay is not null) {
+			await transaction.RollbackAsync(cancellationToken);
+			return replay;
+		}
 
-        var current = await ReadCurrentAsync(connection, transaction, revision.SkillId, cancellationToken);
-        if (current is null)
-        {
-            throw new LibraryException(404, "skill_not_found", "The skill was not found.");
-        }
+		var current = await ReadCurrentAsync(connection, transaction, revision.SkillId, cancellationToken);
+		if (current is null) {
+			throw new LibraryException(404, "skill_not_found", "The skill was not found.");
+		}
 
-        var parentExists = await RevisionBelongsToSkillAsync(
-            connection,
-            transaction,
-            revision.SkillId,
-            expectedBaseRevisionId,
-            cancellationToken);
-        await InsertRevisionAsync(
-            connection,
-            transaction,
-            revision,
-            parentExists ? expectedBaseRevisionId : null,
-            cancellationToken);
+		var parentExists = await RevisionBelongsToSkillAsync(
+			connection,
+			transaction,
+			revision.SkillId,
+			expectedBaseRevisionId,
+			cancellationToken);
+		await InsertRevisionAsync(
+			connection,
+			transaction,
+			revision,
+			parentExists ? expectedBaseRevisionId : null,
+			cancellationToken);
 
-        LibraryMutationResponse result;
-        if (current.Value.RevisionId == expectedBaseRevisionId)
-        {
-            await ExecuteAsync(connection, transaction, """
+		LibraryMutationResponse result;
+		if (current.Value.RevisionId == expectedBaseRevisionId) {
+			await ExecuteAsync(connection, transaction, """
                 UPDATE skills
                    SET name = $name,
                        canonical_revision_id = $revisionId,
@@ -118,30 +110,28 @@ internal sealed class LibraryMutationStore(
                        updated_at = $updatedAt
                  WHERE skill_id = $skillId;
                 """, cancellationToken,
-                ("$name", revision.Name),
-                ("$revisionId", revision.RevisionId.ToString("D")),
-                ("$isDeleted", revision.IsTombstone ? 1 : 0),
-                ("$updatedAt", Format(revision.CreatedAt)),
-                ("$skillId", revision.SkillId.ToString("D")));
-            result = new(
-                revision.OperationId,
-                revision.SkillId,
-                revision.RevisionId,
-                "published");
-            await InsertCommittedRecordsAsync(
-                connection,
-                transaction,
-                revision,
-                requestHash,
-                kind,
-                revision.IsTombstone ? "skill-deleted" : "revision-published",
-                result,
-                cancellationToken);
-        }
-        else
-        {
-            var conflictId = Guid.NewGuid();
-            await ExecuteAsync(connection, transaction, """
+				("$name", revision.Name),
+				("$revisionId", revision.RevisionId.ToString("D")),
+				("$isDeleted", revision.IsTombstone ? 1 : 0),
+				("$updatedAt", Format(revision.CreatedAt)),
+				("$skillId", revision.SkillId.ToString("D")));
+			result = new(
+				revision.OperationId,
+				revision.SkillId,
+				revision.RevisionId,
+				"published");
+			await InsertCommittedRecordsAsync(
+				connection,
+				transaction,
+				revision,
+				requestHash,
+				kind,
+				revision.IsTombstone ? "skill-deleted" : "revision-published",
+				result,
+				cancellationToken);
+		} else {
+			var conflictId = Guid.NewGuid();
+			await ExecuteAsync(connection, transaction, """
                 INSERT INTO library_conflicts (
                     conflict_id, skill_id, canonical_revision_id, incoming_revision_id,
                     expected_base_revision_id, status, created_at)
@@ -149,269 +139,251 @@ internal sealed class LibraryMutationStore(
                     $conflictId, $skillId, $canonicalRevisionId, $incomingRevisionId,
                     $expectedBaseRevisionId, 'open', $createdAt);
                 """, cancellationToken,
-                ("$conflictId", conflictId.ToString("D")),
-                ("$skillId", revision.SkillId.ToString("D")),
-                ("$canonicalRevisionId", current.Value.RevisionId.ToString("D")),
-                ("$incomingRevisionId", revision.RevisionId.ToString("D")),
-                ("$expectedBaseRevisionId", expectedBaseRevisionId.ToString("D")),
-                ("$createdAt", Format(revision.CreatedAt)));
-            result = new(
-                revision.OperationId,
-                revision.SkillId,
-                revision.RevisionId,
-                "conflict",
-                conflictId);
-            await InsertCommittedRecordsAsync(
-                connection,
-                transaction,
-                revision,
-                requestHash,
-                kind,
-                "conflict-detected",
-                result,
-                cancellationToken);
-        }
+				("$conflictId", conflictId.ToString("D")),
+				("$skillId", revision.SkillId.ToString("D")),
+				("$canonicalRevisionId", current.Value.RevisionId.ToString("D")),
+				("$incomingRevisionId", revision.RevisionId.ToString("D")),
+				("$expectedBaseRevisionId", expectedBaseRevisionId.ToString("D")),
+				("$createdAt", Format(revision.CreatedAt)));
+			result = new(
+				revision.OperationId,
+				revision.SkillId,
+				revision.RevisionId,
+				"conflict",
+				conflictId);
+			await InsertCommittedRecordsAsync(
+				connection,
+				transaction,
+				revision,
+				requestHash,
+				kind,
+				"conflict-detected",
+				result,
+				cancellationToken);
+		}
 
-        await transaction.CommitAsync(cancellationToken);
-        return result;
-    }
+		await transaction.CommitAsync(cancellationToken);
+		return result;
+	}
 
-    public async Task<CurrentSkill?> GetCurrentAsync(
-        Guid skillId,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        return await ReadCurrentAsync(connection, null, skillId, cancellationToken);
-    }
+	public async Task<CurrentSkill?> GetCurrentAsync(
+		Guid skillId,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		return await ReadCurrentAsync(connection, null, skillId, cancellationToken);
+	}
 
-    public async Task AcknowledgeJournalAsync(
-        Guid operationId,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+	public async Task AcknowledgeJournalAsync(
+		Guid operationId,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await using var command = connection.CreateCommand();
+		command.CommandText = """
             UPDATE library_journal
                SET state = 'acknowledged', updated_at = $updatedAt
              WHERE operation_id = $operationId;
             """;
-        command.Parameters.AddWithValue("$updatedAt", Format(timeProvider.GetUtcNow()));
-        command.Parameters.AddWithValue("$operationId", operationId.ToString("D"));
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
+		command.Parameters.AddWithValue("$updatedAt", Format(timeProvider.GetUtcNow()));
+		command.Parameters.AddWithValue("$operationId", operationId.ToString("D"));
+		await command.ExecuteNonQueryAsync(cancellationToken);
+	}
 
-    public async Task<LibraryConflictRecord> GetConflictAsync(
-        Guid conflictId,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
+	public async Task<LibraryConflictRecord> GetConflictAsync(
+		Guid conflictId,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await using var command = connection.CreateCommand();
+		command.CommandText = """
             SELECT skill_id, canonical_revision_id, incoming_revision_id,
                    expected_base_revision_id, status
               FROM library_conflicts
              WHERE conflict_id = $conflictId;
             """;
-        command.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-        {
-            throw new LibraryException(404, "conflict_not_found", "The conflict was not found.");
-        }
+		command.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		if (!await reader.ReadAsync(cancellationToken)) {
+			throw new LibraryException(404, "conflict_not_found", "The conflict was not found.");
+		}
 
-        return new(
-            conflictId,
-            LibraryRepository.ReadGuid(reader, 0),
-            LibraryRepository.ReadGuid(reader, 1),
-            LibraryRepository.ReadGuid(reader, 2),
-            LibraryRepository.ReadGuid(reader, 3),
-            reader.GetString(4));
-    }
+		return new(
+			conflictId,
+			LibraryRepository.ReadGuid(reader, 0),
+			LibraryRepository.ReadGuid(reader, 1),
+			LibraryRepository.ReadGuid(reader, 2),
+			LibraryRepository.ReadGuid(reader, 3),
+			reader.GetString(4));
+	}
 
-    public async Task<LibraryMutationResponse> ResolveConflictAsync(
-        Guid conflictId,
-        Guid originalSkillId,
-        Guid expectedBaseRevisionId,
-        LibraryConflictResolution resolution,
-        PreparedLibraryRevision revision,
-        string requestHash,
-        CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken);
-        await using var transaction = connection.BeginTransaction(deferred: false);
-        var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
-        if (replay is not null)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return replay;
-        }
+	public async Task<LibraryMutationResponse> ResolveConflictAsync(
+		Guid conflictId,
+		Guid originalSkillId,
+		Guid expectedBaseRevisionId,
+		LibraryConflictResolution resolution,
+		PreparedLibraryRevision revision,
+		string requestHash,
+		CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await using var transaction = connection.BeginTransaction(deferred: false);
+		var replay = await ReplayAsync(connection, transaction, revision.OperationId, requestHash, cancellationToken);
+		if (replay is not null) {
+			await transaction.RollbackAsync(cancellationToken);
+			return replay;
+		}
 
-        var current = await ReadCurrentAsync(connection, transaction, originalSkillId, cancellationToken) ??
-            throw new LibraryException(404, "skill_not_found", "The conflicted skill was not found.");
-        if (current.RevisionId != expectedBaseRevisionId)
-        {
-            throw new LibraryException(409, "conflict_base_changed", "The canonical skill changed after this resolution was prepared.");
-        }
+		var current = await ReadCurrentAsync(connection, transaction, originalSkillId, cancellationToken) ??
+			throw new LibraryException(404, "skill_not_found", "The conflicted skill was not found.");
+		if (current.RevisionId != expectedBaseRevisionId) {
+			throw new LibraryException(409, "conflict_base_changed", "The canonical skill changed after this resolution was prepared.");
+		}
 
-        await using (var conflict = connection.CreateCommand())
-        {
-            conflict.Transaction = transaction;
-            conflict.CommandText = """
+		await using (var conflict = connection.CreateCommand()) {
+			conflict.Transaction = transaction;
+			conflict.CommandText = """
                 SELECT status FROM library_conflicts
                  WHERE conflict_id = $conflictId AND skill_id = $skillId;
                 """;
-            conflict.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
-            conflict.Parameters.AddWithValue("$skillId", originalSkillId.ToString("D"));
-            var status = await conflict.ExecuteScalarAsync(cancellationToken) as string;
-            if (status is null)
-            {
-                throw new LibraryException(404, "conflict_not_found", "The conflict was not found.");
-            }
+			conflict.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
+			conflict.Parameters.AddWithValue("$skillId", originalSkillId.ToString("D"));
+			var status = await conflict.ExecuteScalarAsync(cancellationToken) as string;
+			if (status is null) {
+				throw new LibraryException(404, "conflict_not_found", "The conflict was not found.");
+			}
 
-            if (!string.Equals(status, "open", StringComparison.Ordinal))
-            {
-                throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
-            }
-        }
+			if (!string.Equals(status, "open", StringComparison.Ordinal)) {
+				throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
+			}
+		}
 
-        if (resolution == LibraryConflictResolution.KeepBoth)
-        {
-            var now = Format(revision.CreatedAt);
-            await ExecuteAsync(connection, transaction, """
+		if (resolution == LibraryConflictResolution.KeepBoth) {
+			var now = Format(revision.CreatedAt);
+			await ExecuteAsync(connection, transaction, """
                 INSERT INTO skills (
                     skill_id, name, canonical_revision_id, is_deleted, validation_status,
                     created_at, updated_at)
                 VALUES ($skillId, $name, NULL, $isDeleted, 'valid', $now, $now);
                 """, cancellationToken,
-                ("$skillId", revision.SkillId.ToString("D")),
-                ("$name", revision.Name),
-                ("$isDeleted", revision.IsTombstone ? 1 : 0),
-                ("$now", now));
-            await InsertRevisionAsync(connection, transaction, revision, null, cancellationToken);
-            await ExecuteAsync(connection, transaction, """
+				("$skillId", revision.SkillId.ToString("D")),
+				("$name", revision.Name),
+				("$isDeleted", revision.IsTombstone ? 1 : 0),
+				("$now", now));
+			await InsertRevisionAsync(connection, transaction, revision, null, cancellationToken);
+			await ExecuteAsync(connection, transaction, """
                 UPDATE skills SET canonical_revision_id = $revisionId WHERE skill_id = $skillId;
                 """, cancellationToken,
-                ("$revisionId", revision.RevisionId.ToString("D")),
-                ("$skillId", revision.SkillId.ToString("D")));
-        }
-        else
-        {
-            if (revision.SkillId != originalSkillId)
-            {
-                throw new InvalidOperationException("A replacement conflict revision must retain the skill ID.");
-            }
+				("$revisionId", revision.RevisionId.ToString("D")),
+				("$skillId", revision.SkillId.ToString("D")));
+		} else {
+			if (revision.SkillId != originalSkillId) {
+				throw new InvalidOperationException("A replacement conflict revision must retain the skill ID.");
+			}
 
-            await InsertRevisionAsync(connection, transaction, revision, expectedBaseRevisionId, cancellationToken);
-            await ExecuteAsync(connection, transaction, """
+			await InsertRevisionAsync(connection, transaction, revision, expectedBaseRevisionId, cancellationToken);
+			await ExecuteAsync(connection, transaction, """
                 UPDATE skills
                    SET name = $name, canonical_revision_id = $revisionId,
                        is_deleted = $isDeleted, validation_status = 'valid',
                        validation_detail = NULL, updated_at = $updatedAt
                  WHERE skill_id = $skillId;
                 """, cancellationToken,
-                ("$name", revision.Name),
-                ("$revisionId", revision.RevisionId.ToString("D")),
-                ("$isDeleted", revision.IsTombstone ? 1 : 0),
-                ("$updatedAt", Format(revision.CreatedAt)),
-                ("$skillId", originalSkillId.ToString("D")));
-        }
+				("$name", revision.Name),
+				("$revisionId", revision.RevisionId.ToString("D")),
+				("$isDeleted", revision.IsTombstone ? 1 : 0),
+				("$updatedAt", Format(revision.CreatedAt)),
+				("$skillId", originalSkillId.ToString("D")));
+		}
 
-        await ExecuteAsync(connection, transaction, """
+		await ExecuteAsync(connection, transaction, """
             UPDATE library_conflicts
                SET status = 'resolved', resolution_operation_id = $operationId,
                    resolution_revision_id = $revisionId, resolved_at = $resolvedAt
              WHERE conflict_id = $conflictId;
             """, cancellationToken,
-            ("$operationId", revision.OperationId.ToString("D")),
-            ("$revisionId", revision.RevisionId.ToString("D")),
-            ("$resolvedAt", Format(revision.CreatedAt)),
-            ("$conflictId", conflictId.ToString("D")));
+			("$operationId", revision.OperationId.ToString("D")),
+			("$revisionId", revision.RevisionId.ToString("D")),
+			("$resolvedAt", Format(revision.CreatedAt)),
+			("$conflictId", conflictId.ToString("D")));
 
-        var result = new LibraryMutationResponse(
-            revision.OperationId,
-            revision.SkillId,
-            revision.RevisionId,
-            resolution == LibraryConflictResolution.KeepBoth ? "created-from-conflict" : "resolved");
-        await InsertCommittedRecordsAsync(
-            connection,
-            transaction,
-            revision,
-            requestHash,
-            "resolve-conflict",
-            "conflict-resolved",
-            result,
-            cancellationToken);
-        await ExecuteAsync(connection, transaction, """
+		var result = new LibraryMutationResponse(
+			revision.OperationId,
+			revision.SkillId,
+			revision.RevisionId,
+			resolution == LibraryConflictResolution.KeepBoth ? "created-from-conflict" : "resolved");
+		await InsertCommittedRecordsAsync(
+			connection,
+			transaction,
+			revision,
+			requestHash,
+			"resolve-conflict",
+			"conflict-resolved",
+			result,
+			cancellationToken);
+		await ExecuteAsync(connection, transaction, """
             UPDATE library_change_log SET conflict_id = $conflictId
              WHERE operation_id = $operationId AND kind = 'conflict-resolved';
             """, cancellationToken,
-            ("$conflictId", conflictId.ToString("D")),
-            ("$operationId", revision.OperationId.ToString("D")));
-        if (resolution == LibraryConflictResolution.KeepBoth)
-        {
-            // The new skill's event cannot release clients blocked on the original skill.
-            await ExecuteAsync(connection, transaction, """
+			("$conflictId", conflictId.ToString("D")),
+			("$operationId", revision.OperationId.ToString("D")));
+		if (resolution == LibraryConflictResolution.KeepBoth) {
+			// The new skill's event cannot release clients blocked on the original skill.
+			await ExecuteAsync(connection, transaction, """
                 INSERT INTO library_change_log (
                     event_id, kind, skill_id, revision_id, operation_id, committed_at, conflict_id)
                 VALUES ($eventId, 'conflict-resolved', $skillId, $revisionId, $operationId, $committedAt, $conflictId);
                 """, cancellationToken,
-                ("$eventId", Guid.NewGuid().ToString("D")),
-                ("$skillId", originalSkillId.ToString("D")),
-                ("$revisionId", expectedBaseRevisionId.ToString("D")),
-                ("$operationId", revision.OperationId.ToString("D")),
-                ("$committedAt", Format(revision.CreatedAt)),
-                ("$conflictId", conflictId.ToString("D")));
-        }
-        await transaction.CommitAsync(cancellationToken);
-        return result;
-    }
+				("$eventId", Guid.NewGuid().ToString("D")),
+				("$skillId", originalSkillId.ToString("D")),
+				("$revisionId", expectedBaseRevisionId.ToString("D")),
+				("$operationId", revision.OperationId.ToString("D")),
+				("$committedAt", Format(revision.CreatedAt)),
+				("$conflictId", conflictId.ToString("D")));
+		}
+		await transaction.CommitAsync(cancellationToken);
+		return result;
+	}
 
-    private static async Task<CurrentSkill?> ReadCurrentAsync(
-        SqliteConnection connection,
-        SqliteTransaction? transaction,
-        Guid skillId,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
+	private static async Task<CurrentSkill?> ReadCurrentAsync(
+		SqliteConnection connection,
+		SqliteTransaction? transaction,
+		Guid skillId,
+		CancellationToken cancellationToken) {
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = """
             SELECT name, canonical_revision_id, is_deleted
               FROM skills
              WHERE skill_id = $skillId;
             """;
-        command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken)
-            ? new CurrentSkill(reader.GetString(0), LibraryRepository.ReadGuid(reader, 1), reader.GetInt64(2) != 0)
-            : null;
-    }
+		command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		return await reader.ReadAsync(cancellationToken)
+			? new CurrentSkill(reader.GetString(0), LibraryRepository.ReadGuid(reader, 1), reader.GetInt64(2) != 0)
+			: null;
+	}
 
-    private static async Task<bool> RevisionBelongsToSkillAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        Guid skillId,
-        Guid revisionId,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
+	private static async Task<bool> RevisionBelongsToSkillAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		Guid skillId,
+		Guid revisionId,
+		CancellationToken cancellationToken) {
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = """
             SELECT 1 FROM skill_revisions
              WHERE skill_id = $skillId AND revision_id = $revisionId;
             """;
-        command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
-        command.Parameters.AddWithValue("$revisionId", revisionId.ToString("D"));
-        return await command.ExecuteScalarAsync(cancellationToken) is not null;
-    }
+		command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
+		command.Parameters.AddWithValue("$revisionId", revisionId.ToString("D"));
+		return await command.ExecuteScalarAsync(cancellationToken) is not null;
+	}
 
-    private static async Task InsertRevisionAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        PreparedLibraryRevision revision,
-        Guid? parentRevisionId,
-        CancellationToken cancellationToken)
-    {
-        await ExecuteAsync(connection, transaction, """
+	private static async Task InsertRevisionAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		PreparedLibraryRevision revision,
+		Guid? parentRevisionId,
+		CancellationToken cancellationToken) {
+		await ExecuteAsync(connection, transaction, """
             INSERT INTO skill_revisions (
                 revision_id, skill_id, parent_revision_id, operation_id, name,
                 manifest_json, storage_key, is_tombstone, description, provenance,
@@ -421,33 +393,31 @@ internal sealed class LibraryMutationStore(
                 $manifestJson, $storageKey, $isTombstone, $description, $provenance,
                 $source, $createdAt);
             """, cancellationToken,
-            ("$revisionId", revision.RevisionId.ToString("D")),
-            ("$skillId", revision.SkillId.ToString("D")),
-            ("$parentRevisionId", DbValue(parentRevisionId?.ToString("D"))),
-            ("$operationId", revision.OperationId.ToString("D")),
-            ("$name", revision.Name),
-            ("$manifestJson", revision.ManifestJson),
-            ("$storageKey", DbValue(revision.StorageKey)),
-            ("$isTombstone", revision.IsTombstone ? 1 : 0),
-            ("$description", DbValue(revision.Description)),
-            ("$provenance", DbValue(revision.Provenance)),
-            ("$source", revision.Source),
-            ("$createdAt", Format(revision.CreatedAt)));
-    }
+			("$revisionId", revision.RevisionId.ToString("D")),
+			("$skillId", revision.SkillId.ToString("D")),
+			("$parentRevisionId", DbValue(parentRevisionId?.ToString("D"))),
+			("$operationId", revision.OperationId.ToString("D")),
+			("$name", revision.Name),
+			("$manifestJson", revision.ManifestJson),
+			("$storageKey", DbValue(revision.StorageKey)),
+			("$isTombstone", revision.IsTombstone ? 1 : 0),
+			("$description", DbValue(revision.Description)),
+			("$provenance", DbValue(revision.Provenance)),
+			("$source", revision.Source),
+			("$createdAt", Format(revision.CreatedAt)));
+	}
 
-    private static async Task InsertCommittedRecordsAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        PreparedLibraryRevision revision,
-        string requestHash,
-        string kind,
-        string changeKind,
-        LibraryMutationResponse result,
-        CancellationToken cancellationToken)
-    {
-        if (revision.OwnsStorage && revision.StorageKey is not null)
-        {
-            await ExecuteAsync(connection, transaction, """
+	private static async Task InsertCommittedRecordsAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		PreparedLibraryRevision revision,
+		string requestHash,
+		string kind,
+		string changeKind,
+		LibraryMutationResponse result,
+		CancellationToken cancellationToken) {
+		if (revision.OwnsStorage && revision.StorageKey is not null) {
+			await ExecuteAsync(connection, transaction, """
                 INSERT INTO library_journal (
                     operation_id, skill_id, revision_id, storage_key,
                     manifest_json, state, updated_at)
@@ -455,15 +425,15 @@ internal sealed class LibraryMutationStore(
                     $operationId, $skillId, $revisionId, $storageKey,
                     $manifestJson, 'committed', $updatedAt);
                 """, cancellationToken,
-                ("$operationId", revision.OperationId.ToString("D")),
-                ("$skillId", revision.SkillId.ToString("D")),
-                ("$revisionId", revision.RevisionId.ToString("D")),
-                ("$storageKey", revision.StorageKey),
-                ("$manifestJson", revision.ManifestJson),
-                ("$updatedAt", Format(revision.CreatedAt)));
-        }
+				("$operationId", revision.OperationId.ToString("D")),
+				("$skillId", revision.SkillId.ToString("D")),
+				("$revisionId", revision.RevisionId.ToString("D")),
+				("$storageKey", revision.StorageKey),
+				("$manifestJson", revision.ManifestJson),
+				("$updatedAt", Format(revision.CreatedAt)));
+		}
 
-        await ExecuteAsync(connection, transaction, """
+		await ExecuteAsync(connection, transaction, """
             INSERT INTO library_operations (
                 operation_id, request_hash, kind, skill_id, outcome,
                 revision_id, conflict_id, result_json, created_at)
@@ -471,101 +441,96 @@ internal sealed class LibraryMutationStore(
                 $operationId, $requestHash, $kind, $skillId, $outcome,
                 $revisionId, $conflictId, $resultJson, $createdAt);
             """, cancellationToken,
-            ("$operationId", result.OperationId.ToString("D")),
-            ("$requestHash", requestHash),
-            ("$kind", kind),
-            ("$skillId", result.SkillId.ToString("D")),
-            ("$outcome", result.Outcome),
-            ("$revisionId", DbValue(result.RevisionId?.ToString("D"))),
-            ("$conflictId", DbValue(result.ConflictId?.ToString("D"))),
-            ("$resultJson", JsonSerializer.Serialize(result, JsonOptions)),
-            ("$createdAt", Format(revision.CreatedAt)));
-        await ExecuteAsync(connection, transaction, """
+			("$operationId", result.OperationId.ToString("D")),
+			("$requestHash", requestHash),
+			("$kind", kind),
+			("$skillId", result.SkillId.ToString("D")),
+			("$outcome", result.Outcome),
+			("$revisionId", DbValue(result.RevisionId?.ToString("D"))),
+			("$conflictId", DbValue(result.ConflictId?.ToString("D"))),
+			("$resultJson", JsonSerializer.Serialize(result, JsonOptions)),
+			("$createdAt", Format(revision.CreatedAt)));
+		await ExecuteAsync(connection, transaction, """
             INSERT INTO library_change_log (
                 event_id, kind, skill_id, revision_id, operation_id, committed_at)
             VALUES ($eventId, $kind, $skillId, $revisionId, $operationId, $committedAt);
             """, cancellationToken,
-            ("$eventId", Guid.NewGuid().ToString("D")),
-            ("$kind", changeKind),
-            ("$skillId", revision.SkillId.ToString("D")),
-            ("$revisionId", revision.RevisionId.ToString("D")),
-            ("$operationId", revision.OperationId.ToString("D")),
-            ("$committedAt", Format(revision.CreatedAt)));
-    }
+			("$eventId", Guid.NewGuid().ToString("D")),
+			("$kind", changeKind),
+			("$skillId", revision.SkillId.ToString("D")),
+			("$revisionId", revision.RevisionId.ToString("D")),
+			("$operationId", revision.OperationId.ToString("D")),
+			("$committedAt", Format(revision.CreatedAt)));
+	}
 
-    private static async Task<LibraryMutationResponse?> ReplayAsync(
-        SqliteConnection connection,
-        SqliteTransaction? transaction,
-        Guid operationId,
-        string requestHash,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
+	private static async Task<LibraryMutationResponse?> ReplayAsync(
+		SqliteConnection connection,
+		SqliteTransaction? transaction,
+		Guid operationId,
+		string requestHash,
+		CancellationToken cancellationToken) {
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = """
             SELECT request_hash, result_json
               FROM library_operations
              WHERE operation_id = $operationId;
             """;
-        command.Parameters.AddWithValue("$operationId", operationId.ToString("D"));
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-        {
-            return null;
-        }
+		command.Parameters.AddWithValue("$operationId", operationId.ToString("D"));
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		if (!await reader.ReadAsync(cancellationToken)) {
+			return null;
+		}
 
-        if (!string.Equals(reader.GetString(0), requestHash, StringComparison.Ordinal))
-        {
-            throw new LibraryException(409, "operation_reused", "The operation ID was already used for a different request.");
-        }
+		if (!string.Equals(reader.GetString(0), requestHash, StringComparison.Ordinal)) {
+			throw new LibraryException(409, "operation_reused", "The operation ID was already used for a different request.");
+		}
 
-        return JsonSerializer.Deserialize<LibraryMutationResponse>(reader.GetString(1), JsonOptions) ??
-            throw new InvalidDataException("A stored library operation result is invalid.");
-    }
+		return JsonSerializer.Deserialize<LibraryMutationResponse>(reader.GetString(1), JsonOptions) ??
+			throw new InvalidDataException("A stored library operation result is invalid.");
+	}
 
-    private static async Task ExecuteAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        string sql,
-        CancellationToken cancellationToken,
-        params (string Name, object? Value)[] parameters)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        foreach (var parameter in parameters)
-        {
-            command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
-        }
+	private static async Task ExecuteAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		string sql,
+		CancellationToken cancellationToken,
+		params (string Name, object? Value)[] parameters) {
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = sql;
+		foreach (var parameter in parameters) {
+			command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
+		}
 
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
+		await command.ExecuteNonQueryAsync(cancellationToken);
+	}
 
-    private static object DbValue(string? value) => value is null ? DBNull.Value : value;
+	private static object DbValue(string? value) => value is null ? DBNull.Value : value;
 
-    private static string Format(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
+	private static string Format(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
 }
 
 internal sealed record PreparedLibraryRevision(
-    Guid SkillId,
-    Guid RevisionId,
-    Guid OperationId,
-    string Name,
-    string ManifestJson,
-    string? StorageKey,
-    bool IsTombstone,
-    string? Description,
-    string? Provenance,
-    string Source,
-    DateTimeOffset CreatedAt,
-    bool OwnsStorage = true);
+	Guid SkillId,
+	Guid RevisionId,
+	Guid OperationId,
+	string Name,
+	string ManifestJson,
+	string? StorageKey,
+	bool IsTombstone,
+	string? Description,
+	string? Provenance,
+	string Source,
+	DateTimeOffset CreatedAt,
+	bool OwnsStorage = true);
 
 internal readonly record struct CurrentSkill(string Name, Guid RevisionId, bool IsDeleted);
 
 internal sealed record LibraryConflictRecord(
-    Guid ConflictId,
-    Guid SkillId,
-    Guid CanonicalRevisionId,
-    Guid IncomingRevisionId,
-    Guid ExpectedBaseRevisionId,
-    string Status);
+	Guid ConflictId,
+	Guid SkillId,
+	Guid CanonicalRevisionId,
+	Guid IncomingRevisionId,
+	Guid ExpectedBaseRevisionId,
+	string Status);

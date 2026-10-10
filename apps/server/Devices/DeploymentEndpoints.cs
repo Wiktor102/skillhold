@@ -8,100 +8,87 @@ using Skillhold.Server.Library;
 
 namespace Skillhold.Server.Devices;
 
-public static class DeploymentEndpoints
-{
-    public static void MapDeploymentEndpoints(this IEndpointRouteBuilder endpoints, string ownerPolicy)
-    {
-        endpoints.MapGet("/api/activity/local", static (int? limit, LocalActivityStore store, CancellationToken ct) =>
-            InvokeAsync(async () => Results.Ok(await store.ReadAsync(limit ?? 200, ct))))
-            .RequireAuthorization(ownerPolicy).WithName("GetLocalActivity").Produces<LocalActivityListResponse>();
-        var owner = endpoints.MapGroup("/api/devices/{deviceId:guid}/deployment").RequireAuthorization(ownerPolicy);
-        owner.MapGet("/", static (Guid deviceId, DeploymentStore store, CancellationToken ct) =>
-            InvokeAsync(async () => Results.Ok(await store.ReadAsync(deviceId, ct))))
-            .WithName("GetDeviceDeployments").Produces<DeploymentStateResponse>();
-        owner.MapPost("/targets/{targetId}/skills/{skillId:guid}",
-            static (Guid deviceId, string targetId, Guid skillId, SetDeploymentRequest request,
-                DeploymentStore store, DeviceAuthorityService authority, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () =>
-            {
-                await RequireActiveAsync(authority, deviceId, ct);
-                var result = await store.SetAsync(deviceId, targetId, skillId, request, ct);
-                await hub.Clients.Group(DeviceAuthorityHub.GetDeviceGroup(deviceId)).DeploymentChanged(
-                    new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
-                await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
-                    new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
-                return Results.Ok(result);
-            }))
-            .WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
-            .WithName("SetDeviceDeployment").Produces<DeploymentSelection>();
-        owner.MapPost("/local-commands", static (Guid deviceId, LocalSkillCommandRequest request,
-            LocalSkillRelay relay, DeviceAuthorityService authority, CancellationToken ct) => InvokeAsync(async () =>
-        {
-            await RequireActiveAsync(authority, deviceId, ct);
-            var result = await relay.RequestAsync(deviceId, request, ct);
-            await RequireActiveAsync(authority, deviceId, ct);
-            return Results.Ok(result);
-        }))
-            .WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
-            .WithName("ExecuteLocalSkillCommand").Produces<LocalSkillCommandResponse>()
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024));
+public static class DeploymentEndpoints {
+	public static void MapDeploymentEndpoints(this IEndpointRouteBuilder endpoints, string ownerPolicy) {
+		endpoints.MapGet("/api/activity/local", static (int? limit, LocalActivityStore store, CancellationToken ct) =>
+			InvokeAsync(async () => Results.Ok(await store.ReadAsync(limit ?? 200, ct))))
+			.RequireAuthorization(ownerPolicy).WithName("GetLocalActivity").Produces<LocalActivityListResponse>();
+		var owner = endpoints.MapGroup("/api/devices/{deviceId:guid}/deployment").RequireAuthorization(ownerPolicy);
+		owner.MapGet("/", static (Guid deviceId, DeploymentStore store, CancellationToken ct) =>
+			InvokeAsync(async () => Results.Ok(await store.ReadAsync(deviceId, ct))))
+			.WithName("GetDeviceDeployments").Produces<DeploymentStateResponse>();
+		owner.MapPost("/targets/{targetId}/skills/{skillId:guid}",
+			static (Guid deviceId, string targetId, Guid skillId, SetDeploymentRequest request,
+				DeploymentStore store, DeviceAuthorityService authority, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
+					await RequireActiveAsync(authority, deviceId, ct);
+					var result = await store.SetAsync(deviceId, targetId, skillId, request, ct);
+					await hub.Clients.Group(DeviceAuthorityHub.GetDeviceGroup(deviceId)).DeploymentChanged(
+						new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
+					await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+						new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
+					return Results.Ok(result);
+				}))
+			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
+			.WithName("SetDeviceDeployment").Produces<DeploymentSelection>();
+		owner.MapPost("/local-commands", static (Guid deviceId, LocalSkillCommandRequest request,
+			LocalSkillRelay relay, DeviceAuthorityService authority, CancellationToken ct) => InvokeAsync(async () => {
+				await RequireActiveAsync(authority, deviceId, ct);
+				var result = await relay.RequestAsync(deviceId, request, ct);
+				await RequireActiveAsync(authority, deviceId, ct);
+				return Results.Ok(result);
+			}))
+			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
+			.WithName("ExecuteLocalSkillCommand").Produces<LocalSkillCommandResponse>()
+			.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024));
 
-        var device = endpoints.MapGroup("/api/devices/me/deployment")
-            .RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = DeviceAuthorityAuthenticationDefaults.DeviceScheme })
-            .AddEndpointFilter<DeviceProtocolEndpointFilter>();
-        device.MapGet("/", static (HttpContext context, DeploymentStore store, CancellationToken ct) =>
-            InvokeAsync(async () => Results.Ok(await store.ReadAsync(DeviceId(context), ct))))
-            .WithName("GetOwnDeployments").Produces<DeploymentStateResponse>();
-        device.MapPost("/inventory", static (HttpContext context, DeploymentInventoryRequest request,
-            DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () =>
-        {
-            await store.ReportInventoryAsync(DeviceId(context), request, ct);
-            await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
-                new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
-            return Results.NoContent();
-        })).WithName("ReportDeploymentInventory");
-        device.MapPost("/observations", static (HttpContext context, DeploymentObservationsRequest request,
-            DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () =>
-        {
-            await store.ObserveAsync(DeviceId(context), request, ct);
-            await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
-                new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
-            return Results.NoContent();
-        })).WithName("ReportDeploymentObservations");
-        device.MapGet("/local-commands", static (HttpContext context, LocalSkillRelay relay) => Results.Ok(relay.Poll(DeviceId(context))))
-            .WithName("PollLocalSkillCommands").Produces<LocalSkillCommandListResponse>();
-        device.MapPost("/local-commands/{requestId:guid}", static (HttpContext context, Guid requestId,
-            LocalSkillCommandResponse response, LocalSkillRelay relay,
-            IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub) => InvokeAsync(async () =>
-            {
-                if (!await relay.CompleteAsync(DeviceId(context), requestId, response)) return Results.NotFound();
-                await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
-                    new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
-                return Results.NoContent();
-            }))
-            .WithName("CompleteLocalSkillCommand")
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024));
-    }
+		var device = endpoints.MapGroup("/api/devices/me/deployment")
+			.RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = DeviceAuthorityAuthenticationDefaults.DeviceScheme })
+			.AddEndpointFilter<DeviceProtocolEndpointFilter>();
+		device.MapGet("/", static (HttpContext context, DeploymentStore store, CancellationToken ct) =>
+			InvokeAsync(async () => Results.Ok(await store.ReadAsync(DeviceId(context), ct))))
+			.WithName("GetOwnDeployments").Produces<DeploymentStateResponse>();
+		device.MapPost("/inventory", static (HttpContext context, DeploymentInventoryRequest request,
+			DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
+				await store.ReportInventoryAsync(DeviceId(context), request, ct);
+				await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+					new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
+				return Results.NoContent();
+			})).WithName("ReportDeploymentInventory");
+		device.MapPost("/observations", static (HttpContext context, DeploymentObservationsRequest request,
+			DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
+				await store.ObserveAsync(DeviceId(context), request, ct);
+				await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+					new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
+				return Results.NoContent();
+			})).WithName("ReportDeploymentObservations");
+		device.MapGet("/local-commands", static (HttpContext context, LocalSkillRelay relay) => Results.Ok(relay.Poll(DeviceId(context))))
+			.WithName("PollLocalSkillCommands").Produces<LocalSkillCommandListResponse>();
+		device.MapPost("/local-commands/{requestId:guid}", static (HttpContext context, Guid requestId,
+			LocalSkillCommandResponse response, LocalSkillRelay relay,
+			IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub) => InvokeAsync(async () => {
+				if (!await relay.CompleteAsync(DeviceId(context), requestId, response)) return Results.NotFound();
+				await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
+					new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
+				return Results.NoContent();
+			}))
+			.WithName("CompleteLocalSkillCommand")
+			.WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LocalSkillRelay.MaximumEncodedBytes + 1024 * 1024));
+	}
 
-    private static Guid DeviceId(HttpContext context) =>
-        DeviceAuthorityClaims.TryReadDevice(context.User, out var id, out _, out _) ? id : throw new InvalidOperationException();
+	private static Guid DeviceId(HttpContext context) =>
+		DeviceAuthorityClaims.TryReadDevice(context.User, out var id, out _, out _) ? id : throw new InvalidOperationException();
 
-    private static async Task RequireActiveAsync(DeviceAuthorityService authority, Guid id, CancellationToken ct)
-    {
-        var device = await authority.GetDeviceAsync(id, ct);
-        if (device.RevokedAt is not null) throw new LibraryException(409, "device_revoked", "The device has been revoked.");
-    }
+	private static async Task RequireActiveAsync(DeviceAuthorityService authority, Guid id, CancellationToken ct) {
+		var device = await authority.GetDeviceAsync(id, ct);
+		if (device.RevokedAt is not null) throw new LibraryException(409, "device_revoked", "The device has been revoked.");
+	}
 
-    private static async Task<IResult> InvokeAsync(Func<Task<IResult>> action)
-    {
-        try { return await action(); }
-        catch (LibraryException exception)
-        {
-            return Results.Problem(statusCode: exception.StatusCode, title: exception.Code, detail: exception.Message,
-                extensions: new Dictionary<string, object?> { ["code"] = exception.Code });
-        }
-        catch (DeviceAuthorityException exception)
-        {
-            return Results.Problem(statusCode: exception.StatusCode, title: exception.Code, detail: exception.Message);
-        }
-    }
+	private static async Task<IResult> InvokeAsync(Func<Task<IResult>> action) {
+		try { return await action(); } catch (LibraryException exception) {
+			return Results.Problem(statusCode: exception.StatusCode, title: exception.Code, detail: exception.Message,
+				extensions: new Dictionary<string, object?> { ["code"] = exception.Code });
+		} catch (DeviceAuthorityException exception) {
+			return Results.Problem(statusCode: exception.StatusCode, title: exception.Code, detail: exception.Message);
+		}
+	}
 }
