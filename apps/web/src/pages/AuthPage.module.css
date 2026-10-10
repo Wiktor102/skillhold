@@ -98,6 +98,18 @@
 	line-height: 1.5;
 }
 
+.field input[aria-invalid="true"] {
+	border-color: var(--berry);
+}
+
+.fieldError {
+	margin: 0;
+	color: var(--berry);
+	font-size: 0.86rem;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
 .error {
 	margin: 0;
 	border: 2px solid var(--ink);
