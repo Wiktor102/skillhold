@@ -14,12 +14,14 @@ Stage 08 prepares a release candidate. Production signing, HTTPS hosting and nat
 
 ```sh
 pnpm restore
-pnpm build
-pnpm test
 pnpm dev
 ```
 
-Before the first start, set `Authority__BootstrapSecret` to a high-entropy value. The web app then guides the operator through creating the single owner account. The ASP.NET process exposes `GET /api/bootstrap`, which reports its build version and supported protocol range. See [server configuration](docs/server-configuration.md) for SQLite storage, HTTPS, trusted proxy and credential lifetime settings.
+Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. Windows clients can pair against the same network address on port 5173 with `--allow-http` for this development trial. Ctrl+C stops both services.
+
+Development data persists in the ignored `.dev/data` directory. The launcher creates a private `.dev/bootstrap-secret` file for initial account setup and prints its path, never its contents. Open that file locally and enter the secret in the dashboard to create the owner account. Subsequent starts retain the account and library. Explicit `Authority__BootstrapSecret`, `Authority__DatabasePath`, `Library__StoreRoot` and `Library__CanonicalRoot` environment settings override these defaults.
+
+Use `pnpm build` for a release build and `pnpm test` for the test suites. The ASP.NET process exposes `GET /api/bootstrap`, which reports its build version and supported protocol range. See [server configuration](docs/server-configuration.md) for SQLite storage, HTTPS, trusted proxy and credential lifetime settings.
 
 ## Run the background service
 

@@ -28,6 +28,8 @@ The canonical watcher reconciles at startup and every 30 seconds by default. Set
 
 ## First account setup
 
+For local development, `pnpm dev` prepares the environment and stores an automatically generated secret in the ignored `.dev/bootstrap-secret` file. Read that file locally for the dashboard setup form. Development storage defaults to `.dev/data`, separate from the direct server-run defaults described above. Explicit environment settings override the secret and storage paths.
+
 Set a high-entropy bootstrap secret in the server process environment before the first start:
 
 ```sh
@@ -50,7 +52,7 @@ Set ASP.NET Core `AllowedHosts` to the public hostname. The checked-in value per
 
 Forwarded headers are ignored unless each proxy address appears in `Authority__KnownProxies`. Configure the array with indexed environment keys such as `Authority__KnownProxies__0=10.0.0.10`. Do not trust an entire subnet unless the reverse proxy address cannot be made stable. The proxy must replace, rather than append untrusted client values for, `X-Forwarded-For` and `X-Forwarded-Proto`.
 
-The checked-in development configuration permits an insecure session cookie only when ASP.NET runs in the `Development` environment. The root `pnpm dev` command binds Vite and Kestrel to loopback. `Authority__AllowInsecureCookies=true` is rejected outside development.
+The checked-in development configuration permits an insecure session cookie only when ASP.NET runs in the `Development` environment. The root `pnpm dev` command binds Vite to all interfaces on port 5173 and Kestrel to loopback on port 5050. Access the dashboard and API through `http://<server-ip>:5173`; Vite forwards API and hub requests and rewrites their host header to the configured backend. `Authority__AllowInsecureCookies=true` is rejected outside development.
 
 Example reverse-proxy requirements:
 
