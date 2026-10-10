@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import stat
 import sys
+import warnings
 
 
 class BackupError(ValueError):
@@ -92,6 +93,7 @@ def assert_offline(paths):
     # Linux defense-in-depth only. No portable process check proves quiescence.
     if not Path('/proc/self/fd').exists():
         return
+    incomplete_visibility = False
     for process in Path('/proc').iterdir():
         if not process.name.isdigit() or int(process.name) == os.getpid():
             continue
@@ -103,18 +105,27 @@ def assert_offline(paths):
             descriptors = list((process / 'fd').iterdir())
         except FileNotFoundError:
             continue
-        except PermissionError as exc:
-            raise BackupError("Cannot inspect processes; run as the server user with process visibility") from exc
+        except PermissionError:
+            incomplete_visibility = True
+            continue
         for fd in descriptors:
             try:
                 target = Path(os.readlink(fd))
             except FileNotFoundError:
                 continue
-            except PermissionError as exc:
-                raise BackupError('Cannot inspect a same-user process descriptor') from exc
+            except PermissionError:
+                incomplete_visibility = True
+                continue
             if any(target == root or root in target.parents or
                    str(target) in (str(root) + '-wal', str(root) + '-shm') for root in paths):
                 raise BackupError("Server storage is open in another process; stop it first")
+    if incomplete_visibility:
+        warnings.warn(
+            "Linux process inspection was incomplete because some same-user descriptors were inaccessible. "
+            "Keep the server and canonical editors stopped; this check cannot prove they are stopped.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
 
 def validate_database(path):

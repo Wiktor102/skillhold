@@ -110,7 +110,7 @@ Protocol range 1 to 1 controls sync compatibility, independently of product vers
 
 ## Backup and restore
 
-Use the repository's offline backup tool with Python 3.12 or newer. Stop the server and prevent restart for the entire operation; stop editor processes that can modify canonical folders too. Its `--server-stopped` flag is an operator assertion, not a service stopper. Linux open-descriptor checks for the same effective user and before/after inventories reject observed races, but cannot make a running-server backup safe.
+Use the repository's offline backup tool with Python 3.12 or newer. Stop the server and prevent restart for the entire operation; stop editor processes that can modify canonical folders too. Its `--server-stopped` flag is an operator assertion, not a service stopper. Linux inspects readable descriptors for the same effective user and checks before/after inventories for observed races. Protected same-user processes can deny descriptor access; the tool warns about incomplete visibility and continues scanning accessible descriptors. Other users and hidden process namespaces also remain outside that check. Process inspection cannot prove downtime or make a running-server backup safe.
 
 Back up the configured SQLite database, complete revision store, canonical projection and both canonical sibling quarantines together. SQLite's backup API folds committed WAL into the copied database. The tool checks database integrity and hashes every regular file. It rejects links and special files and restores only into a new destination. Back up protected server configuration, TLS material and signing configuration separately under equivalent access controls; these are not inside the bundle.
 

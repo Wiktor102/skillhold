@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
@@ -119,7 +120,7 @@ class BackupTests(unittest.TestCase):
             backup.copy_file = original
         self.assertFalse(self.bundle.exists())
 
-    def test_proc_only_inspects_same_user_and_fails_closed(self):
+    def test_proc_only_inspects_same_user_and_warns_on_denied_directory(self):
         if not hasattr(os, 'geteuid'):
             self.skipTest('Linux proc check')
         same = Mock(name='same_process')
@@ -133,8 +134,46 @@ class BackupTests(unittest.TestCase):
         with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([other])):
             backup.assert_offline([self.database])
         with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([same])):
-            with self.assertRaises(backup.BackupError):
+            with self.assertWarnsRegex(RuntimeWarning, 'inspection was incomplete'):
                 backup.assert_offline([self.database])
+
+    def test_denied_descriptor_does_not_hide_later_readable_storage(self):
+        if not hasattr(os, 'geteuid'):
+            self.skipTest('Linux proc check')
+        process = Mock()
+        process.name = str(os.getpid() + 10000)
+        process.stat.return_value = SimpleNamespace(st_uid=os.geteuid())
+        process.__truediv__ = Mock(return_value=Mock(iterdir=Mock(return_value=['denied', 'readable'])))
+        for target in (self.database, Path(str(self.database) + '-wal'), self.store / 'revisions/synthetic.bin', self.canonical / 'synthetic.bin'):
+            with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([process])), patch.object(os, 'readlink', side_effect=[PermissionError(), str(target)]):
+                with self.assertRaisesRegex(backup.BackupError, 'storage is open'):
+                    backup.assert_offline([self.database, self.store, self.canonical])
+        with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([process])), patch.object(os, 'readlink', side_effect=PermissionError()):
+            with warnings.catch_warnings(record=True) as reported:
+                warnings.simplefilter('always')
+                backup.assert_offline([self.database])
+            self.assertEqual(len(reported), 1)
+            self.assertIn('cannot prove', str(reported[0].message))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux non-dumpable process')
+    def test_actual_non_dumpable_unrelated_process_does_not_block_backup(self):
+        code = "import ctypes,sys; assert ctypes.CDLL(None).prctl(4,0,0,0,0)==0; print('ready',flush=True); sys.stdin.read()"
+        process = subprocess.Popen([sys.executable, '-c', code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(process.stdout.readline().strip(), 'ready')
+            try:
+                os.readlink('/proc/' + str(process.pid) + '/fd/0')
+                inaccessible = False  # Privileged hosts may retain ptrace visibility.
+            except PermissionError:
+                inaccessible = True
+            with warnings.catch_warnings(record=True) as reported:
+                warnings.simplefilter('always')
+                self.create()
+            backup.verify(self.bundle)
+            if inaccessible:
+                self.assertTrue(any('inspection was incomplete' in str(item.message) for item in reported))
+        finally:
+            process.communicate('done', timeout=10)
 
     def test_windows_junction_and_reparse_attributes_rejected(self):
         path = Mock()
