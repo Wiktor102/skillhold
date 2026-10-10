@@ -6,6 +6,32 @@ using Skillhold.Agent;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class LocalSyncDurabilityTests {
+	[Theory]
+	[InlineData("stagePath")]
+	[InlineData("destinationPath")]
+	public async Task CorruptRecoveryJournalCannotRemoveUnownedDirectory(string field) {
+		using var root = new TemporaryDirectory();
+		var storeRoot = Path.Combine(root.Path, "snapshots");
+		var snapshot = PortableSkillSnapshot.Create(SkillId.New(), RevisionId.New(), "fixture",
+			[new PortableSkillFile("SKILL.md", "synthetic"u8.ToArray())]);
+		var store = new LocalSnapshotStore(storeRoot, crashInjector:
+			new LocalSnapshotCrashInjector(LocalSnapshotCrashPoint.AfterJournalWritten));
+		await Assert.ThrowsAsync<LocalSnapshotCrashException>(() => store.PublishAsync(snapshot));
+		var foreign = Path.Combine(root.Path, "unowned");
+		Directory.CreateDirectory(foreign);
+		var preserved = Path.Combine(foreign, "keep.bin");
+		await File.WriteAllBytesAsync(preserved, [0, 128, 255]);
+		var journalPath = Directory.GetFiles(Path.Combine(storeRoot, ".skillhold-journals")).Single();
+		var journal = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(journalPath))!;
+		journal[field] = foreign;
+		await File.WriteAllTextAsync(journalPath, journal.ToJsonString());
+
+		var recovered = await new LocalSnapshotStore(storeRoot).RecoverAsync();
+		Assert.Equal(1, recovered.DiscardedPublicationCount);
+		Assert.Equal(new byte[] { 0, 128, 255 }, await File.ReadAllBytesAsync(preserved));
+		Assert.Equal(0, recovered.RemainingJournalCount);
+	}
+
 	[Fact]
 	public async Task RestartPreservesZeroByteSupportingFileInSnapshotAndOutbox() {
 		using var root = new TemporaryDirectory();

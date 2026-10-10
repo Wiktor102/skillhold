@@ -3,6 +3,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { json } from "@codemirror/lang-json";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
+import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView, keymap } from "@codemirror/view";
 
 const studioTheme = EditorView.theme(
@@ -21,13 +22,30 @@ const studioTheme = EditorView.theme(
 			borderRight: "1px solid var(--line)"
 		},
 		".cm-activeLineGutter": { backgroundColor: "var(--paper-deep)" },
-		".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--sun) 18%, transparent)" },
-		".cm-selectionBackground, ::selection": {
-			backgroundColor: "color-mix(in srgb, var(--sun) 45%, transparent)"
-		},
+		".cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--sun) 8%, transparent)" },
+		"&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
+			{
+				backgroundColor: "color-mix(in srgb, var(--sun) 12%, transparent)"
+			},
+		// The selection layer supplies the fill. Override the page's native
+		// selection foreground without painting another fill over that layer.
+		".cm-content ::selection": { color: "var(--ink)", backgroundColor: "transparent" },
 		".cm-cursor": { borderLeftColor: "var(--brand)" }
 	},
 	{ dark: false }
+);
+
+// Preserve CodeMirror's syntax emphasis while using the Studio palette in both
+// modes. The fallback highlight colors assume a light canvas.
+const studioHighlighting = syntaxHighlighting(
+	HighlightStyle.define(
+		defaultHighlightStyle.specs.map(spec => ({
+			...spec,
+			...(spec.color
+				? { color: ["#164", "#a11", "#085", "#167"].includes(spec.color) ? "var(--pine)" : "var(--ink-soft)" }
+				: {})
+		}))
+	)
 );
 
 export default function CodeEditor({
@@ -61,13 +79,13 @@ export default function CodeEditor({
 	return (
 		<CodeMirror
 			value={value}
-			theme="light"
+			theme={studioTheme}
 			readOnly={readOnly}
 			editable={!readOnly}
 			height="420px"
 			extensions={[
 				language,
-				studioTheme,
+				studioHighlighting,
 				EditorView.lineWrapping,
 				EditorView.contentAttributes.of({ "aria-label": label }),
 				keymap.of([

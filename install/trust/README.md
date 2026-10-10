@@ -12,6 +12,6 @@ For isolated tests, pass `--development` when packaging and explicitly opt in to
 
 Host versioned release directories and their embedded-key scripts at an operator-controlled HTTPS origin. Never add credentials to release URLs. The dashboard's `VITE_RELEASE_ORIGIN` can supply that location; without it the owner supplies an origin explicitly.
 
-Key rotation requires redistribution of bootstrap scripts and the upcoming updater's embedded trust set through an already trusted channel. Remove revoked keys from that trust set, stop signing with them and withdraw affected releases. Stage 06 provides signature verification, not an automatic key-rotation or anti-rollback service. Reinstall accepts the installed version only; newer running-client updates and rollback belong to Stage 07.
+Key rotation requires an operator upgrade distributing the new client pin and bootstrap scripts through a trusted channel. Remove revoked pins from server/client configuration and withdraw affected catalog entries. Already claimed jobs retain their signed envelope and can finish offline under the old client pin. Reinstall accepts the installed version only; dashboard updates require a strictly newer version and failed starts can roll back to the recorded previous installation. See [update trust and recovery](../../docs/implementation/stage07-updates.md).
 
 The verification primitive follows [RSA.VerifyData](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rsa.verifydata?view=net-10.0). Production signing and HTTPS hosting remain operator prerequisites.

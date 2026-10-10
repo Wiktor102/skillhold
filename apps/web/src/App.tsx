@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useParams } from "react-router-dom";
 import { ApiRequestError, describeApiError } from "./api/request";
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
+import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
 import { DevicesPage } from "./pages/DevicesPage";
 import { AuthStatusPage } from "./pages/AuthStatusPage";
@@ -195,20 +196,17 @@ function AuthenticatedAppRoutes() {
 					</Suspense>
 				</div>
 				{!authenticated ? (
-					<div className="reauth-overlay" role="dialog" aria-modal="true" aria-label="Sign in again">
-						<div className="reauth-panel">
-							<p role="status">Your session ended. Sign in to continue. Unsaved edits remain open.</p>
-							<LoginPage
-								onComplete={() => {
-									void queryClient.refetchQueries({ queryKey: sessionQueryKey });
-									void queryClient.invalidateQueries({
-										predicate: query =>
-											!["auth-session", "setup-status"].includes(String(query.queryKey[0]))
-									});
-								}}
-							/>
-						</div>
-					</div>
+					<ReauthenticationDialog>
+						<p role="status">Your session ended. Sign in to continue. Unsaved edits remain open.</p>
+						<LoginPage
+							onComplete={() => {
+								void queryClient.refetchQueries({ queryKey: sessionQueryKey });
+								void queryClient.invalidateQueries({
+									predicate: query => !["auth-session", "setup-status"].includes(String(query.queryKey[0]))
+								});
+							}}
+						/>
+					</ReauthenticationDialog>
 				) : null}
 			</>
 		);

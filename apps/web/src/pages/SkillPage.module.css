@@ -65,13 +65,13 @@
 
 .statusDraft {
 	background: var(--sun);
-	color: var(--ink);
+	color: var(--sun-ink);
 }
 
 .statusDeleted {
 	background: var(--berry);
 	border-color: var(--ink);
-	color: #fff;
+	color: var(--berry-ink);
 }
 
 .actions {
@@ -182,7 +182,7 @@ a.ghost {
 	font: inherit;
 	font-weight: 700;
 	font-size: 0.9rem;
-	color: #fff;
+	color: var(--berry-ink);
 	background: var(--berry);
 	border: 2px solid var(--ink);
 	border-radius: var(--radius-sm);
@@ -202,7 +202,7 @@ a.ghost {
 	gap: 0.6rem 1rem;
 	padding: 1rem 1.2rem;
 	background: var(--sun);
-	color: var(--ink);
+	color: var(--sun-ink);
 	border: 2px solid var(--ink);
 	border-radius: var(--radius);
 	box-shadow: var(--shadow);
