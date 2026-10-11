@@ -60,35 +60,29 @@ function Test-SkillholdTransportScheme {
     return $Uri.Scheme -eq 'https' -or ($Uri.Scheme -eq 'http' -and $AllowDevelopment -and $AllowHttp)
 }
 
+function Get-SkillholdTransportUri {
+    param([string]$Value, [string]$Message)
+    $uri = $null
+    if ($Value -match '[\s\\]' -or -not [Uri]::TryCreate($Value, [UriKind]::Absolute, [ref]$uri) -or
+        -not (Test-SkillholdTransportScheme $uri) -or
+        $uri.UserInfo.Length -ne 0 -or $uri.Query.Length -ne 0 -or $uri.Fragment.Length -ne 0) {
+        throw $Message
+    }
+    return $uri
+}
+
 function Get-SkillholdHttpsOrigin {
     if ([string]::IsNullOrWhiteSpace($Origin)) {
         throw 'A trusted HTTPS release origin is required. Pass -Origin or set SKILLHOLD_RELEASE_ORIGIN.'
     }
-    $originUri = $null
-    if ($Origin -match '[\s\\]' -or -not [Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$originUri) -or
-        -not (Test-SkillholdTransportScheme $originUri) -or
-        $originUri.UserInfo.Length -ne 0 -or
-        $originUri.Query.Length -ne 0 -or
-        $originUri.Fragment.Length -ne 0) {
-        throw 'The release origin must be an HTTPS URL without embedded credentials, query parameters or fragments. Local HTTP requires -AllowDevelopment -AllowHttp.'
-    }
-    return $originUri.AbsoluteUri.TrimEnd('/')
+    $uri = Get-SkillholdTransportUri -Value $Origin -Message 'The release origin must be an HTTPS URL without embedded credentials, query parameters or fragments. Local HTTP requires -AllowDevelopment -AllowHttp.'
+    return $uri.AbsoluteUri.TrimEnd('/')
 }
 
 function Get-SkillholdHttpsServer {
-    if ([string]::IsNullOrWhiteSpace($Server)) {
-        return $null
-    }
-
-    $serverUri = $null
-    if ($Server -match '[\s\\]' -or -not [Uri]::TryCreate($Server, [UriKind]::Absolute, [ref]$serverUri) -or
-        -not (Test-SkillholdTransportScheme $serverUri) -or
-        $serverUri.UserInfo.Length -ne 0 -or
-        $serverUri.Query.Length -ne 0 -or
-        $serverUri.Fragment.Length -ne 0) {
-        throw 'The server URL must be an HTTPS URL without embedded credentials, query parameters or fragments. Local HTTP requires -AllowDevelopment -AllowHttp.'
-    }
-    return $serverUri.AbsoluteUri.TrimEnd('/')
+    if ([string]::IsNullOrWhiteSpace($Server)) { return $null }
+    $uri = Get-SkillholdTransportUri -Value $Server -Message 'The server URL must be an HTTPS URL without embedded credentials, query parameters or fragments. Local HTTP requires -AllowDevelopment -AllowHttp.'
+    return $uri.AbsoluteUri.TrimEnd('/')
 }
 
 function Get-SkillholdReleaseUrl {
@@ -136,13 +130,7 @@ function Invoke-SkillholdDownload {
         [int64]$MaximumBytes = 2GB
     )
 
-    $parsed = [Uri]$Uri
-    if (-not (Test-SkillholdTransportScheme $parsed) -or
-        $parsed.UserInfo.Length -ne 0 -or
-        $parsed.Query.Length -ne 0 -or
-        $parsed.Fragment.Length -ne 0) {
-        throw 'Release downloads must use HTTPS without credentials, query parameters or fragments.'
-    }
+    $parsed = Get-SkillholdTransportUri -Value $Uri -Message 'Release downloads must use HTTPS without credentials, query parameters or fragments.'
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
@@ -586,6 +574,62 @@ function Restore-SkillholdDevelopmentUpdaterState {
     }
 }
 
+function Get-SkillholdUpdateConfigText {
+    param([pscustomobject]$Paths, [string]$ReleaseOrigin, [string]$ReleaseVersion)
+    return ([ordered]@{
+        installRoot = $Paths.InstallRoot; configRoot = $Paths.ConfigRoot; dataRoot = $Paths.DataRoot
+        stateRoot = $Paths.StateRoot; releaseOrigin = $ReleaseOrigin.TrimEnd('/'); currentVersion = $ReleaseVersion
+        publicKeyPath = Join-Path $Paths.ConfigRoot 'release-public-key.pem'
+        helperPath = Join-Path $Paths.InstallRoot 'updater\Skillhold.Updater.exe'
+        lifecycle = 'task-scheduler'; fixtureMode = $false; healthTimeoutSeconds = 60
+    } | ConvertTo-Json)
+}
+
+function Test-SkillholdUpdaterMatches {
+    param([pscustomobject]$Paths, [string]$Source, [string]$PublicKey, [string]$ConfigText)
+    $stable = Join-Path $Paths.InstallRoot 'updater'
+    $keyPath = Join-Path $Paths.ConfigRoot 'release-public-key.pem'
+    $configPath = Join-Path $Paths.ConfigRoot 'update-config.json'
+    if (-not (Test-Path -LiteralPath $stable -PathType Container) -or
+        -not (Test-Path -LiteralPath $keyPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $configPath -PathType Leaf)) { return $false }
+    foreach ($path in @($keyPath, $configPath)) {
+        if (((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw 'Updater configuration is a reparse point; refusing to trust it.'
+        }
+    }
+    return (Test-SkillholdExtractedTreeMatches -ExpectedRoot $Source -ActualRoot $stable) -and
+        [IO.File]::ReadAllText($keyPath) -ceq $PublicKey -and
+        [IO.File]::ReadAllText($configPath) -ceq $ConfigText
+}
+
+function Test-SkillholdDevelopmentInstallMatches {
+    param([pscustomobject]$Paths, [string]$VersionRoot, [string]$Staging, [string]$ArtifactHash, [string]$PublicKey, [string]$ConfigText)
+    $marker = Join-Path $VersionRoot '.skillhold-artifact-sha256'
+    $updater = Join-Path $Staging 'bin\updater'
+    return (Test-Path -LiteralPath $marker -PathType Leaf) -and
+        (Get-Content -LiteralPath $marker -Raw).Trim() -ceq $ArtifactHash -and
+        (Test-SkillholdExtractedTreeMatches -ExpectedRoot $Staging -ActualRoot $VersionRoot) -and
+        (Test-Path -LiteralPath (Join-Path $updater 'Skillhold.Updater.exe') -PathType Leaf) -and
+        (Test-SkillholdUpdaterMatches -Paths $Paths -Source $updater -PublicKey $PublicKey -ConfigText $ConfigText)
+}
+
+function Open-SkillholdStateLocks {
+    param([pscustomobject]$Paths, [string[]]$Names = @('updater.lock', 'background-service.lock'))
+    $locks = @()
+    try {
+        New-Item -ItemType Directory -Path $Paths.StateRoot -Force | Out-Null
+        foreach ($name in $Names) {
+            $locks += [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        }
+        return $locks
+    }
+    catch {
+        foreach ($lock in $locks) { $lock.Dispose() }
+        throw
+    }
+}
+
 function Install-SkillholdWindowsClient {
     param(
         [Parameter(Mandatory = $true)]
@@ -667,15 +711,44 @@ function Install-SkillholdWindowsClient {
         New-Item -ItemType Directory -Path $staging -Force | Out-Null
         try {
             Expand-SkillholdWindowsArtifact -ArchivePath $archivePath -Destination $staging
+            $updateConfigText = Get-SkillholdUpdateConfigText -Paths $Paths -ReleaseOrigin $BaseOrigin -ReleaseVersion ([string]$manifest.version)
+            $matchArguments = @{
+                Paths = $Paths; VersionRoot = $versionRoot; Staging = $staging
+                ArtifactHash = [string]$artifact.sha256; PublicKey = $publicKey; ConfigText = $updateConfigText
+            }
+            $unchanged = $false
             if ($developmentRefresh -and $null -ne $existing) {
+                Assert-SkillholdUpdateCanUninstall -Paths $Paths
+                Assert-SkillholdOwnedDevelopmentRelease -VersionRoot (Join-Path $Paths.VersionsRoot $existing)
+                if ($existing -eq [string]$manifest.version) {
+                    $unchanged = Test-SkillholdDevelopmentInstallMatches @matchArguments
+                }
+                if ($unchanged) {
+                    # The running agent only writes data. Serialize the second check
+                    # with updater publication before touching lifecycle registration.
+                    $refreshLocks = @(Open-SkillholdStateLocks -Paths $Paths -Names @('updater.lock'))
+                    if ((Get-SkillholdCurrentVersion -Paths $Paths) -ne $existing) {
+                        throw 'The active release changed during installation. Retry with the current release.'
+                    }
+                    Assert-SkillholdUpdateCanUninstall -Paths $Paths
+                    Assert-SkillholdOwnedDevelopmentRelease -VersionRoot $versionRoot
+                    $unchanged = Test-SkillholdDevelopmentInstallMatches @matchArguments
+                    if (-not $unchanged) {
+                        foreach ($lock in $refreshLocks) { $lock.Dispose() }
+                        $refreshLocks = @()
+                    }
+                }
+            }
+            if ($developmentRefresh -and $null -ne $existing -and -not $unchanged) {
                 Assert-SkillholdOwnedDevelopmentRelease -VersionRoot (Join-Path $Paths.VersionsRoot $existing)
                 Assert-SkillholdUpdateCanUninstall -Paths $Paths
                 Stop-SkillholdUpdaterTask -Paths $Paths
                 Stop-SkillholdTasks -Paths $Paths -PreserveRegistration | Out-Host
-                New-Item -ItemType Directory -Path $Paths.StateRoot -Force | Out-Null
-                foreach ($name in @('updater.lock', 'background-service.lock')) {
-                    $refreshLocks += [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                $refreshLocks = @(Open-SkillholdStateLocks -Paths $Paths)
+                if ((Get-SkillholdCurrentVersion -Paths $Paths) -ne $existing) {
+                    throw 'The active release changed during installation. Retry with the current release.'
                 }
+                Assert-SkillholdOwnedDevelopmentRelease -VersionRoot (Join-Path $Paths.VersionsRoot $existing)
                 Assert-SkillholdUpdateCanUninstall -Paths $Paths
                 $refreshUpdaterState = @(Save-SkillholdDevelopmentUpdaterState -Paths $Paths -BackupRoot (Join-Path $temporaryRoot 'updater-rollback'))
                 $updaterTask = Get-ScheduledTask -TaskPath $Paths.TaskPath -TaskName 'Updater' -ErrorAction SilentlyContinue
@@ -686,53 +759,57 @@ function Install-SkillholdWindowsClient {
                 }
                 $refreshPreviousVersion = $existing
             }
-            if (Test-Path -LiteralPath $versionRoot) {
-                $existingChildren = @(Get-ChildItem -LiteralPath $versionRoot -Force)
-                if ($existingChildren.Count -eq 0) {
-                    Remove-Item -LiteralPath $versionRoot -Force
+            if (-not $unchanged) {
+                if (Test-Path -LiteralPath $versionRoot) {
+                    $existingChildren = @(Get-ChildItem -LiteralPath $versionRoot -Force)
+                    if ($existingChildren.Count -eq 0) {
+                        Remove-Item -LiteralPath $versionRoot -Force
+                        New-Item -ItemType Directory -Path $Paths.VersionsRoot -Force | Out-Null
+                        Move-Item -LiteralPath $staging -Destination $versionRoot
+                    }
+                    else {
+                        if (-not (Test-Path -LiteralPath $versionMarkerPath -PathType Leaf)) {
+                            throw "The existing version directory $([string]$manifest.version) is non-empty and has no release hash marker. Refusing to overwrite it."
+                        }
+                        $storedArtifactHash = (Get-Content -LiteralPath $versionMarkerPath -Raw -ErrorAction Stop).Trim()
+                        if ($developmentRefresh) {
+                            $existingTree = Get-Content -LiteralPath (Join-Path $versionRoot '.skillhold-release-files.json') -Raw | ConvertFrom-Json
+                            if ($null -eq $existingTree.PSObject.Properties['trust'] -or [string]$existingTree.trust -ne 'development') {
+                                throw 'Development refresh cannot rewrite an immutable production release.'
+                            }
+                        }
+                        if (-not [string]::Equals($storedArtifactHash, [string]$artifact.sha256, [StringComparison]::OrdinalIgnoreCase)) {
+                            if (-not $developmentRefresh) {
+                                throw "The existing version directory $([string]$manifest.version) does not match the signed release artifact."
+                            }
+                            $refreshVersionRoot = $versionRoot
+                            $refreshBackup = Move-SkillholdDevelopmentRelease -VersionRoot $versionRoot -Staging $staging
+                        }
+                        elseif (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $staging -ActualRoot $versionRoot)) {
+                            throw "The existing version directory $([string]$manifest.version) has changed release files. Refusing to trust it."
+                        }
+                    }
+                }
+                else {
                     New-Item -ItemType Directory -Path $Paths.VersionsRoot -Force | Out-Null
                     Move-Item -LiteralPath $staging -Destination $versionRoot
                 }
-                else {
-                    if (-not (Test-Path -LiteralPath $versionMarkerPath -PathType Leaf)) {
-                        throw "The existing version directory $([string]$manifest.version) is non-empty and has no release hash marker. Refusing to overwrite it."
-                    }
-                    $storedArtifactHash = (Get-Content -LiteralPath $versionMarkerPath -Raw -ErrorAction Stop).Trim()
-                    if ($developmentRefresh) {
-                        $existingTree = Get-Content -LiteralPath (Join-Path $versionRoot '.skillhold-release-files.json') -Raw | ConvertFrom-Json
-                        if ($null -eq $existingTree.PSObject.Properties['trust'] -or [string]$existingTree.trust -ne 'development') {
-                            throw 'Development refresh cannot rewrite an immutable production release.'
-                        }
-                    }
-                    if (-not [string]::Equals($storedArtifactHash, [string]$artifact.sha256, [StringComparison]::OrdinalIgnoreCase)) {
-                        if (-not $developmentRefresh) {
-                            throw "The existing version directory $([string]$manifest.version) does not match the signed release artifact."
-                        }
-                        $refreshVersionRoot = $versionRoot
-                        $refreshBackup = Move-SkillholdDevelopmentRelease -VersionRoot $versionRoot -Staging $staging
-                    }
-                    elseif (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $staging -ActualRoot $versionRoot)) {
-                        throw "The existing version directory $([string]$manifest.version) has changed release files. Refusing to trust it."
-                    }
-                }
+                [IO.File]::WriteAllText(
+                    $versionMarkerPath,
+                    ([string]$artifact.sha256).ToLowerInvariant() + [Environment]::NewLine,
+                    [Text.UTF8Encoding]::new($false))
+                Write-SkillholdReleaseFileTree -Root $versionRoot -ArtifactSha256 ([string]$artifact.sha256) -Trust ([string]$manifest.trust)
             }
-            else {
-                New-Item -ItemType Directory -Path $Paths.VersionsRoot -Force | Out-Null
-                Move-Item -LiteralPath $staging -Destination $versionRoot
-            }
-        [IO.File]::WriteAllText(
-            $versionMarkerPath,
-            ([string]$artifact.sha256).ToLowerInvariant() + [Environment]::NewLine,
-            [Text.UTF8Encoding]::new($false))
-        Write-SkillholdReleaseFileTree -Root $versionRoot -ArtifactSha256 ([string]$artifact.sha256) -Trust ([string]$manifest.trust)
         }
         finally {
             if (Test-Path -LiteralPath $staging) {
                 Remove-Item -LiteralPath $staging -Recurse -Force
             }
         }
-        [IO.File]::WriteAllText($Paths.InstallMarkerPath, 'Skillhold per-user application root v1' + [Environment]::NewLine)
-        Set-SkillholdCurrentVersion -Paths $Paths -Version ([string]$manifest.version)
+        if (-not $unchanged) {
+            [IO.File]::WriteAllText($Paths.InstallMarkerPath, 'Skillhold per-user application root v1' + [Environment]::NewLine)
+            Set-SkillholdCurrentVersion -Paths $Paths -Version ([string]$manifest.version)
+        }
         if (-not (Test-Path -LiteralPath (Join-Path $Paths.ConfigRoot 'device.json') -PathType Leaf) -and
             -not [string]::IsNullOrWhiteSpace($PairServer)) {
             Write-Output 'Pairing this computer. Approve the displayed code in the Skillhold dashboard.'
@@ -744,7 +821,7 @@ function Install-SkillholdWindowsClient {
             }
         }
         $updaterSource = Join-Path $versionRoot 'bin\updater'
-        if (Test-Path -LiteralPath (Join-Path $updaterSource 'Skillhold.Updater.exe') -PathType Leaf) {
+        if (-not $unchanged -and (Test-Path -LiteralPath (Join-Path $updaterSource 'Skillhold.Updater.exe') -PathType Leaf)) {
             $stableUpdater = Join-Path $Paths.InstallRoot 'updater'
             Protect-SkillholdDirectory -Path $stableUpdater
             $updateJournalPath = Join-Path $Paths.StateRoot 'update-journal.json'
@@ -756,14 +833,7 @@ function Install-SkillholdWindowsClient {
             }
             Copy-Item -Path (Join-Path $updaterSource '*') -Destination $stableUpdater -Recurse -Force
             [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'release-public-key.pem'), $publicKey)
-            $updateConfig = [ordered]@{
-                installRoot = $Paths.InstallRoot; configRoot = $Paths.ConfigRoot; dataRoot = $Paths.DataRoot
-                stateRoot = $Paths.StateRoot; releaseOrigin = $Origin.TrimEnd('/'); currentVersion = [string]$manifest.version
-                publicKeyPath = Join-Path $Paths.ConfigRoot 'release-public-key.pem'
-                helperPath = Join-Path $stableUpdater 'Skillhold.Updater.exe'
-                lifecycle = 'task-scheduler'; fixtureMode = $false; healthTimeoutSeconds = 60
-            }
-            [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'update-config.json'), ($updateConfig | ConvertTo-Json))
+            [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'update-config.json'), $updateConfigText)
         }
         Register-SkillholdTasks -Paths $Paths -Version ([string]$manifest.version)
         Register-SkillholdUpdaterTask -Paths $Paths
@@ -794,12 +864,10 @@ function Install-SkillholdWindowsClient {
                 Stop-SkillholdUpdaterTask -Paths $Paths
                 Stop-SkillholdTasks -Paths $Paths -PreserveRegistration | Out-Host
                 if ($refreshLocks.Count -eq 0) {
-                    foreach ($name in @('updater.lock', 'background-service.lock')) {
-                        $refreshLocks += [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-                    }
+                    $refreshLocks = @(Open-SkillholdStateLocks -Paths $Paths)
                 }
                 if ($null -ne $refreshBackup -and (Test-Path -LiteralPath $refreshBackup)) {
-                    if (Test-Path -LiteralPath $refreshVersionRoot) { Remove-Item -LiteralPath $refreshVersionRoot -Recurse }
+                    if (Test-Path -LiteralPath $refreshVersionRoot) { Remove-Item -LiteralPath $refreshVersionRoot -Recurse -Force }
                     Move-Item -LiteralPath $refreshBackup -Destination $refreshVersionRoot
                 }
                 Remove-SkillholdUpdaterTask -Paths $Paths
@@ -874,10 +942,7 @@ function Uninstall-SkillholdWindowsClient {
     Stop-SkillholdTasks -Paths $Paths -PreserveRegistration | Out-Host
     $locks = @()
     try {
-        New-Item -ItemType Directory -Path $Paths.StateRoot -Force | Out-Null
-        foreach ($name in @('updater.lock', 'background-service.lock')) {
-            $locks += [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-        }
+        $locks = @(Open-SkillholdStateLocks -Paths $Paths)
         Assert-SkillholdUpdateCanUninstall -Paths $Paths
         Stop-SkillholdTasks -Paths $Paths | Out-Host
         Remove-SkillholdUpdaterTask -Paths $Paths

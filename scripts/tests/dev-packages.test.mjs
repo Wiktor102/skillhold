@@ -101,6 +101,8 @@ test("cached packages require pinned signature, complete platform assets and unt
 				schemaVersion: 1,
 				version: "0.7.0-dev.abc.dirty",
 				trust: "development",
+				publishedAt: "2026-01-01T00:00:00Z",
+				protocol: { minimum: 1, maximum: 1 },
 				artifacts: [
 					{
 						component: "client",
@@ -146,7 +148,67 @@ test("cached packages require pinned signature, complete platform assets and unt
 		for (const [name, bytes] of Object.entries(files)) await writeFile(join(root, "assets", name), bytes);
 		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
 		await validatePackages(root, keys.publicKey, "linux");
+		await assert.rejects(validatePackages(root, "different pinned key", "linux"), /trust key differs/);
+		// A fresh process must build the verifier even when a previously built DLL exists.
+		assert.throws(
+			() =>
+				execFileSync(
+					process.execPath,
+					[
+						"--input-type=module",
+						"-e",
+						`import { readFile } from "node:fs/promises";
+			 const { validatePackages } = await import(process.argv[1]);
+			 await validatePackages(process.argv[2], await readFile(process.argv[3], "utf8"), "linux");`,
+						new URL("../dev-packages.mjs", import.meta.url).href,
+						root,
+						join(root, "assets/release-public-key.pem")
+					],
+					{ env: { ...process.env, PATH: "" }, stdio: "pipe" }
+				),
+			/dotnet failed/
+		);
+
 		const manifestAsset = catalog.assets.find(item => item.fileName === "release.json");
+		for (const field of ["publishedAt", "protocol"]) {
+			const incomplete = JSON.parse(manifest);
+			delete incomplete[field];
+			const bytes = Buffer.from(JSON.stringify(incomplete));
+			// Sign the incomplete fixture correctly so rejection exercises shared metadata validation.
+			const signature = Buffer.from(
+				sign("sha256", bytes, {
+					key: keys.privateKey,
+					padding: constants.RSA_PKCS1_PSS_PADDING,
+					saltLength: 32
+				}).toString("base64")
+			);
+			for (const [name, content] of [
+				["release.json", bytes],
+				["release.sig", signature]
+			]) {
+				await writeFile(join(root, "assets", name), content);
+				Object.assign(
+					catalog.assets.find(item => item.fileName === name),
+					{
+						sizeBytes: content.length,
+						sha256: digest(content)
+					}
+				);
+			}
+			await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+			await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /manifest validation/);
+		}
+		for (const name of ["release.json", "release.sig"]) {
+			await writeFile(join(root, "assets", name), files[name]);
+			Object.assign(
+				catalog.assets.find(item => item.fileName === name),
+				{
+					sizeBytes: files[name].length,
+					sha256: digest(files[name])
+				}
+			);
+		}
+
 		const alteredManifest = Buffer.from(manifest.toString().replace("development", "production"));
 		await writeFile(join(root, "assets/release.json"), alteredManifest);
 		manifestAsset.sizeBytes = alteredManifest.length;

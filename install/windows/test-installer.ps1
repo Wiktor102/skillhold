@@ -87,6 +87,11 @@ $tokens = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($sourcePath, [ref]$tokens, [ref]$parseErrors)
 Assert-True ($parseErrors.Count -eq 0) 'install.ps1 did not parse.'
 $requiredFunctions = @(
+    'Get-SkillholdTransportUri',
+    'Test-SkillholdDevelopmentInstallMatches',
+    'Open-SkillholdStateLocks',
+    'Get-SkillholdUpdateConfigText',
+    'Test-SkillholdUpdaterMatches',
     'Assert-SkillholdOwnedDevelopmentRelease',
     'Save-SkillholdDevelopmentUpdaterState',
     'Restore-SkillholdDevelopmentUpdaterState',
@@ -520,3 +525,146 @@ finally {
         Remove-Item -LiteralPath $root -Recurse -Force
     }
 }
+
+# Exercise the complete installer with synthetic downloads and Task Scheduler.
+# Real filesystem comparisons, locks, snapshots and rollback remain enabled.
+& {
+    . ([scriptblock]::Create(($ast.FindAll(
+        { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
+        $true) | ForEach-Object { $_.Extent.Text }) -join "`n"))
+    $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('skillhold-reinstall-' + [Guid]::NewGuid().ToString('N'))
+    $paths = [pscustomobject]@{
+        InstallRoot = (Join-Path $fixtureRoot 'app'); DataRoot = (Join-Path $fixtureRoot 'data')
+        ConfigRoot = (Join-Path $fixtureRoot 'config'); StateRoot = (Join-Path $fixtureRoot 'state')
+        VersionsRoot = (Join-Path $fixtureRoot 'app/versions'); TaskPath = '\Skillhold\synthetic\'
+        CurrentVersionPath = (Join-Path $fixtureRoot 'app/current-version')
+        InstallMarkerPath = (Join-Path $fixtureRoot 'app/.skillhold-owned')
+    }
+    $Version = '0.7.0-dev.synthetic'
+    $Origin = 'https://releases.example.test/development'
+    $AllowDevelopment = $true
+    $AllowHttp = $false
+    $NoStart = $true
+    $script:testRelease = $Version
+    $script:testArtifactHash = '1' * 64
+    $script:testPackageBytes = 'synthetic first package'
+    $script:testKey = 'synthetic trusted key'
+    $script:testStops = 0
+    $script:testSnapshots = 0
+    $script:testRegistrations = 0
+    $script:testStarts = 0
+    $script:testFailRegistration = $false
+    $snapshotFunction = ${function:Save-SkillholdDevelopmentUpdaterState}
+    function Assert-SkillholdInstallRootOwnership { param($Paths) }
+    function Get-SkillholdPublicKey { return $script:testKey }
+    function Get-SkillholdCurrentVersion { param($Paths) return $script:testRelease }
+    function Set-SkillholdCurrentVersion { param($Paths, $Version) $script:testRelease = $Version }
+    function Protect-SkillholdDirectory { param($Path) New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+    function Invoke-SkillholdDownload { param($Uri, $Destination, $MaximumBytes) [IO.File]::WriteAllText($Destination, 'synthetic download') }
+    function Assert-SkillholdManifest {
+        param($ManifestBytes, $SignatureText, $PublicKey, $AllowDevelopmentManifest)
+        return [pscustomobject]@{ version = $Version; trust = 'development'; artifacts = @(
+            [pscustomobject]@{ component = 'client'; platform = 'windows'; architecture = 'x64'
+                fileName = 'synthetic.zip'; sha256 = $script:testArtifactHash; sizeBytes = 18 }) }
+    }
+    function Assert-SkillholdArtifact { param($Path, $Artifact) }
+    function Expand-SkillholdWindowsArtifact {
+        param($ArchivePath, $Destination)
+        New-Item -ItemType Directory -Path (Join-Path $Destination 'bin/updater') -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $Destination 'bin/Skillhold.Agent.exe'), $script:testPackageBytes)
+        [IO.File]::WriteAllText((Join-Path $Destination 'bin/Skillhold.Tray.exe'), 'synthetic tray')
+        [IO.File]::WriteAllText((Join-Path $Destination 'bin/updater/Skillhold.Updater.exe'), $script:testPackageBytes)
+        [IO.File]::WriteAllText((Join-Path $Destination 'bin/updater/helper-sidecar.json'), 'synthetic sidecar')
+    }
+    function Stop-SkillholdUpdaterTask { param($Paths) $script:testStops++ }
+    function Stop-SkillholdTasks { param($Paths, [switch]$PreserveRegistration) $script:testStops++ }
+    function Get-ScheduledTask { param($TaskPath, $TaskName, $ErrorAction) return $null }
+    function Remove-SkillholdUpdaterTask { param($Paths) }
+    function Save-SkillholdDevelopmentUpdaterState {
+        param($Paths, $BackupRoot)
+        foreach ($name in @('updater.lock', 'background-service.lock')) {
+            Assert-Throws {
+                $unexpected = [IO.FileStream]::new((Join-Path $Paths.StateRoot $name), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                $unexpected.Dispose()
+            } 'Snapshot ran without holding both state locks.'
+        }
+        $script:testSnapshots++
+        & $snapshotFunction -Paths $Paths -BackupRoot $BackupRoot
+    }
+    function Register-SkillholdTasks {
+        param($Paths, $Version)
+        $script:testRegistrations++
+        if ($script:testFailRegistration) {
+            $script:testFailRegistration = $false
+            throw 'Synthetic lifecycle registration failure.'
+        }
+    }
+    function Register-SkillholdUpdaterTask { param($Paths) $script:testRegistrations++ }
+    function Start-SkillholdTasks { param($Paths) $script:testStarts++ }
+    try {
+        New-Item -ItemType Directory -Path $paths.ConfigRoot -Force | Out-Null
+        New-Item -ItemType Directory -Path $paths.StateRoot -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $paths.ConfigRoot 'device.json'), 'synthetic credential preserved')
+        $versionRoot = Join-Path $paths.VersionsRoot $Version
+        Expand-SkillholdWindowsArtifact -ArchivePath unused -Destination $versionRoot
+        [IO.File]::WriteAllText((Join-Path $versionRoot '.skillhold-artifact-sha256'), $script:testArtifactHash)
+        Write-SkillholdReleaseFileTree -Root $versionRoot -ArtifactSha256 $script:testArtifactHash -Trust development
+        $stable = Join-Path $paths.InstallRoot 'updater'
+        New-Item -ItemType Directory -Path $stable -Force | Out-Null
+        Copy-Item -Path (Join-Path $versionRoot 'bin/updater/*') -Destination $stable -Recurse
+        [IO.File]::WriteAllText((Join-Path $paths.ConfigRoot 'release-public-key.pem'), $script:testKey)
+        $originalConfig = Get-SkillholdUpdateConfigText -Paths $paths -ReleaseOrigin $Origin -ReleaseVersion $Version
+        [IO.File]::WriteAllText((Join-Path $paths.ConfigRoot 'update-config.json'), $originalConfig)
+        $treePath = Join-Path $versionRoot '.skillhold-release-files.json'
+        $treeTimestamp = (Get-Item -LiteralPath $treePath -Force).LastWriteTimeUtc
+        # A live background agent holds its lock: an unchanged reinstall can run.
+        $backgroundLock = [IO.FileStream]::new((Join-Path $paths.StateRoot 'background-service.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        try {
+            Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null
+            Assert-True ($script:testStops -eq 0 -and $script:testSnapshots -eq 0) 'Unchanged reinstall stopped processes or made a rollback snapshot.'
+            Assert-True ($script:testRegistrations -eq 2 -and $script:testStarts -eq 0) 'Unchanged reinstall skipped registration or ignored NoStart.'
+            Assert-True ((Get-Item -LiteralPath $treePath -Force).LastWriteTimeUtc -eq $treeTimestamp) 'Unchanged reinstall rewrote release metadata.'
+            $NoStart = $false
+            Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null
+            Assert-True ($script:testStarts -eq 1) 'Unchanged reinstall skipped requested lifecycle startup.'
+            $NoStart = $true
+            # Sidecars participate in comparison and require the full mutation guard.
+            [IO.File]::WriteAllText((Join-Path $stable 'helper-sidecar.json'), 'changed sidecar')
+            Assert-Throws { Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null } 'Changed updater bypassed a live background lock.'
+            Assert-True ($script:testSnapshots -eq 0) 'Changed updater snapshotted before acquiring all locks.'
+            $probe = [IO.FileStream]::new((Join-Path $paths.StateRoot 'updater.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $probe.Dispose()
+        }
+        finally { $backgroundLock.Dispose() }
+        Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null
+        Assert-True ($script:testSnapshots -eq 1) 'Updater repair skipped rollback protection.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $stable 'helper-sidecar.json') -Raw) -eq 'synthetic sidecar') 'Updater repair failed to restore its sidecar.'
+        # Trust/config changes also require the guarded repair path.
+        $script:testKey = 'synthetic replacement key'
+        Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null
+        Assert-True ($script:testSnapshots -eq 2) 'Trust-key change bypassed rollback protection.'
+        $Origin = 'https://releases.example.test/replacement'
+        Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null
+        Assert-True ($script:testSnapshots -eq 3) 'Release-origin change bypassed rollback protection.'
+        # Changed archive bytes followed by late registration failure restore exact
+        # updater/config/key bytes and the previous release selection.
+        $priorConfig = [IO.File]::ReadAllText((Join-Path $paths.ConfigRoot 'update-config.json'))
+        $script:testArtifactHash = '2' * 64
+        $script:testPackageBytes = 'synthetic replacement package'
+        $script:testFailRegistration = $true
+        Assert-Throws { Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null } 'Late registration failure was ignored.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Agent.exe') -Raw) -eq 'synthetic first package') 'Rollback failed to restore release files.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $stable 'Skillhold.Updater.exe') -Raw) -eq 'synthetic first package') 'Rollback failed to restore stable updater.'
+        Assert-True ([IO.File]::ReadAllText((Join-Path $paths.ConfigRoot 'update-config.json')) -ceq $priorConfig) 'Rollback failed to restore config bytes.'
+        Assert-True ([IO.File]::ReadAllText((Join-Path $paths.ConfigRoot 'release-public-key.pem')) -ceq $script:testKey) 'Rollback failed to restore trust bytes.'
+        # Requests appearing before detection fail without stopping any process.
+        $stopsBefore = $script:testStops
+        [IO.File]::WriteAllText((Join-Path $paths.StateRoot 'update-request.json'), '{}')
+        Assert-Throws { Install-SkillholdWindowsClient -Paths $paths -BaseOrigin $Origin -AllowDevelopmentManifest | Out-Null } 'Pending update request was ignored.'
+        Assert-True ($script:testStops -eq $stopsBefore) 'Pending update request caused a process stop.'
+        Assert-True ((Get-Content -LiteralPath (Join-Path $paths.ConfigRoot 'device.json') -Raw) -eq 'synthetic credential preserved') 'Reinstall changed enrollment.'
+    }
+    finally { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Write-Output 'Windows installer unchanged reinstall and guarded repair/rollback tests passed.'

@@ -34,7 +34,7 @@ try {
 	}
 	Console.Error.WriteLine("Usage: release-tool sign <manifest> <private-key-file> <signature-output> | verify <manifest> <signature> <pinned-public-key> [--development] | apphost <template> <output> <relative-assembly> <resource-assembly-or-dash>");
 	return 2;
-} catch (Exception exception) when (exception is IOException or CryptographicException or JsonException or ArgumentException) {
+} catch (Exception exception) when (exception is IOException or InvalidDataException or CryptographicException or JsonException or ArgumentException) {
 	Console.Error.WriteLine("Release validation or signing failed. Check the manifest and key files.");
 	return 3;
 }

@@ -88,8 +88,9 @@ public sealed partial class DevelopmentPackageCatalog(DevelopmentPackageSettings
 		var manifestBytes = await ReadBoundedAsync(AssetPath("release.json"), ReleaseVerifier.MaximumManifestBytes, cancellationToken);
 		var signatureBytes = await ReadBoundedAsync(AssetPath("release.sig"), 16 * 1024, cancellationToken);
 		var publicKeyBytes = await ReadBoundedAsync(Resolve(settings.PublicKeyPath), 16 * 1024, cancellationToken);
+		var pinnedKey = System.Text.Encoding.UTF8.GetString(publicKeyBytes);
 		var manifest = ReleaseVerifier.Verify(manifestBytes,
-			System.Text.Encoding.UTF8.GetString(signatureBytes), System.Text.Encoding.UTF8.GetString(publicKeyBytes), true);
+			System.Text.Encoding.UTF8.GetString(signatureBytes), pinnedKey, true);
 		if (manifest.Trust != "development" || manifest.Version != catalog.Version ||
 			manifest.Artifacts.Any(artifact => artifact.Component != "client")) throw new InvalidDataException("Development client manifest required.");
 		var expected = new HashSet<string>(StringComparer.Ordinal) { "release.json", "release.sig", "release-public-key.pem" };
@@ -119,7 +120,6 @@ public sealed partial class DevelopmentPackageCatalog(DevelopmentPackageSettings
 		}
 		if (expected.Count != 0) throw new InvalidDataException("Development assets are incomplete.");
 		var servedKey = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(AssetPath("release-public-key.pem"), 16 * 1024, cancellationToken));
-		var pinnedKey = System.Text.Encoding.UTF8.GetString(await ReadBoundedAsync(Resolve(settings.PublicKeyPath), 16 * 1024, cancellationToken));
 		if (ReleaseVerifier.KeyId(servedKey) != ReleaseVerifier.KeyId(pinnedKey)) throw new InvalidDataException("Development public key differs from local trust.");
 		verifiedCatalog = catalog;
 		verifiedStamp = stamp;

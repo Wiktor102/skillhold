@@ -31,6 +31,10 @@ export function developmentIdentity(packages: DevelopmentPackagesResponse): stri
 	return `${packages.version} · ${packages.sourceCommit.slice(0, 8)}${packages.dirty ? " · dirty" : ""}${packages.stale ? " · downloads stale" : ""}`;
 }
 
+function isPackageFileName(value: unknown): value is string {
+	return typeof value === "string" && value.length <= 181 && !value.includes("..") && /^[a-zA-Z0-9._-]+$/.test(value);
+}
+
 function parseDevelopmentPackages(value: unknown): DevelopmentPackagesResponse {
 	if (!value || typeof value !== "object") throw new ApiResponseError("Invalid development package metadata.");
 	const data = value as DevelopmentPackagesResponse;
@@ -49,14 +53,8 @@ function parseDevelopmentPackages(value: unknown): DevelopmentPackagesResponse {
 				typeof platform === "object" &&
 				["linux", "windows"].includes(platform.platform) &&
 				typeof platform.architecture === "string" &&
-				typeof platform.installerFileName === "string" &&
-				typeof platform.artifactFileName === "string" &&
-				platform.installerFileName.length <= 181 &&
-				!platform.installerFileName.includes("..") &&
-				/^[a-zA-Z0-9._-]+$/.test(platform.installerFileName) &&
-				platform.artifactFileName.length <= 181 &&
-				!platform.artifactFileName.includes("..") &&
-				/^[a-zA-Z0-9._-]+$/.test(platform.artifactFileName)
+				isPackageFileName(platform.installerFileName) &&
+				isPackageFileName(platform.artifactFileName)
 		)
 	)
 		throw new ApiResponseError("Invalid development package metadata.");
