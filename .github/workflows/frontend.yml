@@ -41,7 +41,7 @@ jobs:
                   dotnet-version: 10.0.112
 
             - name: Install dependencies
-              run: pnpm install --frozen-lockfile
+              run: pnpm restore
 
             - name: Check generated API types
               run: pnpm api:check
