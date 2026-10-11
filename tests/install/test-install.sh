@@ -317,6 +317,10 @@ case "$*" in
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
     *daemon-reload*) exit "${SYSTEMCTL_RELOAD_EXIT:-0}" ;;
     *'stop skillhold-agent.service'*)
+        if [ -n "${SYSTEMCTL_REFRESH_APP:-}" ]; then
+            ln -s "$SYSTEMCTL_REFRESH_APP/releases/0.7.0-dev.changed" "$SYSTEMCTL_REFRESH_APP/current.switch"
+            mv -fT "$SYSTEMCTL_REFRESH_APP/current.switch" "$SYSTEMCTL_REFRESH_APP/current"
+        fi
         if [ -n "${SYSTEMCTL_RACE_STATE:-}" ]; then
             printf '%s\n' '{"state":"restarting"}' > "$SYSTEMCTL_RACE_STATE/update-journal.json"
         fi
@@ -804,6 +808,18 @@ printf '%s\n' unmanaged-content >"$HTTP_DATA/unmanaged/notes"
 run_http_install --development --allow-http >/dev/null
 assert_file "$HTTP_CONFIG/device.json"
 assert_file "$HTTP_DATA/state/pending-edit"
+# Even the identical archive must refuse a live foreground companion lock.
+( exec 9>>"$HTTP_DATA/state/background-service.lock"; flock 9; touch "$ROOT/refresh-lock-ready"; sleep 20 ) &
+REFRESH_LOCK_PID=$!
+while [ ! -f "$ROOT/refresh-lock-ready" ]; do sleep 0.1; done
+if run_http_install --development --allow-http >/dev/null 2>"$ROOT/refresh-running.err"; then
+    kill "$REFRESH_LOCK_PID" 2>/dev/null || true
+    fail "identical-package reinstall changed a running companion"
+fi
+kill "$REFRESH_LOCK_PID" 2>/dev/null || true
+wait "$REFRESH_LOCK_PID" 2>/dev/null || true
+grep -F 'still running' "$ROOT/refresh-running.err" >/dev/null || fail "running refresh guard missing"
+[ ! -f "$HTTP_APP/current/bin/rebuilt-marker" ] || fail "failed refresh changed the active release"
 # Successive dirty rebuilds may keep the same display version but change bytes.
 printf '%s\n' rebuilt-development-bytes >"$PINNED_PACKAGE/bin/rebuilt-marker"
 tar -C "$PINNED_PACKAGE" -czf "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" bin
@@ -818,18 +834,6 @@ HTTPREFRESH
 openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
     -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/0.6.0/release.json" |
     openssl base64 -A > "$ORIGIN/0.6.0/release.sig"
-# An active foreground companion lock prevents a refresh.
-( exec 9>>"$HTTP_DATA/state/background-service.lock"; flock 9; touch "$ROOT/refresh-lock-ready"; sleep 20 ) &
-REFRESH_LOCK_PID=$!
-while [ ! -f "$ROOT/refresh-lock-ready" ]; do sleep 0.1; done
-if run_http_install --development --allow-http >/dev/null 2>"$ROOT/refresh-running.err"; then
-    kill "$REFRESH_LOCK_PID" 2>/dev/null || true
-    fail "refresh replaced a running companion"
-fi
-kill "$REFRESH_LOCK_PID" 2>/dev/null || true
-wait "$REFRESH_LOCK_PID" 2>/dev/null || true
-grep -F 'still running' "$ROOT/refresh-running.err" >/dev/null || fail "running refresh guard missing"
-[ ! -f "$HTTP_APP/current/bin/rebuilt-marker" ] || fail "failed refresh changed the active release"
 # A publication failure restores the old verified tree and selected release.
 mkdir -p "$ROOT/failing-mv"
 cat >"$ROOT/failing-mv/mv" <<'FAILINGMV'
@@ -906,19 +910,47 @@ cp -p "$ROOT/late-config/release-public-key.pem" "$ROOT/expected-release-key"
 cp -p "$ROOT/late-units/skillhold-agent.service" "$ROOT/expected-agent-unit"
 cp -p "$ROOT/late-units/skillhold-updater.service" "$ROOT/expected-updater-unit"
 LATE_CURRENT=$(readlink "$ROOT/late-app/current")
-printf '%s\n' '#!/bin/sh' 'printf "%s\n" new-updater-fixture' >"$PINNED_PACKAGE/bin/updater/Skillhold.Updater"
-printf '%s\n' new-helper-sidecar >"$PINNED_PACKAGE/bin/updater/new-sidecar"
-refresh_http_manifest 0.7.0-dev.changed
-if SYSTEMCTL_RELOAD_EXIT=1 run_late_refresh >/dev/null 2>"$ROOT/late-failure.err"; then
-    fail "late registration failure was ignored"
+# Both identical archives and rebuilt packages publish mutable helper/config
+# state through the same guarded transaction and restore it after late failure.
+for refresh_case in identical rebuilt; do
+    if [ "$refresh_case" = rebuilt ]; then
+        printf '%s\n' '#!/bin/sh' 'printf "%s\n" new-updater-fixture' >"$PINNED_PACKAGE/bin/updater/Skillhold.Updater"
+        printf '%s\n' new-helper-sidecar >"$PINNED_PACKAGE/bin/updater/new-sidecar"
+        refresh_http_manifest 0.7.0-dev.changed
+    fi
+    if SYSTEMCTL_RELOAD_EXIT=1 run_late_refresh >/dev/null 2>"$ROOT/late-failure.err"; then
+        fail "late registration failure was ignored"
+    fi
+    grep -F 'daemon-reload failed' "$ROOT/late-failure.err" >/dev/null || fail "late failure did not reach registration"
+    [ "$(readlink "$ROOT/late-app/current")" = "$LATE_CURRENT" ] || fail "late rollback selected the wrong client release"
+    diff -r "$ROOT/expected-updater" "$ROOT/late-app/updater" || fail "late rollback left new helper bytes"
+    cmp "$ROOT/expected-update-config" "$ROOT/late-config/update-config.json" || fail "late rollback left a mismatched updater version"
+    cmp "$ROOT/expected-release-key" "$ROOT/late-config/release-public-key.pem" || fail "late rollback changed pinned updater trust"
+    cmp "$ROOT/expected-agent-unit" "$ROOT/late-units/skillhold-agent.service" || fail "late rollback changed client registration"
+    cmp "$ROOT/expected-updater-unit" "$ROOT/late-units/skillhold-updater.service" || fail "late rollback changed updater registration"
+    assert_file "$ROOT/late-config/device.json"
+    assert_file "$ROOT/late-data/state/pending-edit"
+done
+# A completed updater switch during stopping must not enter a refresh transaction
+# against a release that was not verified as the active development release.
+if SYSTEMCTL_REFRESH_APP="$ROOT/late-app" run_late_refresh >/dev/null 2>"$ROOT/current-race.err"; then
+    fail "refresh ignored an active-release switch during stopping"
 fi
-grep -F 'daemon-reload failed' "$ROOT/late-failure.err" >/dev/null || fail "late failure did not reach registration"
-[ "$(readlink "$ROOT/late-app/current")" = "$LATE_CURRENT" ] || fail "late rollback selected the wrong client release"
-diff -r "$ROOT/expected-updater" "$ROOT/late-app/updater" || fail "late rollback left new helper bytes"
-cmp "$ROOT/expected-update-config" "$ROOT/late-config/update-config.json" || fail "late rollback left a mismatched updater version"
-cmp "$ROOT/expected-release-key" "$ROOT/late-config/release-public-key.pem" || fail "late rollback changed pinned updater trust"
-cmp "$ROOT/expected-agent-unit" "$ROOT/late-units/skillhold-agent.service" || fail "late rollback changed client registration"
-cmp "$ROOT/expected-updater-unit" "$ROOT/late-units/skillhold-updater.service" || fail "late rollback changed updater registration"
+grep -F 'active release changed' "$ROOT/current-race.err" >/dev/null || fail "active-release race guard missing"
+diff -r "$ROOT/expected-updater" "$ROOT/late-app/updater" || fail "active-release race changed the stable helper"
+cmp "$ROOT/expected-update-config" "$ROOT/late-config/update-config.json" || fail "active-release race changed updater configuration"
+rm "$ROOT/late-app/current"
+ln -s "$LATE_CURRENT" "$ROOT/late-app/current"
+# A late failure must also restore absence, rather than leave a new helper/key.
+rm -rf "$ROOT/late-app/updater" "$ROOT/late-config/update-config.json" \
+    "$ROOT/late-config/release-public-key.pem" "$ROOT/late-units/skillhold-updater.service"
+if SYSTEMCTL_RELOAD_EXIT=1 run_late_refresh >/dev/null 2>"$ROOT/late-absence.err"; then
+    fail "late registration failure with absent updater state was ignored"
+fi
+for absent in "$ROOT/late-app/updater" "$ROOT/late-config/update-config.json" \
+    "$ROOT/late-config/release-public-key.pem" "$ROOT/late-units/skillhold-updater.service"; do
+    [ ! -e "$absent" ] || fail "late rollback did not restore absent updater state: $absent"
+done
 assert_file "$ROOT/late-config/device.json"
 assert_file "$ROOT/late-data/state/pending-edit"
 

@@ -34,13 +34,13 @@ public static class TrustedReleaseCatalog {
 		var keyId = ReleaseVerifier.KeyId(publicKeyPem);
 		var root = new DirectoryInfo(Path.GetFullPath(directory));
 		if (!root.Exists) throw new InvalidDataException("The configured release catalog does not exist.");
-		RejectLink(root);
+		EnsureRegularPath(root);
 		var versions = root.EnumerateDirectories().Take(MaximumReleases + 1).ToArray();
 		if (versions.Length > MaximumReleases)
 			throw new InvalidDataException("Release catalog exceeds its retention limit.");
 		var results = new List<TrustedRelease>();
 		foreach (var version in versions.OrderBy(d => d.Name, StringComparer.Ordinal)) {
-			RejectLink(version);
+			EnsureRegularPath(version);
 			var bytes = ReadBounded(Path.Combine(version.FullName, "release.json"), ReleaseVerifier.MaximumManifestBytes);
 			var signature = System.Text.Encoding.ASCII.GetString(ReadBounded(
 				Path.Combine(version.FullName, "release.sig"), 4096)).Trim();
@@ -56,9 +56,9 @@ public static class TrustedReleaseCatalog {
 		return results.OrderByDescending(r => r.Manifest.Version, Comparer<string>.Create(ReleaseVersion.Compare)).ToArray();
 	}
 
-	private static byte[] ReadBounded(string path, int maximumBytes) {
+	public static byte[] ReadBounded(string path, int maximumBytes) {
 		var info = new FileInfo(path);
-		RejectLink(info);
+		EnsureRegularPath(info);
 		using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 		if (file.Length is <= 0 || file.Length > maximumBytes)
 			throw new InvalidDataException("Release catalog file exceeds its size limit.");
@@ -67,7 +67,8 @@ public static class TrustedReleaseCatalog {
 		return bytes;
 	}
 
-	private static void RejectLink(FileSystemInfo info) {
+	public static void EnsureRegularPath(string path) => EnsureRegularPath(new FileInfo(Path.GetFullPath(path)));
+	private static void EnsureRegularPath(FileSystemInfo info) {
 		for (FileSystemInfo? current = info; current is not null;
 			current = current is DirectoryInfo directory ? directory.Parent : ((FileInfo)current).Directory)
 			if (current.LinkTarget is not null || current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0)

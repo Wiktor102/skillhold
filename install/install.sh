@@ -809,9 +809,7 @@ restore_development_refresh_path() {
 
 quiesce_development_refresh() {
     [ "$DEVELOPMENT_REFRESH" -eq 1 ] || return 0
-    [ "$REFRESH_LOCKED" -eq 0 ] || return 0
     [ -L "$target_root/current" ] || return 0
-    [ "$MODE" = client ] || die "manual development refresh supports client packages only"
     old_release=$(readlink -f "$target_root/current")
     verify_owned_development_release "$old_release"
     assert_update_cleanup_safe
@@ -837,6 +835,8 @@ quiesce_development_refresh() {
     exec 8>>"$DATA_ROOT/state/updater.lock"
     flock -n 8 || die "update helper is still running; stop it before reinstalling"
     assert_update_cleanup_safe
+    [ "$(readlink -f "$target_root/current")" = "$old_release" ] ||
+        die "the active release changed while stopping; retry with the current release"
     REFRESH_LOCKED=1
     REFRESH_CURRENT=$target_root/current
     REFRESH_OLD_TARGET=$(readlink "$REFRESH_CURRENT")
@@ -935,38 +935,36 @@ install_release_tree() {
         else
             [ "$DEVELOPMENT_REFRESH" -eq 1 ] || die "release directory already exists with different contents: $release_dir"
             verify_owned_development_release "$release_dir"
-            safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
-            quiesce_development_refresh
             REFRESH_BACKUP=$releases_root/.development-backup-$$
             REFRESH_RELEASE=$release_dir
             [ ! -e "$REFRESH_BACKUP" ] || die "development backup path already exists"
-            mv "$release_dir" "$REFRESH_BACKUP" || die "could not preserve the previous development release"
         fi
     fi
+    safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
+    binary_name=Skillhold.Agent
+    [ "$MODE" = server ] && binary_name=Skillhold.Server
+    [ -x "$stage_dir/bin/$binary_name" ] || chmod u+rx "$stage_dir/bin/$binary_name"
+    chmod -R u+rwX,go-rwx "$stage_dir"
+    mkdir -p "$stage_dir"/metadata
+    cp "$release_manifest" "$stage_dir/metadata/release.json"
+    chmod 600 "$stage_dir/metadata/release.json"
+    tree_hash=$(release_tree_hash "$stage_dir")
+    printf '%s\n' "$tree_hash" > "$stage_dir/metadata/tree.sha256"
+    chmod 600 "$stage_dir/metadata/tree.sha256"
+    {
+        printf 'version=%s\n' "$version"
+        printf 'artifactSha256=%s\n' "$artifact_hash"
+        printf 'manifestSha256=%s\n' "$release_manifest_hash"
+        printf 'treeSha256=%s\n' "$tree_hash"
+        printf 'component=%s\n' "$COMPONENT"
+    } > "$stage_dir/.skillhold-release"
+    chmod 600 "$stage_dir/.skillhold-release"
+    quiesce_development_refresh
+    if [ -n "$REFRESH_BACKUP" ]; then
+        mv "$release_dir" "$REFRESH_BACKUP" || die "could not preserve the previous development release"
+    fi
     if [ ! -d "$release_dir" ]; then
-        [ -d "$stage_dir" ] || safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
-        binary_name=Skillhold.Agent
-        [ "$MODE" = server ] && binary_name=Skillhold.Server
-        [ -x "$stage_dir/bin/$binary_name" ] || chmod u+rx "$stage_dir/bin/$binary_name"
-        chmod -R u+rwX,go-rwx "$stage_dir"
-        mkdir -p "$stage_dir"/metadata
-        cp "$release_manifest" "$stage_dir/metadata/release.json"
-        chmod 600 "$stage_dir/metadata/release.json"
-        tree_hash=$(release_tree_hash "$stage_dir")
-        printf '%s\n' "$tree_hash" > "$stage_dir/metadata/tree.sha256"
-        chmod 600 "$stage_dir/metadata/tree.sha256"
-        {
-            printf 'version=%s\n' "$version"
-            printf 'artifactSha256=%s\n' "$artifact_hash"
-            printf 'manifestSha256=%s\n' "$release_manifest_hash"
-            printf 'treeSha256=%s\n' "$tree_hash"
-            printf 'component=%s\n' "$COMPONENT"
-        } > "$stage_dir/.skillhold-release"
-        chmod 600 "$stage_dir/.skillhold-release"
-        quiesce_development_refresh
-        if ! mv "$stage_dir" "$release_dir"; then
-            die "could not publish the staged release directory"
-        fi
+        mv "$stage_dir" "$release_dir" || die "could not publish the staged release directory"
     fi
     CURRENT_LINK=$target_root/current
     if [ -e "$CURRENT_LINK" ] || [ -L "$CURRENT_LINK" ]; then
@@ -1886,14 +1884,7 @@ EOF
         write_client_unit
         if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
             ensure_private_dir "$target_root/updater"
-            if [ -f "$DATA_ROOT/state/update-journal.json" ]; then
-                python3 - "$DATA_ROOT/state/update-journal.json" <<'PYJOURNAL'
-import json, sys
-with open(sys.argv[1]) as source:
-    if json.load(source)['state'] not in ('healthy', 'failed', 'rolled-back'):
-        raise SystemExit('An update is pending. Resume it before reinstalling the helper.')
-PYJOURNAL
-            fi
+            assert_update_cleanup_safe
             cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
             chmod u+x "$target_root/updater/Skillhold.Updater"
             cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"

@@ -196,6 +196,7 @@ evidence and native-platform limits. Production publishing, hosting and rollout
 remain later work. Native Windows lifecycle, real user-systemd logout/lingering
 and a second physical computer remain unverified.
 
-PR #16's cleanup reuses release verification, final asset inventory and validation
-rules. Windows reinstalls retain one guarded path with ownership checks, locks
-and rollback. The [handoff](handoffs/09.md) records checks and the combined diff.
+PR #16's full design review consolidates launcher/server bundle verification and
+derives package facts from the signed manifest. Both installers retain one guarded
+development reinstall path with ownership checks, locks and rollback. The
+[handoff](handoffs/09.md) records the removed responsibilities and acceptance.

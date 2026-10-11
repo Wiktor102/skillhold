@@ -129,34 +129,39 @@ test("cached packages require pinned signature, complete platform assets and unt
 			"release-public-key.pem": Buffer.from(keys.publicKey)
 		};
 		const catalog = {
-			schemaVersion: 1,
-			version: "0.7.0-dev.abc.dirty",
-			platforms: [
-				{
-					platform: "linux",
-					architecture: "x64",
-					installerFileName: "install.sh",
-					artifactFileName: "client.tar.gz"
-				}
-			],
-			assets: []
+			schemaVersion: 2,
+			sourceCommit: "a".repeat(40),
+			dirty: true,
+			inputFingerprint: "b".repeat(64),
+			installers: []
 		};
 		async function writeFixture() {
 			for (const [name, bytes] of Object.entries(files)) await writeFile(join(root, "assets", name), bytes);
-			catalog.assets = Object.entries(files).map(([fileName, bytes]) => ({
-				fileName,
-				sizeBytes: bytes.length,
-				sha256: digest(bytes)
-			}));
+			catalog.installers = Object.entries(files)
+				.filter(([name]) => name === "install.sh")
+				.map(([fileName, bytes]) => ({
+					fileName,
+					sizeBytes: bytes.length,
+					sha256: digest(bytes)
+				}));
 			await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
 		}
 		await writeFixture();
-		await validatePackages(root, keys.publicKey, "linux");
-		await assert.rejects(validatePackages(root, "different pinned key", "linux"), /trust key differs/);
+		const validated = await validatePackages(root, keys.publicKey, "linux");
+		assert.equal(validated.version, JSON.parse(manifest).version);
+		assert.equal(validated.inputFingerprint, catalog.inputFingerprint);
+		assert.equal(validated.manifest.artifacts[0].fileName, "client.tar.gz");
+		await assert.rejects(validatePackages(root, "different pinned key", "linux"), /validation/);
 		const signature = files["release.sig"];
-		for (const field of ["publishedAt", "protocol"]) {
+		for (const [field, value] of [
+			["publishedAt", undefined],
+			["protocol", undefined],
+			["protocol", { minimum: 2, maximum: 2 }],
+			["artifacts", [{ ...JSON.parse(manifest).artifacts[0], component: "server" }]]
+		]) {
 			const incomplete = JSON.parse(manifest);
-			delete incomplete[field];
+			if (value === undefined) delete incomplete[field];
+			else incomplete[field] = value;
 			files["release.json"] = Buffer.from(JSON.stringify(incomplete));
 			files["release.sig"] = Buffer.from(
 				sign("sha256", files["release.json"], {
@@ -166,21 +171,27 @@ test("cached packages require pinned signature, complete platform assets and unt
 				}).toString("base64")
 			);
 			await writeFixture();
-			await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /manifest validation/);
+			await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
 		}
 		files["release.sig"] = signature;
 		files["release.json"] = Buffer.from(manifest.toString().replace("development", "production"));
 		await writeFixture();
-		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /signature/);
+		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
 		files["release.json"] = manifest;
 		await writeFixture();
 		await assert.rejects(validatePackages(root, keys.publicKey, "windows"));
 		await writeFile(join(root, "assets/client.tar.gz"), "tampered");
-		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /modified/);
+		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
 		await writeFile(join(root, "assets/client.tar.gz"), artifact);
-		catalog.assets = catalog.assets.filter(item => item.fileName !== "install.sh");
+		await writeFile(join(root, "assets/install.sh"), "tampered installer");
+		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
+		await writeFixture();
+		catalog.installers[0].fileName = "release-private-key.pem";
 		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
-		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /incomplete/);
+		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
+		catalog.installers = [];
+		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /validation/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

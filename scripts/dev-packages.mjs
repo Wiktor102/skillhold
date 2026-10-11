@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,18 +18,20 @@ const excluded = new Set([
 	"openapi"
 ]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-function command(program, args, cwd, failure = `${program} failed. Restore dependencies and check the build output.`) {
+function command(program, args, cwd) {
 	const result = spawnSync(program, args, { cwd, stdio: "inherit" });
-	if (result.error || result.status !== 0) throw new Error(failure);
+	if (result.error || result.status !== 0)
+		throw new Error(`${program} failed. Restore dependencies and check the build output.`);
 }
 function releaseTool(args, sourceRoot = root) {
 	const project = join(sourceRoot, "apps/release-tool/Skillhold.ReleaseTool.csproj");
-	command(
+	const result = spawnSync(
 		"dotnet",
-		["run", "--project", project, "-c", "Release", "--no-restore", "--", ...args],
-		sourceRoot,
-		"Development release signature or manifest validation failed."
+		["run", "--project", project, "-c", "Release", "--no-restore", "--verbosity", "quiet", "--", ...args],
+		{ cwd: sourceRoot, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
 	);
+	if (result.error || result.status !== 0) throw new Error("Development package validation or signing failed.");
+	return result.stdout;
 }
 export function packageIdentityMatches(packaged, current) {
 	return ["version", "sourceCommit", "dirty", "inputFingerprint"].every(field => packaged[field] === current[field]);
@@ -112,79 +114,17 @@ export async function writeCurrentIdentity(sourceRoot = root) {
 	return identity;
 }
 export async function validatePackages(directory, pinnedKey, platform, sourceRoot = root) {
-	const catalogBytes = await readFile(join(directory, "catalog.json"));
-	if (catalogBytes.length > 32768) throw new Error("Development package catalog is too large.");
-	const catalog = JSON.parse(catalogBytes);
-	if (
-		catalog.schemaVersion !== 1 ||
-		!Array.isArray(catalog.assets) ||
-		catalog.assets.length > 8 ||
-		!catalog.platforms.some(item => item.platform === platform && item.architecture === "x64")
-	)
-		throw new Error("Development package catalog is invalid.");
-	const assets = join(directory, "assets");
-	const intended = new Set([
-		"release.json",
-		"release.sig",
-		"release-public-key.pem",
-		...catalog.platforms.flatMap(item => [item.installerFileName, item.artifactFileName])
-	]);
-	if (
-		new Set(catalog.assets.map(item => item.fileName)).size !== catalog.assets.length ||
-		catalog.assets.some(item => !intended.has(item.fileName))
-	)
-		throw new Error("Catalog contains unexpected assets.");
-	for (const asset of catalog.assets) {
-		if (
-			!/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/.test(asset.fileName) ||
-			asset.fileName.includes("..") ||
-			!/^[a-f0-9]{64}$/.test(asset.sha256)
-		)
-			throw new Error("Unsafe package metadata.");
-		if (!(await lstat(join(assets, asset.fileName))).isFile()) throw new Error("Package asset must be a regular file.");
-		const bytes = await readFile(join(assets, asset.fileName));
-		if (bytes.length !== asset.sizeBytes || hash(bytes) !== asset.sha256)
-			throw new Error("Development package asset was modified.");
-	}
-	const manifestBytes = await readFile(join(assets, "release.json"));
-	if ((await readFile(join(assets, "release-public-key.pem"), "utf8")).trim() !== pinnedKey.trim())
-		throw new Error("Development trust key differs.");
 	const trustDirectory = await mkdtemp(join(tmpdir(), "skillhold-dev-trust-"));
 	try {
 		const pinnedKeyPath = join(trustDirectory, "release-public-key.pem");
-		const manifestPath = join(trustDirectory, "release.json");
-		const signaturePath = join(trustDirectory, "release.sig");
 		await writeFile(pinnedKeyPath, pinnedKey, { mode: 0o600 });
-		await writeFile(manifestPath, manifestBytes);
-		await writeFile(signaturePath, await readFile(join(assets, "release.sig")));
-		releaseTool(["verify", manifestPath, signaturePath, pinnedKeyPath, "--development"], sourceRoot);
+		const { build, manifest } = JSON.parse(releaseTool(["verify-development", directory, pinnedKeyPath], sourceRoot));
+		if (!manifest.artifacts.some(artifact => artifact.platform === platform))
+			throw new Error("Development host package is missing.");
+		return { ...build, version: manifest.version, manifest };
 	} finally {
 		await rm(trustDirectory, { recursive: true, force: true });
 	}
-	const manifest = JSON.parse(manifestBytes);
-	if (manifest.trust !== "development" || manifest.version !== catalog.version)
-		throw new Error("Development manifest identity is invalid.");
-	for (const item of catalog.platforms) {
-		const artifact = manifest.artifacts.find(
-			entry =>
-				entry.component === "client" &&
-				entry.platform === item.platform &&
-				entry.architecture === item.architecture &&
-				entry.fileName === item.artifactFileName
-		);
-		if (
-			!artifact ||
-			!catalog.assets.some(entry => entry.fileName === item.installerFileName) ||
-			!catalog.assets.some(
-				entry =>
-					entry.fileName === artifact.fileName &&
-					entry.sha256 === artifact.sha256 &&
-					entry.sizeBytes === artifact.sizeBytes
-			)
-		)
-			throw new Error("Platform package is incomplete.");
-	}
-	return catalog;
 }
 export function validateWindowsBundle(archive, identity, publicKeyPath, sourceRoot = root) {
 	command(
@@ -283,16 +223,7 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 			],
 			sourceRoot
 		);
-		const manifest = JSON.parse(await readFile(join(stage, "assets/release.json"), "utf8"));
-		const artifact = manifest.artifacts.find(item => item.component === "client" && item.platform === platform);
-		const platforms = [
-			{
-				platform,
-				architecture: "x64",
-				installerFileName: platform === "linux" ? "install.sh" : "install.ps1",
-				artifactFileName: artifact.fileName
-			}
-		];
+		const installerFiles = [platform === "linux" ? "install.sh" : "install.ps1"];
 		if (importWindows) {
 			if (platform !== "linux") throw new Error("Import Windows packages on the Linux development host.");
 			const importedKey = await readFile(join(importWindows, "assets/release-public-key.pem"), "utf8");
@@ -305,39 +236,45 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 				throw new Error(
 					"Imported Windows packages must match the current checkout version, commit and input fingerprint."
 				);
-			const windows = imported.platforms.find(item => item.platform === "windows");
-			const archive = join(stage, "assets", windows.artifactFileName);
-			await cp(join(importWindows, "assets", windows.artifactFileName), archive);
+			const windows = imported.manifest.artifacts.find(item => item.platform === "windows");
+			const archive = join(stage, "assets", windows.fileName);
+			await cp(join(importWindows, "assets", windows.fileName), archive);
 			validateWindowsBundle(archive, identity, keys.publicPath, sourceRoot);
-			const installer = (await readFile(join(importWindows, "assets/install.ps1"), "utf8")).replaceAll("\r\n", "\n");
-			if (!installer.includes(importedKey.replaceAll("\r\n", "\n").trim()))
-				throw new Error("Windows installer does not embed its imported trust key.");
-			await writeFile(
-				join(stage, "assets/install.ps1"),
-				installer.replace(importedKey.replaceAll("\r\n", "\n").trim(), keys.publicKey.trim())
+			command(
+				process.platform === "win32" ? "python" : "python3",
+				[
+					"scripts/package-release.py",
+					"--installers-only",
+					"--platform",
+					"windows",
+					"--output",
+					join(stage, "assets"),
+					"--public-key",
+					keys.publicPath
+				],
+				sourceRoot
 			);
-			const windowsManifest = JSON.parse(await readFile(join(importWindows, "assets/release.json"), "utf8"));
-			const importedArtifact = windowsManifest.artifacts.find(item => item.fileName === windows.artifactFileName);
 			const bytes = await readFile(archive);
-			manifest.artifacts.push({ ...importedArtifact, sha256: hash(bytes), sizeBytes: bytes.length });
-			platforms.push(windows);
+			const manifest = JSON.parse(await readFile(join(stage, "assets/release.json"), "utf8"));
+			manifest.artifacts.push({ ...windows, sha256: hash(bytes), sizeBytes: bytes.length });
+			installerFiles.push("install.ps1");
 			await writeFile(join(stage, "assets/release.json"), JSON.stringify(manifest, null, 2) + "\n");
 			releaseTool(
 				["sign", join(stage, "assets/release.json"), keys.privatePath, join(stage, "assets/release.sig")],
 				sourceRoot
 			);
 		}
-		const assets = [];
-		for (const fileName of (await readdir(join(stage, "assets"))).sort()) {
+		const installers = [];
+		for (const fileName of installerFiles) {
 			const bytes = await readFile(join(stage, "assets", fileName));
-			assets.push({ fileName, sha256: hash(bytes), sizeBytes: bytes.length });
+			installers.push({ fileName, sha256: hash(bytes), sizeBytes: bytes.length });
 		}
 		const catalog = {
-			schemaVersion: 1,
-			...identity,
-			builtAt: new Date().toISOString(),
-			platforms,
-			assets
+			schemaVersion: 2,
+			sourceCommit: identity.sourceCommit,
+			dirty: identity.dirty,
+			inputFingerprint: identity.inputFingerprint,
+			installers
 		};
 		await writeFile(join(stage, "catalog.json"), JSON.stringify(catalog) + "\n");
 		await writeCurrentIdentity(sourceRoot);

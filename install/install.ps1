@@ -449,49 +449,17 @@ function Test-SkillholdExtractedTreeMatches {
         [string]$ActualRoot
     )
 
-    $expectedRootItem = Get-Item -LiteralPath $ExpectedRoot -Force -ErrorAction Stop
-    $actualRootItem = Get-Item -LiteralPath $ActualRoot -Force -ErrorAction Stop
-    if (($expectedRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
-        ($actualRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw 'The release root or existing version root is a reparse point; refusing to trust it.'
+    $expectedFiles = @(Get-SkillholdReleaseFileTree -Root $ExpectedRoot)
+    # Installed ownership metadata is excluded by the shared walker. A package
+    # supplying those files was never a matching extracted tree.
+    foreach ($name in @('.skillhold-artifact-sha256', '.skillhold-release-files.json')) {
+        if (Test-Path -LiteralPath (Join-Path $ExpectedRoot $name) -PathType Leaf) { return $false }
     }
-    $expectedFiles = @{}
-    foreach ($item in @(Get-ChildItem -LiteralPath $ExpectedRoot -Recurse -Force)) {
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'The staged release contains a reparse point.'
-        }
-    }
-    foreach ($file in @(Get-ChildItem -LiteralPath $ExpectedRoot -File -Recurse -Force)) {
-        $relative = [IO.Path]::GetRelativePath($ExpectedRoot, $file.FullName)
-        $expectedFiles[$relative] = $file
-    }
-    $actualFiles = @{}
-    foreach ($item in @(Get-ChildItem -LiteralPath $ActualRoot -Recurse -Force)) {
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'The existing version contains a reparse point; refusing to trust it.'
-        }
-    }
-    foreach ($file in @(Get-ChildItem -LiteralPath $ActualRoot -File -Recurse -Force)) {
-        $relative = [IO.Path]::GetRelativePath($ActualRoot, $file.FullName)
-        if ($relative -eq '.skillhold-artifact-sha256' -or $relative -eq '.skillhold-release-files.json') {
-            continue
-        }
-        $actualFiles[$relative] = $file
-    }
-    if ($expectedFiles.Count -ne $actualFiles.Count) {
-        return $false
-    }
-    foreach ($relative in $expectedFiles.Keys) {
-        if (-not $actualFiles.ContainsKey($relative)) {
-            return $false
-        }
-        $expectedHash = (Get-FileHash -LiteralPath $expectedFiles[$relative].FullName -Algorithm SHA256).Hash
-        $actualHash = (Get-FileHash -LiteralPath $actualFiles[$relative].FullName -Algorithm SHA256).Hash
-        if (-not [string]::Equals($expectedHash, $actualHash, [StringComparison]::OrdinalIgnoreCase)) {
-            return $false
-        }
-    }
-    return $true
+    # Archive identity is checked separately; this transient record supplies
+    # only the file inventory to the existing release-tree validator.
+    return Test-SkillholdStoredReleaseFileTree -Root $ActualRoot -Metadata ([pscustomobject]@{
+        schemaVersion = 1; artifactSha256 = '0' * 64; files = $expectedFiles
+    })
 }
 
 function Assert-SkillholdOwnedDevelopmentRelease {
@@ -738,13 +706,7 @@ function Install-SkillholdWindowsClient {
         if (Test-Path -LiteralPath (Join-Path $updaterSource 'Skillhold.Updater.exe') -PathType Leaf) {
             $stableUpdater = Join-Path $Paths.InstallRoot 'updater'
             Protect-SkillholdDirectory -Path $stableUpdater
-            $updateJournalPath = Join-Path $Paths.StateRoot 'update-journal.json'
-            if (Test-Path -LiteralPath $updateJournalPath -PathType Leaf) {
-                $pendingUpdate = Get-Content -LiteralPath $updateJournalPath -Raw | ConvertFrom-Json
-                if ($pendingUpdate.state -notin @('healthy', 'failed', 'rolled-back')) {
-                    throw 'An update is pending. Resume the update before reinstalling its helper.'
-                }
-            }
+            Assert-SkillholdUpdateCanUninstall -Paths $Paths
             Copy-Item -Path (Join-Path $updaterSource '*') -Destination $stableUpdater -Recurse -Force
             [IO.File]::WriteAllText((Join-Path $Paths.ConfigRoot 'release-public-key.pem'), $publicKey)
             $updateConfig = [ordered]@{

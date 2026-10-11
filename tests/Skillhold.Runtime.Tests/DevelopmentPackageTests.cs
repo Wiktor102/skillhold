@@ -36,6 +36,17 @@ public sealed class DevelopmentPackageTests {
 	}
 
 	[Fact]
+	public async Task CachedVerificationStillChecksDownloadedBytes() {
+		using var fixture = new PackageFixture();
+		Assert.Single((await fixture.Service.GetStatusAsync(default)).Platforms);
+		var path = Path.Combine(fixture.Assets, fixture.ArtifactName);
+		var timestamp = File.GetLastWriteTimeUtc(path);
+		File.WriteAllBytes(path, [255, 128, 1, 0]);
+		File.SetLastWriteTimeUtc(path, timestamp);
+		Assert.Null(await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default));
+	}
+
+	[Fact]
 	public async Task CommittingTheSameInputsDoesNotRelabelOldDirtyDownloads() {
 		using var fixture = new PackageFixture();
 		File.WriteAllText(fixture.CurrentPath, JsonSerializer.Serialize(new {
@@ -54,12 +65,14 @@ public sealed class DevelopmentPackageTests {
 	[Theory]
 	[InlineData("artifact")]
 	[InlineData("signature")]
+	[InlineData("installer")]
 	[InlineData("catalog-secret")]
 	[InlineData("link")]
 	public async Task CorruptOrUnsafeCatalogOffersNoDownloads(string corruption) {
 		using var fixture = new PackageFixture();
 		switch (corruption) {
 			case "artifact": File.WriteAllBytes(Path.Combine(fixture.Assets, fixture.ArtifactName), [0]); break;
+			case "installer": File.WriteAllText(Path.Combine(fixture.Assets, "install.sh"), "corrupt"); break;
 			case "signature": File.WriteAllText(Path.Combine(fixture.Assets, "release.sig"), "not-a-signature"); break;
 			case "catalog-secret": fixture.AddSecretToCatalog(); break;
 			case "link":
@@ -73,6 +86,7 @@ public sealed class DevelopmentPackageTests {
 		}
 		Assert.Empty((await fixture.Service.GetStatusAsync(default)).Platforms);
 		Assert.Null(await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default));
+		await Assert.ThrowsAsync<InvalidDataException>(() => DevelopmentPackageVerifier.VerifyAsync(fixture.PackageRoot, fixture.KeyPath));
 	}
 
 	[Fact]
@@ -122,7 +136,7 @@ public sealed class DevelopmentPackageTests {
 		public string ArtifactName { get; } = "skillhold-client-0.7.0-dev.fixture-linux-x64.tar.gz";
 		public byte[] ArtifactBytes { get; } = [0, 1, 128, 255];
 		public DevelopmentPackageCatalog Service { get; }
-		private readonly List<object> assets = [];
+		private readonly List<object> installers = [];
 
 		public PackageFixture() {
 			Directory.CreateDirectory(Assets);
@@ -136,7 +150,7 @@ public sealed class DevelopmentPackageTests {
 			var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, ReleaseVerifier.JsonOptions);
 			File.WriteAllBytes(Path.Combine(Assets, "release.json"), bytes);
 			File.WriteAllText(Path.Combine(Assets, "release.sig"), Convert.ToBase64String(key.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)));
-			foreach (var path in Directory.GetFiles(Assets)) assets.Add(new { fileName = Path.GetFileName(path), sha256 = Hash(File.ReadAllBytes(path)), sizeBytes = new FileInfo(path).Length });
+			foreach (var path in new[] { Path.Combine(Assets, "install.sh") }) installers.Add(new { fileName = Path.GetFileName(path), sha256 = Hash(File.ReadAllBytes(path)), sizeBytes = new FileInfo(path).Length });
 			WriteCatalog();
 			SetCurrent(new string('a', 64));
 			Service = new(new() { Root = PackageRoot, PublicKeyPath = KeyPath, CurrentBuildPath = CurrentPath }, new FixtureEnvironment(Root));
@@ -145,18 +159,15 @@ public sealed class DevelopmentPackageTests {
 		public void AddSecretToCatalog() {
 			var bytes = "synthetic secret sentinel"u8.ToArray();
 			File.WriteAllBytes(Path.Combine(Assets, "release-private-key.pem"), bytes);
-			assets.Add(new { fileName = "release-private-key.pem", sha256 = Hash(bytes), sizeBytes = bytes.Length });
+			installers.Add(new { fileName = "release-private-key.pem", sha256 = Hash(bytes), sizeBytes = bytes.Length });
 			WriteCatalog();
 		}
 		private void WriteCatalog() => File.WriteAllText(Path.Combine(PackageRoot, "catalog.json"), JsonSerializer.Serialize(new {
-			schemaVersion = 1,
-			version = "0.7.0-dev.fixture",
+			schemaVersion = 2,
 			sourceCommit = new string('b', 40),
 			dirty = true,
 			inputFingerprint = new string('a', 64),
-			builtAt = DateTimeOffset.UtcNow,
-			platforms = new[] { new { platform = "linux", architecture = "x64", installerFileName = "install.sh", artifactFileName = ArtifactName } },
-			assets
+			installers
 		}));
 		private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 		public void Dispose() {

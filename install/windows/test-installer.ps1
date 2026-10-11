@@ -404,6 +404,20 @@ try {
 
     $actualStage = Join-Path $root 'actual-stage'
     Copy-Item -LiteralPath $validStage -Destination $actualStage -Recurse
+    Assert-True (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage) 'Identical release trees did not match.'
+    New-Item -ItemType Directory -Path (Join-Path $actualStage 'empty-directory') | Out-Null
+    Set-Content -LiteralPath (Join-Path $actualStage '.skillhold-release-files.json') -Value '{}' -NoNewline
+    Assert-True (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage) 'Installed ownership metadata or empty directories changed tree equality.'
+    $stagedMarker = Join-Path $validStage '.skillhold-artifact-sha256'
+    Set-Content -LiteralPath $stagedMarker -Value ('a' * 64) -NoNewline
+    Assert-True (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage)) 'Package-supplied ownership metadata was accepted.'
+    Remove-Item -LiteralPath $stagedMarker -Force
+    if (-not $IsWindows) {
+        $unsafeLink = Join-Path $actualStage 'unsafe-link'
+        New-Item -ItemType SymbolicLink -Path $unsafeLink -Target $validStage | Out-Null
+        Assert-True (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage)) 'Installed reparse point was accepted as matching.'
+        Remove-Item -LiteralPath $unsafeLink -Force
+    }
     Set-Content -LiteralPath (Join-Path $actualStage 'bin/Skillhold.Agent.exe') -Value 'tampered' -NoNewline
     Set-Content -LiteralPath (Join-Path $actualStage '.skillhold-artifact-sha256') -Value ('a' * 64) -NoNewline
     Assert-True (-not (Test-SkillholdExtractedTreeMatches -ExpectedRoot $validStage -ActualRoot $actualStage)) 'Tampered release files were accepted as matching.'
