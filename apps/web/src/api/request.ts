@@ -2,11 +2,13 @@ import { sessionChangedEvent } from "./sessionEvents";
 
 export class ApiRequestError extends Error {
 	readonly status: number | null;
+	readonly code: string | null;
 
-	constructor(message: string, status: number | null = null, options?: ErrorOptions) {
+	constructor(message: string, status: number | null = null, options?: ErrorOptions & { code?: string | null }) {
 		super(message, options);
 		this.name = "ApiRequestError";
 		this.status = status;
+		this.code = options?.code ?? null;
 	}
 }
 
@@ -74,17 +76,33 @@ async function request(endpoint: string, operation: string, init: RequestInit): 
 			)
 				window.dispatchEvent(new Event(sessionChangedEvent));
 			let detail: string | undefined;
+			let code: string | undefined;
 			try {
 				const problem: unknown = await response.json();
 				if (problem && typeof problem === "object" && "detail" in problem && typeof problem.detail === "string") {
 					detail = problem.detail;
 				}
+				if (problem && typeof problem === "object" && "error" in problem && typeof problem.error === "string") {
+					code = problem.error;
+				}
 			} catch {
 				/* Status-based errors also cover empty responses. */
 			}
+			const setupMessages: Record<string, string> = {
+				invalid_password:
+					"The password does not meet this server's length requirements. Use at least 12 characters.",
+				setup_not_authorized:
+					"The bootstrap secret was not accepted. Check the secret supplied by the server operator.",
+				already_configured: "This server already has an owner account. Refresh the page to sign in.",
+				invalid_request: "The setup request could not be read. Refresh the page and try again."
+			};
+			const setupMessage =
+				operation === "creating the owner account" ? detail || setupMessages[code ?? ""] : undefined;
 			throw new ApiRequestError(
-				detail ? `${detail} (HTTP ${response.status}).` : requestErrorMessage(operation, response.status),
-				response.status
+				setupMessage ||
+					(detail ? `${detail} (HTTP ${response.status}).` : requestErrorMessage(operation, response.status)),
+				response.status,
+				{ code }
 			);
 		}
 

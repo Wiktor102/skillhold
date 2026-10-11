@@ -7,8 +7,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server;
+using Skillhold.Server.Auth;
 
 namespace Skillhold.Runtime.Tests;
 
@@ -113,6 +115,31 @@ public sealed class AuthorityIntegrationTests {
 				"/api/setup",
 				new SetupRequest(string.Empty, OwnerPassword));
 			Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Theory]
+	[InlineData("short")]
+	[InlineData("fixture-password-over-the-configured-maximum")]
+	public async Task SetupExplainsConfiguredPasswordLimitsAndAllowsCorrection(string password) {
+		var root = CreateTemporaryRoot();
+		try {
+			await using var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"));
+			var options = factory.Services.GetRequiredService<AuthOptions>();
+			options.MinimumPasswordLength = 20;
+			options.MaximumPasswordLength = 30;
+			using var client = factory.CreateClient();
+			using var rejected = await SetupAsync(client, BootstrapSecret, password);
+			Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+			var error = await rejected.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+			Assert.Equal("invalid_password", error!["error"]);
+			Assert.Equal("Use a password between 20 and 30 characters.", error["detail"]);
+			var status = await client.GetFromJsonAsync<SetupStatusResponse>("/api/setup/status");
+			Assert.False(status!.IsConfigured);
+			using var accepted = await SetupAsync(client, BootstrapSecret, OwnerPassword);
+			Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
 		} finally {
 			DeleteTemporaryRoot(root);
 		}

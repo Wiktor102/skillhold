@@ -66,7 +66,10 @@ public static class AuthEndpointRouteBuilderExtensions {
 			return result.Status switch {
 				AuthOperationStatus.AlreadyConfigured => Error(StatusCodes.Status409Conflict, "already_configured"),
 				AuthOperationStatus.InvalidBootstrapSecret => Error(StatusCodes.Status401Unauthorized, "setup_not_authorized"),
-				AuthOperationStatus.InvalidPassword => Error(StatusCodes.Status400BadRequest, "invalid_password"),
+				AuthOperationStatus.InvalidPassword => Error(
+					StatusCodes.Status400BadRequest,
+					"invalid_password",
+					$"Use a password between {options.MinimumPasswordLength} and {options.MaximumPasswordLength} characters."),
 				_ => Error(StatusCodes.Status400BadRequest, "setup_failed"),
 			};
 		}
@@ -179,6 +182,8 @@ public static class AuthEndpointRouteBuilderExtensions {
 		}
 	}
 
-	private static IResult Error(int statusCode, string code) =>
-		Results.Json(new { error = code }, statusCode: statusCode);
+	private static IResult Error(int statusCode, string code, string? detail = null) =>
+		detail is null
+			? Results.Json(new { error = code }, statusCode: statusCode)
+			: Results.Json(new { error = code, detail }, statusCode: statusCode);
 }

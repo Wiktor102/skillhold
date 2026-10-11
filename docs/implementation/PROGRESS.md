@@ -152,3 +152,12 @@ restore passed under an unprivileged user with that protected process active.
 Follow-up CI, production signing/HTTPS inputs, real Windows desktop notifications/
 session/locked-file updates and Linux user-systemd/lingering remain unresolved gates. No release, deployment or real-device enrollment was
 performed; the product is not marked production-ready.
+
+## Setup validation feedback follow-up
+
+Branch `fix/setup-validation-feedback` targets `main` from exact base
+`1d77f7af62ba9bdbe29310736ca342e6b8a409fc`. Setup now explains the password minimum
+and shows accessible field errors for local validation and server rejections.
+All 100 web tests, 13 authority integration tests, web build, lint, API drift and
+real-server desktop/narrow Chromium setup checks passed. The
+[handoff](handoffs/08.md) records delegation, behavior and browser-tool limits.
