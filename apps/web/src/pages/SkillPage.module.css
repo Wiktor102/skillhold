@@ -87,7 +87,7 @@
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.5rem 0.85rem;
 	cursor: pointer;
@@ -134,7 +134,7 @@ a.ghost {
 	font-size: 1rem;
 	background: var(--paper);
 	color: var(--ink);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 0.75rem;
 	min-width: 0;
@@ -151,7 +151,7 @@ a.ghost {
 	font-weight: 700;
 	color: var(--brand-ink);
 	background: var(--brand);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 1.2rem;
 	cursor: pointer;
@@ -184,7 +184,7 @@ a.ghost {
 	font-size: 0.9rem;
 	color: var(--berry-ink);
 	background: var(--berry);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: var(--radius-sm);
 	padding: 0.55rem 0.95rem;
 	cursor: pointer;

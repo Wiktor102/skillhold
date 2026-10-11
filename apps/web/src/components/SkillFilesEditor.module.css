@@ -44,7 +44,7 @@
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line);
+	border: 1px solid var(--line);
 	border-radius: var(--radius-sm);
 	padding: 0.45rem 0.6rem;
 	cursor: pointer;
@@ -82,7 +82,7 @@
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.45rem 0.65rem;
 	cursor: pointer;
@@ -193,7 +193,7 @@
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.45rem 0.55rem;
 	min-width: 0;

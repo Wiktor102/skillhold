@@ -26,7 +26,7 @@
 .input {
 	box-sizing: border-box;
 	width: 100%;
-	border: 2px solid var(--line);
+	border: 1px solid var(--line);
 	border-radius: var(--radius-sm);
 	padding: 0.65rem;
 	color: var(--ink);

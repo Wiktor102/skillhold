@@ -137,15 +137,15 @@ export function LibraryPage({
 			</header>
 
 			<div className={styles.filters}>
-				<label className={styles.search}>
-					Search skills
+				<div className={styles.search}>
 					<input
+						aria-label="Search skills"
 						type="search"
 						value={search}
 						onChange={event => setSearch(event.target.value)}
 						placeholder="Search skills…"
 					/>
-				</label>
+				</div>
 				<div className={styles.segmented}>
 					<label>
 						Location

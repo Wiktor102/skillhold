@@ -26,16 +26,10 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 			</a>
 
 			<header className={styles.sidebar}>
-				<NavLink className={styles.brand} to="/" aria-label="Skillhold home">
-					<svg className={styles.brandMark} role="img" viewBox="0 0 32 32" aria-label="Skillhold mark">
-						<rect x="1.5" y="1.5" width="29" height="29" rx="9" fill="#FFC53D" />
-						<rect x="1.5" y="1.5" width="29" height="29" rx="9" fill="none" stroke="#221A10" strokeWidth="2" />
-						<circle cx="16" cy="11.5" r="4.5" fill="#E4571D" />
-						<rect x="8" y="19" width="16" height="2.6" rx="1.3" fill="#221A10" />
-						<rect x="10.5" y="23.4" width="11" height="2.2" rx="1.1" fill="#1F5C3F" />
-					</svg>
+				<div className={styles.brand}>
+					<span className={styles.brandMark} role="img" aria-label="Skillhold mark" />
 					<span className={styles.brandText}>Skillhold</span>
-				</NavLink>
+				</div>
 
 				<nav className={styles.navigation} aria-label="Primary navigation">
 					{navigation.map(item => (
@@ -95,10 +89,6 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 					) : null}
 					<Outlet />
 				</main>
-
-				<footer className={styles.footer}>
-					<span>Skillhold · your skills, on every machine</span>
-				</footer>
 			</div>
 		</div>
 	);

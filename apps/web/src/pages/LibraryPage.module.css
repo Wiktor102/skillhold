@@ -37,7 +37,7 @@
 	font-weight: 700;
 	color: var(--brand-ink);
 	background: var(--brand);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: var(--radius-sm);
 	padding: 0.65rem 1.1rem;
 	cursor: pointer;
@@ -69,7 +69,7 @@
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.5rem 0.9rem;
 	cursor: pointer;
@@ -87,7 +87,7 @@
 .pill,
 .activePill {
 	display: inline-block;
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	padding: 0.35rem 0.95rem;
 	font-size: 0.9rem;
@@ -121,10 +121,6 @@
 .search {
 	flex: 1;
 	min-width: min(100%, 16rem);
-	display: grid;
-	gap: 0.45rem;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
 }
 
 .search input {
@@ -132,7 +128,7 @@
 	font-size: 1rem;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
 	padding: 0.7rem 1.1rem;
 	min-width: 0;
@@ -140,8 +136,11 @@
 }
 
 .segmented {
+	display: flex;
+	align-items: center;
+	min-height: 3rem;
 	background: var(--paper-deep);
-	border: 2px solid var(--line);
+	border: 1px solid var(--line);
 	border-radius: 999px;
 	padding: 0.25rem 0.5rem 0.25rem 0.9rem;
 }
@@ -160,7 +159,7 @@
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	padding: 0.35rem 0.7rem;
 	cursor: pointer;
@@ -190,7 +189,7 @@
 	font-size: 0.95rem;
 	color: var(--ink);
 	background: var(--paper);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 0.75rem;
 	min-width: 0;

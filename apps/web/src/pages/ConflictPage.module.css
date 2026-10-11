@@ -212,7 +212,7 @@
 }
 
 .secondaryButton {
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	color: var(--ink);
 	background: var(--card);
 }
@@ -238,7 +238,7 @@
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.55rem 0.7rem;
 	min-width: 0;

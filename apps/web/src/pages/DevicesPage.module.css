@@ -279,7 +279,7 @@
 }
 
 .secondaryButton {
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	color: var(--ink);
 	background: var(--card);
 }
@@ -290,7 +290,7 @@
 }
 
 .dangerButton {
-	border: 2px solid var(--berry);
+	border: 1px solid var(--berry);
 	color: var(--berry);
 	background: transparent;
 }
@@ -414,7 +414,7 @@
 	width: 100%;
 	min-height: 2.5rem;
 	padding: 0.5rem;
-	border: 2px solid var(--line);
+	border: 1px solid var(--line);
 	border-radius: var(--radius-sm);
 	color: var(--ink);
 	background: var(--paper);
