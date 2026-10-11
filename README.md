@@ -2,7 +2,7 @@
 
 Skillhold is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. The dashboard manages shared skills, machine-local skills, complete-folder editing, conflicts, device selections and signed client updates. Background clients synchronize and deploy personal skills to Codex, Claude Code, Cursor and OpenCode.
 
-Stage 08 prepares a release candidate. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
+Stage 09 adds local signed companion downloads and LAN development onboarding. Stage 08 prepared the release candidate. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
 
 ## Prerequisites
 
@@ -17,7 +17,9 @@ pnpm restore
 pnpm dev
 ```
 
-Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. Windows clients can pair against the same network address on port 5173 with `--allow-http` for this development trial. Ctrl+C stops both services.
+Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. The first startup prepares missing self-contained companion packages automatically. Devices provides installer downloads and explicit development-trust pairing instructions for that network address. Ctrl+C stops both services.
+
+Use `pnpm dev:packages` to refresh downloads after package-input changes. The dashboard marks stale downloads and shows a server-driven DEV indicator. See [local development](docs/development.md) for platform availability, Windows package import, HTTP trust, headless SSH, repair and uninstall.
 
 The launcher waits for the backend to respond before starting Vite. The first .NET build can take longer than later starts; a backend startup failure stops the launcher.
 

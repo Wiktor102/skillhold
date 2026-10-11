@@ -33,6 +33,23 @@ public sealed class AgentCommandLineTests {
 		Assert.Equal("/tmp/data", result.DataRoot);
 	}
 
+	[Theory]
+	[InlineData("https://user:password@fixture.invalid")]
+	[InlineData("https://fixture.invalid?credential=fixture")]
+	[InlineData("https://fixture.invalid#fragment")]
+	[InlineData("file:///tmp/server")]
+	public void PairRejectsUnsafeServerUrls(string server) {
+		Assert.Equal(AgentCommand.Invalid, AgentCommandLine.Parse(["pair", "--server", server]).Command);
+	}
+
+	[Fact]
+	public void HttpRequiresDevelopmentBootstrap() {
+		var production = new Skillhold.Contracts.Transport.BootstrapResponse("0.7.0", new(1, 1, 1), []);
+		Assert.Throws<InvalidDataException>(() => Skillhold.Agent.Program.EnsureDevelopmentTransport(new Uri("http://fixture.invalid"), production));
+		Skillhold.Agent.Program.EnsureDevelopmentTransport(new Uri("http://fixture.invalid"), production with { IsDevelopment = true });
+		Skillhold.Agent.Program.EnsureDevelopmentTransport(new Uri("https://fixture.invalid"), production);
+	}
+
 	[Fact]
 	public void RunOnceIsExplicit() {
 		var result = AgentCommandLine.Parse(["run", "--once", "--data-root", "/tmp/data"]);

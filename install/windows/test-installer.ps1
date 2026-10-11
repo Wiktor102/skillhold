@@ -87,6 +87,13 @@ $tokens = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($sourcePath, [ref]$tokens, [ref]$parseErrors)
 Assert-True ($parseErrors.Count -eq 0) 'install.ps1 did not parse.'
 $requiredFunctions = @(
+    'Assert-SkillholdOwnedDevelopmentRelease',
+    'Save-SkillholdDevelopmentUpdaterState',
+    'Restore-SkillholdDevelopmentUpdaterState',
+    'Move-SkillholdDevelopmentRelease',
+    'Test-SkillholdTransportScheme',
+    'Get-SkillholdHttpsOrigin',
+    'Get-SkillholdHttpsServer',
     'Assert-SkillholdManifest',
     'Assert-SkillholdArtifact',
     'Get-SkillholdReleaseUrl',
@@ -101,6 +108,20 @@ $definitions = @($ast.FindAll(
 Assert-True ($definitions.Count -eq $requiredFunctions.Count) 'Pure installer test functions were not found.'
 . ([scriptblock]::Create(($definitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
 
+$AllowDevelopment = $false
+$AllowHttp = $false
+$Origin = 'http://127.0.0.1:5173/api/development/downloads'
+$Server = 'http://127.0.0.1:5173'
+Assert-Throws { Get-SkillholdHttpsOrigin } 'HTTP downloads were accepted by default.'
+Assert-Throws { Get-SkillholdHttpsServer } 'HTTP pairing was accepted by default.'
+$AllowHttp = $true
+Assert-Throws { Get-SkillholdHttpsOrigin } 'AllowHttp was accepted without development trust.'
+$AllowDevelopment = $true
+Assert-True ((Get-SkillholdHttpsOrigin) -eq $Origin) 'Explicit development HTTP origin was rejected.'
+Assert-True ((Get-SkillholdHttpsServer) -eq $Server) 'Explicit development HTTP server was rejected.'
+$AllowDevelopment = $false
+$AllowHttp = $false
+
 $versionedManifestUri = Get-SkillholdReleaseUrl -BaseOrigin 'https://releases.example.test/skillhold' -RequestedVersion '0.6.0'
 Assert-True ($versionedManifestUri -eq 'https://releases.example.test/skillhold/0.6.0/release.json') 'Versioned manifest URL changed unexpectedly.'
 $versionedArtifactUri = Get-SkillholdArtifactUrl -ManifestUri $versionedManifestUri -FileName 'skillhold-client-0.6.0-windows-x64.zip'
@@ -112,12 +133,63 @@ $lifecycleErrors = $null
 $lifecycleTokens = $null
 $lifecycleAst = [System.Management.Automation.Language.Parser]::ParseFile($lifecyclePath, [ref]$lifecycleTokens, [ref]$lifecycleErrors)
 Assert-True ($lifecycleErrors.Count -eq 0) 'WindowsLifecycle.ps1 did not parse.'
-$lifecycleNames = @('Assert-SkillholdInstallRootOwnership', 'Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
+$lifecycleNames = @('Write-SkillholdReleaseFileTree', 'Assert-SkillholdInstallRootOwnership', 'Get-SkillholdReleaseFileTree', 'Test-SkillholdStoredReleaseFileTree', 'Remove-SkillholdVersionedInstall', 'Test-SkillholdTaskOwnership', 'Test-SkillholdTaskUserIdentity', 'Test-SkillholdTaskDefinitionOwnership', 'Stop-SkillholdTasks')
 $lifecycleDefinitions = @($lifecycleAst.FindAll(
         { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] },
         $true) | Where-Object Name -in $lifecycleNames)
 Assert-True ($lifecycleDefinitions.Count -eq $lifecycleNames.Count) 'Pure lifecycle uninstall functions were not found.'
 . ([scriptblock]::Create(($lifecycleDefinitions | ForEach-Object { $_.Extent.Text }) -join "`n"))
+
+# Rebuilt development archives may have the same display version and new hashes.
+$refreshRoot = Join-Path ([IO.Path]::GetTempPath()) ('skillhold-refresh-' + [Guid]::NewGuid().ToString('N'))
+try {
+    $oldRoot = Join-Path $refreshRoot '0.7.0-dev.synthetic'
+    $stage = Join-Path $refreshRoot 'stage'
+    New-Item -ItemType Directory -Path $oldRoot, $stage -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $oldRoot 'synthetic-agent'), 'old development bytes')
+    [IO.File]::WriteAllText((Join-Path $oldRoot '.skillhold-artifact-sha256'), ('a' * 64))
+    Write-SkillholdReleaseFileTree -Root $oldRoot -ArtifactSha256 ('a' * 64) -Trust development
+    [IO.File]::WriteAllText((Join-Path $stage 'synthetic-agent'), 'rebuilt development bytes')
+    $pending = Join-Path $refreshRoot 'pending-edit'
+    [IO.File]::WriteAllText($pending, 'synthetic pending content')
+    $backup = Move-SkillholdDevelopmentRelease -VersionRoot $oldRoot -Staging $stage
+    Assert-True ((Get-Content -LiteralPath (Join-Path $oldRoot 'synthetic-agent') -Raw) -eq 'rebuilt development bytes') 'Changed development archive was not published.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $backup 'synthetic-agent') -Raw) -eq 'old development bytes') 'Previous development archive was not preserved for rollback.'
+    Assert-True ((Get-Content -LiteralPath $pending -Raw) -eq 'synthetic pending content') 'Development refresh touched pending content.'
+    $production = Join-Path $refreshRoot 'production'
+    New-Item -ItemType Directory -Path $production -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $production 'synthetic-agent'), 'production bytes')
+    [IO.File]::WriteAllText((Join-Path $production '.skillhold-artifact-sha256'), ('b' * 64))
+    Write-SkillholdReleaseFileTree -Root $production -ArtifactSha256 ('b' * 64)
+    Assert-Throws { Move-SkillholdDevelopmentRelease -VersionRoot $production -Staging $oldRoot } 'Development refresh replaced an immutable production tree.'
+    # Simulate registration failing after all mutable updater artifacts publish.
+    $snapshotPaths = [pscustomobject]@{ InstallRoot = (Join-Path $refreshRoot 'app'); ConfigRoot = (Join-Path $refreshRoot 'config') }
+    $stable = Join-Path $snapshotPaths.InstallRoot 'updater'
+    New-Item -ItemType Directory -Path $stable, $snapshotPaths.ConfigRoot -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $stable 'synthetic-helper'), 'previous helper')
+    [IO.File]::WriteAllText((Join-Path $snapshotPaths.ConfigRoot 'update-config.json'), '{"currentVersion":"0.7.0-dev.previous"}')
+    [IO.File]::WriteAllText((Join-Path $snapshotPaths.ConfigRoot 'release-public-key.pem'), 'previous pinned key fixture')
+    $savedUpdater = @(Save-SkillholdDevelopmentUpdaterState -Paths $snapshotPaths -BackupRoot (Join-Path $refreshRoot 'updater-snapshot'))
+    try {
+        [IO.File]::WriteAllText((Join-Path $stable 'synthetic-helper'), 'new helper')
+        [IO.File]::WriteAllText((Join-Path $stable 'new-sidecar'), 'new sidecar')
+        [IO.File]::WriteAllText((Join-Path $snapshotPaths.ConfigRoot 'update-config.json'), '{"currentVersion":"0.7.0-dev.new"}')
+        [IO.File]::WriteAllText((Join-Path $snapshotPaths.ConfigRoot 'release-public-key.pem'), 'new pinned key fixture')
+        throw 'Synthetic late task registration failure.'
+    }
+    catch {
+        Restore-SkillholdDevelopmentUpdaterState -Entries $savedUpdater
+    }
+    Assert-True ((Get-Content -LiteralPath (Join-Path $stable 'synthetic-helper') -Raw) -eq 'previous helper') 'Late rollback left changed helper bytes.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $stable 'new-sidecar'))) 'Late rollback left a new helper sidecar.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $snapshotPaths.ConfigRoot 'update-config.json') -Raw) -eq '{"currentVersion":"0.7.0-dev.previous"}') 'Late rollback left a mismatched updater version.'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $snapshotPaths.ConfigRoot 'release-public-key.pem') -Raw) -eq 'previous pinned key fixture') 'Late rollback changed updater trust.'
+
+}
+finally {
+    Remove-Item -LiteralPath $refreshRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 
 $xmlFixture = '<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Principals><Principal><UserId>S-1-5-21-100-200-300-400</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Triggers><LogonTrigger><UserId>S-1-5-21-100-200-300-400</UserId></LogonTrigger></Triggers></Task>'
 $allowedUsers = @('S-1-5-21-100-200-300-400', 'synthetic-user')
@@ -358,6 +430,9 @@ try {
 
         $development = [ordered]@{}
         foreach ($key in $manifest.Keys) { $development[$key] = $manifest[$key] }
+        $development.version = '0.7.0-dev.abcdef0'
+        $devVersionSigned = Sign-Manifest -Manifest $development -Rsa $rsa
+        Assert-Throws { Assert-SkillholdManifest -ManifestBytes $devVersionSigned.Bytes -SignatureText $devVersionSigned.Signature -PublicKey $publicKey } 'A development version with production trust was accepted.'
         $development.trust = 'development'
         $developmentSigned = Sign-Manifest -Manifest $development -Rsa $rsa
         Assert-Throws { Assert-SkillholdManifest -ManifestBytes $developmentSigned.Bytes -SignatureText $developmentSigned.Signature -PublicKey $publicKey } 'Development trust was accepted without explicit opt-in.'

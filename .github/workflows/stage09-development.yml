@@ -1,0 +1,60 @@
+name: Development onboarding acceptance
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: stage09-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    development:
+        name: Linux development downloads and LAN sync
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 11.9.0
+            - uses: actions/setup-dotnet@v4
+              with:
+                  dotnet-version: 10.0.112
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: "3.13"
+            - run: pnpm restore
+            - run: pnpm build
+            - name: Verify package freshness, import and development installer guards
+              run: |
+                  node --test scripts/tests/dev-packages.test.mjs
+                  python -m unittest discover -s scripts/tests -p 'test_*.py'
+                  sh tests/install/test-development-guards.sh
+            - name: Prepare private signed local companions
+              run: pnpm dev:packages
+            - name: Download through Vite, approve pairing and reconnect disposable clients
+              run: python tests/end-to-end/stage09-process-check.py --refresh-packages
+            - name: Install isolated pinned browser tooling
+              run: |
+                  npm install --prefix "$RUNNER_TEMP/skillhold-browser" --no-audit --no-fund playwright@1.58.2
+                  node "$RUNNER_TEMP/skillhold-browser/node_modules/playwright/cli.js" install --with-deps chromium
+            - name: Verify Development onboarding and production DEV absence
+              env:
+                  PLAYWRIGHT_MODULE: ${{ runner.temp }}/skillhold-browser/node_modules/playwright/index.mjs
+                  EVIDENCE_DIR: ${{ runner.temp }}/skillhold-stage09-browser-evidence
+              run: node tests/end-to-end/stage09-browser-check.mjs
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: stage09-browser-evidence
+                  path: ${{ runner.temp }}/skillhold-stage09-browser-evidence
+                  retention-days: 7

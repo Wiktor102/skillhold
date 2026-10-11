@@ -25,8 +25,8 @@ portable agent with explicit `--config-root` and `--data-root` values, restarts
 after failures, sends SIGTERM for graceful shutdown, and never runs as root
 through a system unit. The server mode has a separate
 `skillhold-server.service` and private environment file. `systemctl --user`
-is attempted after the unit is written; a missing user manager leaves the
-unit on disk with an actionable warning. `--enable-linger` is the only path
+is attempted after the unit is written; a missing user manager fails automatic
+registration and leaves the unit on disk with an actionable error. `--enable-linger` is the only path
 that calls `loginctl`, and it never invokes `sudo` implicitly.
 
 UID 0 is refused for ordinary client and server installs. Disposable
@@ -58,3 +58,36 @@ When invoked from a saved installer file, the script retains itself as
 `app/bin/skillhold-install` for later lifecycle commands. A piped `curl | sh`
 process cannot read its source bytes back, so it reports that the operator
 should save the hosted script for later local lifecycle use.
+
+For local development, download `install.sh` and `release-public-key.pem`
+from the Devices page, then use the host's LAN address:
+
+```sh
+sh ./install.sh --origin http://<LAN-host>:5173/api/development/downloads \
+  --development --public-key ./release-public-key.pem --allow-http \
+  --pair --server http://<LAN-host>:5173
+```
+
+Approve the code in the dashboard. An external key requires `--development`;
+HTTP additionally requires `--allow-http`. The companion checks the public
+bootstrap reports Development before sending any device or pending-pairing
+credential over HTTP, including on later runs. Production retains HTTPS and
+its embedded key. Signatures and hashes are checked for development downloads.
+Download URLs never contain enrollment credentials.
+
+For headless SSH pairing, keep the SSH session open while approving the code.
+A missing user systemd manager makes automatic startup fail with the unit path
+and next action. The install preserves verified files so it can be repaired
+when the manager is available. `--no-systemd` explicitly selects foreground
+operation; run the installed agent with the same `--config-root` and
+`--data-root` values. Foreground operation ends when its session/process ends.
+To run after logout, obtain administrator authorization for user lingering,
+then use `--enable-linger` or have the administrator enable it with `loginctl`.
+The installer never invokes sudo or changes firewall rules. Verify real login,
+logout and reboot behavior on the target user-systemd host.
+
+Use `install.sh stop` before troubleshooting, `install.sh repair` to recreate
+an owned unit, and `install.sh uninstall` to remove the application. Repeat
+installs, repair and uninstall retain enrollment, settings, skills, unmanaged
+files and pending edits; dashboard device revocation is a separate operation.
+Keep the installer and pass the same custom root options to lifecycle commands.

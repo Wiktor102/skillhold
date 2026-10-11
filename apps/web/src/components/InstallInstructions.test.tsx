@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { InstallInstructions } from "./InstallInstructions";
 import { releaseOrigin } from "./releaseOrigin";
 
@@ -26,7 +27,11 @@ describe("release origin validation", () => {
 });
 
 it("generates pairing commands with no credentials from explicit HTTPS origins", () => {
-	render(<InstallInstructions serverOrigin="https://dashboard.example.invalid" />);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<InstallInstructions serverOrigin="https://dashboard.example.invalid" />
+		</QueryClientProvider>
+	);
 	fireEvent.click(screen.getByText("Install on a computer"));
 	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
 		target: { value: "https://releases.example.invalid/skillhold" }
@@ -36,7 +41,11 @@ it("generates pairing commands with no credentials from explicit HTTPS origins",
 });
 
 it("keeps insecure dashboards from generating authenticated install commands", () => {
-	render(<InstallInstructions serverOrigin="http://dashboard.example.invalid" />);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<InstallInstructions serverOrigin="http://dashboard.example.invalid" />
+		</QueryClientProvider>
+	);
 	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
 		target: { value: "https://releases.example.invalid/skillhold" }
 	});

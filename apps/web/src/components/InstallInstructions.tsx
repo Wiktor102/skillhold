@@ -2,8 +2,19 @@ import { useState } from "react";
 import styles from "./InstallInstructions.module.css";
 
 import { releaseOrigin } from "./releaseOrigin";
+import { useDevelopment } from "../hooks/useDevelopment";
+import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions";
 
 export function InstallInstructions({ serverOrigin = window.location.origin }: { serverOrigin?: string }) {
+	const { isDevelopment, packages } = useDevelopment();
+	return isDevelopment ? (
+		<DevelopmentInstallInstructions serverOrigin={serverOrigin} packages={packages.data} error={packages.isError} />
+	) : (
+		<ProductionInstallInstructions serverOrigin={serverOrigin} />
+	);
+}
+
+function ProductionInstallInstructions({ serverOrigin }: { serverOrigin: string }) {
 	const configured = import.meta.env.VITE_RELEASE_ORIGIN as string | undefined;
 	const [origin, setOrigin] = useState(configured ?? "");
 	const trustedOrigin = releaseOrigin(origin);

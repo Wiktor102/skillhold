@@ -102,6 +102,12 @@ internal sealed class BackgroundServiceRunner(
 	}
 
 	private async Task ConnectPromptsAsync(CancellationToken cancellationToken) {
+		// Development HTTP uses authoritative polling. This avoids sending a
+		// static hub credential on negotiate or an automatic reconnect before
+		// the server's current environment has been checked anonymously.
+		if (config.ServerUri.Scheme == Uri.UriSchemeHttp) {
+			return;
+		}
 		var hubUri = new Uri(config.ServerUri, "/hubs/device-events");
 		connection = new HubConnectionBuilder()
 			.WithUrl(hubUri, options => {

@@ -58,6 +58,9 @@ jobs:
             - name: Test commit formatting hook
               run: pnpm test:format-hook
 
+            - name: Test development package orchestration
+              run: node --test scripts/tests/dev-packages.test.mjs
+
             - name: Test frontend
               run: pnpm test:web
 

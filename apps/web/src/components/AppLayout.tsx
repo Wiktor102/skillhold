@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import styles from "./AppLayout.module.css";
+import { developmentIdentity, useDevelopment } from "../hooks/useDevelopment";
 
 type AppLayoutProps = {
 	isLoggingOut: boolean;
@@ -16,6 +17,7 @@ const navigation = [
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
+	const { isDevelopment, packages } = useDevelopment();
 	const isLive = connectionState !== "disconnected" && connectionState !== "connecting";
 	return (
 		<div className={styles.appShell}>
@@ -55,9 +57,20 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 						<span className={isLive ? styles.dotLive : styles.dotBusy} aria-hidden="true" />
 						{isLive ? "Live" : "Reconnecting…"}
 					</p>
-					<button className={styles.logoutButton} disabled={isLoggingOut} type="button" onClick={onLogout}>
-						{isLoggingOut ? "Signing out…" : "Sign out"}
-					</button>
+					<div className={styles.signOutGroup}>
+						{isDevelopment ? (
+							<NavLink
+								className={styles.devPill}
+								to="/devices"
+								title={packages.data ? developmentIdentity(packages.data) : "Development server"}
+							>
+								DEV
+							</NavLink>
+						) : null}
+						<button className={styles.logoutButton} disabled={isLoggingOut} type="button" onClick={onLogout}>
+							{isLoggingOut ? "Signing out…" : "Sign out"}
+						</button>
+					</div>
 				</div>
 			</header>
 

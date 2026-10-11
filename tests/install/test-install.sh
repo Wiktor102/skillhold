@@ -8,10 +8,14 @@ REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 INSTALLER=$REPO_ROOT/install/install.sh
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install-test.XXXXXX")
 SERVER_PID=
+HTTP_SERVER_PID=
 
 cleanup() {
     if [ -n "${SERVER_PID:-}" ]; then
         kill "$SERVER_PID" 2>/dev/null || true
+    fi
+    if [ -n "${HTTP_SERVER_PID:-}" ]; then
+        kill "$HTTP_SERVER_PID" 2>/dev/null || true
     fi
     rm -rf "$ROOT"
 }
@@ -66,6 +70,12 @@ cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
 PUBLIC_KEY_FILE=
 resolve_public_key
 cmp "$PUBLIC_KEY_FILE" "$ROOT/public-key.pem"
+PUBLIC_KEY_EXPLICIT=1
+PUBLIC_KEY_FILE=$ROOT/public-key.pem
+if (resolve_public_key) >/dev/null 2>"$ROOT/external-key.err"; then
+    die "external key was accepted without development trust"
+fi
+DEVELOPMENT=1
 PUBLIC_KEY_EXPLICIT=1
 PUBLIC_KEY_FILE=$ROOT/public-key.pem
 EMBEDDED_RELEASE_PUBLIC_KEY=invalid-embedded-key
@@ -217,7 +227,7 @@ elif run_client install --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls
     --origin "$ORIGIN_URL" >/dev/null 2>"$ROOT/no-dev.err"; then
     fail "development manifest was accepted without --development"
 else
-    grep -F 'development releases require --development' "$ROOT/no-dev.err" >/dev/null || fail "development rejection missing"
+    grep -F 'external public keys require --development' "$ROOT/no-dev.err" >/dev/null || fail "development rejection missing"
 fi
 
 PINNED_APP=$ROOT/pinned-app
@@ -305,6 +315,7 @@ cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
 case "$*" in
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
+    *daemon-reload*) exit "${SYSTEMCTL_RELOAD_EXIT:-0}" ;;
     *'stop skillhold-agent.service'*)
         if [ -n "${SYSTEMCTL_RACE_STATE:-}" ]; then
             printf '%s\n' '{"state":"restarting"}' > "$SYSTEMCTL_RACE_STATE/update-journal.json"
@@ -530,8 +541,8 @@ grep -F 'active release contents changed' "$ROOT/tampered-repair.err" >/dev/null
 [ "$(sha256sum "$ROOT/home/config/systemd/user/skillhold-agent.service")" = "$UNIT_BEFORE" ] ||
     fail "modified release repair rewrote registration"
 
-# A different signed version cannot replace the active process in this stage;
-# Stage 07 owns quiesce/switch/restart/rollback.
+# A different production version remains immutable, even with development
+# key selection. Stage 07 owns production update switches.
 python3 - "$ORIGIN/release.json" <<'PY'
 import json
 import pathlib
@@ -539,6 +550,7 @@ import sys
 path = pathlib.Path(sys.argv[1])
 data = json.loads(path.read_text())
 data["version"] = "0.7.0"
+data["trust"] = "production"
 path.write_text(json.dumps(data, separators=(",", ":")))
 PY
 openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
@@ -753,5 +765,161 @@ run_server uninstall --mode server --no-start >"$ROOT/server-uninstall.out" 2>"$
 [ ! -e "$SERVER_APP" ] || fail "verified server release survived uninstall"
 assert_file "$SERVER_CONFIG/server.env"
 assert_dir "$SERVER_DATA/data"
+
+# Downloaded development HTTP bootstrap preserves enrollment and pending content.
+HTTP_PORT=$(python3 - <<'HTTPPORT'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+HTTPPORT
+)
+python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$ORIGIN" >"$ROOT/plain-http.log" 2>&1 &
+HTTP_SERVER_PID=$!
+sleep 1
+HTTP_ORIGIN=http://127.0.0.1:$HTTP_PORT/0.6.0
+cp "$INSTALLER" "$ORIGIN/install.sh"
+curl --fail --silent "$HTTP_ORIGIN/../install.sh" -o "$ROOT/downloaded-install.sh"
+HTTP_APP=$ROOT/http-app
+HTTP_CONFIG=$ROOT/http-config
+HTTP_DATA=$ROOT/http-data
+run_http_install() {
+    HOME="$ROOT/home" SKILLHOLD_NO_SYSTEMD=1 sh "$ROOT/downloaded-install.sh" install \
+        --origin "$HTTP_ORIGIN" --public-key "$ROOT/public-key.pem" \
+        --install-root "$HTTP_APP" --config-root "$HTTP_CONFIG" --data-root "$HTTP_DATA" \
+        --systemd-user-dir "$ROOT/http-units" --no-start "$@"
+}
+if run_http_install --development >/dev/null 2>"$ROOT/http-default.err"; then
+    fail "HTTP download was accepted without --allow-http"
+fi
+if run_http_install --allow-http >/dev/null 2>"$ROOT/http-production.err"; then
+    fail "HTTP download was accepted without --development"
+fi
+run_http_install --development --allow-http >/dev/null
+printf '%s\n' synthetic-enrollment >"$HTTP_CONFIG/device.json"
+mkdir -p "$HTTP_DATA/state" "$HTTP_DATA/shared" "$HTTP_DATA/unmanaged"
+printf '%s\n' synthetic-pending-edit >"$HTTP_DATA/state/pending-edit"
+printf '%s\n' synthetic-skill >"$HTTP_DATA/shared/SKILL.md"
+printf '%s\n' unmanaged-content >"$HTTP_DATA/unmanaged/notes"
+run_http_install --development --allow-http >/dev/null
+assert_file "$HTTP_CONFIG/device.json"
+assert_file "$HTTP_DATA/state/pending-edit"
+# Successive dirty rebuilds may keep the same display version but change bytes.
+printf '%s\n' rebuilt-development-bytes >"$PINNED_PACKAGE/bin/rebuilt-marker"
+tar -C "$PINNED_PACKAGE" -czf "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" bin
+python3 - "$ORIGIN/0.6.0/release.json" "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" <<'HTTPREFRESH'
+import hashlib, json, pathlib, sys
+path, archive = map(pathlib.Path, sys.argv[1:])
+value = json.loads(path.read_text())
+value['artifacts'][0]['sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
+value['artifacts'][0]['sizeBytes'] = archive.stat().st_size
+path.write_text(json.dumps(value, separators=(',', ':')))
+HTTPREFRESH
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/0.6.0/release.json" |
+    openssl base64 -A > "$ORIGIN/0.6.0/release.sig"
+# An active foreground companion lock prevents a refresh.
+( exec 9>>"$HTTP_DATA/state/background-service.lock"; flock 9; touch "$ROOT/refresh-lock-ready"; sleep 20 ) &
+REFRESH_LOCK_PID=$!
+while [ ! -f "$ROOT/refresh-lock-ready" ]; do sleep 0.1; done
+if run_http_install --development --allow-http >/dev/null 2>"$ROOT/refresh-running.err"; then
+    kill "$REFRESH_LOCK_PID" 2>/dev/null || true
+    fail "refresh replaced a running companion"
+fi
+kill "$REFRESH_LOCK_PID" 2>/dev/null || true
+wait "$REFRESH_LOCK_PID" 2>/dev/null || true
+grep -F 'still running' "$ROOT/refresh-running.err" >/dev/null || fail "running refresh guard missing"
+[ ! -f "$HTTP_APP/current/bin/rebuilt-marker" ] || fail "failed refresh changed the active release"
+# A publication failure restores the old verified tree and selected release.
+mkdir -p "$ROOT/failing-mv"
+cat >"$ROOT/failing-mv/mv" <<'FAILINGMV'
+#!/bin/sh
+case $1 in */release-stage) exit 1 ;; esac
+exec /usr/bin/mv "$@"
+FAILINGMV
+chmod 755 "$ROOT/failing-mv/mv"
+if PATH="$ROOT/failing-mv:$PATH" run_http_install --development --allow-http >/dev/null 2>"$ROOT/refresh-publication.err"; then
+    fail "injected publication failure was ignored"
+fi
+[ ! -f "$HTTP_APP/current/bin/rebuilt-marker" ] || fail "publication rollback did not restore prior release"
+assert_file "$HTTP_CONFIG/device.json"
+assert_file "$HTTP_DATA/state/pending-edit"
+run_http_install --development --allow-http >/dev/null
+assert_file "$HTTP_APP/current/bin/rebuilt-marker"
+assert_file "$HTTP_CONFIG/device.json"
+assert_file "$HTTP_DATA/state/pending-edit"
+# A later commit can change the development display version, preserving roots.
+python3 - "$ORIGIN/0.6.0/release.json" <<'HTTPVERSION'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1]); value = json.loads(path.read_text())
+value['version'] = '0.7.0-dev.synthetic'
+path.write_text(json.dumps(value, separators=(',', ':')))
+HTTPVERSION
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+    -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/0.6.0/release.json" |
+    openssl base64 -A > "$ORIGIN/0.6.0/release.sig"
+run_http_install --development --allow-http >/dev/null
+[ "$(basename "$(readlink "$HTTP_APP/current")")" = '0.7.0-dev.synthetic' ] || fail "development version did not switch"
+assert_file "$HTTP_CONFIG/device.json"
+assert_file "$HTTP_DATA/state/pending-edit"
+HOME="$ROOT/home" SKILLHOLD_NO_SYSTEMD=1 sh "$ROOT/downloaded-install.sh" uninstall \
+    --install-root "$HTTP_APP" --config-root "$HTTP_CONFIG" --data-root "$HTTP_DATA" \
+    --systemd-user-dir "$ROOT/http-units" --no-start >/dev/null
+assert_file "$HTTP_CONFIG/device.json"
+assert_file "$HTTP_DATA/state/pending-edit"
+assert_file "$HTTP_DATA/shared/SKILL.md"
+assert_file "$HTTP_DATA/unmanaged/notes"
+[ ! -e "$HTTP_APP" ] || fail "HTTP app was retained after verified uninstall"
+
+# Late registration failure restores updater bytes, trust and matching version.
+mkdir -p "$PINNED_PACKAGE/bin/updater"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" old-updater-fixture' >"$PINNED_PACKAGE/bin/updater/Skillhold.Updater"
+chmod 755 "$PINNED_PACKAGE/bin/updater/Skillhold.Updater"
+refresh_http_manifest() {
+    tar -C "$PINNED_PACKAGE" -czf "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" bin
+    python3 - "$ORIGIN/0.6.0/release.json" "$ORIGIN/0.6.0/Skillhold.Agent-pinned.tar.gz" "$1" <<'LATEVERSION'
+import hashlib, json, pathlib, sys
+path, archive = map(pathlib.Path, sys.argv[1:3]); value = json.loads(path.read_text())
+value['version'] = sys.argv[3]
+value['artifacts'][0]['sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
+value['artifacts'][0]['sizeBytes'] = archive.stat().st_size
+path.write_text(json.dumps(value, separators=(',', ':')))
+LATEVERSION
+    openssl dgst -sha256 -sign "$ROOT/signing-key.pem" \
+        -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 "$ORIGIN/0.6.0/release.json" |
+        openssl base64 -A > "$ORIGIN/0.6.0/release.sig"
+}
+refresh_http_manifest 0.7.0-dev.synthetic
+run_late_refresh() {
+    run_lifecycle install --development --allow-http --public-key "$ROOT/public-key.pem" \
+        --origin "$HTTP_ORIGIN" --install-root "$ROOT/late-app" --config-root "$ROOT/late-config" \
+        --data-root "$ROOT/late-data" --systemd-user-dir "$ROOT/late-units" --no-start
+}
+run_late_refresh >/dev/null
+printf '%s\n' previous-pinned-key-fixture >"$ROOT/late-config/release-public-key.pem"
+printf '%s\n' enrollment-fixture >"$ROOT/late-config/device.json"
+mkdir -p "$ROOT/late-data/state"
+printf '%s\n' pending-edit-fixture >"$ROOT/late-data/state/pending-edit"
+cp -pR "$ROOT/late-app/updater" "$ROOT/expected-updater"
+cp -p "$ROOT/late-config/update-config.json" "$ROOT/expected-update-config"
+cp -p "$ROOT/late-config/release-public-key.pem" "$ROOT/expected-release-key"
+cp -p "$ROOT/late-units/skillhold-agent.service" "$ROOT/expected-agent-unit"
+cp -p "$ROOT/late-units/skillhold-updater.service" "$ROOT/expected-updater-unit"
+LATE_CURRENT=$(readlink "$ROOT/late-app/current")
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" new-updater-fixture' >"$PINNED_PACKAGE/bin/updater/Skillhold.Updater"
+printf '%s\n' new-helper-sidecar >"$PINNED_PACKAGE/bin/updater/new-sidecar"
+refresh_http_manifest 0.7.0-dev.changed
+if SYSTEMCTL_RELOAD_EXIT=1 run_late_refresh >/dev/null 2>"$ROOT/late-failure.err"; then
+    fail "late registration failure was ignored"
+fi
+grep -F 'daemon-reload failed' "$ROOT/late-failure.err" >/dev/null || fail "late failure did not reach registration"
+[ "$(readlink "$ROOT/late-app/current")" = "$LATE_CURRENT" ] || fail "late rollback selected the wrong client release"
+diff -r "$ROOT/expected-updater" "$ROOT/late-app/updater" || fail "late rollback left new helper bytes"
+cmp "$ROOT/expected-update-config" "$ROOT/late-config/update-config.json" || fail "late rollback left a mismatched updater version"
+cmp "$ROOT/expected-release-key" "$ROOT/late-config/release-public-key.pem" || fail "late rollback changed pinned updater trust"
+cmp "$ROOT/expected-agent-unit" "$ROOT/late-units/skillhold-agent.service" || fail "late rollback changed client registration"
+cmp "$ROOT/expected-updater-unit" "$ROOT/late-units/skillhold-updater.service" || fail "late rollback changed updater registration"
+assert_file "$ROOT/late-config/device.json"
+assert_file "$ROOT/late-data/state/pending-edit"
 
 printf '%s\n' 'install tests passed (systemd user manager intentionally unverified)'

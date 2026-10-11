@@ -1,7 +1,11 @@
+using System.Reflection;
+
 namespace Skillhold.Contracts;
 
 public static class ProductVersion {
-	public const string Value = "0.7.0";
+	public static readonly string Value = typeof(ProductVersion).Assembly
+		.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()!
+		.InformationalVersion.Split('+')[0];
 }
 
 public sealed record ReleaseProtocol(int Minimum, int Maximum);

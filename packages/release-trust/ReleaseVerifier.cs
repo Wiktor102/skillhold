@@ -54,7 +54,8 @@ public static partial class ReleaseVerifier {
 		if (manifest.SchemaVersion != 1 || manifest.Version is null || !VersionPattern().IsMatch(manifest.Version) ||
 			manifest.PublishedAt == default || manifest.Protocol is null ||
 			manifest.Protocol.Minimum < 1 || manifest.Protocol.Maximum < manifest.Protocol.Minimum ||
-			manifest.Trust != "production" && !(allowDevelopment && manifest.Trust == "development"))
+			manifest.Trust != "production" && !(allowDevelopment && manifest.Trust == "development") ||
+			manifest.Trust == "production" && manifest.Version.Contains("-dev.", StringComparison.Ordinal))
 			throw new InvalidDataException("Release metadata or trust mode is unsupported.");
 		if (manifest.Artifacts is null || manifest.Artifacts.Count is 0 or > 8)
 			throw new InvalidDataException("Release artifact list is invalid.");

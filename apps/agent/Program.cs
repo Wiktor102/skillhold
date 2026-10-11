@@ -71,7 +71,7 @@ public static class Program {
 	private static async Task<int> PairAsync(AgentCommandLineResult command) {
 		var serverUri = command.ServerUri!;
 		if (serverUri.Scheme != Uri.UriSchemeHttps && !command.AllowHttp) {
-			Console.Error.WriteLine("Pairing requires HTTPS. Use --allow-http only for a trusted local test server.");
+			Console.Error.WriteLine("Pairing requires HTTPS. Use --allow-http only for a Development server.");
 			return 2;
 		}
 
@@ -85,6 +85,7 @@ public static class Program {
 		using var publicClient = new BackgroundServiceApiClient(serverUri);
 		var bootstrap = await publicClient.GetBootstrapAsync(stopping.Token);
 		EnsureProtocolCompatible(bootstrap.Protocol);
+		EnsureDevelopmentTransport(serverUri, bootstrap);
 		var deviceName = command.DeviceName ?? Environment.MachineName;
 		var started = await publicClient.BeginPairingAsync(
 			new BeginPairingRequest(
@@ -163,7 +164,7 @@ public static class Program {
 			using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
 			_ = await api.GetDeploymentsAsync(CancellationToken.None);
 			connectionState = "connected";
-		} catch (Exception exception) when (exception is HttpRequestException or BackgroundServiceApiException or TaskCanceledException) {
+		} catch (Exception exception) when (exception is HttpRequestException or BackgroundServiceApiException or TaskCanceledException or InvalidDataException) {
 			connectionState = "offline";
 		}
 
@@ -215,6 +216,7 @@ public static class Program {
 
 		using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
 		var bootstrap = await api.GetBootstrapAsync(CancellationToken.None);
+		EnsureDevelopmentTransport(config.ServerUri, bootstrap);
 		EnsureProtocolCompatible(bootstrap.Protocol);
 		_ = await api.GetDeploymentsAsync(CancellationToken.None);
 		Console.WriteLine("Configuration: valid");
@@ -240,7 +242,18 @@ public static class Program {
 		}
 	}
 
+	internal static void EnsureDevelopmentTransport(Uri serverUri, BootstrapResponse bootstrap) {
+		if (serverUri.Scheme == Uri.UriSchemeHttp && !bootstrap.IsDevelopment) {
+			throw new InvalidDataException("HTTP transport requires a server running in Development mode. No credentials were sent.");
+		}
+	}
+
 	private static void EnsureAuthenticatedTransport(BackgroundServiceConfig config) {
+		if (!config.ServerUri.IsAbsoluteUri || config.ServerUri.Scheme is not ("http" or "https") ||
+			!string.IsNullOrEmpty(config.ServerUri.UserInfo) || !string.IsNullOrEmpty(config.ServerUri.Query) ||
+			!string.IsNullOrEmpty(config.ServerUri.Fragment)) {
+			throw new InvalidDataException("Configured server URL is invalid.");
+		}
 		if (config.ServerUri.Scheme != Uri.UriSchemeHttps && !config.AllowInsecureHttp) {
 			throw new InvalidDataException(
 				"Authenticated background-service requests require HTTPS. Pair again with an HTTPS server.");
