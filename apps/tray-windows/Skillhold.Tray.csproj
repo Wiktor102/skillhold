@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Skillhold.Tray</RootNamespace>
     <AssemblyName>Skillhold.Tray</AssemblyName>
-    <ApplicationIcon />
+    <ApplicationIcon>Assets/skillhold.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
@@ -26,6 +26,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Assets/skillhold.ico" LogicalName="Skillhold.Tray.Assets.skillhold.ico" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
   </ItemGroup>
