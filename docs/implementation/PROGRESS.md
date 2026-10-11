@@ -196,8 +196,6 @@ evidence and native-platform limits. Production publishing, hosting and rollout
 remain later work. Native Windows lifecycle, real user-systemd logout/lingering
 and a second physical computer remain unverified.
 
-PR #16's simplification follow-up reuses the shared release signer/verifier,
-collects final asset hashes once and removes unused build metadata. Unchanged
-Windows development reinstalls keep the running client when the verified package,
-stable updater and configuration match. Changed installs retain lock and rollback
-protection. The [handoff](handoffs/09.md) records follow-up validation and limits.
+PR #16's cleanup reuses release verification, final asset inventory and validation
+rules. Windows reinstalls retain one guarded path with ownership checks, locks
+and rollback. The [handoff](handoffs/09.md) records checks and the combined diff.

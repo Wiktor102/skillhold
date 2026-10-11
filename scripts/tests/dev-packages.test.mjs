@@ -139,86 +139,41 @@ test("cached packages require pinned signature, complete platform assets and unt
 					artifactFileName: "client.tar.gz"
 				}
 			],
-			assets: Object.entries(files).map(([fileName, bytes]) => ({
+			assets: []
+		};
+		async function writeFixture() {
+			for (const [name, bytes] of Object.entries(files)) await writeFile(join(root, "assets", name), bytes);
+			catalog.assets = Object.entries(files).map(([fileName, bytes]) => ({
 				fileName,
 				sizeBytes: bytes.length,
 				sha256: digest(bytes)
-			}))
-		};
-		for (const [name, bytes] of Object.entries(files)) await writeFile(join(root, "assets", name), bytes);
-		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+			}));
+			await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+		}
+		await writeFixture();
 		await validatePackages(root, keys.publicKey, "linux");
 		await assert.rejects(validatePackages(root, "different pinned key", "linux"), /trust key differs/);
-		// A fresh process must build the verifier even when a previously built DLL exists.
-		assert.throws(
-			() =>
-				execFileSync(
-					process.execPath,
-					[
-						"--input-type=module",
-						"-e",
-						`import { readFile } from "node:fs/promises";
-			 const { validatePackages } = await import(process.argv[1]);
-			 await validatePackages(process.argv[2], await readFile(process.argv[3], "utf8"), "linux");`,
-						new URL("../dev-packages.mjs", import.meta.url).href,
-						root,
-						join(root, "assets/release-public-key.pem")
-					],
-					{ env: { ...process.env, PATH: "" }, stdio: "pipe" }
-				),
-			/dotnet failed/
-		);
-
-		const manifestAsset = catalog.assets.find(item => item.fileName === "release.json");
+		const signature = files["release.sig"];
 		for (const field of ["publishedAt", "protocol"]) {
 			const incomplete = JSON.parse(manifest);
 			delete incomplete[field];
-			const bytes = Buffer.from(JSON.stringify(incomplete));
-			// Sign the incomplete fixture correctly so rejection exercises shared metadata validation.
-			const signature = Buffer.from(
-				sign("sha256", bytes, {
+			files["release.json"] = Buffer.from(JSON.stringify(incomplete));
+			files["release.sig"] = Buffer.from(
+				sign("sha256", files["release.json"], {
 					key: keys.privateKey,
 					padding: constants.RSA_PKCS1_PSS_PADDING,
 					saltLength: 32
 				}).toString("base64")
 			);
-			for (const [name, content] of [
-				["release.json", bytes],
-				["release.sig", signature]
-			]) {
-				await writeFile(join(root, "assets", name), content);
-				Object.assign(
-					catalog.assets.find(item => item.fileName === name),
-					{
-						sizeBytes: content.length,
-						sha256: digest(content)
-					}
-				);
-			}
-			await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+			await writeFixture();
 			await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /manifest validation/);
 		}
-		for (const name of ["release.json", "release.sig"]) {
-			await writeFile(join(root, "assets", name), files[name]);
-			Object.assign(
-				catalog.assets.find(item => item.fileName === name),
-				{
-					sizeBytes: files[name].length,
-					sha256: digest(files[name])
-				}
-			);
-		}
-
-		const alteredManifest = Buffer.from(manifest.toString().replace("development", "production"));
-		await writeFile(join(root, "assets/release.json"), alteredManifest);
-		manifestAsset.sizeBytes = alteredManifest.length;
-		manifestAsset.sha256 = digest(alteredManifest);
-		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+		files["release.sig"] = signature;
+		files["release.json"] = Buffer.from(manifest.toString().replace("development", "production"));
+		await writeFixture();
 		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /signature/);
-		await writeFile(join(root, "assets/release.json"), manifest);
-		manifestAsset.sizeBytes = manifest.length;
-		manifestAsset.sha256 = digest(manifest);
-		await writeFile(join(root, "catalog.json"), JSON.stringify(catalog));
+		files["release.json"] = manifest;
+		await writeFixture();
 		await assert.rejects(validatePackages(root, keys.publicKey, "windows"));
 		await writeFile(join(root, "assets/client.tar.gz"), "tampered");
 		await assert.rejects(validatePackages(root, keys.publicKey, "linux"), /modified/);

@@ -22,19 +22,11 @@ function command(program, args, cwd, failure = `${program} failed. Restore depen
 	const result = spawnSync(program, args, { cwd, stdio: "inherit" });
 	if (result.error || result.status !== 0) throw new Error(failure);
 }
-const builtReleaseTools = new Set();
 function releaseTool(args, sourceRoot = root) {
-	if (!builtReleaseTools.has(sourceRoot)) {
-		command(
-			"dotnet",
-			["build", "apps/release-tool/Skillhold.ReleaseTool.csproj", "-c", "Release", "--no-restore"],
-			sourceRoot
-		);
-		builtReleaseTools.add(sourceRoot);
-	}
+	const project = join(sourceRoot, "apps/release-tool/Skillhold.ReleaseTool.csproj");
 	command(
 		"dotnet",
-		[join(sourceRoot, "apps/release-tool/bin/Release/net10.0/Skillhold.ReleaseTool.dll"), ...args],
+		["run", "--project", project, "-c", "Release", "--no-restore", "--", ...args],
 		sourceRoot,
 		"Development release signature or manifest validation failed."
 	);
@@ -155,7 +147,6 @@ export async function validatePackages(directory, pinnedKey, platform, sourceRoo
 			throw new Error("Development package asset was modified.");
 	}
 	const manifestBytes = await readFile(join(assets, "release.json"));
-	if (manifestBytes.length > 65536) throw new Error("Development manifest is too large.");
 	if ((await readFile(join(assets, "release-public-key.pem"), "utf8")).trim() !== pinnedKey.trim())
 		throw new Error("Development trust key differs.");
 	const trustDirectory = await mkdtemp(join(tmpdir(), "skillhold-dev-trust-"));
@@ -330,8 +321,7 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 			const bytes = await readFile(archive);
 			manifest.artifacts.push({ ...importedArtifact, sha256: hash(bytes), sizeBytes: bytes.length });
 			platforms.push(windows);
-			const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
-			await writeFile(join(stage, "assets/release.json"), manifestBytes);
+			await writeFile(join(stage, "assets/release.json"), JSON.stringify(manifest, null, 2) + "\n");
 			releaseTool(
 				["sign", join(stage, "assets/release.json"), keys.privatePath, join(stage, "assets/release.sig")],
 				sourceRoot
