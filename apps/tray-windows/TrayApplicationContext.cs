@@ -7,6 +7,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 	private readonly TrayPaths _paths;
 	private readonly TrayPreferencesStore _preferencesStore;
 	private readonly NotifyIcon _notifyIcon;
+	private readonly Icon _applicationIcon = LoadApplicationIcon();
 	private readonly ToolStripMenuItem _statusItem;
 	private readonly ToolStripMenuItem _notificationsItem;
 	private readonly AgentStatusReader _statusReader;
@@ -54,7 +55,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		menu.Items.Add(quitItem);
 
 		_notifyIcon = new NotifyIcon {
-			Icon = SystemIcons.Application,
+			Icon = _applicationIcon,
 			Text = "Skillhold",
 			Visible = true,
 			ContextMenuStrip = menu,
@@ -86,6 +87,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 			_statusTimer = null;
 			_notifyIcon.Visible = false;
 			_notifyIcon.Dispose();
+			_applicationIcon.Dispose();
 			_dashboard.Dispose();
 			_toastNotifier.Dispose();
 			_deviceDiscovery.Stop();
@@ -269,6 +271,14 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		} catch (InvalidOperationException) {
 			// The UI is closing.
 		}
+	}
+
+	private static Icon LoadApplicationIcon() {
+		using var stream = typeof(TrayApplicationContext).Assembly
+			.GetManifestResourceStream("Skillhold.Tray.Assets.skillhold.ico")
+			?? throw new InvalidOperationException("The Skillhold application icon is missing.");
+		using var icon = new Icon(stream, SystemInformation.SmallIconSize);
+		return (Icon)icon.Clone();
 	}
 
 	private static string LimitTooltip(string value) {
