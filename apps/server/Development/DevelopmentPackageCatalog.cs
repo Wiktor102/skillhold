@@ -66,25 +66,24 @@ public sealed class DevelopmentPackageCatalog(DevelopmentPackageSettings setting
 	private async Task<VerifiedDevelopmentPackage> ReadValidatedAsync(CancellationToken cancellationToken) {
 		await validationGate.WaitAsync(cancellationToken);
 		try {
-			if (verifiedPackage is not null && ValidationStamp(verifiedPackage) == verifiedStamp) return verifiedPackage;
-			var package = await DevelopmentPackageVerifier.VerifyAsync(Resolve(settings.Root), Resolve(settings.PublicKeyPath), cancellationToken);
-			verifiedPackage = package;
-			verifiedStamp = ValidationStamp(package);
-			return package;
+			while (true) {
+				var stamp = ValidationStamp();
+				if (verifiedPackage is not null && stamp == verifiedStamp) return verifiedPackage;
+				var package = await DevelopmentPackageVerifier.VerifyAsync(Resolve(settings.Root), Resolve(settings.PublicKeyPath), cancellationToken);
+				if (ValidationStamp() != stamp) continue;
+				verifiedStamp = stamp;
+				return verifiedPackage = package;
+			}
 		} finally { validationGate.Release(); }
 	}
 
-	private string ValidationStamp(VerifiedDevelopmentPackage package) {
-		var stamp = new System.Text.StringBuilder();
-		foreach (var path in new[] { Path.Combine(Resolve(settings.Root), "catalog.json"), Resolve(settings.PublicKeyPath) }
-			.Concat(package.Assets.Select(asset => Path.Combine(Resolve(settings.Root), "assets", asset.FileName)))) {
+	private string ValidationStamp() => string.Join(';', Directory.EnumerateFiles(Path.Combine(Resolve(settings.Root), "assets"))
+		.Append(Path.Combine(Resolve(settings.Root), "catalog.json")).Append(Resolve(settings.PublicKeyPath))
+		.Order(StringComparer.Ordinal).Select(path => {
 			TrustedReleaseCatalog.EnsureRegularPath(path);
 			var file = new FileInfo(path);
-			stamp.Append(path).Append('|').Append(file.Length).Append('|')
-				.Append(file.LastWriteTimeUtc.Ticks).Append('|').Append(file.CreationTimeUtc.Ticks).Append(';');
-		}
-		return stamp.ToString();
-	}
+			return $"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}|{file.CreationTimeUtc.Ticks}";
+		}));
 
 	public void Dispose() => validationGate.Dispose();
 	private static bool IsUnavailable(Exception exception) => exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or CryptographicException or ArgumentException or InvalidOperationException;
