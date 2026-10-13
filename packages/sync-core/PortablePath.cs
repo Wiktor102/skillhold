@@ -173,11 +173,12 @@ public static class PortablePath {
 
 	/// <summary>
 	/// Computes the conservative collision key used for case-insensitive and
-	/// Unicode-normalization-insensitive filesystems.
+	/// Unicode-normalization-insensitive filesystems, including compatibility forms.
+	/// Stored spelling uses NFC; collision keys use NFKC without rewriting file names.
 	/// </summary>
 	public static string GetCollisionKey(string normalizedPath) {
 		ArgumentNullException.ThrowIfNull(normalizedPath);
-		return normalizedPath.Normalize(NormalizationForm.FormC).ToUpperInvariant();
+		return normalizedPath.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
 	}
 
 	private static bool IsReservedDeviceName(string segment) {

@@ -40,7 +40,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 		this.deviceName = deviceName;
 		database = new LocalSyncDatabase(paths.StateDatabasePath);
 		snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
-		materializer = new WorkingTreeMaterializer(paths.StateRoot);
+		materializer = new WorkingTreeMaterializer(paths.StateRoot, paths.SharedRoot);
 		notifications = new NotificationJournal(Path.Combine(paths.StateRoot, "notifications.sqlite3"));
 	}
 

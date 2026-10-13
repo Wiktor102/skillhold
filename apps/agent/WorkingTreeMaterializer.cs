@@ -5,33 +5,29 @@ using Skillhold.SyncCore;
 
 namespace Skillhold.Agent;
 
-internal sealed class WorkingTreeMaterializer(string stateRoot) {
+internal sealed class WorkingTreeMaterializer(string stateRoot, string? sharedRoot = null) {
 	internal sealed record PendingApply(string JournalPath, SkillId SkillId, RevisionId? RevisionId,
 		RevisionId? PreviousRevisionId, RevisionId? ExpectedRetainedRevisionId,
 		string DestinationPath, string RetainedPath, bool IsTombstone, bool? PreviousWasTombstone);
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-	private readonly string stagingRoot = Path.Combine(stateRoot, "apply-staging");
-	private readonly string journalRoot = Path.Combine(stateRoot, "apply-journals");
-	private readonly string retainedRoot = Path.Combine(stateRoot, "retained-working-trees");
+	private readonly string workingRoot = Path.GetFullPath(sharedRoot ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(stateRoot))!, "shared"));
+	private readonly string stagingRoot = Path.Combine(Path.GetFullPath(stateRoot), "apply-staging");
+	private readonly string journalRoot = Path.Combine(Path.GetFullPath(stateRoot), "apply-journals");
+	private readonly string retainedRoot = Path.Combine(Path.GetFullPath(stateRoot), "retained-working-trees");
 
 	public async Task<IReadOnlyList<PendingApply>> RecoverAsync(CancellationToken cancellationToken) {
 		EnsureRoots();
 		var recovered = new List<PendingApply>();
 		foreach (var journalPath in Directory.EnumerateFiles(journalRoot, "*.json").Order(StringComparer.Ordinal)) {
 			cancellationToken.ThrowIfCancellationRequested();
-			ApplyJournal? journal;
-			try {
-				journal = JsonSerializer.Deserialize<ApplyJournal>(
-					await File.ReadAllTextAsync(journalPath, cancellationToken),
-					JsonOptions);
-			} catch (JsonException) {
-				journal = null;
-			}
+			EnsureNoLinks(journalPath);
+			var journal = ParseJournal(await File.ReadAllTextAsync(journalPath, cancellationToken));
 
-			if (journal is null) {
-				File.Delete(journalPath);
+			if (journal is null || !IsOwnedJournal(journalPath, journal)) {
 				continue;
 			}
+
+			await ValidateTreesAsync(journal, cancellationToken);
 
 			if (journal.Kind == "tombstone") {
 				if (Directory.Exists(journal.DestinationPath) && !Directory.Exists(journal.RetainedPath)) {
@@ -80,6 +76,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 		RevisionId? expectedRetainedRevisionId = null,
 		bool previousWasTombstone = false) {
 		ArgumentNullException.ThrowIfNull(snapshot);
+		ValidateDestination(destinationPath);
+		await ValidateIdentityAsync(destinationPath, snapshot.SkillId.Value, cancellationToken);
 		EnsureRoots();
 		var operationId = Guid.NewGuid();
 		var stagePath = Path.Combine(stagingRoot, operationId.ToString("N"));
@@ -129,6 +127,8 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 		RevisionId? previousRevisionId = null,
 		RevisionId? expectedRetainedRevisionId = null) {
 		cancellationToken.ThrowIfCancellationRequested();
+		ValidateDestination(destinationPath);
+		await ValidateIdentityAsync(destinationPath, skillId.Value, cancellationToken);
 		EnsureRoots();
 		var operationId = Guid.NewGuid();
 		var retainedPath = Path.Combine(retainedRoot, $"{skillId}-deleted-{operationId:N}");
@@ -146,19 +146,36 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 	}
 
 	public void Complete(SkillId skillId, RevisionId revisionId) {
+		EnsureNoLinks(journalRoot);
 		foreach (var path in Directory.EnumerateFiles(journalRoot, "*.json")) {
-			var journal = JsonSerializer.Deserialize<ApplyJournal>(File.ReadAllText(path), JsonOptions);
-			if (journal?.SkillId == skillId.Value && journal.RevisionId == revisionId.Value) {
+			EnsureNoLinks(path);
+			var journal = ParseJournal(File.ReadAllText(path));
+			if (journal is not null && IsOwnedJournal(path, journal) &&
+				journal.SkillId == skillId.Value && journal.RevisionId == revisionId.Value) {
 				File.Delete(path);
 			}
 		}
 	}
 
-	public Task RestoreRetainedAsync(
+	public async Task RestoreRetainedAsync(
 		string destinationPath,
 		string retainedPath,
 		CancellationToken cancellationToken) {
 		cancellationToken.ThrowIfCancellationRequested();
+		ValidateDestination(destinationPath);
+		EnsureNoLinks(retainedRoot);
+		if (!SamePath(Path.GetDirectoryName(retainedPath), retainedRoot)) {
+			throw new IOException("The retained working tree is outside the owned root.");
+		}
+		EnsureTreeHasNoLinks(retainedPath);
+		var identity = await ReadIdentityAsync(retainedPath, cancellationToken);
+		var name = Path.GetFileName(retainedPath);
+		var suffix = name.Length >= 32 ? name[^32..] : string.Empty;
+		if (identity is null || !Guid.TryParseExact(suffix, "N", out _) ||
+			(name != $"{identity}-{suffix}" && name != $"{identity}-deleted-{suffix}")) {
+			throw new IOException("The retained working tree identity does not match its operation.");
+		}
+		await ValidateIdentityAsync(destinationPath, identity.Value.Value, cancellationToken);
 		if (!Directory.Exists(retainedPath)) {
 			throw new DirectoryNotFoundException("The retained working tree is missing.");
 		}
@@ -169,7 +186,6 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 		}
 
 		Directory.Move(retainedPath, destinationPath);
-		return Task.CompletedTask;
 	}
 
 	public static async Task<SkillId?> ReadIdentityAsync(
@@ -189,6 +205,7 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 		Guid skillId,
 		CancellationToken cancellationToken) {
 		var directory = Path.Combine(workingDirectory, ".skillhold");
+		EnsureNoLinks(Path.Combine(directory, "identity"));
 		Directory.CreateDirectory(directory);
 		var path = Path.Combine(directory, "identity");
 		await File.WriteAllTextAsync(path, skillId.ToString("D"), cancellationToken);
@@ -231,7 +248,91 @@ internal sealed class WorkingTreeMaterializer(string stateRoot) {
 		}
 	}
 
+	private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
+		? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+	private static ApplyJournal? ParseJournal(string contents) {
+		try {
+			return JsonSerializer.Deserialize<ApplyJournal>(contents, JsonOptions);
+		} catch (JsonException) {
+			return null;
+		}
+	}
+
+	private static bool SamePath(string? actual, string expected) =>
+		string.Equals(actual, expected, PathComparison);
+
+	private bool IsOwnedJournal(string journalPath, ApplyJournal journal) {
+		var operation = Path.GetFileNameWithoutExtension(journalPath);
+		if (!Guid.TryParseExact(operation, "N", out _) || journal.SkillId == Guid.Empty ||
+			journal.RevisionId is null || journal.RevisionId == Guid.Empty ||
+			journal.PreviousRevisionId == Guid.Empty || journal.ExpectedRetainedRevisionId == Guid.Empty ||
+			journal.Kind is not ("apply" or "tombstone")) {
+			return false;
+		}
+		var retainedName = journal.Kind == "apply"
+			? $"{journal.SkillId:D}-{operation}" : $"{journal.SkillId:D}-deleted-{operation}";
+		if (!SamePath(journalPath, Path.Combine(journalRoot, $"{operation}.json")) ||
+			!SamePath(journal.RetainedPath, Path.Combine(retainedRoot, retainedName)) ||
+			!SamePath(journal.StagePath, journal.Kind == "apply" ? Path.Combine(stagingRoot, operation) : string.Empty)) {
+			return false;
+		}
+		try {
+			ValidateDestination(journal.DestinationPath);
+			return true;
+		} catch (Exception exception) when (exception is IOException or ArgumentException or NotSupportedException) {
+			return false;
+		}
+	}
+
+	private void ValidateDestination(string destination) {
+		if (string.IsNullOrWhiteSpace(destination) || !Path.IsPathFullyQualified(destination) ||
+			!SamePath(destination, Path.GetFullPath(destination)) ||
+			!SamePath(Path.GetDirectoryName(destination), workingRoot)) {
+			throw new IOException("The working tree destination is outside the approved shared root.");
+		}
+		EnsureNoLinks(destination);
+	}
+
+	private static async Task ValidateTreesAsync(ApplyJournal journal, CancellationToken cancellationToken) {
+		if (journal.Kind == "apply") {
+			await ValidateIdentityAsync(journal.StagePath, journal.SkillId, cancellationToken);
+		}
+		await ValidateIdentityAsync(journal.DestinationPath, journal.SkillId, cancellationToken);
+		await ValidateIdentityAsync(journal.RetainedPath, journal.SkillId, cancellationToken);
+	}
+
+	private static async Task ValidateIdentityAsync(string path, Guid skillId, CancellationToken cancellationToken) {
+		EnsureTreeHasNoLinks(path);
+		if (Directory.Exists(path) && (await ReadIdentityAsync(path, cancellationToken))?.Value != skillId) {
+			throw new IOException("The working tree identity does not match its operation.");
+		}
+	}
+
+	private static void EnsureTreeHasNoLinks(string path) {
+		EnsureNoLinks(path);
+		if (!Directory.Exists(path)) return;
+		foreach (var entry in Directory.EnumerateFileSystemEntries(path)) {
+			EnsureNoLinks(entry);
+			if (Directory.Exists(entry)) EnsureTreeHasNoLinks(entry);
+		}
+	}
+
+	private static void EnsureNoLinks(string path) {
+		for (var current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current)) {
+			if (new FileInfo(current).LinkTarget is not null || new DirectoryInfo(current).LinkTarget is not null ||
+				((File.Exists(current) || Directory.Exists(current)) &&
+				(File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)) {
+				throw new IOException("Working tree operations cannot follow symbolic links or reparse points.");
+			}
+		}
+	}
+
 	private void EnsureRoots() {
+		EnsureNoLinks(stagingRoot);
+		EnsureNoLinks(journalRoot);
+		EnsureNoLinks(retainedRoot);
+		EnsureNoLinks(workingRoot);
 		Directory.CreateDirectory(stagingRoot);
 		Directory.CreateDirectory(journalRoot);
 		Directory.CreateDirectory(retainedRoot);
