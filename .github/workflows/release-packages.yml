@@ -43,7 +43,8 @@ jobs:
                   openssl pkey -in "$trust_root/private.pem" -pubout -out "$trust_root/public.pem"
                   python3 scripts/package-release.py --platform linux --output "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem" --private-key "$trust_root/private.pem" --development
                   mkdir "$RUNNER_TEMP/skillhold-client-check"
-                  tar -xzf "$RUNNER_TEMP/skillhold-packages/skillhold-client-0.7.0-linux-x64.tar.gz" -C "$RUNNER_TEMP/skillhold-client-check"
+                  version=$(cat VERSION)
+                  tar -xzf "$RUNNER_TEMP/skillhold-packages/skillhold-client-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/skillhold-client-check"
                   "$RUNNER_TEMP/skillhold-client-check/bin/Skillhold.Agent" --version
                   python3 tests/end-to-end/stage06-process-check.py --packages "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem"
             - name: Retain development package evidence

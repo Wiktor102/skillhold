@@ -1,7 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-const authKeys = new Set(["auth-session", "setup-status"]);
+export function dashboardQueryAffected(queryKey: readonly unknown[]): boolean {
+	// Revision-addressed snapshots and their hash calculations are immutable.
+	return (
+		queryKey[0] !== "auth-session" &&
+		queryKey[0] !== "setup-status" &&
+		queryKey[0] !== "snapshot-hashes" &&
+		!(queryKey[0] === "library" && queryKey[2] === "snapshot" && typeof queryKey[3] === "string")
+	);
+}
 
 export function useDashboardEvents() {
 	const queryClient = useQueryClient();
@@ -11,10 +19,10 @@ export function useDashboardEvents() {
 		let stop: (() => Promise<void>) | undefined;
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const refresh = () => {
-			if (!disposed)
-				void queryClient.invalidateQueries({
-					predicate: query => !authKeys.has(String(query.queryKey[0]))
-				});
+			if (disposed) return;
+			void queryClient.invalidateQueries({
+				predicate: query => dashboardQueryAffected(query.queryKey)
+			});
 		};
 		const refreshSession = () => {
 			if (!disposed) void queryClient.invalidateQueries({ queryKey: ["auth-session"] });
@@ -41,9 +49,8 @@ export function useDashboardEvents() {
 						refresh();
 					}, 150);
 				};
-				connection.on("LibraryChanged", scheduleRefresh);
-				connection.on("DeploymentChanged", scheduleRefresh);
-				connection.on("AuthorityChanged", scheduleRefresh);
+				for (const event of ["LibraryChanged", "DeploymentChanged", "AuthorityChanged"])
+					connection.on(event, scheduleRefresh);
 				connection.onreconnecting(() => {
 					if (!disposed) {
 						setState("disconnected");

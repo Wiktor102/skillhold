@@ -5,7 +5,8 @@ namespace Skillhold.Server.Library;
 public static class LibraryServiceCollectionExtensions {
 	public static IServiceCollection AddSkillholdLibrary(
 		this IServiceCollection services,
-		LibraryOptions options) {
+		LibraryOptions options,
+		bool startRuntimeServices = true) {
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(options);
 		options.Validate();
@@ -28,8 +29,10 @@ public static class LibraryServiceCollectionExtensions {
 			timeProvider: sp.GetRequiredService<TimeProvider>()));
 		services.AddSingleton<ILibraryRevisionStorage, RevisionFileStoreAdapter>();
 		services.AddSingleton<LibraryService>();
-		services.AddHostedService<LibraryRecoveryHostedService>();
-		services.AddHostedService<CanonicalProjectionRecoveryHostedService>();
+		if (startRuntimeServices) {
+			services.AddHostedService<LibraryRecoveryHostedService>();
+			services.AddHostedService<CanonicalProjectionRecoveryHostedService>();
+		}
 		services.AddSingleton<CanonicalLibraryPublisher>();
 		services.AddSingleton<CanonicalWatcherStatusStore>();
 		services.AddSingleton<ICanonicalLibraryChangePublisher>(sp =>
@@ -51,7 +54,9 @@ public static class LibraryServiceCollectionExtensions {
 		});
 		services.AddSingleton<ICanonicalLibraryWatcher>(sp =>
 			sp.GetRequiredService<CanonicalLibraryWatcher>());
-		services.AddHostedService(sp => sp.GetRequiredService<CanonicalLibraryWatcher>());
+		if (startRuntimeServices) {
+			services.AddHostedService(sp => sp.GetRequiredService<CanonicalLibraryWatcher>());
+		}
 		return services;
 	}
 }

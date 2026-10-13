@@ -188,11 +188,8 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal("original", System.Text.Encoding.UTF8.GetString(inventory.Read(managed.SkillId).GetFile("SKILL.md").Content.Span));
 	}
 
-	[Fact]
+	[UnixFact]
 	public void LinkedDiscoveryParentIsNotImported() {
-		if (OperatingSystem.IsWindows()) {
-			return;
-		}
 
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");
@@ -208,9 +205,8 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal("original", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public void LinkedManagedSourceCannotBeReadEditedOrPromoted() {
-		if (OperatingSystem.IsWindows()) return;
 
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");

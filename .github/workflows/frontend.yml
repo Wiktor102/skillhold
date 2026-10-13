@@ -35,7 +35,7 @@ jobs:
                   node-version-file: .node-version
                   cache: pnpm
 
-            - name: Set up .NET SDK for commit-hook tests
+            - name: Set up .NET SDK for contract and commit-hook tests
               uses: actions/setup-dotnet@v4
               with:
                   dotnet-version: 10.0.112
@@ -46,7 +46,7 @@ jobs:
             - name: Check generated API types
               run: pnpm api:check
 
-            - name: Validate event schemas
+            - name: Validate event schemas and synthetic record serialization
               run: pnpm contracts:check
 
             - name: Lint workspace packages
@@ -67,23 +67,13 @@ jobs:
             - name: Build frontend
               run: pnpm build:web
 
-            - name: Reject credential-shaped fixture data
+            - name: Reject credential-shaped test data
               shell: bash
               run: |
                   set -euo pipefail
-                  fixture_dirs=()
-                  while IFS= read -r fixture_dir; do
-                    fixture_dirs+=("$fixture_dir")
-                  done < <(find tests packages -type d -path '*/fixtures' -print 2>/dev/null || true)
-
-                  if ((${#fixture_dirs[@]} == 0)); then
-                    echo "No fixture directories found; the convention remains documented for later stages."
-                    exit 0
-                  fi
-
-                  if rg -n --hidden --glob '!*.snap' \
+                  if rg -l --hidden --glob '!*.snap' --glob '!**/bin/**' --glob '!**/obj/**' --glob '!**/node_modules/**' \
                     '(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)' \
-                    "${fixture_dirs[@]}"; then
-                    echo "Credential-shaped text found in a fixture. Generate test data at runtime instead."
+                    tests packages apps/web/src; then
+                    echo "Credential-shaped text found in test data. Generate test data at runtime instead."
                     exit 1
                   fi

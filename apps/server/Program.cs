@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -30,6 +31,9 @@ public partial class Program {
 		}
 
 		var builder = WebApplication.CreateBuilder(args);
+		var exportOpenApi = string.Equals(Assembly.GetEntryAssembly()?.GetName().Name,
+			"GetDocument.Insider", StringComparison.Ordinal) ||
+			builder.Configuration.GetValue<bool>("OpenApi:ExportOnly");
 		var authority = builder.Configuration.GetSection("Authority").Get<AuthorityServerSettings>() ?? new();
 		authority.Validate(builder.Environment);
 		var library = builder.Configuration.GetSection("Library").Get<LibraryServerSettings>() ?? new();
@@ -57,7 +61,9 @@ public partial class Program {
 			migrationDirectory,
 			sp.GetRequiredService<TimeProvider>(),
 			sp.GetRequiredService<ILogger<DatabaseMigrator>>()));
-		builder.Services.AddHostedService<DatabaseMigrationHostedService>();
+		if (!exportOpenApi) {
+			builder.Services.AddHostedService<DatabaseMigrationHostedService>();
+		}
 		builder.Services.AddSkillholdAuth(
 			connectionString,
 			options => {
@@ -100,7 +106,7 @@ public partial class Program {
 			MaximumFileBytes = library.MaximumFileBytes,
 			MaximumTotalBytes = library.MaximumTotalBytes,
 			ReconciliationInterval = TimeSpan.FromSeconds(library.ReconcileSeconds),
-		});
+		}, startRuntimeServices: !exportOpenApi);
 
 		builder.Services.AddSingleton(builder.Configuration.GetSection("Skillhold:Updates").Get<UpdateSettings>() ?? new());
 		builder.Services.AddSingleton<UpdateCatalog>();

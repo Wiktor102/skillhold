@@ -1,25 +1,28 @@
 using Skillhold.Agent;
-using Skillhold.AgentAdapters;
-using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
-using Skillhold.SyncCore;
+using static Skillhold.Runtime.Tests.ImportDeploymentTestSupport;
 
 namespace Skillhold.Runtime.Tests;
 
 public sealed class PortableImportCollisionTests {
 	[Theory]
-	[InlineData("codex", ".agents", false)]
-	[InlineData("claude-code", ".claude", false)]
-	[InlineData("cursor", ".cursor", false)]
-	[InlineData("opencode", ".config/opencode", false)]
-	[InlineData("codex", ".agents", true)]
-	public async Task CaseVariantImportPreservesOriginalAndUsesSafeStableDestination(
-		string target, string targetHome, bool occupiedManagedDestination) {
+	[InlineData("codex", ".agents", false, "personal-fixture")]
+	[InlineData("claude-code", ".claude", false, "personal-fixture")]
+	[InlineData("cursor", ".cursor", false, "personal-fixture")]
+	[InlineData("opencode", ".config/opencode", false, "personal-fixture")]
+	[InlineData("codex", ".agents", true, "personal-fixture")]
+	[InlineData("codex", ".agents", false, "Personal-Fixture")]
+	[InlineData("claude-code", ".claude", false, "Personal-Fixture")]
+	[InlineData("cursor", ".cursor", false, "Personal-Fixture")]
+	[InlineData("opencode", ".config/opencode", false, "Personal-Fixture")]
+	[InlineData("codex", ".agents", true, "Personal-Fixture")]
+	public async Task ImportedFrontmatterPreservesOriginalAndUsesSafeStableDestination(
+		string target, string targetHome, bool occupiedManagedDestination, string originalName) {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var enrolled = await fixture.EnrollAsync("Imported frontmatter device");
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		var root = Path.Combine(home, targetHome.Replace('/', Path.DirectorySeparatorChar), "skills");
-		var original = Path.Combine(root, "Personal-Fixture");
+		var original = Path.Combine(root, originalName);
 		Directory.CreateDirectory(original);
 		var bytes = System.Text.Encoding.UTF8.GetBytes(
 			"---\r\nname: personal-fixture\r\ndescription: Synthetic personal fixture\r\n---\r\nOriginal bytes\r\n");
@@ -107,10 +110,12 @@ public sealed class PortableImportCollisionTests {
 	}
 
 	[Theory]
-	[InlineData("codex", ".Agents")]
-	[InlineData("cursor", ".cursor")]
-	[InlineData("opencode", ".config/opencode")]
-	public async Task CaseVariantImportUsesNativeNameInDifferentTargetRoot(string target, string targetHome) {
+	[InlineData("codex", ".Agents", "Personal-Fixture")]
+	[InlineData("cursor", ".cursor", "Personal-Fixture")]
+	[InlineData("opencode", ".config/opencode", "Personal-Fixture")]
+	[InlineData("cursor", ".cursor", "personal-fixture")]
+	[InlineData("opencode", ".config/opencode", "personal-fixture")]
+	public async Task ImportedSkillUsesNativeNameInDifferentTargetRoot(string target, string targetHome, string originalName) {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var enrolled = await fixture.EnrollAsync("Other target import device");
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
@@ -121,7 +126,7 @@ public sealed class PortableImportCollisionTests {
 				TargetRootOverrides = new Dictionary<string, string> { [target] = targetRoot },
 				AdditionalConsumedRoots = new Dictionary<string, IReadOnlyList<string>> { [target] = [targetRoot] }
 			};
-		var original = Path.Combine(home, ".agents", "skills", "Personal-Fixture");
+		var original = Path.Combine(home, ".agents", "skills", originalName);
 		Directory.CreateDirectory(original);
 		var bytes = "---\nname: personal-fixture\ndescription: Synthetic fixture\n---\nOriginal\n"u8.ToArray();
 		await File.WriteAllBytesAsync(Path.Combine(original, "SKILL.md"), bytes);
@@ -145,31 +150,5 @@ public sealed class PortableImportCollisionTests {
 		Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(destination, "SKILL.md")));
 		Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(original, "SKILL.md")));
 		Assert.Equal(usesFallback, Directory.Exists(Path.Combine(targetRoot, fallbackName)));
-	}
-
-	private static async Task<LocalSkillCommandResponse> CommandAsync(
-		DeviceSynchronizationIntegrationTests.Fixture fixture, Guid deviceId,
-		DeploymentCoordinator coordinator, LocalSkillCommandRequest request) {
-		await coordinator.PollCommandsAsync(CancellationToken.None);
-		var waiting = fixture.SendOwnerMutationAsync<LocalSkillCommandRequest, LocalSkillCommandResponse>(
-			$"/api/devices/{deviceId:D}/deployment/local-commands", request);
-		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-		while (!waiting.IsCompleted) {
-			timeout.Token.ThrowIfCancellationRequested();
-			await coordinator.PollCommandsAsync(CancellationToken.None);
-			await Task.Delay(20, timeout.Token);
-		}
-		return await waiting;
-	}
-
-	private static (BackgroundServicePaths Paths, TargetDiscoveryOptions Options, string Home) IsolatedAgent(string fixtureRoot) {
-		var home = Path.Combine(fixtureRoot, "target-home-" + Guid.NewGuid().ToString("N"));
-		Directory.CreateDirectory(Path.Combine(home, ".codex"));
-		Directory.CreateDirectory(Path.Combine(home, ".cursor"));
-		Directory.CreateDirectory(Path.Combine(home, ".agents", "skills"));
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixtureRoot, "agent-config-" + Guid.NewGuid().ToString("N")),
-			Path.Combine(fixtureRoot, "agent-data-" + Guid.NewGuid().ToString("N")));
-		return (paths, new TargetDiscoveryOptions(home), home);
 	}
 }

@@ -9,6 +9,41 @@ public sealed class CanonicalLibraryWatcherTests : IDisposable {
 		$"skillhold-canonical-watcher-{Guid.NewGuid():N}");
 
 	[Fact]
+	public async Task UnexpectedExitRetainsFaultStatusAndDiagnosticAfterStop() {
+		Directory.CreateDirectory(temporaryRoot);
+		var blockedRoot = Path.Combine(temporaryRoot, "blocked");
+		await File.WriteAllTextAsync(blockedRoot, "synthetic file blocking the directory");
+		var statuses = new System.Collections.Concurrent.ConcurrentQueue<CanonicalLibraryWatcherStatus>();
+		using var watcher = new CanonicalLibraryWatcher(
+			new CanonicalLibraryWatcherOptions { RootPath = blockedRoot, StatusChanged = statuses.Enqueue },
+			new RecordingPublisher());
+
+		await watcher.StartAsync(CancellationToken.None);
+		await watcher.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+		await watcher.StopAsync(CancellationToken.None);
+
+		var status = statuses.Last();
+		Assert.Equal(CanonicalLibraryWatcherState.Faulted, status.State);
+		Assert.Equal("watcher_failed", Assert.Single(status.Issues).Code);
+		Assert.DoesNotContain(statuses, item => item.State == CanonicalLibraryWatcherState.Stopped);
+	}
+
+	[Fact]
+	public async Task NormalCancellationReportsStoppedWithoutFailure() {
+		var statuses = new System.Collections.Concurrent.ConcurrentQueue<CanonicalLibraryWatcherStatus>();
+		var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var watcher = CreateWatcher(new RecordingPublisher(), statusChanged: status => {
+			statuses.Enqueue(status);
+			if (status.State == CanonicalLibraryWatcherState.Starting) started.TrySetResult();
+		});
+		await watcher.StartAsync(CancellationToken.None);
+		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await watcher.StopAsync(CancellationToken.None);
+		Assert.Equal(CanonicalLibraryWatcherState.Stopped, statuses.Last().State);
+		Assert.Empty(statuses.Last().Issues);
+	}
+
+	[Fact]
 	public async Task PeriodicReconciliationFindsAChangeWhenTheFileSystemHintWasMissed() {
 		var publisher = new RecordingPublisher();
 		using var watcher = CreateWatcher(publisher);

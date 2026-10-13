@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Transport;
@@ -500,24 +499,22 @@ public sealed class AuthorityIntegrationTests {
 	}
 
 	private static void DeleteTemporaryRoot(string path) {
-		SqliteConnection.ClearAllPools();
 		if (Directory.Exists(path)) {
 			Directory.Delete(path, recursive: true);
 		}
 	}
 
-	private sealed class AuthorityWebApplicationFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previousEnvironment = [];
+	private sealed class AuthorityWebApplicationFactory : ServerTestFactory {
 		private readonly RecordingLoggerProvider loggerProvider = new();
 
 		public AuthorityWebApplicationFactory(
 			string databasePath,
 			IReadOnlyDictionary<string, string?>? overrides = null,
-			string environmentName = "Development") {
+			string environmentName = "Development")
+			: base(Path.GetDirectoryName(Path.GetFullPath(databasePath)), environmentName: environmentName) {
 			var values = new Dictionary<string, string?> {
 				["Authority:DatabasePath"] = databasePath,
 				["Authority:BootstrapSecret"] = BootstrapSecret,
-				["Authority:AllowInsecureCookies"] = "true",
 				["Authority:AuditEventLimit"] = "100",
 			};
 			if (overrides is not null) {
@@ -526,30 +523,17 @@ public sealed class AuthorityIntegrationTests {
 				}
 			}
 
-			foreach (var (key, value) in values) {
-				var environmentKey = key.Replace(":", "__", StringComparison.Ordinal);
-				previousEnvironment[environmentKey] = Environment.GetEnvironmentVariable(environmentKey);
-				Environment.SetEnvironmentVariable(environmentKey, value);
-			}
+			SetConfiguration(values);
 
-			EnvironmentName = environmentName;
 		}
 
 		public IReadOnlyCollection<string> LogMessages => loggerProvider.Messages;
 
-		private string EnvironmentName { get; }
-
 		protected override void ConfigureWebHost(IWebHostBuilder builder) {
-			builder.UseEnvironment(EnvironmentName);
+			base.ConfigureWebHost(builder);
 			builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
 		}
 
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previousEnvironment) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
 	}
 
 	private sealed class RecordingLoggerProvider : ILoggerProvider {

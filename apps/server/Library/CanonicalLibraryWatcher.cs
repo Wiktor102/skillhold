@@ -623,9 +623,9 @@ public sealed class CanonicalLibraryWatcher : BackgroundService, ICanonicalLibra
 				CanonicalLibraryWatcherState.Faulted,
 				[new("watcher_failed", null, "The canonical library watcher stopped unexpectedly.")],
 				"Restart the server after correcting the canonical root or filesystem error.");
-		} finally {
-			PublishStatus(CanonicalLibraryWatcherState.Stopped, [], "Canonical library watcher stopped.");
+			return;
 		}
+		PublishStatus(CanonicalLibraryWatcherState.Stopped, [], "Canonical library watcher stopped.");
 	}
 
 	public override async Task StopAsync(CancellationToken cancellationToken) {

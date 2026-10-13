@@ -4,17 +4,8 @@
 }
 
 .pageHeader {
+	composes: titleScope from "../styles/Page.module.css";
 	margin-bottom: 1.5rem;
-}
-
-.pageHeader h1 {
-	margin: 0;
-	color: var(--ink);
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(2rem, 4vw, 2.75rem);
-	font-weight: 600;
-	letter-spacing: -0.02em;
-	line-height: 1.05;
 }
 
 .pageHeader p {
@@ -276,20 +267,11 @@
 .primaryButton,
 .secondaryButton,
 .dangerButton {
-	min-height: 2.5rem;
-	border-radius: var(--radius-sm);
-	padding: 0.55rem 1rem;
-	font: inherit;
-	font-size: 0.85rem;
-	font-weight: 700;
-	cursor: pointer;
+	composes: button from "../styles/Page.module.css";
 }
 
 .primaryButton {
-	border: 2px solid var(--brand-strong);
-	color: var(--brand-ink);
-	background: var(--brand);
-	box-shadow: var(--shadow);
+	composes: primary from "../styles/Page.module.css";
 }
 
 .primaryButton:hover {

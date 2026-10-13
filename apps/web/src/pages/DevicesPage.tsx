@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import {
 	approvePairing,
-	fetchDevices,
 	rejectPairing,
 	revokeDevice,
 	type DeviceListResponse,
@@ -10,6 +9,7 @@ import {
 	type PendingPairingSummary
 } from "../api/devices";
 import { ApiRequestError, describeApiError } from "../api/request";
+import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceDeployments } from "../components/DeviceDeployments";
 import { ClientUpdates } from "../components/ClientUpdates";
@@ -298,8 +298,7 @@ function DevicesSection({
 export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 	const queryClient = useQueryClient();
 	const devicesQuery = useQuery({
-		queryKey: devicesQueryKey,
-		queryFn: ({ signal }) => fetchDevices(signal),
+		...devicesQueryOptions,
 		refetchOnWindowFocus: false,
 		refetchInterval: 30_000,
 		retry: false

@@ -1,10 +1,11 @@
 import CodeMirror from "@uiw/react-codemirror";
+import { useMemo } from "react";
 import { markdown } from "@codemirror/lang-markdown";
 import { json } from "@codemirror/lang-json";
 import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 
 const studioTheme = EditorView.theme(
 	{
@@ -52,30 +53,36 @@ export default function CodeEditor({
 	value,
 	readOnly,
 	extension,
-	onSave,
 	onChange,
 	label
 }: {
 	value: string;
 	readOnly: boolean;
 	extension?: string;
-	onSave: () => void;
 	onChange: (value: string) => void;
 	label: string;
 }) {
-	const language =
-		extension === "md"
-			? markdown()
-			: extension === "json"
-				? json()
-				: ["js", "jsx", "ts", "tsx"].includes(extension ?? "")
-					? javascript({
-							typescript: extension === "ts" || extension === "tsx",
-							jsx: extension === "jsx" || extension === "tsx"
-						})
-					: extension === "py"
-						? python()
-						: [];
+	const extensions = useMemo(() => {
+		const language =
+			extension === "md"
+				? markdown()
+				: extension === "json"
+					? json()
+					: ["js", "jsx", "ts", "tsx"].includes(extension ?? "")
+						? javascript({
+								typescript: extension === "ts" || extension === "tsx",
+								jsx: extension === "jsx" || extension === "tsx"
+							})
+						: extension === "py"
+							? python()
+							: [];
+		return [
+			language,
+			studioHighlighting,
+			EditorView.lineWrapping,
+			EditorView.contentAttributes.of({ "aria-label": label })
+		].flat();
+	}, [extension, label]);
 	return (
 		<CodeMirror
 			value={value}
@@ -83,21 +90,7 @@ export default function CodeEditor({
 			readOnly={readOnly}
 			editable={!readOnly}
 			height="420px"
-			extensions={[
-				language,
-				studioHighlighting,
-				EditorView.lineWrapping,
-				EditorView.contentAttributes.of({ "aria-label": label }),
-				keymap.of([
-					{
-						key: "Mod-s",
-						run: () => {
-							onSave();
-							return true;
-						}
-					}
-				])
-			].flat()}
+			extensions={extensions}
 			onChange={onChange}
 			aria-label={label}
 		/>

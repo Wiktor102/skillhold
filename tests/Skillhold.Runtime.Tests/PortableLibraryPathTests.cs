@@ -39,6 +39,18 @@ public sealed class PortableLibraryPathTests {
 	}
 
 	[Fact]
+	public void AcceptsLongPortablePathsAndRejectsCompatibilityCollisions() {
+		var path = string.Join('/', Enumerable.Repeat(new string('a', 100), 5)) + "/" + new string('b', 27);
+		Assert.Equal(532, path.Length);
+		Assert.Equal(path, PortablePath.NormalizeAndValidate(path));
+		Assert.Throws<PortablePathException>(() => PortablePath.NormalizeAndValidate(new string('é', 128)));
+		Assert.Equal(PortablePath.GetCollisionKey("A.txt"), PortablePath.GetCollisionKey("Ａ.txt"));
+		Assert.Throws<PortableLibraryValidationException>(() => PortableSkillSnapshot.Create(
+			Skillhold.Contracts.SkillId.New(), Skillhold.Contracts.RevisionId.New(), "fixture",
+			[new PortableSkillFile("A.txt", []), new PortableSkillFile("Ａ.txt", [])]));
+	}
+
+	[Fact]
 	public void EnforcesUtf8PathLimits() {
 		var limits = new PortableLibraryLimits {
 			MaxPathBytes = 8,

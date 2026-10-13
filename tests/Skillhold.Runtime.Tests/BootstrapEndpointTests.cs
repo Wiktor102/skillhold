@@ -6,10 +6,10 @@ using Skillhold.Server;
 
 namespace Skillhold.Runtime.Tests;
 
-public sealed class BootstrapEndpointTests : IClassFixture<WebApplicationFactory<Program>> {
+public sealed class BootstrapEndpointTests : IClassFixture<ServerTestFactory> {
 	private readonly HttpClient client;
 
-	public BootstrapEndpointTests(WebApplicationFactory<Program> factory) {
+	public BootstrapEndpointTests(ServerTestFactory factory) {
 		client = factory.CreateClient();
 	}
 

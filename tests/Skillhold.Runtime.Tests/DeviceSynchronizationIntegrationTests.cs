@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Events;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server;
@@ -882,9 +881,9 @@ public sealed class DeviceSynchronizationIntegrationTests {
 
 	internal sealed class Fixture : IAsyncDisposable {
 		private readonly string root;
-		private readonly Factory factory;
+		private readonly ServerTestFactory factory;
 
-		private Fixture(string root, Factory factory, HttpClient client, string csrfToken) {
+		private Fixture(string root, ServerTestFactory factory, HttpClient client, string csrfToken) {
 			this.root = root;
 			this.factory = factory;
 			Client = client;
@@ -900,7 +899,7 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		public static async Task<Fixture> CreateAsync() {
 			var root = Path.Combine(Path.GetTempPath(), $"skillhold-device-sync-{Guid.NewGuid():N}");
 			Directory.CreateDirectory(root);
-			var factory = new Factory(root);
+			var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			var client = factory.CreateClient();
 			using var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
 				Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
@@ -1005,39 +1004,10 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
 		}
 	}
 
-	private sealed class Factory : WebApplicationFactory<Skillhold.Server.Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public Factory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-			builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-	}
 }

@@ -17,8 +17,10 @@ public sealed class RevisionFileStoreOptions {
 
 	public int MaxFileCount { get; init; } = 4_096;
 
-	public int MaxPathLength { get; init; } = 512;
+	/// <summary>Maximum UTF-8 path bytes for new revisions. Physical filesystem limits also apply.</summary>
+	public int MaxPathLength { get; init; } = 4_096;
 
+	/// <summary>Maximum UTF-8 bytes per segment for new revisions.</summary>
 	public int MaxPathSegmentLength { get; init; } = 255;
 
 	public int MaxSkillNameLength { get; init; } = 256;

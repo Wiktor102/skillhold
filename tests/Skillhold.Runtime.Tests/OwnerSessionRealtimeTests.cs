@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Events;
 using Skillhold.Contracts.Transport;
@@ -141,31 +140,16 @@ public sealed class OwnerSessionRealtimeTests {
 		}
 	}
 
-	private sealed class Fixture : WebApplicationFactory<Program> {
-		private readonly string root = Path.Combine(Path.GetTempPath(), $"skillhold-owner-realtime-{Guid.NewGuid():N}");
-		private readonly Dictionary<string, string?> previous = [];
+	private sealed class Fixture : ServerTestFactory {
 		public ManualClock Clock { get; } = new();
 		public HttpClient Client { get; }
 
-		public Fixture() {
-			Directory.CreateDirectory(root);
-			foreach (var pair in new Dictionary<string, string> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = "synthetic-bootstrap-secret-value-32-bytes",
-				["Authority__AllowInsecureCookies"] = "true",
-				["Authority__SessionHours"] = "24",
-				["Library__StoreRoot"] = Path.Combine(root, "revisions"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			}) {
-				previous[pair.Key] = Environment.GetEnvironmentVariable(pair.Key);
-				Environment.SetEnvironmentVariable(pair.Key, pair.Value);
-			}
+		public Fixture() : base(new Dictionary<string, string?> { ["Authority:SessionHours"] = "24" }) {
 			Client = CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 		}
 
 		protected override void ConfigureWebHost(IWebHostBuilder builder) {
-			builder.UseEnvironment("Development");
+			base.ConfigureWebHost(builder);
 			builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(Clock));
 		}
 
@@ -208,9 +192,6 @@ public sealed class OwnerSessionRealtimeTests {
 		public override async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await base.DisposeAsync();
-			foreach (var pair in previous) Environment.SetEnvironmentVariable(pair.Key, pair.Value);
-			SqliteConnection.ClearAllPools();
-			Directory.Delete(root, recursive: true);
 		}
 	}
 

@@ -9,6 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Skillhold.Contracts;
+using Skillhold.SyncCore;
 
 namespace Skillhold.Server.Library;
 
@@ -359,7 +360,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		RevisionId revisionId,
 		string relativePath,
 		CancellationToken cancellationToken = default) {
-		var normalizedPath = NormalizeRelativePath(relativePath, options);
+		var normalizedPath = NormalizeLegacyRelativePath(relativePath, options);
 		var revision = await GetRevisionAsync(skillId, revisionId, cancellationToken).ConfigureAwait(false);
 		if (revision is null) {
 			return null;
@@ -756,13 +757,13 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 				throw new RevisionFileStoreValidationException("The complete file list contains a null entry.");
 			}
 
-			var relativePath = NormalizeRelativePath(input.RelativePath, options);
+			var relativePath = NormalizeNewRelativePath(input.RelativePath, options);
 			if (IsReservedStorePath(relativePath)) {
 				throw new RevisionFileStoreValidationException(
 					$"File path {relativePath} is reserved for revision-store metadata.");
 			}
 
-			var collisionKey = NormalizeCollisionKey(relativePath);
+			var collisionKey = PortablePath.GetCollisionKey(relativePath);
 			if (!seenPaths.Add(collisionKey)) {
 				throw new RevisionFileStoreValidationException(
 					$"The revision contains colliding file paths: {relativePath}.");
@@ -860,7 +861,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 
 		var expectedByPath = new Dictionary<string, SkillFileManifestEntry>(StringComparer.Ordinal);
 		foreach (var entry in expected) {
-			var path = NormalizeRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
+			var path = NormalizeNewRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
 			if (!expectedByPath.TryAdd(path, entry with { RelativePath = path })) {
 				throw new RevisionFileStoreValidationException("The supplied manifest contains duplicate paths.");
 			}
@@ -927,7 +928,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 				continue;
 			}
 
-			var normalized = NormalizeRelativePath(relative, new RevisionFileStoreOptions());
+			var normalized = NormalizeLegacyRelativePath(relative, new RevisionFileStoreOptions());
 			if (!expectedFiles.TryGetValue(normalized, out var entry) || !discovered.Add(normalized)) {
 				throw new RevisionFileStoreCorruptionException(
 					$"The {description} snapshot contains an unexpected or duplicate file: {relative}.");
@@ -1071,7 +1072,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var entry in document.Manifest) {
 			var manifestEntry = ToManifestEntry(entry);
-			if (!seen.Add(NormalizeCollisionKey(manifestEntry.RelativePath))) {
+			if (!seen.Add(PortablePath.GetCollisionKey(manifestEntry.RelativePath))) {
 				throw new RevisionFileStoreCorruptionException(
 					$"The {description} manifest contains colliding paths.");
 			}
@@ -1110,7 +1111,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var entry in journal.Manifest) {
 			var manifestEntry = ToManifestEntry(entry);
-			if (!seen.Add(NormalizeCollisionKey(manifestEntry.RelativePath))) {
+			if (!seen.Add(PortablePath.GetCollisionKey(manifestEntry.RelativePath))) {
 				throw new RevisionFileStoreCorruptionException($"Journal {source} contains colliding paths.");
 			}
 
@@ -1196,7 +1197,25 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 	}
 
-	private static string NormalizeRelativePath(string path, RevisionFileStoreOptions options) {
+	// New revisions share the ingestion policy. Store metadata names remain a separate restriction.
+	private static string NormalizeNewRelativePath(string path, RevisionFileStoreOptions options) {
+		if (path is null) {
+			throw new RevisionFileStoreValidationException("A file path is required.");
+		}
+
+		try {
+			return PortablePath.NormalizeAndValidate(path, new PortableLibraryLimits {
+				MaxPathBytes = Math.Min(options.MaxPathLength, PortableLibraryLimits.Default.MaxPathBytes),
+				MaxSegmentBytes = Math.Min(options.MaxPathSegmentLength, PortableLibraryLimits.Default.MaxSegmentBytes),
+			});
+		} catch (PortablePathException exception) {
+			throw new RevisionFileStoreValidationException(exception.Message);
+		}
+	}
+
+	// Historical snapshots used UTF-16 character limits and preserved Unicode spelling.
+	// Preserve those rules with a larger path ceiling so both historical and new revisions remain readable.
+	private static string NormalizeLegacyRelativePath(string path, RevisionFileStoreOptions options) {
 		if (string.IsNullOrWhiteSpace(path)) {
 			throw new RevisionFileStoreValidationException("A file path is required.");
 		}
@@ -1244,10 +1263,6 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		}
 
 		return normalized;
-	}
-
-	private static string NormalizeCollisionKey(string path) {
-		return path.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
 	}
 
 	private static bool IsReservedWindowsName(string segment) {
@@ -1460,7 +1475,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 			throw new RevisionFileStoreCorruptionException("A manifest contains a null file entry.");
 		}
 
-		var path = NormalizeRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
+		var path = NormalizeLegacyRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
 		return new SkillFileManifestEntry(path, entry.Sha256.ToLowerInvariant(), entry.SizeBytes, entry.IsExecutable);
 	}
 

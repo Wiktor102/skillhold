@@ -255,9 +255,6 @@ export function SkillFilesEditor({
 										value={text}
 										readOnly={readOnly}
 										extension={extension}
-										onSave={() => {
-											if (!readOnly && !saving) onSave?.();
-										}}
 										onChange={value =>
 											changeFiles(files.map(item => (item === file ? updateText(item, value) : item)))
 										}

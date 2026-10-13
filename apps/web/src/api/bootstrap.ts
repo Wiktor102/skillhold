@@ -1,25 +1,9 @@
 import type { BootstrapResponse } from "@skillhold/api-client";
+import { requestJson, ApiRequestError, ApiResponseError } from "./request";
 
 export const BOOTSTRAP_ENDPOINT = "/api/bootstrap";
 
 type ProtocolShape = BootstrapResponse["protocol"];
-
-export class BootstrapRequestError extends Error {
-	readonly status: number | null;
-
-	constructor(message: string, status: number | null = null, options?: ErrorOptions) {
-		super(message, options);
-		this.name = "BootstrapRequestError";
-		this.status = status;
-	}
-}
-
-export class BootstrapResponseError extends Error {
-	constructor(message: string, options?: ErrorOptions) {
-		super(message, options);
-		this.name = "BootstrapResponseError";
-	}
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
@@ -48,7 +32,7 @@ function isBootstrapResponse(value: unknown): value is BootstrapResponse {
 
 export function parseBootstrapResponse(value: unknown): BootstrapResponse {
 	if (!isBootstrapResponse(value)) {
-		throw new BootstrapResponseError(
+		throw new ApiResponseError(
 			"The server returned an invalid bootstrap response. Expected serverVersion, protocol, and capabilities."
 		);
 	}
@@ -56,47 +40,22 @@ export function parseBootstrapResponse(value: unknown): BootstrapResponse {
 	return value;
 }
 
-export async function fetchBootstrap(signal?: AbortSignal): Promise<BootstrapResponse> {
-	let response: Response;
-
-	try {
-		response = await fetch(BOOTSTRAP_ENDPOINT, {
+export function fetchBootstrap(signal?: AbortSignal): Promise<BootstrapResponse> {
+	return requestJson(
+		BOOTSTRAP_ENDPOINT,
+		"loading the bootstrap response",
+		{
 			headers: { Accept: "application/json" },
 			signal
-		});
-	} catch (error) {
-		if (error instanceof DOMException && error.name === "AbortError") {
-			throw error;
-		}
-
-		throw new BootstrapRequestError("The server could not be reached. Check that it is running and try again.", null, {
-			cause: error
-		});
-	}
-
-	if (!response.ok) {
-		const status = response.status;
-		const detail = response.statusText ? ` ${response.statusText}` : "";
-		throw new BootstrapRequestError(`The server rejected the bootstrap request with HTTP ${status}.${detail}`, status);
-	}
-
-	let payload: unknown;
-
-	try {
-		payload = await response.json();
-	} catch (error) {
-		throw new BootstrapResponseError("The server returned unreadable JSON for the bootstrap response.", {
-			cause: error
-		});
-	}
-
-	return parseBootstrapResponse(payload);
+		},
+		parseBootstrapResponse
+	);
 }
 
 export function describeBootstrapError(error: unknown): string {
-	if (error instanceof BootstrapRequestError) {
+	if (error instanceof ApiRequestError) {
 		if (error.status === 404) {
-			return "The server does not expose /api/bootstrap yet. Start the server with the foundation API enabled, then try again.";
+			return "The server does not expose /api/bootstrap. Check the server URL and version, then try again.";
 		}
 
 		if (error.status !== null) {
@@ -106,7 +65,7 @@ export function describeBootstrapError(error: unknown): string {
 		return error.message;
 	}
 
-	if (error instanceof BootstrapResponseError) {
+	if (error instanceof ApiResponseError) {
 		return error.message;
 	}
 

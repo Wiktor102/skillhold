@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Skillhold.Contracts.Transport;
@@ -307,7 +306,6 @@ public sealed class LibraryIntegrationTests {
 				Assert.Equal("published", result!.Outcome);
 			}
 		} finally {
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
@@ -385,15 +383,8 @@ public sealed class LibraryIntegrationTests {
 		return client.SendAsync(request);
 	}
 
-	private static async Task<SessionResponse> SetupOwnerAsync(HttpClient client) {
-		var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
-			Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
-		};
-		setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
-		using var response = await client.SendAsync(setup);
-		response.EnsureSuccessStatusCode();
-		return (await response.Content.ReadFromJsonAsync<SessionResponse>())!;
-	}
+	private static Task<SessionResponse> SetupOwnerAsync(HttpClient client) =>
+		ServerEnrollment.SetupOwnerAsync(client, BootstrapSecret, OwnerPassword);
 
 	private static async Task<byte[]> ReadEntryAsync(ZipArchive archive, string path) {
 		await using var content = archive.GetEntry(path)!.Open();
@@ -443,37 +434,24 @@ public sealed class LibraryIntegrationTests {
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await Factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(Root)) {
 				Directory.Delete(Root, recursive: true);
 			}
 		}
 	}
 
-	private sealed class LibraryFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
+	private sealed class LibraryFactory : ServerTestFactory {
 		private readonly string root;
 		private readonly RevisionStoreCrashPoint? crashPoint;
 
-		public LibraryFactory(string root, RevisionStoreCrashPoint? crashPoint = null) {
+		public LibraryFactory(string root, RevisionStoreCrashPoint? crashPoint = null) : base(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret }) {
 			this.root = root;
 			this.crashPoint = crashPoint;
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
+
 		}
 
 		protected override void ConfigureWebHost(IWebHostBuilder builder) {
-			builder.UseEnvironment("Development");
+			base.ConfigureWebHost(builder);
 			if (crashPoint is { } point) {
 				builder.ConfigureServices(services => {
 					services.RemoveAll<RevisionFileStore>();
@@ -484,11 +462,5 @@ public sealed class LibraryIntegrationTests {
 			}
 		}
 
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
 	}
 }

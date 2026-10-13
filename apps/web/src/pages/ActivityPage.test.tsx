@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -30,11 +30,28 @@ it("refreshes metadata-only local activity with owning-device links and revision
 				}
 			: url.startsWith("/api/library/changes")
 				? { changes: [] }
-				: url === "/api/library/skills"
+				: url.startsWith("/api/library/skills")
 					? { skills: [] }
 					: url === "/api/devices"
-						? { devices: [{ deviceId: "device", name: "Fixture laptop", state: "online" }] }
+						? {
+								devices: [
+									{
+										deviceId: "device",
+										name: "Fixture laptop",
+										state: "online",
+										platform: "fixture-linux",
+										agentVersion: "0.4.0-test",
+										negotiatedProtocol: 1,
+										capabilities: [],
+										createdAt: "2026-10-04T12:00:00Z",
+										lastSeenAt: null,
+										revokedAt: null
+									}
+								],
+								pairings: []
+							}
 						: {
+								targets: [],
 								desired: [],
 								observed: [],
 								localSkills: [{ skillId: "local", name: "Local notes" }]
@@ -42,8 +59,9 @@ it("refreshes metadata-only local activity with owning-device links and revision
 		return new Response(JSON.stringify(data));
 	});
 	vi.stubGlobal("fetch", fetchMock);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+		<QueryClientProvider client={client}>
 			<MemoryRouter>
 				<ActivityPage csrfToken="csrf" />
 			</MemoryRouter>
@@ -59,5 +77,17 @@ it("refreshes metadata-only local activity with owning-device links and revision
 	await waitFor(() =>
 		expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/activity/local"))).toHaveLength(2)
 	);
+	act(() =>
+		client.setQueryData(["deployment", "device"], {
+			targets: [],
+			desired: [],
+			observed: [],
+			localSkills: [{ skillId: "local", name: "Renamed locally" }]
+		})
+	);
+	expect(await screen.findByRole("link", { name: "Renamed locally" })).toBeInTheDocument();
+	act(() => client.setQueryData(["devices"], { devices: [], pairings: [] }));
+	expect(await screen.findByText("No enrolled devices.")).toBeInTheDocument();
+	expect(client.getQueryData(["activity"])).toBeUndefined();
 	expect(fetchMock.mock.calls.some(([url]) => url.includes("local-commands"))).toBe(false);
 });

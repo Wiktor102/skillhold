@@ -8,9 +8,8 @@ using Skillhold.Updater;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class UpdaterTests {
-	[Fact]
+	[UnixFact]
 	public async Task InvalidSignatureNeverStopsOldServiceOrChangesLocalState() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		using var wrongSigner = RSA.Create(3072);
 		var command = fixture.Command(wrongSigner);
@@ -21,18 +20,16 @@ public sealed class UpdaterTests {
 		Assert.False(File.Exists(Path.Combine(fixture.Installation.StateRoot, "update-stop.json")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task SingleJobLockRejectsConcurrentHelperBeforeAnyCheckpoint() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		using var held = new FileStream(Path.Combine(fixture.Installation.StateRoot, "updater.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
 		await Assert.ThrowsAsync<IOException>(() => new UpdateEngine(fixture.Installation).RunAsync(fixture.Command(fixture.Signer), CancellationToken.None));
 		Assert.False(File.Exists(Path.Combine(fixture.Installation.StateRoot, "update-journal.json")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task ServerSuppliedOriginCannotOverridePinnedInstallation() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var result = await new UpdateEngine(fixture.Installation).RunAsync(
 			fixture.Command(fixture.Signer) with { ReleaseOrigin = "https://other.invalid/releases" }, CancellationToken.None);
@@ -40,9 +37,8 @@ public sealed class UpdaterTests {
 		Assert.Equal("unsent edit", await File.ReadAllTextAsync(fixture.EditPath));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task ExhaustedRollbackJournalDoesNotSpawnAFourthProcess() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var command = fixture.Command(fixture.Signer);
 		var journal = new UpdateJournal(command.Job.JobId, "1.0.0", "1.1.0", "rolling-back", 9,
@@ -56,9 +52,9 @@ public sealed class UpdaterTests {
 		Assert.Equal("1.0.0", new DirectoryInfo(Path.Combine(fixture.Installation.InstallRoot, "current")).ResolveLinkTarget(true)!.Name);
 	}
 
-	[Fact]
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
 	public async Task LinuxOwnershipFingerprintMatchesInstallerCanonicalRows() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		using var wrongSigner = RSA.Create(3072);
 		var command = fixture.Command(wrongSigner);

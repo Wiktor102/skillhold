@@ -86,9 +86,8 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal(new byte[] { 0, 255, 1 }, File.ReadAllBytes(Path.Combine(fixture.Target, "EXAMPLE", "keep.bin")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task RefusesUnicodeEquivalentUnmanagedEntry() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var snapshot = fixture.Snapshot("source");
 		var unmanaged = Path.Combine(fixture.Target, "e\u0301");
@@ -99,9 +98,8 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("unmanaged", File.ReadAllText(Path.Combine(unmanaged, "keep")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task LinkUsesExactSourceAndRefusesReplacement() {
-		if (OperatingSystem.IsWindows()) return; // Fixture verifies Unix links; Windows CI covers copy fallback.
 		using var fixture = new Fixture();
 		var first = fixture.Snapshot("linked");
 		var engine = fixture.Engine();
@@ -116,9 +114,8 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("unmanaged", File.ReadAllText(Path.Combine(applied.Deployment.Path, "SKILL.md")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task ExplicitCopyRequestReplacesAnUnchangedLink() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var snapshot = fixture.Snapshot("linked bytes");
 		var engine = fixture.Engine();
@@ -132,9 +129,8 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("linked bytes", File.ReadAllText(Path.Combine(fixture.Source, "SKILL.md")));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task DanglingOwnedLinkCanBeDisabledWithoutSource() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var snapshot = fixture.Snapshot("linked");
 		var engine = fixture.Engine();
@@ -147,9 +143,8 @@ public sealed class OwnedDeploymentTests {
 		Assert.False(Directory.Exists(applied.Deployment.Path));
 	}
 
-	[Fact]
+	[UnixFact]
 	public async Task RecoveryRestoresDanglingOwnedLink() {
-		if (OperatingSystem.IsWindows()) return;
 		using var fixture = new Fixture();
 		var snapshot = fixture.Snapshot("linked");
 		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot));
@@ -201,13 +196,18 @@ public sealed class OwnedDeploymentTests {
 	}
 
 	[Fact]
-	public async Task RejectsTraversalAndEscapingSourceLink() {
+	public async Task RejectsTraversal() {
 		using var fixture = new Fixture();
 		var first = fixture.Snapshot("safe");
 		await Assert.ThrowsAnyAsync<Exception>(() => fixture.Engine().ApplyAsync(
 			fixture.Request(first) with { EntryName = "../outside" }));
 		Assert.False(Directory.Exists(Path.Combine(fixture.Root, "outside")));
-		if (OperatingSystem.IsWindows()) return;
+	}
+
+	[UnixFact]
+	public async Task RejectsEscapingSourceLink() {
+		using var fixture = new Fixture();
+		var first = fixture.Snapshot("safe");
 		var outside = Path.Combine(fixture.Root, "outside-source");
 		Directory.CreateDirectory(outside);
 		var symlink = Path.Combine(fixture.Root, "source-link");

@@ -144,6 +144,25 @@ export async function requestJson<T>(
 	return parse(payload);
 }
 
+export function postJson<T>(
+	endpoint: string,
+	operation: string,
+	body: unknown,
+	csrfToken: string,
+	parse: (value: unknown) => T
+): Promise<T> {
+	return requestJson(
+		endpoint,
+		operation,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+			body: JSON.stringify(body)
+		},
+		parse
+	);
+}
+
 export async function requestVoid(endpoint: string, operation: string, init: RequestInit): Promise<void> {
 	await request(endpoint, operation, init);
 }

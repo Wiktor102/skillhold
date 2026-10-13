@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Skillhold.Server.Persistence;
 
 namespace Skillhold.Server.Auth;
 
@@ -18,25 +19,8 @@ public sealed class AuthDatabase {
 		this.connectionString = connectionString;
 	}
 
-	public async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken = default) {
-		var connection = new SqliteConnection(connectionString);
-		try {
-			await connection.OpenAsync(cancellationToken);
-			await ConfigureConnectionAsync(connection, cancellationToken);
-			return connection;
-		} catch {
-			await connection.DisposeAsync();
-			throw;
-		}
-	}
-
-	private static async Task ConfigureConnectionAsync(
-		SqliteConnection connection,
-		CancellationToken cancellationToken) {
-		await using var command = connection.CreateCommand();
-		command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
-		await command.ExecuteNonQueryAsync(cancellationToken);
-	}
+	public Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken = default) =>
+		AuthorityDatabaseConnection.OpenAsync(connectionString, cancellationToken);
 }
 
 internal static class AuthDatabaseValues {

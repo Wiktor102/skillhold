@@ -148,10 +148,8 @@ public sealed class TargetDiscoveryTests {
 			root => root.Path == custom && root.Kind == SkillRootKind.Configured);
 	}
 
-	[Fact]
+	[UnixFact]
 	public void AliasedPersonalRootsAreReportedAsCoupled() {
-		if (OperatingSystem.IsWindows())
-			return; // Symlink creation permissions vary across Windows test runners.
 
 		using var fixture = new TemporaryHome();
 		var shared = fixture.CreateDirectory(".agents", "skills");
@@ -166,10 +164,8 @@ public sealed class TargetDiscoveryTests {
 			id => id.Value == "codex");
 	}
 
-	[Fact]
+	[UnixFact]
 	public void ParentDirectoryAliasIsAlsoReportedAsCoupled() {
-		if (OperatingSystem.IsWindows())
-			return;
 
 		using var fixture = new TemporaryHome();
 		var sharedParent = fixture.CreateDirectory("shared");
