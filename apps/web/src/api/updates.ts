@@ -1,5 +1,5 @@
 import type { components } from "@skillhold/api-client";
-import { requestJson } from "./request";
+import { requestJson, postJson } from "./request";
 export type ReleaseCatalog = components["schemas"]["ReleaseCatalogResponse"];
 export type ReleaseSummary = components["schemas"]["ReleaseSummaryResponse"];
 export type UpdateJobs = components["schemas"]["UpdateJobListResponse"];
@@ -23,18 +23,8 @@ export function fetchUpdates(signal?: AbortSignal): Promise<UpdateJobs> {
 		return result;
 	});
 }
-function post<T>(endpoint: string, body: unknown, csrf: string): Promise<T> {
-	return requestJson(
-		endpoint,
-		"updating clients",
-		{
-			method: "POST",
-			headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-			body: JSON.stringify(body)
-		},
-		parse<T>
-	);
-}
-export const createUpdates = (body: CreateUpdates, csrf: string) => post<UpdateJobs>("/api/updates", body, csrf);
+
+export const createUpdates = (body: CreateUpdates, csrf: string) =>
+	postJson("/api/updates", "updating clients", body, csrf, parse<UpdateJobs>);
 export const cancelUpdate = (id: string, csrf: string) =>
-	post<UpdateJob>(`/api/updates/${encodeURIComponent(id)}/cancel`, {}, csrf);
+	postJson(`/api/updates/${encodeURIComponent(id)}/cancel`, "updating clients", {}, csrf, parse<UpdateJob>);

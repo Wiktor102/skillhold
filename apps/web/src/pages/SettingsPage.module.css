@@ -1,4 +1,5 @@
 .page {
+	composes: titleScope from "../styles/Page.module.css";
 	display: grid;
 	gap: 1.25rem;
 	max-width: 56rem;
@@ -10,29 +11,12 @@
 	margin-bottom: 0.25rem;
 }
 
-.page h1 {
-	margin: 0;
-	color: var(--ink);
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(2rem, 4vw, 2.75rem);
-	font-weight: 600;
-	letter-spacing: -0.02em;
-	line-height: 1.05;
-}
-
 .subline {
-	margin: 0.5rem 0 0;
-	color: var(--ink-soft);
-	font-size: 1rem;
+	composes: subline from "../styles/Page.module.css";
 }
 
 .card {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1.2rem 1.35rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
-	min-width: 0;
+	composes: card from "../styles/Page.module.css";
 }
 
 .card h2 {
@@ -103,28 +87,15 @@
 }
 
 .notice {
-	border: 2px dashed var(--line-strong);
-	border-radius: var(--radius-sm);
-	padding: 0.8rem 1rem;
-	color: var(--ink-soft);
-	background: var(--card);
-	font-size: 0.9rem;
+	composes: notice from "../styles/Page.module.css";
 }
 
 .error {
-	border: 2px solid var(--berry);
-	border-radius: var(--radius-sm);
-	padding: 0.8rem 1rem;
-	color: var(--berry);
-	background: var(--card);
-	font-size: 0.9rem;
-	line-height: 1.5;
+	composes: error from "../styles/Page.module.css";
 }
 
 .row {
-	padding: 0;
-	border: none;
-	min-width: 0;
+	composes: row from "../styles/Page.module.css";
 }
 
 @media (prefers-reduced-motion: reduce) {

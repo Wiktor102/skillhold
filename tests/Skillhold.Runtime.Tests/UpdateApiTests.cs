@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Transport;
 
 namespace Skillhold.Runtime.Tests;
@@ -159,9 +158,9 @@ public sealed class UpdateApiTests {
 	}
 
 	private sealed class Fixture : IAsyncDisposable {
-		private readonly Factory factory;
+		private readonly ServerTestFactory factory;
 
-		private Fixture(string root, Factory factory, HttpClient client, HttpClient deviceClient, string csrfToken) {
+		private Fixture(string root, ServerTestFactory factory, HttpClient client, HttpClient deviceClient, string csrfToken) {
 			Root = root;
 			this.factory = factory;
 			Client = client;
@@ -184,7 +183,7 @@ public sealed class UpdateApiTests {
 			var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest, Skillhold.ReleaseTrust.ReleaseVerifier.JsonOptions);
 			File.WriteAllBytes(Path.Combine(root, "releases", "0.7.0", "release.json"), bytes);
 			File.WriteAllText(Path.Combine(root, "releases", "0.7.0", "release.sig"), Convert.ToBase64String(key.SignData(bytes, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pss)));
-			var factory = new Factory(root);
+			var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret, ["Skillhold:Updates:CatalogRoot"] = Path.Combine(root, "releases"), ["Skillhold:Updates:PublicKeyPath"] = Path.Combine(root, "key.pem"), ["Skillhold:Updates:ReleaseOrigin"] = "https://releases.example.invalid/skillhold" });
 			var client = factory.CreateClient();
 			var deviceClient = factory.CreateClient(new WebApplicationFactoryClientOptions {
 				HandleCookies = false,
@@ -249,39 +248,8 @@ public sealed class UpdateApiTests {
 			Client.Dispose();
 			DeviceClient.Dispose();
 			await factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			Directory.Delete(Root, recursive: true);
 		}
 	}
 
-	private sealed class Factory : WebApplicationFactory<Skillhold.Server.Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public Factory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Skillhold__Updates__CatalogRoot"] = Path.Combine(root, "releases"),
-				["Skillhold__Updates__PublicKeyPath"] = Path.Combine(root, "key.pem"),
-				["Skillhold__Updates__ReleaseOrigin"] = "https://releases.example.invalid/skillhold",
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-			builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous)
-				Environment.SetEnvironmentVariable(key, value);
-		}
-	}
 }

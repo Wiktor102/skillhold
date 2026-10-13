@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server;
@@ -21,7 +20,7 @@ public sealed class CanonicalStartupReconcileReviewTests {
 			var (skillId, folderPath) = await CreateSkillAndStopServerAsync(root);
 			Directory.Delete(folderPath, recursive: true);
 
-			await using var factory = new StartupReviewFactory(root);
+			await using var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			using var client = factory.CreateClient();
 			var watcher = factory.Services.GetRequiredService<ICanonicalLibraryWatcher>();
 
@@ -49,7 +48,7 @@ public sealed class CanonicalStartupReconcileReviewTests {
 			Directory.Move(folderPath, renamedFolderPath);
 			await File.WriteAllTextAsync(Path.Combine(renamedFolderPath, "SKILL.md"), "# After\n");
 
-			await using var factory = new StartupReviewFactory(root);
+			await using var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			using var client = factory.CreateClient();
 			var watcher = factory.Services.GetRequiredService<ICanonicalLibraryWatcher>();
 
@@ -78,7 +77,7 @@ public sealed class CanonicalStartupReconcileReviewTests {
 	}
 
 	private static async Task<(Guid SkillId, string FolderPath)> CreateSkillAndStopServerAsync(string root) {
-		await using var factory = new StartupReviewFactory(root);
+		await using var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 		using var client = factory.CreateClient();
 		var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
 			Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
@@ -117,7 +116,6 @@ public sealed class CanonicalStartupReconcileReviewTests {
 	}
 
 	private static Task DeleteRootAsync(string root) {
-		SqliteConnection.ClearAllPools();
 		if (Directory.Exists(root)) {
 			Directory.Delete(root, recursive: true);
 		}
@@ -125,31 +123,4 @@ public sealed class CanonicalStartupReconcileReviewTests {
 		return Task.CompletedTask;
 	}
 
-	private sealed class StartupReviewFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public StartupReviewFactory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-	}
 }

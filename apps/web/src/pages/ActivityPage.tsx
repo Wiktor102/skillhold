@@ -1,32 +1,40 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { fetchActivity } from "../api/activity";
+import { recentChangesQuery, localActivityQuery, deploymentQuery, libraryQuery, devicesQuery } from "../api/queries";
 import { ApiRequestError, describeApiError } from "../api/request";
 import styles from "./ActivityPage.module.css";
 export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
-	const query = useQuery({
-		queryKey: ["activity"],
-		queryFn: ({ signal }) => fetchActivity(signal),
-		retry: false
+	const library = useQuery(libraryQuery());
+	const devices = useQuery(devicesQuery);
+	const changes = useQuery(recentChangesQuery);
+	const localActivity = useQuery(localActivityQuery);
+	const enrolledDevices = devices.data?.devices.filter(device => !device.revokedAt) ?? [];
+	const deploymentQueries = useQueries({ queries: enrolledDevices.map(device => deploymentQuery(device.deviceId)) });
+	const queries = [library, devices, changes, localActivity, ...deploymentQueries];
+	const error = queries.find(query => query.error)?.error;
+	const loading = queries.some(query => query.isPending);
+	const deployments = enrolledDevices.flatMap((device, index) => {
+		const state = deploymentQueries[index]?.data;
+		return state ? [{ device, state }] : [];
 	});
 	useEffect(() => {
-		if (query.error instanceof ApiRequestError && query.error.status === 401) onSessionExpired?.();
-	}, [query.error, onSessionExpired]);
-	const names = new Map(query.data?.library.skills.map(skill => [skill.skillId, skill.name]));
+		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
+	}, [error, onSessionExpired]);
+	const names = new Map(library.data?.skills.map(skill => [skill.skillId, skill.name]));
 	const localNames = new Map(
-		query.data?.deployments.flatMap(({ device, state }) =>
+		deployments.flatMap(({ device, state }) =>
 			state.localSkills.map(skill => [`${device.deviceId}/${skill.skillId}`, skill.name])
 		)
 	);
 	const entries = [
-		...(query.data?.changes.changes ?? []).map(change => ({
+		...(changes.data?.changes ?? []).map(change => ({
 			...change,
 			local: false,
 			sourceDeviceId: String(change.source).startsWith("device:") ? String(change.source).slice(7) : null,
 			sourceLabel: String(change.source)
 		})),
-		...(query.data?.localActivity.activities ?? []).map(change => ({
+		...(localActivity.data?.activities ?? []).map(change => ({
 			...change,
 			local: true,
 			kind: "Local edit",
@@ -45,21 +53,24 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 					<h1>Activity</h1>
 					<p className={styles.subline}>Recent changes and what each computer has.</p>
 				</div>
-				<button className={styles.refreshButton} onClick={() => void query.refetch()}>
+				<button
+					className={styles.refreshButton}
+					onClick={() => void Promise.all(queries.map(query => query.refetch()))}
+				>
 					Refresh
 				</button>
 			</header>
-			{query.isPending ? (
+			{loading ? (
 				<p role="status" className={styles.notice}>
 					Loading activity...
 				</p>
 			) : null}
-			{query.error ? (
+			{error ? (
 				<p role="alert" className={styles.error}>
-					{describeApiError(query.error)}
+					{describeApiError(error)}
 				</p>
 			) : null}
-			{query.data && groups.size === 0 ? (
+			{!loading && !error && groups.size === 0 ? (
 				<p className={styles.notice}>
 					No changes yet. <Link to="/library">Open library</Link>
 				</p>
@@ -88,9 +99,8 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 								<small className={styles.entryMeta}>
 									{new Date(change.committedAt).toLocaleTimeString()} ·{" "}
 									{change.sourceDeviceId
-										? (query.data?.devices.devices.find(
-												device => device.deviceId === change.sourceDeviceId
-											)?.name ?? "Source device")
+										? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)
+												?.name ?? "Source device")
 										: change.sourceLabel}
 								</small>
 								<details className={styles.revision}>
@@ -106,8 +116,8 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 			))}
 			<section className={styles.delivery} aria-label="Current delivery">
 				<h2 className={styles.dayHeading}>Current delivery</h2>
-				{query.data?.deployments.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
-				{query.data?.deployments.map(({ device, state }) => (
+				{devices.data && enrolledDevices.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
+				{deployments.map(({ device, state }) => (
 					<section className={styles.deviceCard} key={device.deviceId}>
 						<h3 className={styles.deviceName}>
 							{device.name} <span className={styles.deviceState}>{device.state}</span>
@@ -117,7 +127,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 							const observed = state.observed.find(
 								item => item.skillId === selection.skillId && item.targetId === selection.targetId
 							);
-							const skill = query.data.library.skills.find(item => item.skillId === selection.skillId);
+							const skill = library.data?.skills.find(item => item.skillId === selection.skillId);
 							return (
 								<div key={`${selection.targetId}-${selection.skillId}`} className={styles.selection}>
 									<p className={styles.selectionTitle}>

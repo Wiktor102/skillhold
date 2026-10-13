@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server;
@@ -99,7 +98,6 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 				Assert.Equal(localEdit, await System.IO.File.ReadAllBytesAsync(Path.Combine(quarantinedDirectory, "SKILL.md")));
 			}
 		} finally {
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
@@ -131,7 +129,6 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 			Assert.Single(history!.Revisions);
 			Assert.Equal("owner", history.Revisions[0].Source);
 		} finally {
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
@@ -142,7 +139,7 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 		new(path, Convert.ToBase64String(content), executable);
 
 	private sealed class LibraryFixture : IAsyncDisposable {
-		private LibraryFixture(string root, LibraryFactory factory, HttpClient client, string csrfToken) {
+		private LibraryFixture(string root, ServerTestFactory factory, HttpClient client, string csrfToken) {
 			Root = root;
 			Factory = factory;
 			Client = client;
@@ -151,7 +148,7 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 
 		public string Root { get; }
 
-		public LibraryFactory Factory { get; }
+		public ServerTestFactory Factory { get; }
 
 		public HttpClient Client { get; }
 
@@ -159,7 +156,7 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 
 		public static async Task<LibraryFixture> CreateAsync(string root, bool configureOwner) {
 			Directory.CreateDirectory(root);
-			var factory = new LibraryFactory(root);
+			var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			var client = factory.CreateClient();
 			SessionResponse session;
 			if (configureOwner) {
@@ -196,37 +193,7 @@ public sealed class CanonicalProjectionDeleteReviewTests {
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await Factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 		}
 	}
 
-	private sealed class LibraryFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public LibraryFactory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) {
-			builder.UseEnvironment("Development");
-		}
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-	}
 }

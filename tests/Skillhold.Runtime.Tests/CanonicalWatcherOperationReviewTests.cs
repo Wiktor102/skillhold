@@ -84,7 +84,7 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable {
 
 		var root = Path.Combine(Path.GetTempPath(), $"skillhold-watcher-mode-review-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(root);
-		var factory = new PublisherFactory(root);
+		var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 		try {
 			using var client = factory.CreateClient();
 			var session = await SetupOwnerAsync(client);
@@ -142,7 +142,6 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable {
 			Assert.Equal(ownerRevision.RevisionId, replayedRevisionId);
 		} finally {
 			await factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
@@ -231,7 +230,7 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable {
 			DataSource = Path.Combine(root, "authority.sqlite3"),
 			Mode = SqliteOpenMode.ReadWrite,
 			Cache = SqliteCacheMode.Shared,
-			Pooling = true,
+			Pooling = false,
 		}.ToString();
 		await using var connection = new SqliteConnection(connectionString);
 		await connection.OpenAsync();
@@ -240,38 +239,6 @@ public sealed class CanonicalWatcherOperationReviewTests : IDisposable {
 		command.Parameters.AddWithValue("$directoryName", directoryName);
 		var value = await command.ExecuteScalarAsync();
 		return Guid.Parse((string)value!);
-	}
-
-	private sealed class PublisherFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public PublisherFactory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			if (!disposing) {
-				return;
-			}
-
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
 	}
 
 	private sealed class RevisionRecordingPublisher(IReadOnlyList<Guid> revisions)

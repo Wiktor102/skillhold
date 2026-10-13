@@ -34,7 +34,7 @@ public sealed class HubRouteValidationTests {
 		var services = new ServiceCollection();
 
 		var error = Assert.Throws<ArgumentException>(() =>
-			services.AddDeviceAuthority("Data Source=:memory:", options => options.HubPath = path));
+			services.AddDeviceAuthority("Data Source=:memory:;Pooling=False", options => options.HubPath = path));
 
 		Assert.Equal("hubPath", error.ParamName);
 		Assert.Contains("reserved for owner sessions", error.Message);
@@ -48,7 +48,7 @@ public sealed class HubRouteValidationTests {
 	[InlineData("/Hubs/Dashboard///")]
 	public async Task ExplicitRouteOverrideRejectsCollisionBeforeRegisteringEndpoints(string path) {
 		var builder = WebApplication.CreateBuilder();
-		builder.Services.AddDeviceAuthority("Data Source=:memory:");
+		builder.Services.AddDeviceAuthority("Data Source=:memory:;Pooling=False");
 		await using var app = builder.Build();
 
 		var error = Assert.Throws<ArgumentException>(() => app.MapDeviceAuthorityEndpoints(
@@ -65,7 +65,7 @@ public sealed class HubRouteValidationTests {
 	public async Task DistinctDeviceRoutesKeepBothNegotiateEndpointsUnambiguous(string path, bool explicitOverride) {
 		var builder = WebApplication.CreateBuilder();
 		builder.WebHost.UseTestServer();
-		builder.Services.AddDeviceAuthority("Data Source=:memory:", options =>
+		builder.Services.AddDeviceAuthority("Data Source=:memory:;Pooling=False", options =>
 			options.HubPath = explicitOverride ? "/hubs/device-events" : path);
 		builder.Services.AddAuthorization(options =>
 			options.AddPolicy("Owner", policy => policy.RequireAssertion(_ => true)));

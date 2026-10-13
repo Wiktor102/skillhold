@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server.Devices;
 using Skillhold.Server.Library;
@@ -18,7 +17,7 @@ public sealed class LocalActivityIntegrationTests {
 	public async Task SuccessfulEditsPersistOnlyMetadataAndDeduplicateAfterServerRestart() {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Fixture local owner");
-		var database = new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")}");
+		var database = new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")};Pooling=False");
 		var store = new LocalActivityStore(database, TimeProvider.System);
 		var skillId = Guid.NewGuid();
 		const string privateText = "synthetic-local-edit-private-body-197c";
@@ -82,7 +81,7 @@ public sealed class LocalActivityIntegrationTests {
 	public async Task CanceledDeliveredEditRecordsLateCompletionAndRapidSavesReleaseSlots() {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Fixture delayed local owner");
-		var store = new LocalActivityStore(new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")}"), TimeProvider.System);
+		var store = new LocalActivityStore(new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")};Pooling=False"), TimeProvider.System);
 		var relay = new LocalSkillRelay(TimeProvider.System, store);
 		relay.Poll(device.DeviceId);
 		var request = new LocalSkillCommandRequest(Guid.NewGuid(), "edit", Guid.NewGuid(), Guid.NewGuid(),
@@ -115,7 +114,7 @@ public sealed class LocalActivityIntegrationTests {
 	public async Task OtherOutcomesDoNotCreateLocalActivity(string action, string status) {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Fixture local outcome");
-		var store = new LocalActivityStore(new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")}"), TimeProvider.System);
+		var store = new LocalActivityStore(new LibraryDatabase($"Data Source={Path.Combine(fixture.Root, "authority.sqlite3")};Pooling=False"), TimeProvider.System);
 		var relay = new LocalSkillRelay(TimeProvider.System, store);
 		relay.Poll(device.DeviceId);
 		var request = new LocalSkillCommandRequest(Guid.NewGuid(), action, Guid.NewGuid(), Guid.NewGuid(),
@@ -141,9 +140,9 @@ public sealed class LocalActivityIntegrationTests {
 	}
 
 	private sealed class Fixture : IAsyncDisposable {
-		private Factory factory;
+		private ServerTestFactory factory;
 
-		private Fixture(string root, Factory factory, HttpClient client, HttpClient deviceClient, string csrfToken) {
+		private Fixture(string root, ServerTestFactory factory, HttpClient client, HttpClient deviceClient, string csrfToken) {
 			Root = root;
 			this.factory = factory;
 			Client = client;
@@ -159,7 +158,7 @@ public sealed class LocalActivityIntegrationTests {
 		public static async Task<Fixture> CreateAsync() {
 			var root = Path.Combine(Path.GetTempPath(), "skillhold-deployment-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(root);
-			var factory = new Factory(root);
+			var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			var client = factory.CreateClient();
 			var deviceClient = factory.CreateClient(new WebApplicationFactoryClientOptions {
 				HandleCookies = false,
@@ -174,24 +173,8 @@ public sealed class LocalActivityIntegrationTests {
 			return new(root, factory, client, deviceClient, session!.CsrfToken!);
 		}
 
-		public async Task<ClaimPairingResponse> EnrollAsync(string name) {
-			using var begin = await Client.PostAsJsonAsync("/api/pairings",
-				new BeginPairingRequest(name, "fixture-linux", "0.4.0-test",
-					new ProtocolRange(1, 1, 1), ["shared-library-sync-v1"]));
-			begin.EnsureSuccessStatusCode();
-			var pairing = (await begin.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
-			using (var approve = new HttpRequestMessage(HttpMethod.Post,
-				$"/api/pairings/{pairing.PairingId:D}/approve")) {
-				approve.Headers.Add("X-CSRF-Token", CsrfToken);
-				using var approved = await Client.SendAsync(approve);
-				approved.EnsureSuccessStatusCode();
-			}
-			using var claim = DeviceRequest(pairing.PendingSecret, HttpMethod.Post,
-				$"/api/pairings/{pairing.PairingId:D}/claim");
-			using var claimed = await DeviceClient.SendAsync(claim);
-			claimed.EnsureSuccessStatusCode();
-			return (await claimed.Content.ReadFromJsonAsync<ClaimPairingResponse>())!;
-		}
+		public Task<ClaimPairingResponse> EnrollAsync(string name) =>
+			ServerEnrollment.EnrollAsync(Client, DeviceClient, CsrfToken, name);
 
 		public async Task<LocalSkillCommandListResponse> PollAsync(string credential) {
 			using var request = DeviceRequest(credential, HttpMethod.Get, "/api/devices/me/deployment/local-commands");
@@ -204,7 +187,7 @@ public sealed class LocalActivityIntegrationTests {
 			Client.Dispose();
 			DeviceClient.Dispose();
 			await factory.DisposeAsync();
-			factory = new Factory(Root);
+			factory = new ServerTestFactory(Root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			Client = factory.CreateClient();
 			DeviceClient = factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
 			using var login = await Client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
@@ -224,36 +207,8 @@ public sealed class LocalActivityIntegrationTests {
 			Client.Dispose();
 			DeviceClient.Dispose();
 			await factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			Directory.Delete(Root, recursive: true);
 		}
 	}
 
-	private sealed class Factory : WebApplicationFactory<Skillhold.Server.Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public Factory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-			builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous)
-				Environment.SetEnvironmentVariable(key, value);
-		}
-	}
 }

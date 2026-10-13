@@ -79,10 +79,7 @@ public sealed class Stage02CompatibilityTests {
 		var fixture = await CreateLegacyInstallationAsync(databasePath, storeRoot);
 
 		try {
-			await using (var factory = new SkillholdWebApplicationFactory(
-							 databasePath,
-							 storeRoot,
-							 canonicalRoot)) {
+			await using (var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret, ["Library:StoreRoot"] = storeRoot, ["Library:CanonicalRoot"] = canonicalRoot })) {
 				using var legacyCookieClient = factory.CreateClient(new WebApplicationFactoryClientOptions {
 					HandleCookies = false,
 				});
@@ -208,10 +205,7 @@ public sealed class Stage02CompatibilityTests {
 
 			await AssertLegacyDatabaseKeysAsync(databasePath, fixture);
 
-			await using (var restarted = new SkillholdWebApplicationFactory(
-							 databasePath,
-							 storeRoot,
-							 canonicalRoot)) {
+			await using (var restarted = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret, ["Library:StoreRoot"] = storeRoot, ["Library:CanonicalRoot"] = canonicalRoot })) {
 				using var client = restarted.CreateClient();
 				using var login = await client.PostAsJsonAsync(
 					"/api/auth/login",
@@ -228,7 +222,6 @@ public sealed class Stage02CompatibilityTests {
 
 			await AssertLegacyManifestAndBytesRemainAsync(storeRoot, fixture);
 		} finally {
-			SqliteConnection.ClearAllPools();
 			DeleteTemporaryRoot(root);
 		}
 	}
@@ -312,7 +305,6 @@ public sealed class Stage02CompatibilityTests {
 				Directory.EnumerateFiles(root, ".skillsync-manifest.json", SearchOption.AllDirectories),
 				path => path.Contains(newOperation.ToString(), StringComparison.Ordinal));
 		} finally {
-			SqliteConnection.ClearAllPools();
 			DeleteTemporaryRoot(root);
 		}
 	}
@@ -865,38 +857,6 @@ public sealed class Stage02CompatibilityTests {
 		}
 
 		return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
-	}
-
-	private sealed class SkillholdWebApplicationFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previousEnvironment = [];
-
-		public SkillholdWebApplicationFactory(
-			string databasePath,
-			string storeRoot,
-			string canonicalRoot) {
-			var values = new Dictionary<string, string?> {
-				["Authority:DatabasePath"] = databasePath,
-				["Authority:BootstrapSecret"] = BootstrapSecret,
-				["Authority:AllowInsecureCookies"] = "true",
-				["Library:StoreRoot"] = storeRoot,
-				["Library:CanonicalRoot"] = canonicalRoot,
-				["Library:ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				var environmentKey = key.Replace(":", "__", StringComparison.Ordinal);
-				previousEnvironment[environmentKey] = Environment.GetEnvironmentVariable(environmentKey);
-				Environment.SetEnvironmentVariable(environmentKey, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previousEnvironment) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
 	}
 
 	private sealed record LegacyFixture(

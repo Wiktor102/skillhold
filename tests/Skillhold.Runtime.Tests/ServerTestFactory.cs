@@ -12,21 +12,26 @@ namespace Skillhold.Runtime.Tests;
 // Host configuration becomes entry-point arguments in WebApplicationFactory's
 // deferred host builder, before Program binds its startup settings.
 public class ServerTestFactory : WebApplicationFactory<Program> {
-	private readonly string ownedRoot = Path.Combine(Path.GetTempPath(), $"skillhold-host-{Guid.NewGuid():N}");
+	private readonly string? ownedRoot;
 	private readonly Dictionary<string, string?> settings = [];
 	private readonly string environmentName;
 	private readonly HashSet<string> databaseConnectionStrings = new(StringComparer.Ordinal);
 
-	public ServerTestFactory() : this(null) { }
+	public ServerTestFactory() : this(configuration: null) { }
 
-	internal ServerTestFactory(IEnumerable<KeyValuePair<string, string?>>? configuration, string environmentName = "Development") {
+	internal ServerTestFactory(IEnumerable<KeyValuePair<string, string?>>? configuration, string environmentName = "Development")
+		: this(null, configuration, environmentName) { }
+
+	// A supplied root belongs to the caller, which can retain it across host restarts.
+	internal ServerTestFactory(string? root, IEnumerable<KeyValuePair<string, string?>>? configuration = null, string environmentName = "Development") {
+		if (root is null) root = ownedRoot = Path.Combine(Path.GetTempPath(), $"skillhold-host-{Guid.NewGuid():N}");
 		this.environmentName = environmentName;
 		SetConfiguration(new Dictionary<string, string?> {
-			["Authority:DatabasePath"] = Path.Combine(ownedRoot, "authority.sqlite3"),
+			["Authority:DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
 			["Authority:BootstrapSecret"] = "synthetic-bootstrap-secret-value-32-bytes",
 			["Authority:AllowInsecureCookies"] = "true",
-			["Library:StoreRoot"] = Path.Combine(ownedRoot, "store"),
-			["Library:CanonicalRoot"] = Path.Combine(ownedRoot, "canonical"),
+			["Library:StoreRoot"] = Path.Combine(root, "store"),
+			["Library:CanonicalRoot"] = Path.Combine(root, "canonical"),
 			["Library:ReconcileSeconds"] = "3600",
 		});
 		if (configuration is not null) SetConfiguration(configuration);
@@ -65,7 +70,7 @@ public class ServerTestFactory : WebApplicationFactory<Program> {
 			SqliteConnection.ClearPool(connection);
 		}
 		databaseConnectionStrings.Clear();
-		if (Directory.Exists(ownedRoot)) Directory.Delete(ownedRoot, recursive: true);
+		if (ownedRoot is not null && Directory.Exists(ownedRoot)) Directory.Delete(ownedRoot, recursive: true);
 	}
 
 	public override async ValueTask DisposeAsync() {

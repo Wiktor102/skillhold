@@ -25,12 +25,9 @@ public sealed class LocalSyncScannerTests {
 		Assert.Equal(3, result.ExcludedMetadataPaths.Count);
 	}
 
-	[Theory]
+	[UnixTheory]
 	[InlineData("name:stream")]
 	public void ScanRejectsInvalidPortablePaths(string relativePath) {
-		if (OperatingSystem.IsWindows()) {
-			return;
-		}
 
 		using var root = new TemporaryDirectory();
 		var source = Directory.CreateDirectory(System.IO.Path.Combine(root.Path, "skill"));

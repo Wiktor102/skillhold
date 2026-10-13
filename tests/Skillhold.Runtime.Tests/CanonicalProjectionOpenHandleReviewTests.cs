@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server;
@@ -96,7 +95,7 @@ public sealed class CanonicalProjectionOpenHandleReviewTests {
 		new(relativePath, Convert.ToBase64String(Encoding.UTF8.GetBytes(content)), false);
 
 	private sealed class LibraryFixture : IAsyncDisposable {
-		private LibraryFixture(string root, LibraryFactory factory, HttpClient client, string csrfToken) {
+		private LibraryFixture(string root, ServerTestFactory factory, HttpClient client, string csrfToken) {
 			Root = root;
 			Factory = factory;
 			Client = client;
@@ -107,7 +106,7 @@ public sealed class CanonicalProjectionOpenHandleReviewTests {
 
 		public string CanonicalRoot => Path.Combine(Root, "canonical");
 
-		public LibraryFactory Factory { get; }
+		public ServerTestFactory Factory { get; }
 
 		private HttpClient Client { get; }
 
@@ -116,7 +115,7 @@ public sealed class CanonicalProjectionOpenHandleReviewTests {
 		public static async Task<LibraryFixture> CreateAsync() {
 			var root = Path.Combine(Path.GetTempPath(), $"skillhold-open-handle-{Guid.NewGuid():N}");
 			Directory.CreateDirectory(root);
-			var factory = new LibraryFactory(root);
+			var factory = new ServerTestFactory(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret });
 			var client = factory.CreateClient();
 			var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
 				Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
@@ -143,38 +142,10 @@ public sealed class CanonicalProjectionOpenHandleReviewTests {
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await Factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(Root)) {
 				Directory.Delete(Root, recursive: true);
 			}
 		}
 	}
 
-	private sealed class LibraryFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
-
-		public LibraryFactory(string root) {
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-
-		protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment("Development");
-
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
-	}
 }

@@ -2,9 +2,10 @@ import { newOperationId } from "../api/operationId";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { listSkills, mutateLibrary } from "../api/library";
+import { mutateLibrary } from "../api/library";
 import { ApiRequestError, describeApiError } from "../api/request";
 import { bytesToBase64, textFile } from "../editor/files";
+import { libraryQuery } from "../api/queries";
 import styles from "./LibraryPage.module.css";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 export function LibraryPage({
@@ -34,10 +35,7 @@ export function LibraryPage({
 			navigate(`/skills/${createdId}`);
 		}
 	}, [createdId, navigate, clearUnsaved]);
-	const query = useQuery({
-		queryKey: ["library", deleted],
-		queryFn: ({ signal }) => listSkills(deleted, signal)
-	});
+	const query = useQuery(libraryQuery(deleted));
 	useEffect(() => {
 		if (query.error instanceof ApiRequestError && query.error.status === 401) onSessionExpired?.();
 	}, [query.error, onSessionExpired]);

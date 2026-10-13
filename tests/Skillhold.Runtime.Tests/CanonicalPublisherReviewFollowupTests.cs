@@ -6,7 +6,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Skillhold.Contracts.Transport;
@@ -756,7 +755,6 @@ public sealed class CanonicalPublisherReviewFollowupTests {
 			} catch {
 				client.Dispose();
 				await factory.DisposeAsync();
-				SqliteConnection.ClearAllPools();
 				if (Directory.Exists(root)) {
 					Directory.Delete(root, recursive: true);
 				}
@@ -783,35 +781,22 @@ public sealed class CanonicalPublisherReviewFollowupTests {
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
 			await Factory.DisposeAsync();
-			SqliteConnection.ClearAllPools();
 			if (Directory.Exists(Root)) {
 				Directory.Delete(Root, recursive: true);
 			}
 		}
 	}
 
-	private sealed class LibraryFactory : WebApplicationFactory<Program> {
-		private readonly Dictionary<string, string?> previous = [];
+	private sealed class LibraryFactory : ServerTestFactory {
 		private readonly DeleteProjectionBarrier? deleteProjectionBarrier;
 
-		public LibraryFactory(string root, DeleteProjectionBarrier? deleteProjectionBarrier) {
+		public LibraryFactory(string root, DeleteProjectionBarrier? deleteProjectionBarrier) : base(root, new Dictionary<string, string?> { ["Authority:BootstrapSecret"] = BootstrapSecret }) {
 			this.deleteProjectionBarrier = deleteProjectionBarrier;
-			var values = new Dictionary<string, string?> {
-				["Authority__DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
-				["Authority__BootstrapSecret"] = BootstrapSecret,
-				["Authority__AllowInsecureCookies"] = "true",
-				["Library__StoreRoot"] = Path.Combine(root, "store"),
-				["Library__CanonicalRoot"] = Path.Combine(root, "canonical"),
-				["Library__ReconcileSeconds"] = "3600",
-			};
-			foreach (var (key, value) in values) {
-				previous[key] = Environment.GetEnvironmentVariable(key);
-				Environment.SetEnvironmentVariable(key, value);
-			}
+
 		}
 
 		protected override void ConfigureWebHost(IWebHostBuilder builder) {
-			builder.UseEnvironment("Development");
+			base.ConfigureWebHost(builder);
 			if (deleteProjectionBarrier is not null) {
 				builder.ConfigureTestServices(services => {
 					services.RemoveAll<ICanonicalLibraryWatcher>();
@@ -823,11 +808,5 @@ public sealed class CanonicalPublisherReviewFollowupTests {
 			}
 		}
 
-		protected override void Dispose(bool disposing) {
-			base.Dispose(disposing);
-			foreach (var (key, value) in previous) {
-				Environment.SetEnvironmentVariable(key, value);
-			}
-		}
 	}
 }

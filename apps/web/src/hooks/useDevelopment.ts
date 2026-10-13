@@ -1,15 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { DevelopmentPackagesResponse } from "@skillhold/api-client";
-import { fetchBootstrap } from "../api/bootstrap";
+import { bootstrapQuery } from "../api/queries";
 import { ApiResponseError, requestJson } from "../api/request";
 
 export function useDevelopment() {
-	const bootstrap = useQuery({
-		queryKey: ["bootstrap"],
-		queryFn: ({ signal }) => fetchBootstrap(signal),
-		staleTime: 60_000,
-		retry: false
-	});
+	const bootstrap = useQuery(bootstrapQuery);
 	const isDevelopment = bootstrap.data?.isDevelopment === true;
 	const packages = useQuery({
 		queryKey: ["development-packages"],

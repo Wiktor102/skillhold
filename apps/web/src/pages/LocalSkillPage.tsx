@@ -3,14 +3,13 @@ import { lazy, Suspense, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
 import {
-	fetchDeployments,
 	localCommand,
 	deviceOnline,
 	type LocalCommand,
 	type DeploymentState,
 	type LocalInventory
 } from "../api/deployments";
-import { fetchDevices } from "../api/devices";
+import { deploymentQuery, devicesQuery } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
 import { describeApiError, ApiRequestError } from "../api/request";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -35,14 +34,12 @@ export function LocalSkillPage({
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const inventory = useQuery({
-		queryKey: ["deployment", deviceId],
-		queryFn: ({ signal }) => fetchDeployments(deviceId, signal),
+		...deploymentQuery(deviceId),
 		retry: false,
 		refetchInterval: 30_000
 	});
 	const devices = useQuery({
-		queryKey: ["devices"],
-		queryFn: ({ signal }) => fetchDevices(signal),
+		...devicesQuery,
 		retry: false,
 		refetchInterval: 30_000
 	});

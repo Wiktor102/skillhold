@@ -18,16 +18,3 @@ public sealed record SkillManifest(
 	SkillScope Scope,
 	IReadOnlyList<SkillFileManifestEntry> Files,
 	RevisionId? TombstoneRevisionId = null);
-
-public enum TargetCapability {
-	SymlinkDeployment,
-	CopyDeployment,
-	ExecutableBit,
-	NativeNotifications,
-	RemoteUpdate,
-}
-
-public sealed record DeviceCapabilities(
-	DeviceId DeviceId,
-	IReadOnlySet<TargetCapability> Supported,
-	IReadOnlyList<TargetId> Targets);

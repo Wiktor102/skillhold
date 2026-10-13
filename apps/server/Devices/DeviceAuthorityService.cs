@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Events;
 using Skillhold.Contracts.Transport;
+using Skillhold.Server.Persistence;
 using Skillhold.Server.Realtime;
 
 namespace Skillhold.Server.Devices;
@@ -729,19 +730,8 @@ public sealed class DeviceAuthorityService {
 		return new AuditEventListResponse(events);
 	}
 
-	private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken) {
-		var connection = new SqliteConnection(_options.ConnectionString);
-		try {
-			await connection.OpenAsync(cancellationToken);
-			await using var command = connection.CreateCommand();
-			command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
-			await command.ExecuteNonQueryAsync(cancellationToken);
-			return connection;
-		} catch {
-			await connection.DisposeAsync();
-			throw;
-		}
-	}
+	private Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken) =>
+		AuthorityDatabaseConnection.OpenAsync(_options.ConnectionString, cancellationToken);
 
 	private static async Task ExpirePendingPairingsAsync(
 		SqliteConnection connection,

@@ -1,5 +1,5 @@
 import type { components } from "@skillhold/api-client";
-import { requestJson } from "./request";
+import { requestJson, postJson } from "./request";
 export type DeploymentState = components["schemas"]["DeploymentStateResponse"];
 export type DeploymentRequest = components["schemas"]["SetDeploymentRequest"];
 export type LocalCommand = components["schemas"]["LocalSkillCommandRequest"];
@@ -18,27 +18,24 @@ export function fetchDeployments(id: string, signal?: AbortSignal): Promise<Depl
 		return state;
 	});
 }
-function post<T>(url: string, body: unknown, csrfToken: string): Promise<T> {
-	return requestJson(
-		url,
-		"updating device skills",
-		{
-			method: "POST",
-			headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-			body: JSON.stringify(body)
-		},
-		parse<T>
-	);
-}
+
 export function setDeployment(id: string, target: string, skill: string, request: DeploymentRequest, csrf: string) {
-	return post<components["schemas"]["DeploymentSelection"]>(
+	return postJson(
 		`${endpoint(id)}/targets/${encodeURIComponent(target)}/skills/${encodeURIComponent(skill)}`,
+		"updating device skills",
 		request,
-		csrf
+		csrf,
+		parse<components["schemas"]["DeploymentSelection"]>
 	);
 }
 export async function localCommand(id: string, request: LocalCommand, csrf: string): Promise<LocalResult> {
-	const result = await post<LocalResult>(`${endpoint(id)}/local-commands`, request, csrf);
+	const result = await postJson(
+		`${endpoint(id)}/local-commands`,
+		"updating device skills",
+		request,
+		csrf,
+		parse<LocalResult>
+	);
 	if (result.status !== "ok")
 		throw new Error(
 			`Local action ${result.status}: ${result.errorCode ?? "The device rejected the request. Reload its metadata before trying again."}`

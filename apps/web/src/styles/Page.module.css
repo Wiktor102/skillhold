@@ -1,0 +1,66 @@
+.subline {
+	margin: 0.5rem 0 0;
+	color: var(--ink-soft);
+	font-size: 1rem;
+}
+
+.card {
+	border: 2px solid var(--line);
+	border-radius: var(--radius);
+	padding: 1.2rem 1.35rem;
+	background: var(--card);
+	box-shadow: var(--shadow);
+	min-width: 0;
+}
+
+.notice {
+	border: 2px dashed var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.8rem 1rem;
+	color: var(--ink-soft);
+	background: var(--card);
+	font-size: 0.9rem;
+}
+
+.error {
+	border: 2px solid var(--berry);
+	border-radius: var(--radius-sm);
+	padding: 0.8rem 1rem;
+	color: var(--berry);
+	background: var(--card);
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+
+.row {
+	padding: 0;
+	border: none;
+	min-width: 0;
+}
+
+.button {
+	min-height: 2.5rem;
+	border-radius: var(--radius-sm);
+	padding: 0.55rem 1rem;
+	font: inherit;
+	font-size: 0.85rem;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.primary {
+	border: 2px solid var(--brand-strong);
+	color: var(--brand-ink);
+	background: var(--brand);
+	box-shadow: var(--shadow);
+}
+
+.titleScope h1 {
+	margin: 0;
+	color: var(--ink);
+	font-family: Fraunces, Georgia, serif;
+	font-size: clamp(2rem, 4vw, 2.75rem);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1.05;
+}

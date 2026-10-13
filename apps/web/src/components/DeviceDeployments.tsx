@@ -2,9 +2,9 @@ import { newOperationId } from "../api/operationId";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { components } from "@skillhold/api-client";
-import { fetchDeployments, setDeployment, deviceOnline, type DeploymentRequest } from "../api/deployments";
-import { requestJson, describeApiError, ApiRequestError } from "../api/request";
+import { deploymentQuery, libraryQuery } from "../api/queries";
+import { setDeployment, deviceOnline, type DeploymentRequest } from "../api/deployments";
+import { describeApiError, ApiRequestError } from "../api/request";
 import styles from "./DeviceDeployments.module.css";
 type Change = { target: string; skill: string; request: DeploymentRequest };
 export function DeviceDeployments({
@@ -21,22 +21,11 @@ export function DeviceDeployments({
 	const client = useQueryClient();
 	const [retry, setRetry] = useState<Change | null>(null);
 	const inventory = useQuery({
-		queryKey: ["deployment", deviceId],
-		queryFn: ({ signal }) => fetchDeployments(deviceId, signal),
+		...deploymentQuery(deviceId),
 		retry: false,
 		refetchInterval: 30_000
 	});
-	const library = useQuery({
-		queryKey: ["library"],
-		queryFn: ({ signal }) =>
-			requestJson("/api/library/skills", "loading shared skills", { signal }, value => {
-				const result = value as components["schemas"]["LibraryListResponse"];
-				if (!Array.isArray(result.skills))
-					throw new Error("The server returned an invalid shared library response.");
-				return result;
-			}),
-		retry: false
-	});
+	const library = useQuery(libraryQuery());
 	const mutation = useMutation({
 		mutationFn: (change: Change) => {
 			if (!csrfToken) throw new Error("Sign in again before changing selections.");

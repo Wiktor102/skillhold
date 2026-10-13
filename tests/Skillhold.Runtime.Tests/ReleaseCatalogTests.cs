@@ -63,9 +63,8 @@ public sealed class ReleaseCatalogTests {
 		} finally { Directory.Delete(root, true); }
 	}
 
-	[Fact]
+	[UnixFact]
 	public void CatalogRejectsEscapingLinkedVersionDirectory() {
-		if (OperatingSystem.IsWindows()) return;
 		var root = Path.Combine(Path.GetTempPath(), "skillhold-catalog-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(root);
 		using var key = RSA.Create(3072);

@@ -5,23 +5,28 @@
 
 ## Context
 
-SignalR gives clients timely information but can drop, duplicate, or reorder messages across reconnects. Consumers need a stable envelope and a way to validate event changes without treating a live connection as a durable queue.
+SignalR prompts can be dropped, duplicated or reordered across reconnects. Event contracts need checks against the payloads that C# records serialize, while durable synchronization continues through HTTP and persisted state.
 
 ## Decision
 
-Events use checked-in JSON Schema 2020-12 documents under `packages/contracts/Events`. Each event has an event ID, protocol version, kind, occurrence time, and operation ID. Resource-specific IDs are optional by kind. The schema forbids undeclared properties unless a versioned event explicitly permits extensions. Event payloads never contain skill bodies, local-only bytes, credentials, or arbitrary file paths.
+Checked-in JSON Schema 2020-12 documents live under `packages/contracts/Events`. The current producers use three different records rather than a uniform envelope:
 
-The server persists enough activity and cursor state for a client to reconcile after reconnect. SignalR publishes an event as a prompt to fetch current state. Clients deduplicate by event ID, tolerate out-of-order delivery, and run a cursor or revision reconciliation when a gap is suspected. An unknown event kind is ignored with a metric and followed by reconciliation, not treated as proof that state is current.
+- `DeviceAuthorityEvent` contains event ID, event type, device ID and occurrence time.
+- `LibrarySyncPrompt` also carries protocol version, kind, skill ID, revision ID and operation ID.
+- `DeploymentSyncPrompt` contains event ID, protocol version, device ID and occurrence time. An empty device UUID is used for the server's broadcast deployment prompt.
 
-Adding an optional property is a compatible schema change. A changed meaning, required property, or incompatible enum gets a new event version or kind. Producers validate payloads before publication. Consumer fixtures cover duplicates, reordering, missing optional fields, and unknown future fields. CI validates all schemas and the checked-in fixtures.
+These schemas forbid undeclared properties. Current producer records have no nullable or optional fields. Payloads carry identifiers and timestamps, without skill bodies, local-only bytes, credentials or arbitrary file paths.
+
+`pnpm contracts:check` compiles every event schema and runs the standalone `tests/contracts/EventPayloadExporter` executable. It serializes representative synthetic instances of the actual event records using web JSON defaults, matching the server's default SignalR camelCase payload serialization. Ajv checks their required properties, types and allowed sample values. The exporter references contracts directly and has no additional package dependencies. It does not exercise server emitters or establish coverage of every emitted kind; a server emitter changed to an unsupported string can pass this DTO serialization check.
+
+`activity-event.schema.json` is a historical schema-only scaffold with no current C# producer. The command compiles it and explicitly reports its schema-only coverage. It does not fabricate activity payloads or claim producer conformance for that schema.
+
+These are build-time contract checks. Producers do not validate JSON Schema at publication time. The checks do not establish consumer handling of duplicates, ordering, missing fields or future extensions. A changed meaning, required property or incompatible enum requires an explicit compatibility decision and schema review.
 
 ## Consequences
 
-- Live notifications stay fast without carrying correctness responsibility.
-- Event IDs and cursors become durable data that need retention rules.
-- Event names and schemas require review like API changes.
-- A client may show a delayed status after a dropped event, but a reconnect reconciliation can repair it.
+SignalR remains a prompt to fetch state. Durable correctness depends on persisted operations, cursors and HTTP reconciliation rather than successful notification delivery. Event records, schemas and serializer settings must be reviewed together. Adding a producer or changing its fields requires updating the conformance exporter and its schema.
 
 ## Checks for later stages
 
-Stage 03 must test dropped, duplicate, and out-of-order events against a real server and two clients. Stage 05 must invalidate and refetch query data without overwriting a dirty editor buffer. Stage 06 must group catch-up notifications from durable activity rather than replaying every old success toast.
+Dropped, duplicate and out-of-order event handling needs behavioral coverage with a server and clients. Editor refresh must preserve unsaved changes, and notification catch-up must use durable activity rather than replaying old success toasts. Schema conformance alone does not verify these behaviors.

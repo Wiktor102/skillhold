@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { fetchSettings } from "../api/activity";
+import { bootstrapQuery, watcherQuery } from "../api/queries";
 import { ApiRequestError, describeApiError } from "../api/request";
 import styles from "./SettingsPage.module.css";
 export function SettingsPage({
@@ -16,14 +16,12 @@ export function SettingsPage({
 	isLoggingOut?: boolean;
 	onSessionExpired?: () => void;
 }) {
-	const query = useQuery({
-		queryKey: ["settings"],
-		queryFn: ({ signal }) => fetchSettings(signal),
-		retry: false
-	});
+	const bootstrap = useQuery(bootstrapQuery);
+	const watcher = useQuery(watcherQuery);
+	const error = bootstrap.error ?? watcher.error;
 	useEffect(() => {
-		if (query.error instanceof ApiRequestError && query.error.status === 401) onSessionExpired?.();
-	}, [query.error, onSessionExpired]);
+		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
+	}, [error, onSessionExpired]);
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
@@ -49,39 +47,44 @@ export function SettingsPage({
 				<p>Target paths live in the owning computer's configuration.</p>
 				<p>Local skills stay on their computer until promoted.</p>
 			</section>
-			{query.isPending ? (
+			{bootstrap.isPending || watcher.isPending ? (
 				<p role="status" className={styles.notice}>
 					Loading server settings...
 				</p>
 			) : null}
-			{query.error ? (
+			{error ? (
 				<p role="alert" className={styles.error}>
-					{describeApiError(query.error)}{" "}
-					<button className={styles.secondaryButton} onClick={() => void query.refetch()}>
+					{describeApiError(error)}{" "}
+					<button
+						className={styles.secondaryButton}
+						onClick={() => void Promise.all([bootstrap.refetch(), watcher.refetch()])}
+					>
 						Try again
 					</button>
 				</p>
 			) : null}
-			{query.data ? (
+			{bootstrap.data && watcher.data ? (
 				<>
 					<section className={styles.card}>
 						<h2>Server</h2>
-						<p>Version {query.data[0].serverVersion}</p>
-						<p>Client update controls will be available in a later release.</p>
+						<p>Version {bootstrap.data.serverVersion}</p>
+						<p>
+							Manage client updates on the <Link to="/devices">Devices page</Link>.
+						</p>
 					</section>
 					<section className={styles.card}>
 						<h2>Library watcher</h2>
 						<p>
-							<span className={styles.statusChip}>{query.data[1].state}</span>
+							<span className={styles.statusChip}>{watcher.data.state}</span>
 						</p>
-						{query.data[1].message ? <p>{query.data[1].message}</p> : null}
+						{watcher.data.message ? <p>{watcher.data.message}</p> : null}
 						<p>
 							Last valid scan{" "}
-							{query.data[1].lastValidScanAt
-								? new Date(query.data[1].lastValidScanAt).toLocaleString()
+							{watcher.data.lastValidScanAt
+								? new Date(watcher.data.lastValidScanAt).toLocaleString()
 								: "None reported"}
 						</p>
-						{query.data[1].issues.map((issue, index) => (
+						{watcher.data.issues.map((issue, index) => (
 							<p role="alert" className={styles.error} key={`${issue.code}-${index}`}>
 								{issue.relativePath ? `${issue.relativePath}: ` : ""}
 								{issue.message}

@@ -122,10 +122,12 @@ internal sealed class CanonicalLibraryProjection(
 			}
 
 			try {
-				await UpsertIdentityAsync(
+				await CanonicalIdentityPersistence.UpsertAsync(
+					database,
 					snapshot.SkillId.Value,
 					directoryName,
 					expected.ContentHash,
+					null,
 					cancellationToken);
 			} catch (Exception identityException) {
 				try {
@@ -412,7 +414,7 @@ internal sealed class CanonicalLibraryProjection(
 						return;
 					}
 
-					await UpsertIdentityAsync(skillId, identity.DirectoryName, identity.ManifestHash, cancellationToken);
+					await CanonicalIdentityPersistence.UpsertAsync(database, skillId, identity.DirectoryName, identity.ManifestHash, null, cancellationToken);
 				}
 			}
 		} finally {
@@ -447,29 +449,6 @@ internal sealed class CanonicalLibraryProjection(
 		return await reader.ReadAsync(cancellationToken)
 			? new(skillId, reader.GetString(0), reader.GetString(1))
 			: null;
-	}
-
-	private async Task UpsertIdentityAsync(
-		Guid skillId,
-		string directoryName,
-		string hash,
-		CancellationToken cancellationToken) {
-		await using var connection = await database.OpenConnectionAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
-            INSERT INTO canonical_identities (
-                skill_id, directory_name, last_manifest_hash, last_seen_at)
-            VALUES ($skillId, $directoryName, $hash, $seenAt)
-            ON CONFLICT(skill_id) DO UPDATE SET
-                directory_name = excluded.directory_name,
-                last_manifest_hash = excluded.last_manifest_hash,
-                last_seen_at = excluded.last_seen_at;
-            """;
-		command.Parameters.AddWithValue("$skillId", skillId.ToString("D"));
-		command.Parameters.AddWithValue("$directoryName", directoryName);
-		command.Parameters.AddWithValue("$hash", hash);
-		command.Parameters.AddWithValue("$seenAt", DateTimeOffset.UtcNow.ToString("O"));
-		await command.ExecuteNonQueryAsync(cancellationToken);
 	}
 
 	private async Task RemoveIdentityAsync(

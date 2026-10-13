@@ -21,19 +21,3 @@ export type HeartbeatResponse = components["schemas"]["HeartbeatResponse"];
 export type RotateCredentialResponse = components["schemas"]["RotateCredentialResponse"];
 export type AuditEventResponse = components["schemas"]["AuditEventResponse"];
 export type AuditEventListResponse = components["schemas"]["AuditEventListResponse"];
-
-export async function getBootstrap(
-	signal?: AbortSignal,
-	fetchImplementation: typeof fetch = fetch
-): Promise<BootstrapResponse> {
-	const response = await fetchImplementation("/api/bootstrap", {
-		headers: { Accept: "application/json" },
-		signal
-	});
-
-	if (!response.ok) {
-		throw new Error(`Bootstrap request failed with HTTP ${response.status}.`);
-	}
-
-	return (await response.json()) as BootstrapResponse;
-}

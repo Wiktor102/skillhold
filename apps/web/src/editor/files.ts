@@ -34,8 +34,8 @@ export function decodeText(file: LibraryFileInput): string | null {
 	}
 }
 export function updateText(file: LibraryFileInput, text: string): LibraryFileInput {
-	if (decodeText(file) === text) return file;
 	const original = decodeText(file);
+	if (original === text) return file;
 	const preserved = original?.includes("\r\n") ? text.replace(/\r?\n/g, "\r\n") : text;
 	return { ...file, contentBase64: bytesToBase64(new TextEncoder().encode(preserved)) };
 }

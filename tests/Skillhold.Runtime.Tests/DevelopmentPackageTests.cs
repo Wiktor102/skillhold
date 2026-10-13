@@ -67,7 +67,6 @@ public sealed class DevelopmentPackageTests {
 	[InlineData("signature")]
 	[InlineData("installer")]
 	[InlineData("catalog-secret")]
-	[InlineData("link")]
 	public async Task CorruptOrUnsafeCatalogOffersNoDownloads(string corruption) {
 		using var fixture = new PackageFixture();
 		switch (corruption) {
@@ -75,15 +74,20 @@ public sealed class DevelopmentPackageTests {
 			case "installer": File.WriteAllText(Path.Combine(fixture.Assets, "install.sh"), "corrupt"); break;
 			case "signature": File.WriteAllText(Path.Combine(fixture.Assets, "release.sig"), "not-a-signature"); break;
 			case "catalog-secret": fixture.AddSecretToCatalog(); break;
-			case "link":
-				if (OperatingSystem.IsWindows()) return;
-				var path = Path.Combine(fixture.Assets, fixture.ArtifactName);
-				File.Delete(path);
-				var foreign = Path.Combine(fixture.Root, "foreign");
-				File.WriteAllBytes(foreign, fixture.ArtifactBytes);
-				File.CreateSymbolicLink(path, foreign);
-				break;
 		}
+		Assert.Empty((await fixture.Service.GetStatusAsync(default)).Platforms);
+		Assert.Null(await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default));
+		await Assert.ThrowsAsync<InvalidDataException>(() => DevelopmentPackageVerifier.VerifyAsync(fixture.PackageRoot, fixture.KeyPath));
+	}
+
+	[UnixFact]
+	public async Task LinkedCatalogArtifactOffersNoDownloads() {
+		using var fixture = new PackageFixture();
+		var path = Path.Combine(fixture.Assets, fixture.ArtifactName);
+		File.Delete(path);
+		var foreign = Path.Combine(fixture.Root, "foreign");
+		File.WriteAllBytes(foreign, fixture.ArtifactBytes);
+		File.CreateSymbolicLink(path, foreign);
 		Assert.Empty((await fixture.Service.GetStatusAsync(default)).Platforms);
 		Assert.Null(await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default));
 		await Assert.ThrowsAsync<InvalidDataException>(() => DevelopmentPackageVerifier.VerifyAsync(fixture.PackageRoot, fixture.KeyPath));
@@ -93,15 +97,15 @@ public sealed class DevelopmentPackageTests {
 	public async Task RuntimeEnvironmentControlsBootstrapAndDownloadRoutes() {
 		using var fixture = new PackageFixture();
 		foreach (var environment in new[] { Environments.Development, Environments.Production }) {
-			await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => {
-				builder.UseEnvironment(environment);
-				builder.UseSetting("Authority:DatabasePath", Path.Combine(fixture.Root, environment + ".db"));
-				builder.UseSetting("Library:StoreRoot", Path.Combine(fixture.Root, environment, "store"));
-				builder.UseSetting("Library:CanonicalRoot", Path.Combine(fixture.Root, environment, "canonical"));
-				builder.UseSetting("DevelopmentPackages:Root", fixture.PackageRoot);
-				builder.UseSetting("DevelopmentPackages:PublicKeyPath", fixture.KeyPath);
-				builder.UseSetting("DevelopmentPackages:CurrentBuildPath", fixture.CurrentPath);
-			});
+			await using var factory = new ServerTestFactory(new Dictionary<string, string?> {
+				["Authority:DatabasePath"] = Path.Combine(fixture.Root, environment + ".db"),
+				["Authority:AllowInsecureCookies"] = "false",
+				["Library:StoreRoot"] = Path.Combine(fixture.Root, environment, "store"),
+				["Library:CanonicalRoot"] = Path.Combine(fixture.Root, environment, "canonical"),
+				["DevelopmentPackages:Root"] = fixture.PackageRoot,
+				["DevelopmentPackages:PublicKeyPath"] = fixture.KeyPath,
+				["DevelopmentPackages:CurrentBuildPath"] = fixture.CurrentPath,
+			}, environment);
 			using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
 			var bootstrap = await client.GetFromJsonAsync<BootstrapResponse>("/api/bootstrap");
 			Assert.Equal(environment == Environments.Development, bootstrap!.IsDevelopment);
@@ -171,7 +175,7 @@ public sealed class DevelopmentPackageTests {
 		}));
 		private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 		public void Dispose() {
-			Service.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(Root, true);
+			Service.Dispose(); Directory.Delete(Root, true);
 		}
 	}
 	private sealed class FixtureEnvironment(string root) : IHostEnvironment {
