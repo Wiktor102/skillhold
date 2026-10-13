@@ -3,8 +3,9 @@
 Date: 2026-10-13. Branch `maintenance/root-companion` in the T3-bound isolated
 worktree starts directly from `main` at
 `369f9b048888ba78481b746c68820f48524604f3`, the merge of cleanup PR #18.
-This is one focused PR against that exact base, with no stack or pending parent.
-Stage 10 remains planned. No migration or shared HTTP/event contract changes.
+PR [#21](https://github.com/Wiktor102/skills-sync/pull/21) targets that exact
+`main` base, with no stack or pending parent. Implementation commit is
+`bdb5f03`; the follow-up records this PR link only. Stage 10 remains planned. No migration or shared HTTP/event contract changes.
 
 ## Behavior and decisions
 

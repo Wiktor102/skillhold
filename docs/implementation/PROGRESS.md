@@ -44,8 +44,8 @@ Cleanup PR #18 is merged into `main` at
 [cleanup handoff](handoffs/09-maintenance.md) retain the original branch bases.
 
 Root-owned Linux companion maintenance is implemented on
-`maintenance/root-companion`, directly from that exact `main` head, with one
-PR and no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
+`maintenance/root-companion`, directly from that exact `main` head, in
+[PR #21](https://github.com/Wiktor102/skills-sync/pull/21) with no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
 records explicit root opt-in, persisted lifecycle context, scoped update
 recovery and local acceptance. Stage 10 remains planned and unstarted.
 CI is intentionally skipped for this maintenance PR at the owner's request;
