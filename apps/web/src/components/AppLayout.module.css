@@ -126,8 +126,15 @@
 	margin-top: auto;
 }
 
+.sidebarStatus {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+}
+
 .connectionLive,
-.connectionBusy {
+.connectionBusy,
+.devPill {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.55rem;
@@ -333,16 +340,9 @@
 
 .signOutGroup {
 	display: grid;
-	gap: 0.4rem;
 }
 
 .devPill {
-	justify-self: start;
-	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.2rem 0.55rem;
-	font-size: 0.7rem;
-	font-weight: 700;
 	color: var(--ink-soft);
 	text-decoration: none;
 }

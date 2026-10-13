@@ -47,11 +47,11 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 				</nav>
 
 				<div className={styles.sidebarFoot}>
-					<p className={isLive ? styles.connectionLive : styles.connectionBusy} role="status">
-						<span className={isLive ? styles.dotLive : styles.dotBusy} aria-hidden="true" />
-						{isLive ? "Live" : "Reconnecting…"}
-					</p>
-					<div className={styles.signOutGroup}>
+					<div className={styles.sidebarStatus}>
+						<p className={isLive ? styles.connectionLive : styles.connectionBusy} role="status">
+							<span className={isLive ? styles.dotLive : styles.dotBusy} aria-hidden="true" />
+							{isLive ? "Live" : "Reconnecting…"}
+						</p>
 						{isDevelopment ? (
 							<NavLink
 								className={styles.devPill}
@@ -61,6 +61,8 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 								DEV
 							</NavLink>
 						) : null}
+					</div>
+					<div className={styles.signOutGroup}>
 						<button className={styles.logoutButton} disabled={isLoggingOut} type="button" onClick={onLogout}>
 							{isLoggingOut ? "Signing out…" : "Sign out"}
 						</button>
