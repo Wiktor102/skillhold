@@ -14,5 +14,7 @@ handwritten-code totals. No migrations or HTTP schemas change.
 
 Three gpt-6.1-sol-low workers implemented and reviewed the original safety changes.
 The coordinator extracted their approved file state from `59fe730` without
-rewriting worker branches. Final validation and PR relationship are recorded after
-acceptance. Native Windows lifecycle and real user-systemd gates remain open.
+rewriting worker branches. Coordinator portable build, formatting and all 380 portable .NET tests passed.
+The build includes schema export; the export regression creates no configured
+runtime storage. The exact parent head is recorded in the dependent cleanup
+handoff and PR base. Native Windows lifecycle and real user-systemd gates remain open.
