@@ -24,7 +24,7 @@ The signing-key identity is the SHA-256 of its SubjectPublicKeyInfo DER bytes.
 No owner API accepts a download URL, command or replacement trust key.
 
 The client installer pins its own public key and release origin in protected
-user-owned configuration. A server's catalog key does not change that client
+installation-account-owned configuration. A server's catalog key does not change that client
 pin. The helper rejects redirects, incorrect signatures, sizes, hashes, OS,
 architecture and protocol before stopping the client. Signed package
 `version.json` also declares `clientStateSchema: 1` and
@@ -99,8 +99,11 @@ the server returns. A missing/dead/wrong-version process reaches a configurable
 health deadline, 60 seconds by default, and rolls back. Rollback has at most
 three attempts before reporting failure and retaining the previous pointer.
 
-Linux uses a separate enabled user `skillhold-updater.service` pointing to the
-stable helper. Windows uses a separate limited current-user Updater scheduled
+Linux uses a separate enabled `skillhold-updater.service` pointing to the
+stable helper. Its recorded lifecycle selects the user manager or, for an
+explicit root companion, the system manager. Root units must retain `User=root`,
+the recorded home, root ownership and boot startup; mismatches block updates.
+Existing user update metadata remains compatible. Windows uses a separate limited current-user Updater scheduled
 task with a logon trigger. The helper remains independent when it stops the
 agent and Windows tray. Both recovery registrations can start without a working
 current agent binary. Lifecycle operations verify owned registrations before

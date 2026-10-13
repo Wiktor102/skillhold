@@ -7,6 +7,8 @@ umask 077
 REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 INSTALLER=$REPO_ROOT/install/install.sh
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install-test.XXXXXX")
+SKILLHOLD_SYSTEMD_SYSTEM_DIR=$ROOT/unexpected-system-units
+export SKILLHOLD_SYSTEMD_SYSTEM_DIR
 SERVER_PID=
 HTTP_SERVER_PID=
 
@@ -313,7 +315,9 @@ mkdir -p "$ROOT/mock-bin"
 cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 #!/bin/sh
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
+for unit do :; done
 case "$*" in
+    *FragmentPath*) printf '%s/%s\n' "$SYSTEMCTL_UNIT_DIR" "$unit"; exit 0 ;;
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
     *daemon-reload*) exit "${SYSTEMCTL_RELOAD_EXIT:-0}" ;;
     *'stop skillhold-agent.service'*)
@@ -349,6 +353,158 @@ run_lifecycle() {
         PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
         "$INSTALLER" "$@"
 }
+# Explicit root ownership uses the mocked system manager, independently of HTTP
+# and development trust. No host account or system unit is touched.
+mkdir -p "$ROOT/root-bin" "$ROOT/root-home"
+cp "$ROOT/mock-bin/systemctl" "$ROOT/root-bin/systemctl"
+cat > "$ROOT/root-bin/id" <<'SHROOTID'
+#!/bin/sh
+if [ "$*" = -u ]; then printf '%s\n' 0; else /usr/bin/id "$@"; fi
+SHROOTID
+chmod 755 "$ROOT/root-bin/id"
+run_root() {
+    HOME="$ROOT/root-home/" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+        SKILLHOLD_NO_SYSTEMD=0 SYSTEMCTL_UNIT_DIR="$ROOT/root-units" "$INSTALLER" "$@"
+}
+: > "$ROOT/root-systemctl.log"
+run_root install --allow-root --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/root-app" \
+    --config-root "$ROOT/root-config" --data-root "$ROOT/root-data" \
+    --systemd-system-dir "$ROOT/root-units" >/dev/null
+# A packaged production bootstrap permits root only through the separate opt-in.
+mkdir -p "$ORIGIN/root-production" "$ROOT/root-production-package/bin/updater"
+cp "$CLIENT_PACKAGE/bin/Skillhold.Agent" "$ROOT/root-production-package/bin/Skillhold.Agent"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$ROOT/root-production-package/bin/updater/Skillhold.Updater"
+chmod 755 "$ROOT/root-production-package/bin/updater/Skillhold.Updater"
+tar -C "$ROOT/root-production-package" -czf "$ORIGIN/root-production/Skillhold.Agent-linux-x64.tar.gz" bin
+python3 - "$ORIGIN/release.json" "$ORIGIN/root-production" "$INSTALLER" "$ROOT/public-key.pem" "$ROOT/root-production-install.sh" <<'PYROOTPROD'
+import hashlib, json, pathlib, sys
+original, directory, installer, key, output = map(pathlib.Path, sys.argv[1:])
+v = json.loads(original.read_text())
+v['trust'] = 'production'
+archive = directory / 'Skillhold.Agent-linux-x64.tar.gz'
+a = next(a for a in v['artifacts'] if a['component'] == 'client')
+a.update(sha256=hashlib.sha256(archive.read_bytes()).hexdigest(), sizeBytes=archive.stat().st_size)
+(directory / 'release.json').write_text(json.dumps(v))
+output.write_text(installer.read_text().replace('__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__', key.read_text().strip()))
+PYROOTPROD
+openssl dgst -sha256 -sign "$ROOT/signing-key.pem" -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 \
+    "$ORIGIN/root-production/release.json" | openssl base64 -A > "$ORIGIN/root-production/release.sig"
+HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" sh "$ROOT/root-production-install.sh" install \
+    --allow-root --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" \
+    --install-root "$ROOT/root-production-app" --config-root "$ROOT/root-production-config" \
+    --data-root "$ROOT/root-production-data" --systemd-system-dir "$ROOT/root-production-units" >/dev/null
+for unit in skillhold-agent.service skillhold-updater.service; do
+    grep -Fx 'User=root' "$ROOT/root-production-units/$unit" >/dev/null || fail "production unit lacks root account"
+    grep -Fx "Environment=\"HOME=$ROOT/root-home\"" "$ROOT/root-production-units/$unit" >/dev/null || fail "production unit lacks HOME"
+    grep -Fx 'After=network.target' "$ROOT/root-production-units/$unit" >/dev/null || fail "system unit has wrong ordering"
+    if command -v systemd-analyze >/dev/null 2>&1; then
+        systemd-analyze verify "$ROOT/root-production-units/$unit" > "$ROOT/unit-verify.out" 2>&1 || fail "system unit failed offline verification"
+    fi
+done
+python3 - "$ROOT/root-production-config/update-config.json" "$ROOT/root-home" <<'PYROOTMETA'
+import json, pathlib, sys
+v = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert v['lifecycle'] == 'systemd-system' and v['accountHome'] == sys.argv[2]
+assert pathlib.Path(v['stateRoot']).is_dir()
+PYROOTMETA
+ROOT_PRODUCTION_PATH=$(sed -n '/Environment="PATH=/p' "$ROOT/root-production-units/skillhold-agent.service")
+for operation in install repair; do
+    HOME="$ROOT/other-home" PATH="$ROOT/root-bin:/usr/bin:/bin" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+        SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" sh "$ROOT/root-production-install.sh" "$operation" \
+        --install-root "$ROOT/root-production-app" --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" --no-start >/dev/null
+    [ "$(sed -n '/Environment="PATH=/p' "$ROOT/root-production-units/skillhold-agent.service")" = "$ROOT_PRODUCTION_PATH" ] || fail "refresh changed intended PATH"
+done
+rm "$ROOT/root-production-units/skillhold-updater.service"
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" "$ROOT/root-production-app/bin/skillhold-install" repair >/dev/null
+assert_file "$ROOT/root-production-units/skillhold-updater.service"
+if HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/shadow-units" "$ROOT/root-production-app/bin/skillhold-install" start >/dev/null 2>&1; then
+    fail "root lifecycle accepted a shadowed unit"
+fi
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" "$ROOT/root-production-app/bin/skillhold-install" uninstall >/dev/null
+assert_file "$ROOT/root-production-config/release-public-key.pem"
+
+ROOT_UNIT=$ROOT/root-units/skillhold-agent.service
+grep -Fx 'User=root' "$ROOT_UNIT" >/dev/null || fail "root unit has no explicit account"
+grep -Fx "Environment=\"HOME=$ROOT/root-home\"" "$ROOT_UNIT" >/dev/null || fail "root unit has no home"
+grep -Fx 'WantedBy=multi-user.target' "$ROOT_UNIT" >/dev/null || fail "root unit has wrong target"
+if grep -F -- '--user' "$ROOT/root-systemctl.log" >/dev/null; then fail "root invoked a user manager"; fi
+printf '%s\n' synthetic-enrollment > "$ROOT/root-config/device.json"
+printf '%s\n' synthetic-pending-edit > "$ROOT/root-data/preserved"
+for operation in status stop start restart repair; do
+    HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" SYSTEMCTL_UNIT_DIR="$ROOT/root-units" \
+        "$ROOT/root-app/bin/skillhold-install" "$operation" > "$ROOT/root-$operation.out"
+done
+grep -F "$ROOT/root-config" "$ROOT/root-status.out" >/dev/null || fail "helper used caller home"
+run_root install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --install-root "$ROOT/root-app" --no-start >/dev/null
+if run_root status --install-root "$ROOT/root-app" --data-root "$ROOT/wrong-data" >/dev/null 2>&1; then
+    fail "root context accepted conflicting data"
+fi
+if run_lifecycle status --install-root "$ROOT/root-app" >/dev/null 2>&1; then
+    fail "root context accepted another account"
+fi
+mv "$ROOT/root-app/install-context.json" "$ROOT/root-context.saved"
+ln -s "$ROOT/root-context.saved" "$ROOT/root-app/install-context.json"
+if run_root status --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "context accepted symlink"; fi
+rm "$ROOT/root-app/install-context.json"
+mv "$ROOT/root-context.saved" "$ROOT/root-app/install-context.json"
+# Recorded services cannot be treated as foreground by a later caller.
+: > "$ROOT/root-systemctl.log"
+for operation in uninstall install; do
+    if run_root "$operation" --install-root "$ROOT/root-app" --no-systemd >/dev/null 2>&1; then
+        fail "recorded root lifecycle accepted no-systemd for $operation"
+    fi
+    if HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+        SKILLHOLD_NO_SYSTEMD=1 "$INSTALLER" "$operation" --install-root "$ROOT/root-app" >/dev/null 2>&1; then
+        fail "recorded root lifecycle accepted ambient no-systemd"
+    fi
+done
+[ ! -s "$ROOT/root-systemctl.log" ] || fail "conflicting lifecycle performed service operations"
+assert_file "$ROOT_UNIT"
+mkdir -p "$ROOT/root-foreground-home"
+HOME="$ROOT/root-foreground-home" XDG_CONFIG_HOME="$ROOT/root-foreground-home/.config" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    "$INSTALLER" install --allow-root --no-systemd --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/root-foreground-app" \
+    --config-root "$ROOT/root-foreground-config" --data-root "$ROOT/root-foreground-data" \
+    > "$ROOT/root-foreground.out" 2> "$ROOT/root-foreground.err"
+assert_file "$ROOT/root-foreground-home/.config/systemd/user/skillhold-agent.service"
+[ ! -e "$SKILLHOLD_SYSTEMD_SYSTEM_DIR" ] || fail "foreground installation selected the system unit directory"
+grep -F 'no background service was started' "$ROOT/root-foreground.err" >/dev/null || fail "foreground startup was dishonest"
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    "$ROOT/root-foreground-app/bin/skillhold-install" status > "$ROOT/root-foreground-status.out"
+grep -Fx 'Lifecycle: none' "$ROOT/root-foreground-status.out" >/dev/null || fail "foreground scope was not retained"
+if run_root repair --install-root "$ROOT/root-foreground-app" --systemd-system-dir "$ROOT/root-units" >/dev/null 2>&1; then
+    fail "recorded foreground context accepted system scope"
+fi
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    "$INSTALLER" install --install-root "$ROOT/root-foreground-app" --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" >/dev/null 2>&1
+python3 - "$ROOT/root-foreground-app/install-context.json" <<'PYROOTFOREGROUND'
+import json, pathlib, sys
+v = json.loads(pathlib.Path(sys.argv[1]).read_text())
+assert v['scope'] == 'none' and v['allowRoot'] is True
+PYROOTFOREGROUND
+mkdir -p "$ROOT/unsafe-root-home"
+chmod 777 "$ROOT/unsafe-root-home"
+if HOME="$ROOT/unsafe-root-home" PATH="$ROOT/root-bin:$PATH" "$INSTALLER" install --allow-root --no-systemd \
+    --install-root "$ROOT/unsafe-root-app" >/dev/null 2>&1; then fail "root foreground accepted unsafe HOME"; fi
+[ ! -e "$ROOT/unsafe-root-app" ] || fail "unsafe root HOME refusal wrote installation"
+chmod 700 "$ROOT/unsafe-root-home"
+
+run_root uninstall --install-root "$ROOT/root-app" >/dev/null
+assert_file "$ROOT/root-config/device.json"
+assert_file "$ROOT/root-data/preserved"
+[ ! -e "$ROOT_UNIT" ] || fail "root uninstall retained owned unit"
+if run_root install --allow-root --mode server --origin "$ORIGIN_URL" >/dev/null 2>"$ROOT/root-server.err"; then
+    fail "root companion opt-in changed server policy"
+fi
+grep -F 'refusing an ordinary installation as root' "$ROOT/root-server.err" >/dev/null || fail "root server refusal missing"
+
 for pairing in plain paired; do
     : > "$ROOT/systemctl.log"
     if [ "$pairing" = paired ]; then

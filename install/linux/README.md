@@ -20,18 +20,22 @@ The default catalog is `ORIGIN/release.json`. With
 `ORIGIN/0.6.0/release.json`, its signature, and its artifacts; the signed
 manifest version must equal the requested version.
 
-The client unit is a per-user `skillhold-agent.service`. It invokes the
-portable agent with explicit `--config-root` and `--data-root` values, restarts
-after failures, sends SIGTERM for graceful shutdown, and never runs as root
-through a system unit. The server mode has a separate
-`skillhold-server.service` and private environment file. `systemctl --user`
-is attempted after the unit is written; a missing user manager fails automatic
-registration and leaves the unit on disk with an actionable error. `--enable-linger` is the only path
-that calls `loginctl`, and it never invokes `sudo` implicitly.
+The companion normally uses a per-user `skillhold-agent.service`. When root
+is the account running the coding agents, explicitly pass `--allow-root` to
+install the companion for root's personal home. It uses system units under
+`/etc/systemd/system`, with `User=root`, the recorded `HOME` and discovery
+environment, and `multi-user.target` startup. This opt-in is independent of
+development trust and HTTP flags. It does not permit root server installation.
 
-UID 0 is refused for ordinary client and server installs. Disposable
-development fixtures can opt into `--development --no-systemd`; that exception
-never registers a root service or configures lingering.
+Both scopes invoke the portable agent with explicit config/data roots, restart
+after failures and send SIGTERM for graceful shutdown. The server mode keeps
+its separate user `skillhold-server.service` and private environment file.
+A missing systemd manager fails automatic registration with an actionable
+error. `--enable-linger` applies only to user scope and never invokes sudo.
+
+Without `--allow-root`, UID 0 is refused except for the existing disposable
+`--development --no-systemd` fixture path. `--no-systemd` records foreground
+operation and registers no automatic startup.
 
 Lifecycle commands are implemented in the hosted entry point:
 
@@ -40,7 +44,7 @@ install.sh install       download, verify, install and register
 install.sh pair          invoke the agent's HTTPS pairing flow
 install.sh status        report unit, paths and non-secret agent state
 install.sh diagnostics   check the unit and run agent diagnostics
-install.sh repair        recreate a locally owned user unit
+install.sh repair        recreate locally owned lifecycle units
 install.sh start|stop|restart
 install.sh uninstall     stop/remove owned app files and preserve data
 ```
@@ -81,13 +85,18 @@ and next action. The install preserves verified files so it can be repaired
 when the manager is available. `--no-systemd` explicitly selects foreground
 operation; run the installed agent with the same `--config-root` and
 `--data-root` values. Foreground operation ends when its session/process ends.
-To run after logout, obtain administrator authorization for user lingering,
+For user scope after logout, obtain administrator authorization for lingering,
 then use `--enable-linger` or have the administrator enable it with `loginctl`.
-The installer never invokes sudo or changes firewall rules. Verify real login,
-logout and reboot behavior on the target user-systemd host.
+Root system scope uses boot startup instead of lingering. The installer never
+invokes sudo or changes firewall rules. Verify real login, logout and reboot
+behavior on the intended systemd host.
 
 Use `install.sh stop` before troubleshooting, `install.sh repair` to recreate
 an owned unit, and `install.sh uninstall` to remove the application. Repeat
 installs, repair and uninstall retain enrollment, settings, skills, unmanaged
 files and pending edits; dashboard device revocation is a separate operation.
-Keep the installer and pass the same custom root options to lifecycle commands.
+The retained `app/bin/skillhold-install` reads its installation context, including
+account, home, roots, scope and discovery environment. A separately downloaded
+script needs `--install-root` to locate a relocated installation. Conflicting
+root or scope overrides are refused. Existing installations without a context
+keep their previous explicit-root behavior until reinstalled.

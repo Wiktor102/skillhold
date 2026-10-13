@@ -10,9 +10,9 @@ Record the candidate commit, platform, command and evidence for each gate. Check
 - [ ] Pass signed replacement, rollback, interruption and reconnect with preserved credentials, pending outbox bytes and local-only content.
 - [ ] Verify fresh-server restore of a consistent SQLite/file bundle, hashes, history/conflicts/tombstones and the historical-restore reconnect procedure.
 - [ ] Pass Windows App SDK/package and Task Scheduler ownership CI. Separately test real desktop notifications on every enrolled Windows pilot, catch-up, quiet settings, cold activation, logon/session restart and locked-file updater recovery.
-- [ ] Test Linux real user systemd, explicitly authorized lingering, restart, SIGTERM and independent updater recovery on the intended host.
+- [ ] Test Linux user systemd with explicitly authorized lingering, and opted-in root system scope with boot startup. Verify restart, SIGTERM and independent updater recovery on the intended host.
 - [ ] Verify protocol-compatible version skew and rejection of unsupported protocol/state generations.
-- [ ] Verify ordinary sync is unprivileged and logs contain no credentials, request bodies or local-only contents. Retain path/archive/ownership/CSRF/revocation regressions.
+- [ ] Verify sync runs as the intended account, Linux root companion scope requires explicit opt-in, and logs contain no credentials, request bodies or local-only contents. Retain path/archive/ownership/CSRF/revocation regressions.
 - [ ] Protect the production signing key, pin the matching public key, prepare one signed cross-platform catalog and document rotation/revocation.
 - [ ] Configure dashboard/release HTTPS origins, certificate renewal, trusted proxies, upload limits, VPN/firewall policy and protected server roots.
 - [ ] Verify encrypted backup retention, disk headroom for staging/quarantines/releases and an operator able to execute recovery.

@@ -30,16 +30,23 @@ Handoffs retain the decisions, base relationships, checks and limitations record
 
 Native Windows installation, Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
-user-systemd logout/lingering, a second physical computer, production signing and
+user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
 HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.
 Portable checks and historical CI results do not close native acceptance.
 No production readiness, public release or real-device deployment is claimed.
 
 ## Maintenance after Stage 09
 
-Safety fixes target `main` from the exact Stage 09 merge above. Their
-[handoff](handoffs/09-safety.md) records recovery, compatibility, schema export
-and watcher diagnostics. The dependent cleanup PR #18 targets `maintenance/safety`
-and its [handoff](handoffs/09-maintenance.md) records actual code deletion,
-fixture ownership, reconnect metadata and acceptance. This work does not
-implement Stage 10.
+Cleanup PR #18 is merged into `main` at
+`369f9b048888ba78481b746c68820f48524604f3`, including the safety parent
+`60370cba881bbd961daa783bf43227b1bd14fe69`. The historical
+[recovery handoff](handoffs/09-safety.md) and
+[cleanup handoff](handoffs/09-maintenance.md) retain the original branch bases.
+
+Root-owned Linux companion maintenance is implemented on
+`maintenance/root-companion`, directly from that exact `main` head, with one
+PR and no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
+records explicit root opt-in, persisted lifecycle context, scoped update
+recovery and local acceptance. Stage 10 remains planned and unstarted.
+CI is intentionally skipped for this maintenance PR at the owner's request;
+local tests do not close native Linux or Windows acceptance gates.

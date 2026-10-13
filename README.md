@@ -47,6 +47,6 @@ Linux defaults follow `$XDG_CONFIG_HOME/skillhold`, `$XDG_DATA_HOME/skillhold` a
 
 Target selection uses the Devices page. The service inventories personal roots and changes only explicitly owned deployments. Machine-local contents stay on their owning computer until explicit promotion. Project skills are excluded. See [deployment configuration](docs/agent-deployment.md) for path overrides, shared discovery paths and copied-edit recovery.
 
-Signed installers provide per-user Linux systemd and Windows Task Scheduler registration. Windows notifications use a separate tray process. Start with the [first rollout procedure](operations/runbook.md#first-rollout); source installers deliberately fail until a verification key is supplied or embedded in prepared packages.
+Signed installers provide Linux user systemd and Windows Task Scheduler registration. A Linux companion can use root-owned system services through explicit `--allow-root` when root owns the coding-agent home. Windows notifications use a separate tray process. Start with the [first rollout procedure](operations/runbook.md#first-rollout); source installers deliberately fail until a verification key is supplied or embedded in prepared packages.
 
 See [AGENTS.md](AGENTS.md) for commands and dependency boundaries. Architecture decisions and stage handoffs live in `docs/implementation/`.

@@ -1,0 +1,119 @@
+# Root-owned Linux companion maintenance
+
+Date: 2026-10-13. Branch `maintenance/root-companion` in the T3-bound isolated
+worktree starts directly from `main` at
+`369f9b048888ba78481b746c68820f48524604f3`, the merge of cleanup PR #18.
+This is one focused PR against that exact base, with no stack or pending parent.
+Stage 10 remains planned. No migration or shared HTTP/event contract changes.
+
+## Behavior and decisions
+
+Linux companion installation accepts explicit `--allow-root` independently of
+development trust and HTTP. Without it, root remains refused except for the
+existing disposable `--development --no-systemd` fixture path. Root server
+installation remains refused. Windows lifecycle is unchanged.
+
+An opted root companion uses root-owned agent and updater system units under
+`/etc/systemd/system`, with `User=root`, explicit `HOME`, recorded `PATH` and
+discovery environment, `After=network.target` and `multi-user.target` startup.
+User installations retain user scope and authorized lingering. Foreground
+scope records no automatic startup. Root home and installation ancestry must
+be root-owned, protected and free of symbolic links. A sticky temporary parent
+is allowed for disposable roots; a writable leaf is refused.
+
+One shell systemctl helper selects scope and checks the system manager's exact
+loaded `FragmentPath` before changing a root service. One unit writer replaces
+separate client/server/updater generation. A single C# controller replaces
+launcher/engine user-systemd assumptions, validates unit ownership and recorded
+root home, and applies the same loaded-unit check to root launch/stop/restart.
+Its small Linux statx interop checks UID/mode because .NET exposes file modes
+but no ownership UID. Existing user updater metadata remains readable.
+
+One private `install-context.json` beside the existing application marker holds
+account UID, root authorization, home, roots, scope, unit directory and discovery
+environment. This is needed even when a foreground install has no updater.
+Update configuration adds only `systemd-system` and optional `accountHome` to
+its existing record. The retained lifecycle helper resolves its own context;
+a separately downloaded script uses `--install-root` for relocated installs.
+Other accounts and conflicting path/scope overrides fail. In particular,
+`--no-systemd` cannot bypass stopping an installed service during uninstall.
+The service PATH stays recorded while installer tools use the caller's PATH.
+
+Development refresh snapshots context and the retained installer with the
+existing release, helper, units and trust/configuration transaction. Repair also
+restores the updater recovery unit. Uninstall removes owned registration and
+updater configuration while retaining credentials, data, edits and conservative
+unrecognized helper files. Data retention and device revocation stay separate.
+Signing, transport, pairing, update locks, schema compatibility and rollback
+continue to use their existing policies.
+
+Canonical installation, development, onboarding, deployment and operations
+text was edited in place. Historical handoffs retain their original policies
+and branch relationships. No additional discovery implementation was needed:
+a disposable Linux root process confirmed current-user discovery respects HOME
+and Claude/OpenCode environment overrides.
+
+## Delegation and review
+
+Two gpt-6.1-sol workers at low reasoning effort owned disjoint installer/test
+and updater/test files. A third low-effort worker reviewed the diff read-only.
+The coordinator owned integration, canonical guidance, maintenance state and
+acceptance. Independent review caught unsafe root path ancestry and persisted
+PATH drift. Coordinator review caught default-target ordering and a foreground
+flag bypass of recorded service scope. These were corrected with regression
+coverage. No worker changed shared contracts, migrations or generated output.
+
+## Acceptance and limits
+
+Pinned Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 were used.
+Coordinator local acceptance passed locked restore, full build, 114 web tests,
+388 portable .NET tests including 10 updater cases, the complete Linux installer
+suite, development guards, three package tests and ten formatting-hook cases.
+Lint, formatting, generated API drift and synthetic event-schema checks passed.
+Root production fixtures used an embedded synthetic release pin over disposable
+HTTPS. Unit syntax/order was checked with offline `systemd-analyze verify`.
+No native systemd registration was needed for those checks.
+
+The first concurrent web run failed an unrelated editor's asynchronous textbox
+lookup; the full rerun with two workers passed all 114 cases. An overlapping
+build/process run timed out awaiting the replaced agent's live PID after the
+healthy journal. The sequential process rerun passed real replacement, offline health/reconnect,
+failed-start rollback, tampered artifact refusal, queued cancellation, killed
+helper recovery at restarting and rolling-back, OS executable refusal,
+incompatible-state rejection and interrupted transfer. Identity, local-only
+content and pending edits survived. These use process lifecycle, so they prove
+shared updater behavior without claiming native root service acceptance. Tests were not weakened to hide these failures.
+
+Against the exact main base, handwritten production changes add 294 net lines
+and regression tests add 286. Production diff adds 459 and deletes 165 lines.
+The added code records the installation even without updater metadata, proves
+root path/unit ownership, and selects the existing user/system lifecycle. The
+shared unit writer and scoped controllers delete superseded copies. There is no
+second root installer/updater pipeline or discovery implementation. Documentation
+and generated output are excluded from these code counts; generated output has
+no diff.
+
+CI is intentionally skipped at the owner's explicit request because the CI
+budget is exhausted. Commits carry `[skip ci]`; no workflow was dispatched.
+Portable checks do not establish Windows native behavior or real Linux boot,
+logout, lingering, reboot or successful system-service update recovery. No
+prepared disposable systemd VM was used. No host service was started or
+reloaded. No personal skills, real enrollment, release publication or PR merge
+occurred.
+
+## Fixture incident
+
+During worker acceptance, an opted-root foreground fixture selected the system
+unit directory before disabling systemd. It wrote a synthetic
+`/etc/systemd/system/skillhold-agent.service` pointing exclusively at that
+fixture's `/tmp` executable/config/data, and changed `/etc/systemd/system` to
+mode 700. The worker verified the exact marker and fixture ExecStart before
+removing the file and restored the directory to 755. The coordinator confirmed
+755 and absence of both Skillhold units. No updater unit, live manager command,
+service start or daemon reload occurred. The original directory mode was not
+recorded, so 755 is a conventional restoration, not proven original state.
+
+The installer now selects the system directory only for system scope. The
+fixture exports a disposable fallback for system directories, then verifies
+root foreground defaults stay under its temporary HOME and never create that
+fallback. Final acceptance used the corrected, frozen source.

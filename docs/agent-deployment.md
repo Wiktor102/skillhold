@@ -1,6 +1,6 @@
 # Personal skill deployment
 
-The foreground background service now reconciles per-device selections for Codex, Claude Code, Cursor and OpenCode. Start it with the existing `skillhold-agent run` command after pairing. Signed per-user installers provide OS lifecycle registration; see the [operations runbook](../operations/runbook.md).
+The foreground background service now reconciles per-device selections for Codex, Claude Code, Cursor and OpenCode. Start it with the existing `skillhold-agent run` command after pairing. Signed installers provide OS lifecycle registration, including explicit root-owned Linux companion scope; see the [operations runbook](../operations/runbook.md).
 
 The [adapter matrix](implementation/adapter-capabilities.md) records the verified personal paths and provider limits. The service probes configuration directories and executable paths without launching a coding session. It scans personal roots only. `applied` means that Skillhold verified the files or link at the discovery path. It does not mean a running coding agent has reloaded them.
 
@@ -21,7 +21,7 @@ Optional `targets.json` beside `device.json` sets explicit discovery inputs. Use
 
 An override does not configure the coding agent. A destination must match a documented root or an entry in `additionalConsumedRoots` that the owner has separately configured and verified for that agent. Unknown destinations report `target_root_unverified`. Nested discovery roots are refused because staging and retained content must stay outside discoverable directories. Restart the background service after changing `targets.json`.
 
-Without this file the service uses the current user's home and supported environment overrides. `SKILLHOLD_TARGET_HOME` replaces ambient discovery with an isolated home for process fixtures. Tests always use temporary homes and never install into real personal skill folders.
+Without this file the service uses its account's home and supported environment overrides. Linux installations record `HOME`, `PATH` and discovery overrides for service startup and later lifecycle operations, including root-owned companions. `SKILLHOLD_TARGET_HOME` replaces ambient discovery with an isolated home for process fixtures. Tests always use temporary homes and never install into real personal skill folders.
 
 A valid lowercase frontmatter `name` becomes the installation folder name. Otherwise Skillhold uses its stable skill ID for providers that permit file application without a matching name. OpenCode requires valid `name` and `description` metadata; its folder must match `name`. Existing folders with the same name are refused, even if their content matches.
 

@@ -4,9 +4,9 @@ This runbook covers a single-owner server and enrolled personal computers. A suc
 
 ## Before rollout
 
-Use Linux x64 for the server and Linux x64 or Windows x64 for clients. Windows clients require PowerShell 7.4 or newer for installation. ARM64 packages are unavailable. Windows agent and tray tasks run in the enrolled user's interactive session; synchronization while fully logged out is unsupported. Linux logout survival requires a functioning user systemd manager and explicitly authorized lingering.
+Use Linux x64 for the server and Linux x64 or Windows x64 for clients. Windows clients require PowerShell 7.4 or newer for installation. ARM64 packages are unavailable. Windows agent and tray tasks run in the enrolled user's interactive session; synchronization while fully logged out is unsupported. Linux user-scope logout survival requires a functioning user systemd manager and explicitly authorized lingering. A companion explicitly installed as root with `--allow-root` uses root-owned system services and boot startup.
 
-Complete the [release checklist](release-checklist.md). Native Windows toasts, quiet settings, activation, session recovery, locked-file replacement and real Linux systemd recovery require host acceptance. CI process tests do not demonstrate those behaviors. Keep the server and clients stopped during storage restore. Ordinary synchronization must run as the enrolled user, never root or LocalSystem.
+Complete the [release checklist](release-checklist.md). Native Windows toasts, quiet settings, activation, session recovery, locked-file replacement and real Linux systemd recovery require host acceptance. CI process tests do not demonstrate those behaviors. Keep the server and clients stopped during storage restore. Run synchronization as the account owning the coding agents' personal skills. Linux root companions require explicit `--allow-root`; server installation remains unprivileged and Windows LocalSystem sync remains unsupported.
 
 Prepare an operator-controlled HTTPS dashboard origin, trusted certificate or reverse proxy, HTTPS release origin and protected RSA signing key of at least 3072 bits. Keep private keys outside Git and artifacts. Record the public-key fingerprint through a trusted channel. Package preparation embeds that public key in installers; the client maintains its own pin and does not adopt keys from a server command.
 
@@ -71,6 +71,14 @@ sh ./skillhold-install.sh install --origin 'https://releases.example.invalid/ski
 Invoke-WebRequest 'https://releases.example.invalid/skillhold/install.ps1' -OutFile .\skillhold-install.ps1
 pwsh -NoProfile -File .\skillhold-install.ps1 -Origin 'https://releases.example.invalid/skillhold' -Server 'https://dashboard.example.invalid'
 ```
+
+If root is the Linux account running the coding agents, add `--allow-root` to
+the companion install command. Keep `HOME` set to the intended root home and
+set discovery overrides before installation. The installer records them and
+uses `User=root`, explicit `HOME`, and `multi-user.target` in both system units.
+Use the retained `app/bin/skillhold-install` for later operations so another
+shell's environment cannot redirect the installation. Root opt-in does not
+relax HTTPS, signing or pairing approval.
 
 Approve the displayed pairing code in Devices only after checking the intended computer. Commands contain no owner password or bearer credential. Verify current heartbeat, selected target path, desired revision and actual applied revision. Use one synthetic skill with supporting text and binary bytes for the pilot. Edit it through the browser, shared cache and a selected copy; verify bytes on a second enrolled pilot before enabling actual skills. Test offline edits, conflict recovery and disable/re-enable while preserving an unmanaged original. Complete native lifecycle and update checks before extending rollout.
 

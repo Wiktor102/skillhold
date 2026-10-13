@@ -1,0 +1,123 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Skillhold.Updater;
+
+internal static partial class SystemdLifecycle {
+	internal static bool IsSystemd(UpdateInstallation installation) => installation.Lifecycle is "systemd-user" or "systemd-system";
+
+	internal static string Quote(string value) => "\"" + value.Replace("%", "%%", StringComparison.Ordinal)
+		.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
+	internal static void Validate(UpdateInstallation installation) {
+		var system = installation.Lifecycle == "systemd-system";
+		if (!OperatingSystem.IsLinux()) throw new InvalidDataException("Systemd requires Linux.");
+		if (system && GetEffectiveUserId() != 0) throw new InvalidDataException("System companion requires the root account.");
+		if (installation.UnitPath is null || Path.GetFileName(installation.UnitPath) != "skillhold-agent.service")
+			throw new InvalidDataException("Owned agent systemd unit is required.");
+		var updaterUnit = Path.Combine(Path.GetDirectoryName(installation.UnitPath)!, "skillhold-updater.service");
+		foreach (var path in new[] { installation.UnitPath, updaterUnit }) ValidatePath(path, system);
+		if (system) {
+			if (installation.AccountHome is null) throw new InvalidDataException("Root companion account home is required.");
+			foreach (var path in new[] { installation.AccountHome, installation.InstallRoot, installation.ConfigRoot,
+				installation.DataRoot, installation.StateRoot, installation.PublicKeyPath, installation.HelperPath }) ValidatePath(path, true);
+			var configuration = Path.Combine(installation.ConfigRoot, "update-config.json");
+			if (File.Exists(configuration)) ValidatePath(configuration, true);
+		}
+		ValidateUnit(installation.UnitPath,
+			$"ExecStart={Quote(installation.InstallRoot + "/current/bin/Skillhold.Agent")} run --config-root {Quote(installation.ConfigRoot)} --data-root {Quote(installation.DataRoot)}",
+			installation);
+		ValidateUnit(updaterUnit, $"ExecStart={Quote(installation.HelperPath)} --config-root {Quote(installation.ConfigRoot)}", installation);
+	}
+
+	private static void ValidatePath(string path, bool rootOwned) {
+		if (!Path.IsPathFullyQualified(path) || (!File.Exists(path) && !Directory.Exists(path)))
+			throw new InvalidDataException("Owned systemd installation path is missing.");
+		for (var current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current)) {
+			if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
+				throw new InvalidDataException("Systemd installation paths cannot contain links.");
+			if (!rootOwned) continue;
+			if (Statx(-100, current, 0x100, 0x7ff, out var status) != 0 || status.UserId != 0)
+				throw new InvalidDataException("System companion installation must be root-owned.");
+			// A sticky temporary parent permits isolated fixtures without granting writes to owned children.
+			if ((status.Mode & 0x12) != 0 && !(current != Path.GetFullPath(path) &&
+				(status.Mode & 0xf000) == 0x4000 && (status.Mode & 0x200) != 0))
+				throw new InvalidDataException("System companion installation cannot be writable by other accounts.");
+		}
+	}
+
+	private static void ValidateUnit(string path, string expected, UpdateInstallation installation) {
+		var text = File.ReadAllText(path);
+		var lines = text.Split('\n');
+		if (!text.StartsWith("# Managed by Skillhold installer v1\n", StringComparison.Ordinal) ||
+			lines.Count(line => line.TrimStart().StartsWith("ExecStart", StringComparison.Ordinal)) != 1 ||
+			!lines.Contains(expected, StringComparer.Ordinal))
+			throw new InvalidDataException("Systemd unit ownership differs from the installed configuration.");
+		if (installation.Lifecycle != "systemd-system") return;
+		var serviceLines = new List<string>();
+		var section = "";
+		foreach (var line in lines) {
+			if (line.StartsWith('[')) section = line;
+			else if (section == "[Service]") serviceLines.Add(line);
+		}
+		if (!serviceLines.Contains(expected, StringComparer.Ordinal) ||
+			!serviceLines.Contains("User=root", StringComparer.Ordinal) ||
+			!serviceLines.Contains($"Environment={Quote("HOME=" + installation.AccountHome)}", StringComparer.Ordinal) ||
+			lines.Count(line => line.Split('=')[0].Trim() == "User") != 1 ||
+			!lines.Contains("User=root", StringComparer.Ordinal) ||
+			lines.Any(line => line.Split('=')[0].Trim() is "EnvironmentFile" or "PassEnvironment" or "UnsetEnvironment") ||
+			lines.Where(line => line.Split('=')[0].Trim() == "Environment").Any(line =>
+				!System.Text.RegularExpressions.Regex.IsMatch(line, """^Environment="[A-Za-z_][A-Za-z0-9_]*=(?:[^"\\]|\\[\\"])*"$""")) ||
+			lines.Count(line => line.StartsWith("Environment=\"HOME=", StringComparison.Ordinal)) != 1 ||
+			!lines.Contains($"Environment={Quote("HOME=" + installation.AccountHome)}", StringComparer.Ordinal) ||
+			!lines.Contains("WantedBy=multi-user.target", StringComparer.Ordinal))
+			throw new InvalidDataException("System companion unit must preserve its root account and home.");
+	}
+
+	internal static ProcessStartInfo CreateStartInfo(UpdateInstallation installation, string action, bool updater = false) {
+		installation.Validate();
+		if (action is not ("start" or "stop" or "restart") || updater && action != "start")
+			throw new InvalidDataException("Unsupported companion lifecycle operation.");
+		var info = new ProcessStartInfo("/usr/bin/systemctl") { UseShellExecute = false };
+		foreach (var argument in new[] { installation.Lifecycle == "systemd-system" ? "--system" : "--user", action,
+			updater ? "skillhold-updater.service" : "skillhold-agent.service" }) info.ArgumentList.Add(argument);
+		if (installation.Lifecycle == "systemd-system") info.Environment["HOME"] = installation.AccountHome;
+		return info;
+	}
+
+	internal static Process? Start(UpdateInstallation installation, string action, bool updater = false) {
+		var info = CreateStartInfo(installation, action, updater);
+		if (installation.Lifecycle == "systemd-system") {
+			var query = new ProcessStartInfo("/usr/bin/systemctl") { UseShellExecute = false, RedirectStandardOutput = true };
+			query.Environment["HOME"] = installation.AccountHome;
+			foreach (var argument in new[] { "--system", "show", "--property=FragmentPath", "--value", info.ArgumentList[^1] }) query.ArgumentList.Add(argument);
+			using var controller = Process.Start(query) ?? throw new IOException("Cannot inspect owned system companion unit.");
+			var output = controller.StandardOutput.ReadToEndAsync();
+			if (!controller.WaitForExit(15000) || controller.ExitCode != 0 || !output.Wait(1000))
+				throw new IOException("Cannot inspect owned system companion unit.");
+			ValidateFragmentPath(installation, output.Result, updater);
+		}
+		return Process.Start(info);
+	}
+
+	internal static void ValidateFragmentPath(UpdateInstallation installation, string output, bool updater) {
+		var expected = updater ? Path.Combine(Path.GetDirectoryName(installation.UnitPath!)!, "skillhold-updater.service") : installation.UnitPath;
+		if (output.TrimEnd('\r', '\n') != expected)
+			throw new InvalidDataException("Loaded system companion unit differs from its recorded installation.");
+	}
+
+	internal static void Run(UpdateInstallation installation, string action) {
+		using var process = Start(installation, action) ?? throw new IOException("Cannot start lifecycle controller.");
+		if (!process.WaitForExit(15000) || process.ExitCode != 0) throw new IOException("Lifecycle operation failed.");
+	}
+
+	[LibraryImport("libc", EntryPoint = "geteuid")]
+	private static partial uint GetEffectiveUserId();
+	[LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8)]
+	private static partial int Statx(int directory, string path, int flags, uint mask, out LinuxFileStatus status);
+	[StructLayout(LayoutKind.Explicit, Size = 256)]
+	private struct LinuxFileStatus {
+		[FieldOffset(20)] public uint UserId;
+		[FieldOffset(28)] public ushort Mode;
+	}
+}

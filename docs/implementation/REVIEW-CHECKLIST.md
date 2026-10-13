@@ -41,7 +41,7 @@ Use this as a review aid, not a substitute for evidence. Record actual commands,
 - [ ] Signed release manifests verified against trusted keys; tampering rejected.
 - [ ] Update requests cannot execute arbitrary commands or fetch arbitrary trusted-looking URLs.
 - [ ] Local IPC permissions restrict tray/control access.
-- [ ] Ordinary sync is unprivileged and logs contain no secrets/content.
+- [ ] Sync runs as the intended account, Linux root companion scope requires explicit opt-in, and logs contain no secrets/content.
 
 ## Platform and design
 

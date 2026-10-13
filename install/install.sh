@@ -34,6 +34,12 @@ CONFIG_ROOT_OVERRIDE=${SKILLHOLD_CONFIG_ROOT:-}
 DATA_ROOT_OVERRIDE=${SKILLHOLD_DATA_ROOT:-}
 SYSTEMD_USER_DIR=${SKILLHOLD_SYSTEMD_USER_DIR:-}
 NO_SYSTEMD=${SKILLHOLD_NO_SYSTEMD:-0}
+NO_SYSTEMD_REQUESTED=$NO_SYSTEMD
+ALLOW_ROOT=0
+SYSTEMD_SCOPE=user
+UNIT_DIR_EXPLICIT=0
+ACCOUNT_HOME=${HOME:-}
+INSTALLATION_PATH=$PATH
 NO_START=0
 ENABLE_LINGER=0
 PAIR_AFTER_INSTALL=0
@@ -67,6 +73,8 @@ Client install options:
   --config-root DIR            Agent configuration root
   --data-root DIR              Agent data root (shared skills and outbox)
   --systemd-user-dir DIR       User unit directory
+  --systemd-system-dir DIR     System unit directory (root companion only)
+  --allow-root                Explicitly authorize a root-owned companion
   --pair --server URL           Pair after installing (pending secret is never in a URL)
   --name NAME                  Device name used by pair
   --allow-http                 Permit local HTTP with --development for downloads and pairing
@@ -119,10 +127,10 @@ reject_newline() {
 
 absolute_path() {
     reject_newline "$1"
-    case $1 in
-        /*) printf '%s\n' "$1" ;;
-        *) printf '%s/%s\n' "$(pwd -P)" "$1" ;;
-    esac
+    python3 - "$1" <<'PYABSOLUTE'
+import os, sys
+print(os.path.abspath(sys.argv[1]))
+PYABSOLUTE
 }
 
 path_exists() {
@@ -260,10 +268,20 @@ parse_args() {
                 ;;
             --systemd-user-dir)
                 [ "$#" -gt 0 ] || die "--systemd-user-dir requires a path"
+                UNIT_DIR_EXPLICIT=1
                 SYSTEMD_USER_DIR=$1
                 shift
                 ;;
+            --allow-root) ALLOW_ROOT=1 ;;
+            --systemd-system-dir)
+                [ "$#" -gt 0 ] || die "--systemd-system-dir requires a path"
+                UNIT_DIR_EXPLICIT=1
+                SYSTEMD_USER_DIR=$1
+                SYSTEMD_SCOPE=system
+                shift
+                ;;
             --no-systemd)
+                NO_SYSTEMD_REQUESTED=1
                 NO_SYSTEMD=1
                 ;;
             --no-start)
@@ -335,21 +353,25 @@ parse_args "$@"
 [ "$ALLOW_HTTP" -eq 0 ] || [ "$DEVELOPMENT" -eq 1 ] || die "--allow-http requires --development"
 
 [ -n "${HOME:-}" ] || die "HOME is required for a user installation"
+ACCOUNT_HOME=$(absolute_path "$HOME")
+HOME=$ACCOUNT_HOME
+export HOME
 case $NO_SYSTEMD in 0|1) ;; *) die "SKILLHOLD_NO_SYSTEMD must be 0 or 1" ;; esac
-if [ "$(id -u)" = 0 ] && [ "$COMMAND" = install ]; then
-    if [ "$DEVELOPMENT" -ne 1 ] || [ "$NO_SYSTEMD" -ne 1 ]; then
-        die "refusing an ordinary installation as root; run as the enrolled user (root is allowed only for --development --no-systemd disposable fixtures)"
-    fi
-fi
 if [ "$(id -u)" = 0 ] && [ "$ENABLE_LINGER" -eq 1 ]; then
     die "refusing to configure lingering for root; run the installer as the enrolled user"
 fi
 
+ACCOUNT_HOME=$(absolute_path "$ACCOUNT_HOME")
 XDG_CONFIG_HOME_VALUE=${XDG_CONFIG_HOME:-$HOME/.config}
 XDG_DATA_HOME_VALUE=${XDG_DATA_HOME:-$HOME/.local/share}
 CONFIG_ROOT=$(absolute_path "${CONFIG_ROOT_OVERRIDE:-$XDG_CONFIG_HOME_VALUE/skillhold}")
 DATA_ROOT=$(absolute_path "${DATA_ROOT_OVERRIDE:-$XDG_DATA_HOME_VALUE/skillhold}")
 INSTALL_ROOT=$(absolute_path "${INSTALL_ROOT_OVERRIDE:-$DATA_ROOT/app}")
+if [ "$(id -u)" = 0 ] && [ "$ALLOW_ROOT" -eq 1 ] && [ "$MODE" = client ] && [ "$NO_SYSTEMD" -eq 0 ]; then
+    SYSTEMD_SCOPE=system
+    SYSTEMD_USER_DIR=${SYSTEMD_USER_DIR:-${SKILLHOLD_SYSTEMD_SYSTEM_DIR:-/etc/systemd/system}}
+fi
+[ "$NO_SYSTEMD" -eq 0 ] || SYSTEMD_SCOPE=none
 SYSTEMD_USER_DIR=$(absolute_path "${SYSTEMD_USER_DIR:-$XDG_CONFIG_HOME_VALUE/systemd/user}")
 
 if [ "$MODE" = server ]; then
@@ -369,6 +391,163 @@ if [ "$MODE" = server ]; then
     COMPONENT=server
 fi
 UNIT_PATH=$SYSTEMD_USER_DIR/$UNIT_NAME
+
+# Context is data, never executable shell. Retained helpers locate their own root;
+# external bootstraps use the requested/default application root.
+CONTEXT_ROOT=$INSTALL_ROOT
+if [ "$MODE" = client ] && [ "$(basename "$SCRIPT_PATH")" = skillhold-install ] && [ -z "$INSTALL_ROOT_OVERRIDE" ]; then
+    CONTEXT_ROOT=$(dirname "$SCRIPT_DIR")
+fi
+CONTEXT_PATH=$CONTEXT_ROOT/install-context.json
+if [ "$MODE" = client ] && { [ -e "$CONTEXT_PATH" ] || [ -L "$CONTEXT_PATH" ]; }; then
+    context_values=$(python3 - "$CONTEXT_PATH" "$(id -u)" "$INSTALL_ROOT_OVERRIDE" "$CONFIG_ROOT_OVERRIDE" "$DATA_ROOT_OVERRIDE" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$UNIT_DIR_EXPLICIT" "$NO_SYSTEMD_REQUESTED" <<'PYCONTEXT'
+import json, os, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+for ancestor in (path, *path.parents):
+    if ancestor.is_symlink(): raise SystemExit("installation context has a symbolic-link ancestor")
+if not path.is_file() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+    raise SystemExit("installation context ownership or permissions are unsafe")
+v = json.loads(path.read_text())
+if v['accountUid'] != sys.argv[2] or v['installRoot'] != str(path.parent):
+    raise SystemExit("installation context belongs to another account or root")
+for key, supplied in zip(('installRoot','configRoot','dataRoot'), sys.argv[3:6]):
+    if supplied and os.path.abspath(supplied) != v[key]: raise SystemExit("conflicting installation context: " + key)
+if sys.argv[9] == '1' and v['scope'] != 'none': raise SystemExit('conflicting installation lifecycle: no-systemd')
+if sys.argv[7] == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
+if sys.argv[8] == '1' and os.path.abspath(sys.argv[6]) != v['unitDirectory']:
+    raise SystemExit('conflicting installation context: unitDirectory')
+for key in ('installRoot','configRoot','dataRoot','accountHome','unitDirectory','scope'):
+    value = v[key]
+    if not isinstance(value,str) or not value or any(ord(c)<32 or ord(c)==127 for c in value): raise SystemExit("invalid installation context")
+    if key != 'scope' and (not os.path.isabs(value) or os.path.normpath(value) != value): raise SystemExit('invalid absolute installation path')
+    print(value)
+if v['scope'] not in ('none','user','system'): raise SystemExit("invalid lifecycle scope")
+v.setdefault('allowRoot', v['scope'] == 'system')
+if type(v['allowRoot']) is not bool: raise SystemExit('invalid root authorization')
+if v['scope'] == 'system' and (v['accountUid'] != '0' or not v['allowRoot']): raise SystemExit('invalid root lifecycle')
+print('1' if v['allowRoot'] else '0')
+if not isinstance(v['environment'],dict): raise SystemExit('invalid installation environment')
+for key, value in v['environment'].items():
+    if key not in ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME') or not isinstance(value,str) or any(ord(c)<32 or ord(c)==127 for c in value):
+        raise SystemExit("invalid installation environment")
+    print(key + '=' + value)
+PYCONTEXT
+    ) || die "cannot load the intended installation context"
+    INSTALL_ROOT=$(printf '%s\n' "$context_values" | sed -n '1p')
+    CONFIG_ROOT=$(printf '%s\n' "$context_values" | sed -n '2p')
+    DATA_ROOT=$(printf '%s\n' "$context_values" | sed -n '3p')
+    ACCOUNT_HOME=$(printf '%s\n' "$context_values" | sed -n '4p')
+    SYSTEMD_USER_DIR=$(printf '%s\n' "$context_values" | sed -n '5p')
+    SYSTEMD_SCOPE=$(printf '%s\n' "$context_values" | sed -n '6p')
+    ALLOW_ROOT=$(printf '%s\n' "$context_values" | sed -n '7p')
+    unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR OPENCODE_CONFIG XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
+    while IFS= read -r context_environment; do
+        case $context_environment in
+            PATH=*) INSTALLATION_PATH=${context_environment#PATH=} ;;
+            '') ;;
+            *) export "$context_environment" ;;
+        esac
+    done <<EOFCONTEXT
+$(printf '%s\n' "$context_values" | sed -n '8,$p')
+EOFCONTEXT
+    HOME=$ACCOUNT_HOME
+    export HOME
+    if [ "$SYSTEMD_SCOPE" = none ]; then NO_SYSTEMD=1; else NO_SYSTEMD=0; fi
+    [ "$SYSTEMD_SCOPE" != system ] || ALLOW_ROOT=1
+    UNIT_PATH=$SYSTEMD_USER_DIR/$UNIT_NAME
+fi
+if [ "$(id -u)" = 0 ] && [ "$COMMAND" = install ]; then
+    if [ "$MODE" = client ] && [ "$ALLOW_ROOT" -eq 1 ]; then :
+    elif [ "$DEVELOPMENT" -eq 1 ] && [ "$NO_SYSTEMD" -eq 1 ]; then :
+    else die "refusing an ordinary installation as root; a root companion requires --allow-root (or --development --no-systemd disposable fixtures)"
+    fi
+fi
+if [ "$(id -u)" = 0 ] && [ "$ALLOW_ROOT" -eq 0 ] && [ "$NO_SYSTEMD" -eq 0 ]; then
+    die "root lifecycle operations require an explicitly authorized root companion installation"
+fi
+[ "$SYSTEMD_SCOPE" != system ] || { [ "$MODE" = client ] && [ "$(id -u)" = 0 ]; } || die "system lifecycle requires a root companion"
+
+if [ "$(id -u)" = 0 ] && [ "$ALLOW_ROOT" -eq 1 ]; then
+    python3 - "$ACCOUNT_HOME" "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" <<'PYHOME'
+import os, pathlib, sys
+home = pathlib.Path(sys.argv[1])
+if not home.is_absolute() or not home.is_dir(): raise SystemExit('root companion HOME must be an existing absolute directory')
+paths = sys.argv[1:5]
+if sys.argv[6] == 'system': paths.append(sys.argv[5])
+for value in paths:
+    p = pathlib.Path(value)
+    if not p.is_absolute(): raise SystemExit('root companion paths must be absolute')
+    for ancestor in (p, *p.parents):
+        if ancestor.is_symlink(): raise SystemExit('root companion path has a symbolic-link ancestor')
+        if not ancestor.exists(): continue
+        st = ancestor.stat()
+        if not ancestor.is_dir() or st.st_uid != os.getuid() or (st.st_mode & 0o022 and not (ancestor != p and st.st_mode & 0o1000)):
+            raise SystemExit('root companion paths must be owned and protected by the installing account')
+PYHOME
+fi
+
+systemctl_scope() {
+    case $SYSTEMD_SCOPE in
+        user) systemctl --user "$@" ;;
+        system)
+            case ${1:-} in
+                start|stop|restart|enable|disable)
+                    for lifecycle_argument in "$@"; do
+                        case $lifecycle_argument in
+                            skillhold-agent.service|skillhold-updater.service)
+                                lifecycle_unit=$SYSTEMD_USER_DIR/$lifecycle_argument
+                                [ -f "$lifecycle_unit" ] && [ ! -L "$lifecycle_unit" ] &&
+                                    head -n 1 "$lifecycle_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "system lifecycle unit is unowned"
+                                if [ "$lifecycle_argument" = skillhold-agent.service ]; then lifecycle_exec=$(client_unit_exec_line); else lifecycle_exec=$(updater_unit_exec_line); fi
+                                grep -Fqx "$lifecycle_exec" "$lifecycle_unit" &&
+                                    grep -Fqx 'User=root' "$lifecycle_unit" &&
+                                    grep -Fqx "Environment=$(systemd_quote "HOME=$ACCOUNT_HOME")" "$lifecycle_unit" || die "system lifecycle unit has conflicting account or paths"
+                                loaded_unit=$(systemctl --system show --property=FragmentPath --value "$lifecycle_argument") || die "could not verify the loaded system unit"
+                                [ "$loaded_unit" = "$SYSTEMD_USER_DIR/$lifecycle_argument" ] || die "system manager loaded a different unit; install units in its configured search path and run repair"
+                                ;;
+                        esac
+                    done
+                    ;;
+            esac
+            systemctl --system "$@"
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+write_install_context() {
+    [ "$MODE" = client ] || return 0
+    python3 - "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$ACCOUNT_HOME" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$(id -u)" "$INSTALLATION_PATH" "$ALLOW_ROOT" <<'PYCONTEXT'
+import json, os, pathlib, sys
+root, config, data, home, units, scope, uid, agent_path, authorized = sys.argv[1:]
+keys = ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME')
+v = dict(installRoot=root, configRoot=config, dataRoot=data, accountHome=home, unitDirectory=units, scope=scope, accountUid=uid, allowRoot=authorized == "1",
+         environment={key:os.environ[key] for key in keys if key in os.environ})
+v['environment']['PATH'] = agent_path
+for value in (root, config, data, home, units, *v['environment'].values()):
+    if not value or any(ord(c)<32 or ord(c)==127 for c in value): raise SystemExit('invalid installation context value')
+path = pathlib.Path(root) / 'install-context.json'
+if path.is_symlink(): raise SystemExit("unsafe installation context")
+tmp = path.with_suffix('.tmp')
+with tmp.open('x') as f: json.dump(v,f)
+tmp.chmod(0o600)
+tmp.replace(path)
+PYCONTEXT
+}
+
+unit_account_environment() {
+    [ "$SYSTEMD_SCOPE" != none ] || return 0
+    if [ "$SYSTEMD_SCOPE" = system ]; then printf '%s\n' 'User=root'; fi
+    printf 'Environment=%s\n' "$(systemd_quote "HOME=$ACCOUNT_HOME")"
+    for environment_name in PATH XDG_CONFIG_HOME XDG_DATA_HOME CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR OPENCODE_CONFIG XDG_STATE_HOME; do
+        if [ "$environment_name" = PATH ]; then environment_value=$INSTALLATION_PATH; else environment_value=$(printenv "$environment_name" || true); fi
+        [ -z "$environment_value" ] || printf 'Environment=%s\n' "$(systemd_quote "$environment_name=$environment_value")"
+    done
+}
+
+unit_target() {
+    if [ "$SYSTEMD_SCOPE" = system ]; then printf '%s' multi-user.target; else printf '%s' default.target; fi
+}
 
 check_linux_x64() {
     [ "$(uname -s 2>/dev/null || true)" = Linux ] || die "this installer supports Linux only"
@@ -420,6 +599,13 @@ PY
 ensure_private_dir() {
     target=$1
     assert_no_symlink_ancestors "$target" || die "cannot safely use directory: $target"
+    if [ -e "$target" ]; then
+        python3 - "$target" <<'PYOWNER'
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+if not p.is_dir() or p.stat().st_uid != os.getuid(): raise SystemExit('directory belongs to another account')
+PYOWNER
+    fi
     mkdir -p "$target"
     chmod 700 "$target"
 }
@@ -814,16 +1000,16 @@ quiesce_development_refresh() {
     verify_owned_development_release "$old_release"
     assert_update_cleanup_safe
     if [ "$NO_SYSTEMD" -eq 0 ]; then
-        systemd_user_available || die "cannot stop the existing development companion without its user manager; stop it explicitly and use --no-systemd"
+        systemd_available || die "cannot stop the existing development companion without its user manager; stop it explicitly and use --no-systemd"
         [ -f "$UNIT_PATH" ] && [ ! -L "$UNIT_PATH" ] &&
             head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' &&
             grep -Fqx "$(client_unit_exec_line)" "$UNIT_PATH" || die "cannot stop an unowned development service"
-        systemctl --user stop "$UNIT_NAME" || die "could not stop the existing development companion"
+        systemctl_scope stop "$UNIT_NAME" || die "could not stop the existing development companion"
         if [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
             [ ! -L "$SYSTEMD_USER_DIR/skillhold-updater.service" ] &&
                 head -n 1 "$SYSTEMD_USER_DIR/skillhold-updater.service" | grep -Fqx '# Managed by Skillhold installer v1' &&
                 grep -Fqx "ExecStart=$(systemd_quote "$INSTALL_ROOT/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$SYSTEMD_USER_DIR/skillhold-updater.service" || die "cannot stop an unowned updater service"
-            systemctl --user stop skillhold-updater.service || die "could not stop update recovery"
+            systemctl_scope stop skillhold-updater.service || die "could not stop update recovery"
         fi
     fi
     require_command flock
@@ -840,6 +1026,8 @@ quiesce_development_refresh() {
     REFRESH_LOCKED=1
     REFRESH_CURRENT=$target_root/current
     REFRESH_OLD_TARGET=$(readlink "$REFRESH_CURRENT")
+    snapshot_development_refresh_path "$INSTALL_ROOT/bin/skillhold-install" previous-install-helper
+    snapshot_development_refresh_path "$INSTALL_ROOT/install-context.json" previous-install-context
     snapshot_development_refresh_path "$UNIT_PATH" previous-client-unit
     snapshot_development_refresh_path "$SYSTEMD_USER_DIR/skillhold-updater.service" previous-updater-unit
     snapshot_development_refresh_path "$INSTALL_ROOT/updater" previous-updater-tree
@@ -863,14 +1051,14 @@ finish_development_refresh() {
 
 cleanup_install() {
     if [ -n "$REFRESH_CURRENT" ] && [ "$REFRESH_LOCKED" -eq 0 ]; then
-        if systemd_user_available; then
+        if systemd_available; then
             if [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
-                systemctl --user stop skillhold-updater.service >/dev/null 2>&1 || {
+                systemctl_scope stop skillhold-updater.service >/dev/null 2>&1 || {
                     warn "could not stop refreshed update recovery; rollback backup retained at $REFRESH_BACKUP"
                     return
                 }
             fi
-            systemctl --user stop "$UNIT_NAME" >/dev/null 2>&1 || {
+            systemctl_scope stop "$UNIT_NAME" >/dev/null 2>&1 || {
                 warn "could not stop the refreshed service; rollback backup retained at $REFRESH_BACKUP"
                 return
             }
@@ -895,10 +1083,12 @@ cleanup_install() {
             restore_development_refresh_path "$INSTALL_ROOT/updater" previous-updater-tree
             restore_development_refresh_path "$CONFIG_ROOT/update-config.json" previous-update-config
             restore_development_refresh_path "$CONFIG_ROOT/release-public-key.pem" previous-release-key
+            restore_development_refresh_path "$INSTALL_ROOT/bin/skillhold-install" previous-install-helper
+            restore_development_refresh_path "$INSTALL_ROOT/install-context.json" previous-install-context
             restore_development_refresh_path "$UNIT_PATH" previous-client-unit
             restore_development_refresh_path "$SYSTEMD_USER_DIR/skillhold-updater.service" previous-updater-unit
         fi
-        if systemd_user_available; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+        if systemd_available; then systemctl_scope daemon-reload >/dev/null 2>&1 || true; fi
     fi
     rm -rf "$TMP_DIR"
 }
@@ -1122,38 +1312,64 @@ if not target.is_dir() or target.is_symlink():
 PY
 }
 
-write_client_unit() {
-    ensure_private_dir "$SYSTEMD_USER_DIR"
-    if [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ]; then
-        [ ! -L "$UNIT_PATH" ] && [ -f "$UNIT_PATH" ] || die "existing user unit is not a regular file: $UNIT_PATH"
-        head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' ||
+write_unit() {
+    unit_kind=$1
+    unit_output=$UNIT_PATH
+    [ "$unit_kind" != updater ] || unit_output=$SYSTEMD_USER_DIR/skillhold-updater.service
+    if [ "$SYSTEMD_SCOPE" = system ]; then
+        assert_no_symlink_ancestors "$SYSTEMD_USER_DIR"
+        mkdir -p "$SYSTEMD_USER_DIR"
+
+    else
+        ensure_private_dir "$SYSTEMD_USER_DIR"
+    fi
+    if [ -e "$unit_output" ] || [ -L "$unit_output" ]; then
+        [ ! -L "$unit_output" ] && [ -f "$unit_output" ] || die "existing user unit is not a regular file: $UNIT_PATH"
+        head -n 1 "$unit_output" | grep -Fqx '# Managed by Skillhold installer v1' ||
             die "existing user unit is not owned by Skillhold: $UNIT_PATH"
-        grep -Fqx "$(client_unit_exec_line)" "$UNIT_PATH" ||
-            die "existing user unit points to a different client installation: $UNIT_PATH"
+        if [ "$unit_kind" = server ]; then
+            grep -Fqx "$(server_unit_working_directory_line)" "$unit_output" &&
+                grep -Fqx "$(server_unit_environment_file_line)" "$unit_output" &&
+                grep -Fqx "$(server_unit_exec_line)" "$unit_output" || die "existing unit points to a different server installation: $UNIT_PATH"
+        elif [ "$unit_kind" = updater ]; then
+            grep -Fqx "$(updater_unit_exec_line)" "$unit_output" || die "updater unit points elsewhere"
+        else
+            grep -Fqx "$(client_unit_exec_line)" "$unit_output" || die "existing unit points to a different client installation: $UNIT_PATH"
+        fi
     fi
     unit_tmp=$TMP_DIR/skillhold-agent.service
     {
         printf '%s\n' '# Managed by Skillhold installer v1'
         printf '%s\n' '[Unit]'
-        printf '%s\n' 'Description=Skillhold background synchronization agent'
-        printf '%s\n' 'After=default.target'
+        printf 'Description=Skillhold %s\n' "$unit_kind"
+        if [ "$SYSTEMD_SCOPE" = system ]; then printf '%s\n' 'After=network.target'; else printf '%s\n' 'After=default.target'; fi
         printf '%s\n' 'StartLimitIntervalSec=300'
         printf '%s\n' 'StartLimitBurst=10'
         printf '\n%s\n' '[Service]'
-        printf 'ExecStart=%s run --config-root %s --data-root %s\n' \
-            "$(systemd_quote "$ACTIVE_BINARY")" "$(systemd_quote "$CONFIG_ROOT")" "$(systemd_quote "$DATA_ROOT")"
+        unit_account_environment
+        if [ "$unit_kind" = server ]; then
+            printf '%s\n' "$(server_unit_working_directory_line)" "$(server_unit_environment_file_line)" "$(server_unit_exec_line)"
+        elif [ "$unit_kind" = updater ]; then
+            printf '%s\n' "$(updater_unit_exec_line)"
+        else
+            printf '%s\n' "$(client_unit_exec_line)"
+        fi
         printf '%s\n' 'Restart=on-failure'
-        printf '%s\n' 'RestartSec=5s'
+        if [ "$unit_kind" = updater ]; then printf '%s\n' 'RestartSec=10s'; else printf '%s\n' 'RestartSec=5s'; fi
         printf '%s\n' 'KillSignal=SIGTERM'
         printf '%s\n' 'TimeoutStopSec=30s'
         printf '%s\n' 'NoNewPrivileges=yes'
         printf '%s\n' 'PrivateTmp=yes'
         printf '%s\n' 'UMask=0077'
         printf '\n%s\n' '[Install]'
-        printf '%s\n' 'WantedBy=default.target'
+        printf 'WantedBy=%s\n' "$(unit_target)"
     } > "$unit_tmp"
     chmod 600 "$unit_tmp"
-    mv "$unit_tmp" "$UNIT_PATH"
+    mv "$unit_tmp" "$unit_output"
+}
+
+updater_unit_exec_line() {
+    printf 'ExecStart=%s --config-root %s' "$(systemd_quote "$INSTALL_ROOT/updater/Skillhold.Updater")" "$(systemd_quote "$CONFIG_ROOT")"
 }
 
 client_unit_exec_line() {
@@ -1174,65 +1390,31 @@ server_unit_exec_line() {
     printf 'ExecStart=%s' "$(systemd_quote "$SERVER_INSTALL_ROOT/current/bin/Skillhold.Server")"
 }
 
-write_server_unit() {
-    ensure_private_dir "$SYSTEMD_USER_DIR"
-    if [ -e "$UNIT_PATH" ] || [ -L "$UNIT_PATH" ]; then
-        [ ! -L "$UNIT_PATH" ] && [ -f "$UNIT_PATH" ] || die "existing user unit is not a regular file: $UNIT_PATH"
-        head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' ||
-            die "existing user unit is not owned by Skillhold: $UNIT_PATH"
-        grep -Fqx "$(server_unit_working_directory_line)" "$UNIT_PATH" &&
-            grep -Fqx "$(server_unit_environment_file_line)" "$UNIT_PATH" &&
-            grep -Fqx "$(server_unit_exec_line)" "$UNIT_PATH" ||
-            die "existing user unit points to a different server installation: $UNIT_PATH"
-    fi
-    unit_tmp=$TMP_DIR/skillhold-server.service
-    {
-        printf '%s\n' '# Managed by Skillhold installer v1'
-        printf '%s\n' '[Unit]'
-        printf '%s\n' 'Description=Skillhold self-hosted server'
-        printf '%s\n' 'After=default.target'
-        printf '%s\n' 'StartLimitIntervalSec=300'
-        printf '%s\n' 'StartLimitBurst=10'
-        printf '\n%s\n' '[Service]'
-        # The release packaging layout keeps the published web root beside the
-        # server executable at current/bin/wwwroot.
-        printf 'WorkingDirectory=%s\n' "$(systemd_quote "$SERVER_CURRENT_LINK/bin")"
-        printf 'EnvironmentFile=-%s\n' "$(systemd_quote "$SERVER_ENV_FILE")"
-        printf 'ExecStart=%s\n' "$(systemd_quote "$ACTIVE_BINARY")"
-        printf '%s\n' 'Restart=on-failure'
-        printf '%s\n' 'RestartSec=5s'
-        printf '%s\n' 'KillSignal=SIGTERM'
-        printf '%s\n' 'TimeoutStopSec=30s'
-        printf '%s\n' 'NoNewPrivileges=yes'
-        printf '%s\n' 'PrivateTmp=yes'
-        printf '%s\n' 'UMask=0077'
-        printf '\n%s\n' '[Install]'
-        printf '%s\n' 'WantedBy=default.target'
-    } > "$unit_tmp"
-    chmod 600 "$unit_tmp"
-    mv "$unit_tmp" "$UNIT_PATH"
-}
 
-systemd_user_available() {
+systemd_available() {
     [ "$NO_SYSTEMD" -eq 0 ] || return 1
     command -v systemctl >/dev/null 2>&1 || return 1
-    systemctl --user show-environment >/dev/null 2>&1
+    systemctl_scope show-environment >/dev/null 2>&1
 }
 
 reload_and_register_unit() {
-    if ! systemd_user_available; then
+    if ! systemd_available; then
         if [ "$NO_SYSTEMD" -eq 1 ]; then
-            warn "user systemd disabled explicitly; unit was written at $UNIT_PATH but no background service was started"
+            if [ "$MODE" = client ]; then
+                warn "systemd disabled explicitly; no background service was started; run $ACTIVE_BINARY run --config-root $CONFIG_ROOT --data-root $DATA_ROOT for foreground operation"
+            else
+                warn "systemd disabled explicitly; no background server was started; use the private server environment for foreground operation"
+            fi
             return 0
         fi
-        die "user systemd is unavailable; unit was written at $UNIT_PATH but background operation was not registered. Start a user session or use --no-systemd for foreground operation."
+        die "systemd $SYSTEMD_SCOPE manager is unavailable; unit was written at $UNIT_PATH but background operation was not registered. Start a user session or use --no-systemd for foreground operation."
     fi
-    systemctl --user daemon-reload >/dev/null 2>&1 || {
-        die "systemd user daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
+    systemctl_scope daemon-reload >/dev/null 2>&1 || {
+        die "systemd $SYSTEMD_SCOPE daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
     }
     [ "$NO_START" -eq 1 ] && return 0
-    systemctl --user enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
-        die "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
+    systemctl_scope enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
+        die "could not enable/start $UNIT_NAME; run the retained helper start"
 }
 
 request_linger() {
@@ -1481,8 +1663,8 @@ remove_owned_unit() {
         if [ -e "$recovery_unit" ] || [ -L "$recovery_unit" ]; then
             [ ! -L "$recovery_unit" ] && head -n 1 "$recovery_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "unowned updater unit exists; registration retained"
             grep -Fqx "ExecStart=$(systemd_quote "$INSTALL_ROOT/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$recovery_unit" || die "updater unit points elsewhere; registration retained"
-            if systemd_user_available; then
-                systemctl --user stop skillhold-updater.service || die "could not stop updater recovery"
+            if systemd_available; then
+                systemctl_scope stop skillhold-updater.service || die "could not stop updater recovery"
             elif [ "$NO_SYSTEMD" -ne 1 ]; then
                 die "cannot verify updater stopped; registration retained"
             fi
@@ -1504,34 +1686,34 @@ remove_owned_unit() {
         warn "preserved a Skillhold-marked unit that points to another server installation: $UNIT_PATH"
         return 0
     fi
-    if systemd_user_available; then
-        systemctl --user stop "$UNIT_NAME" >/dev/null 2>&1 ||
+    if systemd_available; then
+        systemctl_scope stop "$UNIT_NAME" >/dev/null 2>&1 ||
             die "could not stop $UNIT_NAME; lifecycle registration and binaries were retained"
     elif [ "$NO_SYSTEMD" -ne 1 ]; then
-        die "user systemd is unavailable; cannot verify $UNIT_NAME stopped; lifecycle registration and binaries were retained"
+        die "systemd $SYSTEMD_SCOPE manager is unavailable; cannot verify $UNIT_NAME stopped; lifecycle registration and binaries were retained"
     fi
     # The agent can launch recovery while its stop is pending. Stop the helper
     # again after the agent, then inspect durable state before disabling either.
     if [ "$MODE" = client ]; then
-        if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ] && systemd_user_available; then
-            systemctl --user stop skillhold-updater.service || die "could not stop updater recovery"
+        if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ] && systemd_available; then
+            systemctl_scope stop skillhold-updater.service || die "could not stop updater recovery"
         fi
         assert_update_cleanup_safe
     fi
-    if systemd_user_available; then
-        systemctl --user disable "$UNIT_NAME" >/dev/null 2>&1 ||
+    if systemd_available; then
+        systemctl_scope disable "$UNIT_NAME" >/dev/null 2>&1 ||
             die "could not disable $UNIT_NAME; lifecycle registration and binaries were retained"
     fi
     if [ -n "$recovery_unit" ] && [ -f "$recovery_unit" ]; then
-        if systemd_user_available; then
-            systemctl --user disable skillhold-updater.service || die "could not disable updater recovery"
+        if systemd_available; then
+            systemctl_scope disable skillhold-updater.service || die "could not disable updater recovery"
         fi
         rm -f "$recovery_unit"
         rm -f "$CONFIG_ROOT/update-config.json"
     fi
     rm -f "$UNIT_PATH"
-    if systemd_user_available; then
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    if systemd_available; then
+        systemctl_scope daemon-reload >/dev/null 2>&1 || true
     fi
 }
 
@@ -1552,7 +1734,7 @@ import sys
 
 root = pathlib.Path(os.path.abspath(sys.argv[1]))
 component = sys.argv[2]
-allowed = {".skillhold-install-root", "current", "releases", "bin"}
+allowed = {".skillhold-install-root", "current", "releases", "bin", "install-context.json"}
 if root.is_symlink() or root == pathlib.Path(root.anchor):
     print(f"preserved unsafe install root: {root}", file=sys.stderr)
     raise SystemExit(0)
@@ -1646,6 +1828,8 @@ for child in list(root.iterdir()):
     try:
         if child.name == "releases":
             remove_verified_releases(child)
+        elif child.name == "install-context.json":
+            continue
         elif child.name == "bin":
             if child.is_dir() and not child.is_symlink():
                 wrapper_name = "skillhold-agent" if component == "client" else "skillhold-server"
@@ -1677,8 +1861,10 @@ try:
 except OSError as exc:
     print(f"preserved install root {root}: {exc}", file=sys.stderr)
 else:
-    if remaining == [marker] and marker.is_file() and not marker.is_symlink():
+    context = root / 'install-context.json'
+    if set(remaining) <= {marker, context} and marker.is_file() and not marker.is_symlink():
         try:
+            if context.is_file() and not context.is_symlink(): context.unlink()
             marker.unlink()
             root.rmdir()
         except OSError as exc:
@@ -1705,8 +1891,8 @@ remove_owned_command_link() {
 }
 
 service_state() {
-    if systemd_user_available; then
-        systemctl --user is-active "$UNIT_NAME" 2>/dev/null || true
+    if systemd_available; then
+        systemctl_scope is-active "$UNIT_NAME" 2>/dev/null || true
     else
         printf '%s\n' unavailable
     fi
@@ -1877,42 +2063,34 @@ EOF
     if [ "$MODE" = server ]; then
         SERVER_CURRENT_LINK=$target_root/current
         copy_lifecycle_helper "$target_root"
-        write_server_unit
+        write_unit server
     else
         CURRENT_LINK=$target_root/current
         copy_lifecycle_helper "$target_root"
-        write_client_unit
+        write_unit client
         if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
+            ensure_private_dir "$DATA_ROOT/state"
             ensure_private_dir "$target_root/updater"
             assert_update_cleanup_safe
             cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
             chmod u+x "$target_root/updater/Skillhold.Updater"
             cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"
             chmod 600 "$CONFIG_ROOT/release-public-key.pem"
-            python3 - "$target_root" "$CONFIG_ROOT" "$DATA_ROOT" "$ORIGIN" "$version" "$UNIT_PATH" <<'PYUPDATE'
+            python3 - "$target_root" "$CONFIG_ROOT" "$DATA_ROOT" "$ORIGIN" "$version" "$UNIT_PATH" "$SYSTEMD_SCOPE" "$ACCOUNT_HOME" <<'PYUPDATE'
 import json, pathlib, sys
-root, config, data, origin, version, unit = sys.argv[1:]
+root, config, data, origin, version, unit, scope, home = sys.argv[1:]
 value = dict(installRoot=root, configRoot=config, dataRoot=data, stateRoot=str(pathlib.Path(data) / 'state'),
              releaseOrigin=origin, publicKeyPath=str(pathlib.Path(config) / 'release-public-key.pem'),
              helperPath=str(pathlib.Path(root) / 'updater' / 'Skillhold.Updater'), currentVersion=version,
-             lifecycle='systemd-user', unitPath=unit, fixtureMode=False, healthTimeoutSeconds=60)
+             lifecycle='systemd-' + scope, accountHome=home if scope == 'system' else None, unitPath=unit, fixtureMode=False, healthTimeoutSeconds=60)
 path = pathlib.Path(config) / 'update-config.json'
 path.write_text(json.dumps(value))
 path.chmod(0o600)
 PYUPDATE
-            updater_unit=$SYSTEMD_USER_DIR/skillhold-updater.service
-            if [ -e "$updater_unit" ]; then
-                [ ! -L "$updater_unit" ] && head -n 1 "$updater_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "unrelated updater unit exists"
-                grep -Fqx "ExecStart=$(systemd_quote "$target_root/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$updater_unit" || die "updater unit points elsewhere"
-            fi
-            {
-                printf '%s\n' '# Managed by Skillhold installer v1' '[Unit]' 'Description=Skillhold update recovery helper' '[Service]'
-                printf 'ExecStart=%s --config-root %s\n' "$(systemd_quote "$target_root/updater/Skillhold.Updater")" "$(systemd_quote "$CONFIG_ROOT")"
-                printf '%s\n' 'Restart=on-failure' 'RestartSec=10s' '[Install]' 'WantedBy=default.target'
-            } > "$updater_unit"
-            chmod 600 "$updater_unit"
+            write_unit updater
         fi
     fi
+    write_install_context
     request_linger
     if [ "$PAIR_AFTER_INSTALL" -eq 1 ]; then
         [ "$MODE" = client ] || die "--pair applies only to a client install"
@@ -1924,8 +2102,8 @@ PYUPDATE
         REFRESH_LOCKED=0
     fi
     reload_and_register_unit
-    if [ "$MODE" = client ] && [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && systemd_user_available; then
-        systemctl --user enable skillhold-updater.service || die "could not enable update recovery"
+    if [ "$MODE" = client ] && [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && [ "$NO_START" -eq 0 ] && systemd_available; then
+        systemctl_scope enable skillhold-updater.service || die "could not enable update recovery"
     fi
     if [ "$MODE" = client ]; then
         info "client installed at $target_root; config and data were preserved"
@@ -1949,14 +2127,14 @@ pair_client() {
     [ -x "$ACTIVE_BINARY" ] || die "installed Skillhold agent is missing"
     if [ -n "$DEVICE_NAME" ]; then
         if [ "$ALLOW_HTTP" -eq 1 ]; then
-            "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
+            env PATH="$INSTALLATION_PATH" "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
         else
-            "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+            env PATH="$INSTALLATION_PATH" "$ACTIVE_BINARY" pair --server "$SERVER_URL" --name "$DEVICE_NAME" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
         fi
     elif [ "$ALLOW_HTTP" -eq 1 ]; then
-        "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
+        env PATH="$INSTALLATION_PATH" "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" --allow-http
     else
-        "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+        env PATH="$INSTALLATION_PATH" "$ACTIVE_BINARY" pair --server "$SERVER_URL" --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
     fi
 }
 
@@ -2010,7 +2188,7 @@ PYLAYOUT
 run_agent_status() {
     [ "$MODE" = client ] || return 0
     if [ -f "$CONFIG_ROOT/device.json" ]; then
-        "$ACTIVE_LAYOUT_BINARY" status --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" || true
+        env PATH="$INSTALLATION_PATH" "$ACTIVE_LAYOUT_BINARY" status --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT" || true
     else
         printf '%s\n' 'Enrollment: unpaired'
     fi
@@ -2019,7 +2197,7 @@ run_agent_status() {
 run_agent_diagnostics() {
     [ "$MODE" = client ] || return 0
     if [ -f "$CONFIG_ROOT/device.json" ]; then
-        "$ACTIVE_LAYOUT_BINARY" diagnostics --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
+        env PATH="$INSTALLATION_PATH" "$ACTIVE_LAYOUT_BINARY" diagnostics --config-root "$CONFIG_ROOT" --data-root "$DATA_ROOT"
     else
         printf '%s\n' 'Configuration: missing enrollment'
         return 2
@@ -2031,7 +2209,9 @@ do_status() {
     printf 'Component: %s\n' "$COMPONENT"
     printf 'Install root: %s\n' "$ACTIVE_LAYOUT_ROOT"
     printf 'Active executable: %s\n' "$ACTIVE_LAYOUT_BINARY"
-    printf 'User unit: %s\n' "$UNIT_PATH"
+    printf 'Lifecycle: %s\n' "$SYSTEMD_SCOPE"
+    printf 'Unit: %s\n' "$UNIT_PATH"
+    if [ "$SYSTEMD_SCOPE" = none ]; then printf '%s\n' 'Startup: foreground operation required'; fi
     printf 'Service: %s\n' "$(service_state)"
     if [ "$MODE" = client ]; then
         printf 'Config root: %s\n' "$CONFIG_ROOT"
@@ -2070,23 +2250,29 @@ do_repair() {
         die "active release contents changed; lifecycle registration was retained"
     if [ "$MODE" = client ]; then
         CURRENT_LINK=$ACTIVE_LAYOUT_LINK
-        write_client_unit
+        write_unit client
     else
         SERVER_CURRENT_LINK=$ACTIVE_LAYOUT_LINK
         SERVER_ENV_FILE=$SERVER_CONFIG_ROOT/server.env
         [ -f "$SERVER_ENV_FILE" ] || die "server environment is missing"
-        write_server_unit
+        write_unit server
+    fi
+    if [ "$MODE" = client ] && [ -f "$INSTALL_ROOT/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
+        write_unit updater
     fi
     reload_and_register_unit
+    if [ "$MODE" = client ] && [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && [ "$NO_START" -eq 0 ] && systemd_available; then
+        systemctl_scope enable --now skillhold-updater.service || die "could not restore update recovery"
+    fi
     info "repaired the $UNIT_NAME registration; configuration, state and skills were not changed"
 }
 
 do_service_action() {
     action=$1
-    if ! systemd_user_available; then
-        die "user systemd is unavailable; cannot perform '$action'"
+    if ! systemd_available; then
+        die "systemd $SYSTEMD_SCOPE manager is unavailable; cannot perform '$action'"
     fi
-    systemctl --user "$action" "$UNIT_NAME"
+    systemctl_scope "$action" "$UNIT_NAME"
 }
 
 do_uninstall() {
