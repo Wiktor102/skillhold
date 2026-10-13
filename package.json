@@ -29,7 +29,8 @@
 		"format:web:check": "prettier --check .",
 		"format:dotnet": "node scripts/format-dotnet.mjs",
 		"format:dotnet:check": "node scripts/format-dotnet.mjs --check",
-		"test:format-hook": "node --test scripts/tests/format-hook.test.mjs"
+		"test:format-hook": "node --test scripts/tests/format-hook.test.mjs",
+		"dev:packages": "node scripts/dev-packages.mjs"
 	},
 	"devDependencies": {
 		"concurrently": "9.2.5",

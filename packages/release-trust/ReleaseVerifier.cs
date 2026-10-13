@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -54,7 +55,8 @@ public static partial class ReleaseVerifier {
 		if (manifest.SchemaVersion != 1 || manifest.Version is null || !VersionPattern().IsMatch(manifest.Version) ||
 			manifest.PublishedAt == default || manifest.Protocol is null ||
 			manifest.Protocol.Minimum < 1 || manifest.Protocol.Maximum < manifest.Protocol.Minimum ||
-			manifest.Trust != "production" && !(allowDevelopment && manifest.Trust == "development"))
+			manifest.Trust != "production" && !(allowDevelopment && manifest.Trust == "development") ||
+			manifest.Trust == "production" && manifest.Version.Contains("-dev.", StringComparison.Ordinal))
 			throw new InvalidDataException("Release metadata or trust mode is unsupported.");
 		if (manifest.Artifacts is null || manifest.Artifacts.Count is 0 or > 8)
 			throw new InvalidDataException("Release artifact list is invalid.");
@@ -64,9 +66,9 @@ public static partial class ReleaseVerifier {
 			if (artifact is null || artifact.Component is not ("client" or "server") ||
 				artifact.Platform is not ("linux" or "windows") || artifact.Architecture != "x64" ||
 				artifact.Component == "server" && artifact.Platform != "linux" ||
-				artifact.FileName is null || !FilePattern().IsMatch(artifact.FileName) || artifact.FileName.Contains("..", StringComparison.Ordinal) ||
+				!IsSafeFileName(artifact.FileName) ||
 				!artifact.FileName.EndsWith(artifact.Platform == "linux" ? ".tar.gz" : ".zip", StringComparison.Ordinal) ||
-				artifact.Sha256 is null || !HashPattern().IsMatch(artifact.Sha256) ||
+				!IsSha256(artifact.Sha256) ||
 				artifact.SizeBytes is <= 0 or > MaximumArtifactBytes ||
 				!identities.Add($"{artifact.Component}/{artifact.Platform}/{artifact.Architecture}") || !files.Add(artifact.FileName))
 				throw new InvalidDataException("Release contains an unsafe, duplicate or unsupported artifact.");
@@ -84,14 +86,21 @@ public static partial class ReleaseVerifier {
 
 	public static async Task VerifyArtifactAsync(string path, ReleaseArtifact artifact, CancellationToken cancellationToken = default) {
 		await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-		if (file.Length != artifact.SizeBytes)
+		await VerifyArtifactAsync(file, artifact.Sha256, artifact.SizeBytes, cancellationToken);
+	}
+
+	public static async Task VerifyArtifactAsync(Stream file, string sha256, long sizeBytes, CancellationToken cancellationToken = default) {
+		if (file.Length != sizeBytes)
 			throw new InvalidDataException("Release artifact size does not match the signed manifest.");
 		var hash = await SHA256.HashDataAsync(file, cancellationToken);
-		if (!CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(artifact.Sha256)))
+		if (!CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(sha256)))
 			throw new InvalidDataException("Release artifact hash does not match the signed manifest.");
 	}
 
-	private static void RejectDuplicateProperties(ReadOnlySpan<byte> bytes) {
+	public static bool IsSafeFileName([NotNullWhen(true)] string? value) => value is not null && FilePattern().IsMatch(value) && !value.Contains("..", StringComparison.Ordinal);
+	public static bool IsSha256(string? value) => value is not null && HashPattern().IsMatch(value);
+
+	internal static void RejectDuplicateProperties(ReadOnlySpan<byte> bytes) {
 		var reader = new Utf8JsonReader(bytes);
 		var objects = new Stack<HashSet<string>>();
 		while (reader.Read()) {

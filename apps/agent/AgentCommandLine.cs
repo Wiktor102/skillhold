@@ -77,9 +77,12 @@ public static class AgentCommandLine {
 					dataRoot = value;
 					break;
 				case "--server" when command == AgentCommand.Pair:
-					if (!Uri.TryCreate(value, UriKind.Absolute, out serverUri) ||
-						serverUri.Scheme is not ("https" or "http")) {
-						return Invalid("--server must be an absolute HTTP or HTTPS URL.");
+					if (value.Any(char.IsWhiteSpace) || value.Contains('\\') ||
+						!Uri.TryCreate(value, UriKind.Absolute, out serverUri) ||
+						serverUri.Scheme is not ("https" or "http") ||
+						!string.IsNullOrEmpty(serverUri.UserInfo) || !string.IsNullOrEmpty(serverUri.Query) ||
+						!string.IsNullOrEmpty(serverUri.Fragment) || string.IsNullOrEmpty(serverUri.Host)) {
+						return Invalid("--server must be an absolute HTTP or HTTPS URL without credentials, query parameters or fragments.");
 					}
 
 					break;

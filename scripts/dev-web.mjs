@@ -1,9 +1,11 @@
+import { developmentPorts } from "./dev-ports.mjs";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import concurrently from "concurrently";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const readinessUrl = "http://127.0.0.1:5050/api/bootstrap";
+const ports = developmentPorts();
+const readinessUrl = `http://127.0.0.1:${ports.api}/api/bootstrap`;
 
 async function waitForServer() {
 	console.log("Waiting for the API before starting the dashboard...");
@@ -30,7 +32,7 @@ async function main() {
 		process.exitCode = 1;
 		return;
 	}
-	const { result } = concurrently(["pnpm --filter @skillhold/web dev --host 0.0.0.0 --port 5173 --strictPort"], {
+	const { result } = concurrently([`pnpm --filter @skillhold/web dev --host 0.0.0.0 --port ${ports.web} --strictPort`], {
 		cwd: root,
 		raw: true
 	});

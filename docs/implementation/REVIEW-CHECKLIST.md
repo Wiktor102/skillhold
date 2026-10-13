@@ -55,3 +55,22 @@ Use this as a review aid, not a substitute for evidence. Record actual commands,
 - [ ] No mock data masquerades as a functioning workflow.
 - [ ] Production release signing/hosting/TLS inputs are documented.
 - [ ] PR contains only intended changes, handoff is current, no secrets/artifacts accidentally committed.
+
+## Development, native installation and self-hosting
+
+These gates apply to stages 09 through 12. Planning them does not close the
+existing native-platform gates above.
+
+- [ ] `pnpm dev` prepares missing supported packages; explicit rebuild and stale-download detection work for successive dirty edits.
+- [ ] API/proxy downloads provide complete runnable installers and only available platform artifacts.
+- [ ] LAN-address onboarding, download, pairing and actual sync work; localhost and firewall guidance is actionable.
+- [ ] Explicit development HTTP/trust remains isolated from production HTTPS/signing and preserves pairing authority.
+- [ ] The server-driven `DEV` pill sits above sign-out and stays absent outside Development.
+- [ ] Native Windows installation requires no PowerShell prerequisite; package-format evidence, numeric version mapping and development certificate steps are documented.
+- [ ] Chosen Windows lifecycle/update mechanisms preserve credentials, pending edits and skill data through install, repair, update/recovery and uninstall.
+- [ ] Docker/Compose hosts only API/dashboard; native companions remain separately installed.
+- [ ] Non-root deployment, complete persistent storage, controlled bootstrap, health and trusted HTTPS/proxy configuration are demonstrated.
+- [ ] Container restart/recreation, upgrade, stopped-server backup and protected historical restore preserve the documented data/authority policy.
+- [ ] One release command initiates cross-platform CI; dry runs publish nothing and public assets/images share the authoritative product version.
+- [ ] GitHub release downloads/updates retain signature/hash/protocol verification, immutable versions and stable/prerelease separation.
+- [ ] Release signing secrets stay external, duplicate publication is refused, and actual publication has explicit authorization.

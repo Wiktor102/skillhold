@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import platform as host_platform
 import re
 import shutil
 import subprocess
@@ -64,18 +65,52 @@ def tray_entry_point(folder):
         "tray/Skillhold.Tray.dll", str(folder / "bin/tray/Skillhold.Tray.dll"))
 
 
+def write_installers(output, platforms, public_key):
+    for filename in (["install.sh"] if "linux" in platforms else []) + (["install.ps1"] if "windows" in platforms else []):
+        source = ROOT / "install" / filename
+        if source.exists():
+            script = source.read_text()
+            token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
+            if script.count(token) != 1:
+                raise ValueError(f"Installer {filename} must have exactly one pinned-key embedding marker")
+            script = script.replace(token, public_key.strip())
+            if filename == "install.ps1":
+                helper_line = ". (Join-Path $PSScriptRoot 'windows\\WindowsLifecycle.ps1')"
+                if script.count(helper_line) != 1:
+                    raise ValueError("Windows installer must have one lifecycle embedding source")
+                script = script.replace(helper_line, (ROOT / "install/windows/WindowsLifecycle.ps1").read_text())
+            if filename == "install.sh":
+                script = script.replace("__SKILLHOLD_RELEASE_ORIGIN__", "")
+            (output / filename).write_text(script)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=["linux", "windows"], action="append", required=True,
                         help="Repeat on Windows to include Linux and Windows artifacts in one signed release")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--public-key", type=Path, required=True)
-    parser.add_argument("--private-key", type=Path, required=True)
+    parser.add_argument("--private-key", type=Path)
     parser.add_argument("--development", action="store_true")
+    parser.add_argument("--installers-only", action="store_true", help="Render installers without building native companions")
+    parser.add_argument("--version", help="Override the authoritative VERSION for development identification")
+    parser.add_argument("--client-only", action="store_true", help="Build companion packages only")
+    parser.add_argument("--source-commit", help="Development source commit embedded in client metadata")
+    parser.add_argument("--input-fingerprint", help="Development source input hash embedded in client metadata")
     args = parser.parse_args()
-    version = re.search(r'Value = "([^"]+)"', (ROOT / "packages/contracts/Releases.cs").read_text())[1]
+    if not args.installers_only and args.private_key is None:
+        parser.error("Package signing requires --private-key")
+    version = args.version or (ROOT / "VERSION").read_text().strip()
+    if args.version and not args.development:
+        parser.error("Version overrides require --development")
+    if "windows" in args.platform and not args.installers_only and host_platform.system() != "Windows":
+        parser.error("Windows native tray packages must be built on Windows")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?", version):
         parser.error("ProductVersion must use the supported release version format")
+    if bool(args.source_commit) != bool(args.input_fingerprint):
+        parser.error("Source commit and input fingerprint must be provided together")
+    if args.source_commit and (not args.development or not re.fullmatch(r"[a-f0-9]{40}", args.source_commit) or not re.fullmatch(r"[a-f0-9]{64}", args.input_fingerprint)):
+        parser.error("Development source metadata requires a full commit and SHA-256 input fingerprint")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     public_key = args.public_key.resolve().read_text()
@@ -83,13 +118,16 @@ def main():
     if not public_key.startswith("-----BEGIN PUBLIC KEY-----"):
         parser.error("Use an RSA SubjectPublicKeyInfo PEM public key")
     platforms = list(dict.fromkeys(args.platform))
+    if args.installers_only:
+        write_installers(output, platforms, public_key)
+        return
     artifacts = []
-    if "linux" in platforms:
+    if "linux" in platforms and not args.client_only:
         run("pnpm", "build:web")
     with tempfile.TemporaryDirectory(prefix="skillhold-package-") as temporary:
         temporary = Path(temporary)
         components = [(platform, component) for platform in platforms
-                      for component in (["client", "server"] if platform == "linux" else ["client"])]
+                      for component in (["client", "server"] if platform == "linux" and not args.client_only else ["client"])]
         for platform, component in components:
             runtime = "linux-x64" if platform == "linux" else "win-x64"
             folder = temporary / f"{platform}-{component}"
@@ -109,6 +147,8 @@ def main():
             metadata = {"version": version, "protocol": 1, "component": component}
             if component == "client":
                 metadata.update(clientStateSchema=1, rollbackReadableSchema=1)
+            if args.source_commit:
+                metadata.update(sourceCommit=args.source_commit, inputFingerprint=args.input_fingerprint, buildHost=host_platform.system().lower())
             (folder / "version.json").write_text(json.dumps(metadata) + "\n")
             name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".zip")
             archive_tree(folder, output / name, platform)
@@ -127,22 +167,8 @@ def main():
     if args.development:
         verify.append("--development")
     run(*verify)
-    for filename in ("install.sh", "install.ps1"):
-        source = ROOT / "install" / filename
-        if source.exists():
-            script = source.read_text()
-            token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
-            if script.count(token) != 1:
-                raise ValueError(f"Installer {filename} must have exactly one pinned-key embedding marker")
-            script = script.replace(token, public_key.strip())
-            if filename == "install.ps1":
-                helper_line = ". (Join-Path $PSScriptRoot 'windows\\WindowsLifecycle.ps1')"
-                if script.count(helper_line) != 1:
-                    raise ValueError("Windows installer must have one lifecycle embedding source")
-                script = script.replace(helper_line, (ROOT / "install/windows/WindowsLifecycle.ps1").read_text())
-            if filename == "install.sh":
-                script = script.replace("__SKILLHOLD_RELEASE_ORIGIN__", "")
-            (output / filename).write_text(script)
+    shutil.copy2(args.public_key.resolve(), output / "release-public-key.pem")
+    write_installers(output, platforms, public_key)
     print(f"Local {manifest['trust']} packages written to {output}. No assets published.")
 
 

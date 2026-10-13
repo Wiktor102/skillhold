@@ -86,7 +86,13 @@ public sealed class AgentHeartbeatTests {
 
 		protected override async Task<HttpResponseMessage> SendAsync(
 			HttpRequestMessage request, CancellationToken cancellationToken) {
-			Assert.Equal("/api/devices/me/heartbeat", request.RequestUri!.AbsolutePath);
+			if (request.RequestUri!.AbsolutePath == "/api/bootstrap") {
+				Assert.Null(request.Headers.Authorization);
+				return new HttpResponseMessage(HttpStatusCode.OK) {
+					Content = JsonContent.Create(new BootstrapResponse("0.7.0", new(1, 1, 1), [], true)),
+				};
+			}
+			Assert.Equal("/api/devices/me/heartbeat", request.RequestUri.AbsolutePath);
 			Assert.Equal(HttpMethod.Post, request.Method);
 			Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
 			Requests.Add((await request.Content!.ReadFromJsonAsync<HeartbeatRequest>(cancellationToken))!);

@@ -7,4 +7,5 @@ public sealed record ProtocolRange(int Minimum, int Maximum, int Preferred) {
 public sealed record BootstrapResponse(
 	string ServerVersion,
 	ProtocolRange Protocol,
-	IReadOnlyList<string> Capabilities);
+	IReadOnlyList<string> Capabilities,
+	bool IsDevelopment = false);

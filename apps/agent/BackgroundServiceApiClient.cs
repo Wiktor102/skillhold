@@ -21,15 +21,14 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 	private readonly HttpClient client;
+	private readonly string? credential;
 
 	public BackgroundServiceApiClient(Uri serverUri, string? credential = null, HttpMessageHandler? handler = null) {
-		client = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+		client = handler is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler, disposeHandler: false);
 		client.BaseAddress = EnsureTrailingSlash(serverUri);
 		client.Timeout = TimeSpan.FromSeconds(30);
 		client.DefaultRequestHeaders.Add("X-Skillhold-Protocol", ProtocolVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-		if (!string.IsNullOrWhiteSpace(credential)) {
-			client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", credential);
-		}
+		this.credential = string.IsNullOrWhiteSpace(credential) ? null : credential;
 	}
 
 	public Task<UpdateJobListResponse> GetUpdatesAsync(CancellationToken token) =>
@@ -42,7 +41,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		SendAsync<UpdateJobResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/checkpoint", report, token);
 
 	public Task<BootstrapResponse> GetBootstrapAsync(CancellationToken cancellationToken) =>
-		SendAsync<BootstrapResponse>(HttpMethod.Get, "api/bootstrap", null, cancellationToken);
+		SendAsync<BootstrapResponse>(HttpMethod.Get, "api/bootstrap", null, cancellationToken, authenticate: false);
 
 	public Task<BeginPairingResponse> BeginPairingAsync(
 		BeginPairingRequest request,
@@ -139,8 +138,16 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		string path,
 		object? body,
 		CancellationToken cancellationToken,
-		bool allowEmpty = false) {
+		bool allowEmpty = false,
+		bool authenticate = true) {
+		if (authenticate && credential is not null && client.BaseAddress!.Scheme == Uri.UriSchemeHttp) {
+			var bootstrap = await GetBootstrapAsync(cancellationToken);
+			Program.EnsureDevelopmentTransport(client.BaseAddress, bootstrap);
+		}
 		using var request = new HttpRequestMessage(method, path);
+		if (authenticate && credential is not null) {
+			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+		}
 		if (body is not null) {
 			request.Content = JsonContent.Create(body, options: JsonOptions);
 		}

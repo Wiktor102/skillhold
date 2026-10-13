@@ -100,6 +100,38 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	"/api/development/packages": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations["GetDevelopmentPackages"];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	"/api/development/downloads/{fileName}": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations["DownloadDevelopmentPackage"];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	"/api/auth/setup": {
 		parameters: {
 			query?: never;
@@ -971,6 +1003,8 @@ export interface components {
 			serverVersion: string;
 			protocol: components["schemas"]["ProtocolRange"];
 			capabilities: string[];
+			/** @default false */
+			isDevelopment: boolean;
 		};
 		ClaimPairingResponse: {
 			/** Format: uuid */
@@ -1044,6 +1078,23 @@ export interface components {
 			 * @default 0
 			 */
 			observationSequence: number | string;
+		};
+		DevelopmentPackagesResponse: {
+			version: string;
+			sourceCommit: string;
+			dirty: boolean;
+			inputFingerprint: string;
+			/** Format: date-time */
+			builtAt: null | string;
+			stale: boolean;
+			platforms: components["schemas"]["DevelopmentPlatformDownload"][];
+			windowsPrerequisite: string;
+		};
+		DevelopmentPlatformDownload: {
+			platform: string;
+			architecture: string;
+			installerFileName: string;
+			artifactFileName: string;
 		};
 		DeviceCreateSkillRequest: {
 			/** Format: uuid */
@@ -1624,6 +1675,46 @@ export interface operations {
 				content: {
 					"application/json": components["schemas"]["ReleaseCatalogResponse"];
 				};
+			};
+		};
+	};
+	GetDevelopmentPackages: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["DevelopmentPackagesResponse"];
+				};
+			};
+		};
+	};
+	DownloadDevelopmentPackage: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				fileName: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
 			};
 		};
 	};

@@ -1,3 +1,5 @@
+import { developmentPorts } from "./dev-ports.mjs";
+import { preparePackages, writeCurrentIdentity } from "./dev-packages.mjs";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,8 +33,14 @@ async function bootstrapSecret() {
 }
 
 async function main() {
+	const ports = developmentPorts();
 	await privateDirectory(devRoot);
 	await privateDirectory(dataRoot);
+	const identity = await preparePackages();
+	const identityTimer = setInterval(() => {
+		writeCurrentIdentity().catch(() => console.error("Could not refresh development package source identity."));
+	}, 3000);
+	identityTimer.unref();
 	const secret = await bootstrapSecret();
 	if (!secret.trim() || Buffer.byteLength(secret, "utf8") < 32) {
 		console.error(
@@ -48,10 +56,15 @@ async function main() {
 		Authority__BootstrapSecret: secret,
 		Authority__DatabasePath: process.env.Authority__DatabasePath ?? join(dataRoot, "authority.db"),
 		Library__StoreRoot: process.env.Library__StoreRoot ?? join(dataRoot, "store"),
-		Library__CanonicalRoot: process.env.Library__CanonicalRoot ?? join(dataRoot, "canonical")
+		Library__CanonicalRoot: process.env.Library__CanonicalRoot ?? join(dataRoot, "canonical"),
+		DevelopmentPackages__Root: join(devRoot, "packages"),
+		DevelopmentPackages__PublicKeyPath: join(devRoot, "trust/release-public-key.pem"),
+		DevelopmentPackages__CurrentBuildPath: join(devRoot, "current-build.json"),
+		SkillholdBuildVersion: identity.version,
+		VITE_API_PROXY_TARGET: `http://127.0.0.1:${ports.api}`
 	};
-	console.log("Dashboard: http://127.0.0.1:5173 (LAN: http://<server-ip>:5173)");
-	console.log("API: http://127.0.0.1:5050");
+	console.log(`Dashboard: http://127.0.0.1:${ports.web} (LAN: http://<server-ip>:${ports.web})`);
+	console.log(`API: http://127.0.0.1:${ports.api}`);
 	console.log(
 		process.env.Authority__BootstrapSecret === undefined
 			? `Setup secret file: ${secretPath}`
@@ -64,7 +77,11 @@ async function main() {
 				command: "node scripts/dev-web.mjs",
 				env
 			},
-			{ name: "server", command: "pnpm dev:server", env }
+			{
+				name: "server",
+				command: `dotnet run --no-restore --project apps/server/Skillhold.Server.csproj --urls http://127.0.0.1:${ports.api}`,
+				env
+			}
 		],
 		{
 			cwd: root,
@@ -78,10 +95,13 @@ async function main() {
 		await result;
 	} catch {
 		process.exitCode = 1;
+	} finally {
+		clearInterval(identityTimer);
 	}
 }
 
-main().catch(() => {
+main().catch(error => {
+	console.error(error.message);
 	console.error("Could not prepare the development launcher. Check .dev permissions and run pnpm restore first.");
 	process.exitCode = 1;
 });

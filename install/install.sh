@@ -21,6 +21,13 @@ PUBLIC_KEY_FILE=${SKILLHOLD_RELEASE_PUBLIC_KEY_FILE:-}
 PUBLIC_KEY_EXPLICIT=0
 CA_FILE=${SKILLHOLD_RELEASE_CA_FILE:-}
 DEVELOPMENT=0
+DEVELOPMENT_REFRESH=0
+REFRESH_BACKUP=
+REFRESH_RELEASE=
+REFRESH_CURRENT=
+REFRESH_OLD_TARGET=
+REFRESH_LOCKED=0
+REFRESH_SNAPSHOT_READY=0
 RELEASE_VERSION=
 INSTALL_ROOT_OVERRIDE=${SKILLHOLD_INSTALL_ROOT:-}
 CONFIG_ROOT_OVERRIDE=${SKILLHOLD_CONFIG_ROOT:-}
@@ -62,7 +69,7 @@ Client install options:
   --systemd-user-dir DIR       User unit directory
   --pair --server URL           Pair after installing (pending secret is never in a URL)
   --name NAME                  Device name used by pair
-  --allow-http                 Permit HTTP only for an explicit local test pairing
+  --allow-http                 Permit local HTTP with --development for downloads and pairing
   --no-start                   Write the unit without enabling or starting it
   --enable-linger               Explicitly request loginctl enable-linger for this user
 
@@ -325,6 +332,7 @@ parse_args() {
 }
 
 parse_args "$@"
+[ "$ALLOW_HTTP" -eq 0 ] || [ "$DEVELOPMENT" -eq 1 ] || die "--allow-http requires --development"
 
 [ -n "${HOME:-}" ] || die "HOME is required for a user installation"
 case $NO_SYSTEMD in 0|1) ;; *) die "SKILLHOLD_NO_SYSTEMD must be 0 or 1" ;; esac
@@ -421,6 +429,7 @@ resolve_public_key() {
         die "--development requires an explicit local --public-key file"
     fi
     if [ "$PUBLIC_KEY_EXPLICIT" -eq 1 ]; then
+        [ "$DEVELOPMENT" -eq 1 ] || die "external public keys require --development"
         PUBLIC_KEY_FILE=$(absolute_path "$PUBLIC_KEY_FILE")
     elif [ "$EMBEDDED_RELEASE_PUBLIC_KEY" != "$UNCONFIGURED_KEY_MARKER" ]; then
         PUBLIC_KEY_FILE=$TMP_DIR/release-public-key.pem
@@ -443,25 +452,42 @@ fetch_https() {
     source_url=$1
     output_path=$2
     maximum_bytes=$3
+    download_protocol='=https'
+    case $source_url in
+        http://*)
+            [ "$DEVELOPMENT" -eq 1 ] && [ "$ALLOW_HTTP" -eq 1 ] || die "HTTP downloads require --development --allow-http"
+            download_protocol='=http,https'
+            ;;
+    esac
     if [ -n "$CA_FILE" ]; then
-        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        download_status=$(curl --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
             --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
-            --max-filesize "$maximum_bytes" --cacert "$CA_FILE" "$source_url" --output "$output_path"
+            --max-filesize "$maximum_bytes" --cacert "$CA_FILE" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
     else
-        curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        download_status=$(curl --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
             --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
-            --max-filesize "$maximum_bytes" "$source_url" --output "$output_path"
+            --max-filesize "$maximum_bytes" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
     fi
+    [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status; redirects are not accepted"; return 1; }
 }
 
 validate_origin() {
     case $ORIGIN in
         https://*) ;;
+        http://*) [ "$DEVELOPMENT" -eq 1 ] && [ "$ALLOW_HTTP" -eq 1 ] || die "HTTP release origin requires --development --allow-http" ;;
         *) die "release origin must use HTTPS" ;;
     esac
     case $ORIGIN in
         *'?'*|*'#'*|*'@'*) die "release origin must not contain query, fragment or user-info" ;;
     esac
+    python3 - "$ORIGIN" <<'URLPY' || die "release origin is invalid"
+import sys
+from urllib.parse import urlsplit
+u = urlsplit(sys.argv[1])
+if not u.hostname or u.username or u.password or u.query or u.fragment or any(c.isspace() for c in sys.argv[1]) or "\\" in sys.argv[1]:
+    raise SystemExit(1)
+u.port
+URLPY
     ORIGIN=${ORIGIN%/}
     [ -n "$ORIGIN" ] || die "release origin is empty"
     [ -z "$CA_FILE" ] || { CA_FILE=$(absolute_path "$CA_FILE"); [ -f "$CA_FILE" ] || die "CA file is not a regular file"; }
@@ -568,6 +594,8 @@ if (not isinstance(protocol, dict) or set(protocol) != {"minimum", "maximum"} or
 trust = manifest["trust"]
 if trust not in ("production", "development"):
     raise SystemExit("release trust must be production or development")
+if re.search(r"(?:^|[.-])dev(?:[.-]|$)", version.split("-", 1)[1] if "-" in version else "", re.I) and development != "1":
+    raise SystemExit("development release versions require --development")
 if trust == "development" and (development != "1"):
     raise SystemExit("development releases require --development")
 artifacts = manifest["artifacts"]
@@ -735,6 +763,146 @@ ensure_install_root() {
     ensure_private_dir "$target_root/releases"
 }
 
+verify_owned_development_release() {
+    owned_release=$1
+    owned_version=$(basename "$owned_release")
+    owned_marker=$owned_release/.skillhold-release
+    [ -d "$owned_release" ] && [ ! -L "$owned_release" ] &&
+        [ -f "$owned_marker" ] && [ ! -L "$owned_marker" ] &&
+        grep -Fqx "version=$owned_version" "$owned_marker" &&
+        grep -Fqx "component=$COMPONENT" "$owned_marker" || die "development refresh refuses an unowned release"
+    owned_manifest=$owned_release/metadata/release.json
+    [ -f "$owned_manifest" ] && [ ! -L "$owned_manifest" ] || die "owned manifest is missing or unsafe"
+    owned_manifest_hash=$(sha256sum "$owned_manifest" | awk '{print $1}')
+    grep -Fqx "manifestSha256=$owned_manifest_hash" "$owned_marker" || die "owned manifest has changed"
+    python3 - "$owned_manifest" <<'PYTRUST' || die "manual development refresh requires an existing development release"
+import json, sys
+if json.load(open(sys.argv[1]))["trust"] != "development":
+    raise SystemExit(1)
+PYTRUST
+    owned_tree_hash=$(release_tree_hash "$owned_release") || die "owned release cannot be verified"
+    [ -f "$owned_release/metadata/tree.sha256" ] && [ ! -L "$owned_release/metadata/tree.sha256" ] &&
+        [ "$(cat "$owned_release/metadata/tree.sha256")" = "$owned_tree_hash" ] &&
+        grep -Fqx "treeSha256=$owned_tree_hash" "$owned_marker" || die "release directory already exists with different contents: owned release files have changed"
+}
+
+snapshot_development_refresh_path() {
+    snapshot_path=$1
+    snapshot_name=$2
+    assert_no_symlink_ancestors "$snapshot_path"
+    if path_exists "$snapshot_path"; then
+        cp -pR "$snapshot_path" "$TMP_DIR/$snapshot_name"
+    else
+        touch "$TMP_DIR/$snapshot_name.absent"
+    fi
+}
+
+restore_development_refresh_path() {
+    restore_path=$1
+    restore_name=$2
+    assert_no_symlink_ancestors "$restore_path"
+    rm -rf "$restore_path"
+    if [ ! -f "$TMP_DIR/$restore_name.absent" ]; then
+        cp -pR "$TMP_DIR/$restore_name" "$restore_path"
+    fi
+}
+
+quiesce_development_refresh() {
+    [ "$DEVELOPMENT_REFRESH" -eq 1 ] || return 0
+    [ -L "$target_root/current" ] || return 0
+    old_release=$(readlink -f "$target_root/current")
+    verify_owned_development_release "$old_release"
+    assert_update_cleanup_safe
+    if [ "$NO_SYSTEMD" -eq 0 ]; then
+        systemd_user_available || die "cannot stop the existing development companion without its user manager; stop it explicitly and use --no-systemd"
+        [ -f "$UNIT_PATH" ] && [ ! -L "$UNIT_PATH" ] &&
+            head -n 1 "$UNIT_PATH" | grep -Fqx '# Managed by Skillhold installer v1' &&
+            grep -Fqx "$(client_unit_exec_line)" "$UNIT_PATH" || die "cannot stop an unowned development service"
+        systemctl --user stop "$UNIT_NAME" || die "could not stop the existing development companion"
+        if [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
+            [ ! -L "$SYSTEMD_USER_DIR/skillhold-updater.service" ] &&
+                head -n 1 "$SYSTEMD_USER_DIR/skillhold-updater.service" | grep -Fqx '# Managed by Skillhold installer v1' &&
+                grep -Fqx "ExecStart=$(systemd_quote "$INSTALL_ROOT/updater/Skillhold.Updater") --config-root $(systemd_quote "$CONFIG_ROOT")" "$SYSTEMD_USER_DIR/skillhold-updater.service" || die "cannot stop an unowned updater service"
+            systemctl --user stop skillhold-updater.service || die "could not stop update recovery"
+        fi
+    fi
+    require_command flock
+    ensure_private_dir "$DATA_ROOT/state"
+    assert_no_symlink_ancestors "$DATA_ROOT/state/background-service.lock"
+    assert_no_symlink_ancestors "$DATA_ROOT/state/updater.lock"
+    exec 9>>"$DATA_ROOT/state/background-service.lock"
+    flock -n 9 || die "development companion is still running; stop it before reinstalling"
+    exec 8>>"$DATA_ROOT/state/updater.lock"
+    flock -n 8 || die "update helper is still running; stop it before reinstalling"
+    assert_update_cleanup_safe
+    [ "$(readlink -f "$target_root/current")" = "$old_release" ] ||
+        die "the active release changed while stopping; retry with the current release"
+    REFRESH_LOCKED=1
+    REFRESH_CURRENT=$target_root/current
+    REFRESH_OLD_TARGET=$(readlink "$REFRESH_CURRENT")
+    snapshot_development_refresh_path "$UNIT_PATH" previous-client-unit
+    snapshot_development_refresh_path "$SYSTEMD_USER_DIR/skillhold-updater.service" previous-updater-unit
+    snapshot_development_refresh_path "$INSTALL_ROOT/updater" previous-updater-tree
+    snapshot_development_refresh_path "$CONFIG_ROOT/update-config.json" previous-update-config
+    snapshot_development_refresh_path "$CONFIG_ROOT/release-public-key.pem" previous-release-key
+    REFRESH_SNAPSHOT_READY=1
+}
+
+finish_development_refresh() {
+    REFRESH_CURRENT=
+    if [ -n "$REFRESH_BACKUP" ]; then
+        rm -rf "$REFRESH_BACKUP"
+        REFRESH_BACKUP=
+    fi
+    if [ "$REFRESH_LOCKED" -eq 1 ]; then
+        exec 9>&-
+        exec 8>&-
+        REFRESH_LOCKED=0
+    fi
+}
+
+cleanup_install() {
+    if [ -n "$REFRESH_CURRENT" ] && [ "$REFRESH_LOCKED" -eq 0 ]; then
+        if systemd_user_available; then
+            if [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
+                systemctl --user stop skillhold-updater.service >/dev/null 2>&1 || {
+                    warn "could not stop refreshed update recovery; rollback backup retained at $REFRESH_BACKUP"
+                    return
+                }
+            fi
+            systemctl --user stop "$UNIT_NAME" >/dev/null 2>&1 || {
+                warn "could not stop the refreshed service; rollback backup retained at $REFRESH_BACKUP"
+                return
+            }
+        fi
+        exec 9>>"$DATA_ROOT/state/background-service.lock"
+        exec 8>>"$DATA_ROOT/state/updater.lock"
+        if ! flock -n 9 || ! flock -n 8; then
+            warn "refreshed processes are still running; rollback backup retained at $REFRESH_BACKUP"
+            return
+        fi
+    fi
+    if [ -n "$REFRESH_BACKUP" ] && [ -d "$REFRESH_BACKUP" ]; then
+        [ -z "$REFRESH_RELEASE" ] || rm -rf "$REFRESH_RELEASE"
+        mv "$REFRESH_BACKUP" "$REFRESH_RELEASE" || warn "development rollback requires restoring $REFRESH_BACKUP"
+    fi
+    if [ -n "$REFRESH_CURRENT" ] && [ -n "$REFRESH_OLD_TARGET" ]; then
+        ln -s "$REFRESH_OLD_TARGET" "$REFRESH_CURRENT.rollback.$$" &&
+            mv -fT "$REFRESH_CURRENT.rollback.$$" "$REFRESH_CURRENT" || warn "could not restore the previous active release"
+    fi
+    if [ -n "$REFRESH_CURRENT" ]; then
+        if [ "$REFRESH_SNAPSHOT_READY" -eq 1 ]; then
+            restore_development_refresh_path "$INSTALL_ROOT/updater" previous-updater-tree
+            restore_development_refresh_path "$CONFIG_ROOT/update-config.json" previous-update-config
+            restore_development_refresh_path "$CONFIG_ROOT/release-public-key.pem" previous-release-key
+            restore_development_refresh_path "$UNIT_PATH" previous-client-unit
+            restore_development_refresh_path "$SYSTEMD_USER_DIR/skillhold-updater.service" previous-updater-unit
+        fi
+        if systemd_user_available; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
+    fi
+    rm -rf "$TMP_DIR"
+}
+
 install_release_tree() {
     target_root=$1
     version=$2
@@ -765,31 +933,38 @@ install_release_tree() {
             [ "$tree_hash" = "$(sed -n 's/^treeSha256=//p' "$release_marker" | head -n 1)" ]; then
             :
         else
-            die "release directory already exists with different contents: $release_dir"
+            [ "$DEVELOPMENT_REFRESH" -eq 1 ] || die "release directory already exists with different contents: $release_dir"
+            verify_owned_development_release "$release_dir"
+            REFRESH_BACKUP=$releases_root/.development-backup-$$
+            REFRESH_RELEASE=$release_dir
+            [ ! -e "$REFRESH_BACKUP" ] || die "development backup path already exists"
         fi
-    else
-        safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
-        binary_name=Skillhold.Agent
-        [ "$MODE" = server ] && binary_name=Skillhold.Server
-        [ -x "$stage_dir/bin/$binary_name" ] || chmod u+rx "$stage_dir/bin/$binary_name"
-        chmod -R u+rwX,go-rwx "$stage_dir"
-        mkdir -p "$stage_dir"/metadata
-        cp "$release_manifest" "$stage_dir/metadata/release.json"
-        chmod 600 "$stage_dir/metadata/release.json"
-        tree_hash=$(release_tree_hash "$stage_dir")
-        printf '%s\n' "$tree_hash" > "$stage_dir/metadata/tree.sha256"
-        chmod 600 "$stage_dir/metadata/tree.sha256"
-        {
-            printf 'version=%s\n' "$version"
-            printf 'artifactSha256=%s\n' "$artifact_hash"
-            printf 'manifestSha256=%s\n' "$release_manifest_hash"
-            printf 'treeSha256=%s\n' "$tree_hash"
-            printf 'component=%s\n' "$COMPONENT"
-        } > "$stage_dir/.skillhold-release"
-        chmod 600 "$stage_dir/.skillhold-release"
-        if ! mv "$stage_dir" "$release_dir"; then
-            die "could not publish the staged release directory"
-        fi
+    fi
+    safe_extract_archive "$artifact_path" "$stage_dir" || die "release archive could not be extracted safely"
+    binary_name=Skillhold.Agent
+    [ "$MODE" = server ] && binary_name=Skillhold.Server
+    [ -x "$stage_dir/bin/$binary_name" ] || chmod u+rx "$stage_dir/bin/$binary_name"
+    chmod -R u+rwX,go-rwx "$stage_dir"
+    mkdir -p "$stage_dir"/metadata
+    cp "$release_manifest" "$stage_dir/metadata/release.json"
+    chmod 600 "$stage_dir/metadata/release.json"
+    tree_hash=$(release_tree_hash "$stage_dir")
+    printf '%s\n' "$tree_hash" > "$stage_dir/metadata/tree.sha256"
+    chmod 600 "$stage_dir/metadata/tree.sha256"
+    {
+        printf 'version=%s\n' "$version"
+        printf 'artifactSha256=%s\n' "$artifact_hash"
+        printf 'manifestSha256=%s\n' "$release_manifest_hash"
+        printf 'treeSha256=%s\n' "$tree_hash"
+        printf 'component=%s\n' "$COMPONENT"
+    } > "$stage_dir/.skillhold-release"
+    chmod 600 "$stage_dir/.skillhold-release"
+    quiesce_development_refresh
+    if [ -n "$REFRESH_BACKUP" ]; then
+        mv "$release_dir" "$REFRESH_BACKUP" || die "could not preserve the previous development release"
+    fi
+    if [ ! -d "$release_dir" ]; then
+        mv "$stage_dir" "$release_dir" || die "could not publish the staged release directory"
     fi
     CURRENT_LINK=$target_root/current
     if [ -e "$CURRENT_LINK" ] || [ -L "$CURRENT_LINK" ]; then
@@ -802,7 +977,7 @@ install_release_tree() {
         [ "$current_target_abs" = "$release_dir" ] || {
             rm -f "$target_root/.current.tmp.$$"
             ln -s "$release_dir" "$target_root/.current.tmp.$$"
-            mv -f "$target_root/.current.tmp.$$" "$CURRENT_LINK"
+            mv -fT "$target_root/.current.tmp.$$" "$CURRENT_LINK"
         }
     else
         ln -s "$release_dir" "$CURRENT_LINK"
@@ -925,12 +1100,12 @@ check_active_release() {
     requested_version=$2
     current_link=$target_root/current
     [ -L "$current_link" ] || return 0
-    python3 - "$current_link" "$target_root/releases" "$requested_version" <<'PY'
+    python3 - "$current_link" "$target_root/releases" "$requested_version" "$DEVELOPMENT_REFRESH" <<'PY'
 import os
 import pathlib
 import sys
 
-current, releases, requested = sys.argv[1:]
+current, releases, requested, development_refresh = sys.argv[1:]
 target = pathlib.Path(os.path.realpath(current))
 release_root = pathlib.Path(os.path.realpath(releases))
 try:
@@ -939,7 +1114,7 @@ except ValueError:
     raise SystemExit("active release symlink points outside the owned releases directory")
 if len(relative.parts) != 1:
     raise SystemExit("active release symlink does not point to one version directory")
-if relative.name != requested:
+if relative.name != requested and development_refresh != "1":
     raise SystemExit(
         f"active release {relative.name} is already selected; installing {requested} is an update and belongs to Stage 07")
 if not target.is_dir() or target.is_symlink():
@@ -1046,16 +1221,18 @@ systemd_user_available() {
 
 reload_and_register_unit() {
     if ! systemd_user_available; then
-        warn "user systemd is unavailable; unit was written at $UNIT_PATH but was not enabled (run systemctl --user after a user session starts)"
-        return 0
+        if [ "$NO_SYSTEMD" -eq 1 ]; then
+            warn "user systemd disabled explicitly; unit was written at $UNIT_PATH but no background service was started"
+            return 0
+        fi
+        die "user systemd is unavailable; unit was written at $UNIT_PATH but background operation was not registered. Start a user session or use --no-systemd for foreground operation."
     fi
     systemctl --user daemon-reload >/dev/null 2>&1 || {
-        warn "systemd user daemon-reload failed; unit remains at $UNIT_PATH"
-        return 0
+        die "systemd user daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
     }
     [ "$NO_START" -eq 1 ] && return 0
     systemctl --user enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
-        warn "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
+        die "could not enable/start $UNIT_NAME; run systemctl --user enable --now $UNIT_NAME"
 }
 
 request_linger() {
@@ -1539,7 +1716,7 @@ prepare_temp() {
     require_command mktemp
     TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install.XXXXXX") || die "could not create a private temporary directory"
     chmod 700 "$TMP_DIR"
-    trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+    trap cleanup_install EXIT HUP INT TERM
 }
 
 configure_server_environment() {
@@ -1662,19 +1839,27 @@ install_from_origin() {
         release_base=$ORIGIN/$RELEASE_VERSION
     fi
     info "downloading and verifying the signed release manifest"
-    fetch_https "$release_base/release.json" "$manifest_file" 65536 || die "could not download release.json over HTTPS"
-    fetch_https "$release_base/release.sig" "$signature_file" 65536 || die "could not download release.sig over HTTPS"
+    fetch_https "$release_base/release.json" "$manifest_file" 65536 || die "could not download release.json"
+    fetch_https "$release_base/release.sig" "$signature_file" 65536 || die "could not download release.sig"
     verify_manifest_signature "$manifest_file" "$signature_file" "$signature_binary"
     manifest_hash=$(sha256sum "$manifest_file" | awk '{print $1}')
     artifact_selection=$TMP_DIR/artifact-selection
     validate_manifest "$manifest_file" "$artifact_selection" || die "signed release manifest is invalid"
+    if [ "$DEVELOPMENT" -eq 1 ] && [ "$MODE" = client ] &&
+        python3 - "$manifest_file" <<'PYDEVELOPMENT'
+import json, sys
+raise SystemExit(0 if json.load(open(sys.argv[1]))["trust"] == "development" else 1)
+PYDEVELOPMENT
+    then
+        DEVELOPMENT_REFRESH=1
+    fi
     version=$(sed -n '1p' "$artifact_selection")
     IFS='	' read -r artifact_file artifact_hash artifact_size <<EOF
 $(sed -n '2p' "$artifact_selection")
 EOF
     artifact_path=$TMP_DIR/$artifact_file
     info "downloading Skillhold $COMPONENT $version"
-    fetch_https "$release_base/$artifact_file" "$artifact_path" 1073741824 || die "could not download release artifact over HTTPS"
+    fetch_https "$release_base/$artifact_file" "$artifact_path" 1073741824 || die "could not download release artifact"
     verify_artifact "$artifact_path" "$artifact_hash" "$artifact_size"
     if [ "$MODE" = server ]; then
         target_root=$SERVER_INSTALL_ROOT
@@ -1699,14 +1884,7 @@ EOF
         write_client_unit
         if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
             ensure_private_dir "$target_root/updater"
-            if [ -f "$DATA_ROOT/state/update-journal.json" ]; then
-                python3 - "$DATA_ROOT/state/update-journal.json" <<'PYJOURNAL'
-import json, sys
-with open(sys.argv[1]) as source:
-    if json.load(source)['state'] not in ('healthy', 'failed', 'rolled-back'):
-        raise SystemExit('An update is pending. Resume it before reinstalling the helper.')
-PYJOURNAL
-            fi
+            assert_update_cleanup_safe
             cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
             chmod u+x "$target_root/updater/Skillhold.Updater"
             cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"
@@ -1740,6 +1918,11 @@ PYUPDATE
         [ "$MODE" = client ] || die "--pair applies only to a client install"
         pair_client
     fi
+    if [ "$REFRESH_LOCKED" -eq 1 ]; then
+        exec 9>&-
+        exec 8>&-
+        REFRESH_LOCKED=0
+    fi
     reload_and_register_unit
     if [ "$MODE" = client ] && [ -f "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && systemd_user_available; then
         systemctl --user enable skillhold-updater.service || die "could not enable update recovery"
@@ -1752,6 +1935,7 @@ PYUPDATE
         info "complete account setup at $HTTPS_URL, then remove Authority__BootstrapSecret from $SERVER_ENV_FILE and restart $UNIT_NAME"
         info "server data and backups are under $SERVER_DATA_ROOT/data"
     fi
+    finish_development_refresh
 }
 
 pair_client() {
@@ -1759,7 +1943,7 @@ pair_client() {
     [ -n "$SERVER_URL" ] || die "pair requires --server https://..."
     case $SERVER_URL in
         https://*) ;;
-        http://*) [ "$ALLOW_HTTP" -eq 1 ] || die "pairing requires HTTPS; use --allow-http only for a trusted local test" ;;
+        http://*) [ "$DEVELOPMENT" -eq 1 ] && [ "$ALLOW_HTTP" -eq 1 ] || die "HTTP pairing requires --development --allow-http" ;;
         *) die "--server must be an absolute HTTP or HTTPS URL" ;;
     esac
     [ -x "$ACTIVE_BINARY" ] || die "installed Skillhold agent is missing"

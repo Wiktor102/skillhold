@@ -183,6 +183,49 @@
         }
       }
     },
+    "/api/development/packages": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetDevelopmentPackages",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevelopmentPackagesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/development/downloads/{fileName}": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "DownloadDevelopmentPackage",
+        "parameters": [
+          {
+            "name": "fileName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/auth/setup": {
       "get": {
         "tags": [
@@ -2038,6 +2081,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "isDevelopment": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -2314,6 +2361,75 @@
             ],
             "format": "int64",
             "default": 0
+          }
+        }
+      },
+      "DevelopmentPackagesResponse": {
+        "required": [
+          "version",
+          "sourceCommit",
+          "dirty",
+          "inputFingerprint",
+          "builtAt",
+          "stale",
+          "platforms",
+          "windowsPrerequisite"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "sourceCommit": {
+            "type": "string"
+          },
+          "dirty": {
+            "type": "boolean"
+          },
+          "inputFingerprint": {
+            "type": "string"
+          },
+          "builtAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DevelopmentPlatformDownload"
+            }
+          },
+          "windowsPrerequisite": {
+            "type": "string"
+          }
+        }
+      },
+      "DevelopmentPlatformDownload": {
+        "required": [
+          "platform",
+          "architecture",
+          "installerFileName",
+          "artifactFileName"
+        ],
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "architecture": {
+            "type": "string"
+          },
+          "installerFileName": {
+            "type": "string"
+          },
+          "artifactFileName": {
+            "type": "string"
           }
         }
       },

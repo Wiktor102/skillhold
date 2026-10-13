@@ -9,6 +9,7 @@ using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server.Auth;
 using Skillhold.Server.Devices;
+using Skillhold.Server.Development;
 using Skillhold.Server.Library;
 using Skillhold.Server.Persistence;
 using Skillhold.Server.Updates;
@@ -109,6 +110,10 @@ public partial class Program {
 		builder.Services.AddSingleton<LocalSkillRelay>();
 
 		var useForwardedHeaders = ConfigureForwardedHeaders(builder.Services, authority.KnownProxies);
+		if (builder.Environment.IsDevelopment()) {
+			builder.Services.AddSingleton(builder.Configuration.GetSection("DevelopmentPackages").Get<DevelopmentPackageSettings>() ?? new());
+			builder.Services.AddSingleton<DevelopmentPackageCatalog>();
+		}
 		var app = builder.Build();
 
 		if (useForwardedHeaders) {
@@ -157,8 +162,8 @@ public partial class Program {
 		app.UseStaticFiles();
 
 		app.MapOpenApi().AllowAnonymous();
-		app.MapGet("/api/bootstrap", static () =>
-				TypedResults.Ok(BootstrapResponseFactory.Create()))
+		app.MapGet("/api/bootstrap", () =>
+				TypedResults.Ok(BootstrapResponseFactory.Create(app.Environment.IsDevelopment())))
 			.AllowAnonymous()
 			.WithName("GetBootstrap")
 			.WithSummary("Returns the server version and supported protocol range.")
@@ -171,6 +176,7 @@ public partial class Program {
 		app.MapLibraryEndpoints(OwnerSessionAuthenticationDefaults.Policy);
 		app.MapDeploymentEndpoints(OwnerSessionAuthenticationDefaults.Policy);
 		app.MapUpdateEndpoints(OwnerSessionAuthenticationDefaults.Policy);
+		app.MapDevelopmentPackages(OwnerSessionAuthenticationDefaults.Policy);
 		app.Map("/api/{**path}", static () => Results.NotFound());
 		app.Map("/hubs/{**path}", static () => Results.NotFound());
 		app.MapFallbackToFile("index.html");
@@ -288,8 +294,8 @@ public sealed class AuthorityServerSettings {
 }
 
 public static class ServerVersion {
-	public const string Value = Skillhold.Contracts.ProductVersion.Value;
-	public const string DisplayName = $"Skillhold Server {Value}";
+	public static readonly string Value = Skillhold.Contracts.ProductVersion.Value;
+	public static readonly string DisplayName = $"Skillhold Server {Value}";
 }
 
 public static class BootstrapResponseFactory {
@@ -310,8 +316,9 @@ public static class BootstrapResponseFactory {
 	public const int ProtocolMaximum = 1;
 	public const int ProtocolPreferred = 1;
 
-	public static BootstrapResponse Create() => new(
+	public static BootstrapResponse Create(bool isDevelopment = false) => new(
 		ServerVersion.Value,
 		new ProtocolRange(ProtocolMinimum, ProtocolMaximum, ProtocolPreferred),
-		Capabilities);
+		Capabilities,
+		isDevelopment);
 }

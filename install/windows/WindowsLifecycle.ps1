@@ -204,11 +204,13 @@ function Write-SkillholdReleaseFileTree {
         [Parameter(Mandatory = $true)]
         [string]$Root,
         [Parameter(Mandatory = $true)]
-        [string]$ArtifactSha256
+        [string]$ArtifactSha256,
+        [ValidateSet('production', 'development')]
+        [string]$Trust = 'production'
     )
 
     $metadataPath = Join-Path $Root '.skillhold-release-files.json'
-    if (Test-Path -LiteralPath $metadataPath -Force) {
+    if (Test-Path -LiteralPath $metadataPath) {
         $metadataItem = Get-Item -LiteralPath $metadataPath -Force -ErrorAction Stop
         if (($metadataItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw 'The release file-tree metadata is a reparse point.'
@@ -217,6 +219,7 @@ function Write-SkillholdReleaseFileTree {
     $metadata = [ordered]@{
         schemaVersion = 1
         artifactSha256 = $ArtifactSha256.ToLowerInvariant()
+        trust = $Trust
         files = @(Get-SkillholdReleaseFileTree -Root $Root)
     }
     $temporary = "$metadataPath.tmp-$([Guid]::NewGuid().ToString('N'))"
@@ -299,7 +302,7 @@ function Set-SkillholdCurrentVersion {
     )
 
     New-Item -ItemType Directory -Path $Paths.InstallRoot -Force | Out-Null
-    if (Test-Path -LiteralPath $Paths.CurrentVersionPath -Force) {
+    if (Test-Path -LiteralPath $Paths.CurrentVersionPath) {
         $currentItem = Get-Item -LiteralPath $Paths.CurrentVersionPath -Force -ErrorAction Stop
         if (($currentItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             throw 'The current version pointer is a reparse point; refusing to replace it.'

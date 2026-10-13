@@ -41,3 +41,19 @@ Implement docs/implementation/prompts/07-remote-updates.md. Read SHARED-BRIEF.md
 ## Stage 08
 
 Implement docs/implementation/prompts/08-release-acceptance.md. Read SHARED-BRIEF.md, REVIEW-CHECKLIST.md, PROGRESS.md and all handoffs under docs/implementation first. Use `gpt-6.1-sol-low` workers for audits and fixes; simple, bounded tasks may use `gpt-6-luna-xhigh`. The main agent owns acceptance/review. Validate available Windows/Linux environments, fix defects, document unverified real-machine checks and prepare a release-candidate PR/runbook. Do not claim unavailable checks passed. Do not publish, merge or deploy without explicit instruction.
+
+## Stage 09
+
+Implement docs/implementation/prompts/09-local-development.md. Read SHARED-BRIEF.md, PROGRESS.md, versioning.md, REVIEW-CHECKLIST.md and handoffs/08.md under docs/implementation first. Verify the Stage 08 base and intervening fixes. Use `gpt-6.1-sol-low` coding workers and coordinator review/acceptance. Deliver one-command development startup, locally hosted companion downloads, explicit development trust/HTTP, reachable-address onboarding and the server-driven DEV pill. Keep the Windows script bundle temporary and platform availability honest. Finish the stage PR and handoffs/09.md only; retain unresolved native gates. Do not publish or install on real machines.
+
+## Stage 10
+
+Implement docs/implementation/prompts/10-windows-installation.md. Read SHARED-BRIEF.md, PROGRESS.md, versioning.md, REVIEW-CHECKLIST.md and handoffs/09.md, plus the installation/update decisions and native gates in handoffs/06.md through handoffs/08.md. Use `gpt-6.1-sol-low` workers. Validate MSIX first, choose MSI only if concrete limitations require it, and record the package decision before dependent implementation. Deliver native installation without a PowerShell prerequisite, graphical first-run pairing, per-user agent/tray lifecycle, preserved data and adapted updates. Finish the stage PR/handoffs/10.md with honest Windows evidence. Do not publish or alter trust on real machines.
+
+## Stage 11
+
+Implement docs/implementation/prompts/11-docker-hosting.md. Read SHARED-BRIEF.md, PROGRESS.md, versioning.md, REVIEW-CHECKLIST.md, handoffs/10.md and the backup/restore policy in handoffs/08.md and operations/runbook.md. Use `gpt-6.1-sol-low` workers and coordinator review/acceptance. Package only the API and dashboard in a non-root server image; native companions remain on their computers. Deliver Compose setup, persistent storage, controlled bootstrap, health checks, HTTPS guidance and tested upgrade/backup/restore. Finish the stage PR/handoffs/11.md. Do not push images or deploy to real hosts.
+
+## Stage 12
+
+Implement docs/implementation/prompts/12-release-publishing.md. Read SHARED-BRIEF.md, PROGRESS.md, versioning.md, REVIEW-CHECKLIST.md, handoffs/09.md through handoffs/11.md and remaining Stage 08 release gates. Use `gpt-6.1-sol-low` workers and coordinator trust/version review. Deliver one pnpm command initiating cross-platform CI, signed native companions on GitHub Releases, the server image on GHCR and production dashboard download/update integration. Validate with dry runs and disposable artifacts, reject duplicate versions, and keep signing secrets external. Finish the stage PR/handoffs/12.md. Actual prerelease/stable publication, deployment and real-device updates require explicit authorization.

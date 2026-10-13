@@ -1,0 +1,167 @@
+# Local development and companion downloads
+
+Install Node 24.18.0, pnpm 11.9.0, .NET SDK 10.0.112 and Python 3. Linux
+installation also uses curl, OpenSSL and Python 3. Restore once, then start:
+
+```sh
+pnpm restore
+pnpm dev
+```
+
+The first startup builds a self-contained companion for the host's supported
+platform. A Linux x64 host builds the Linux companion; a Windows x64 host builds
+the Windows companion and native tray. Other hosts fail with an explicit
+unsupported-platform message. No public release host or signing-key arguments
+are needed. Packages are built locally and never published.
+
+Open `http://localhost:5173`. For initial owner setup, read the private local
+`.dev/bootstrap-secret` file and enter its value in the setup form. The launcher
+prints only the file path. The account, canonical library and revisions remain
+in `.dev/data` across restarts. Development packages and private RSA-3072 signing
+material stay in ignored `.dev/packages` and `.dev/trust`, respectively. Never
+share `.dev/trust/release-private-key.pem`, the bootstrap secret or `.dev/data`.
+Protect `.dev` with the current user's ACL on Windows. Unix launcher directories
+and signing-key files have owner-only permissions.
+
+Vite listens on all host interfaces at port 5173 and proxies `/api` and `/hubs`
+to the API on loopback port 5050. Allow inbound TCP 5173 only from your trusted
+network using your host's firewall controls. The launcher does not change
+firewall rules, and API port 5050 does not need LAN exposure. A VPN or routed
+network must permit the same connection. Optional `SKILLHOLD_DEV_API_PORT` and
+`SKILLHOLD_DEV_WEB_PORT` variables select different ports. Ctrl+C stops both
+server and dashboard.
+
+## Install on another computer
+
+On the installing computer, open the host's dashboard through its LAN address.
+A `localhost` URL refers to the computer opening it, not the host. Devices >
+Install on a computer has an editable server address, download buttons and
+complete commands for available packages. Download the installer and public
+verification key, run the command as the enrolled user, then approve its
+short-lived code in Devices. Downloads and URLs contain no device credentials.
+
+The downloaded Linux installer stays POSIX shell. The Windows installer is one
+standalone script with its lifecycle helpers embedded; it currently requires
+PowerShell 7.4 or later. Stage 10 replaces this temporary Windows flow with
+native installation. Download buttons appear only for built and verified
+platforms; Linux does not manufacture a Windows tray.
+
+Development HTTP requires both development trust and an explicit transport
+choice. Linux uses `--development --public-key ./release-public-key.pem
+--allow-http`; Windows uses `-AllowDevelopment -PublicKeyPath
+./release-public-key.pem -AllowHttp`. Pairing still needs owner approval. Before
+sending enrollment or device credentials over HTTP, the companion checks that
+the unauthenticated bootstrap identifies a Development server. It refuses HTTP
+without that choice or against a production bootstrap. Redirects are rejected.
+
+Pin the development public key through a trusted channel and compare it with
+`.dev/trust/release-public-key.pem` on the host. Downloading a new public key over
+HTTP does not authenticate the network by itself. This flow is for a trusted
+local development network. Production retains HTTPS, embedded production trust
+and rejection of development manifests and versions. Development routes are
+unavailable outside the server's Development environment. The DEV indicator
+comes from that environment, independently of the frontend build mode.
+
+## Rebuild and identify downloads
+
+```sh
+pnpm dev:packages
+```
+
+Startup reuses a complete cached package only after signature and hash
+validation. It rebuilds missing or invalid packages automatically. Source edits
+keep existing downloads available but mark them stale. The running launcher
+refreshes the source fingerprint every three seconds; the dashboard refreshes
+status every ten seconds. An explicit package rebuild stages and validates all
+assets before publication. Do not treat an older download as the edited source.
+
+`VERSION` is the authoritative SemVer product source, currently retaining the
+candidate's 0.7.0 baseline. .NET project versions and packaging defaults read it.
+The root pnpm package's 0.0.0 is private workspace tooling metadata, not a product
+release. Local builds identify themselves as `0.7.0-dev.<short-sha>[.dirty]` and
+record the full commit and package-input SHA-256 fingerprint. The fingerprint
+changes across successive dirty edits, unlike the display version. Protocol 1
+and client state schema 1 remain separate. Historical fixtures keep their
+original versions. This stage assigns no public release or update channel.
+
+## Supply Windows-built packages to a Linux host
+
+Use the same committed checkout and matching package inputs on a Windows x64
+build host with the pinned SDK and the native Windows App SDK build prerequisites:
+
+```sh
+pnpm restore
+pnpm dev:packages
+```
+
+Copy only that host's `.dev/packages` directory to a private transfer directory
+on the Linux host. Do not copy its private signing key, bootstrap secret or
+server data. Then explicitly import it:
+
+```sh
+pnpm dev:packages --import-windows /absolute/transfer/packages
+```
+
+The explicit import trusts the supplied directory's development public key,
+verifies its signature and hashes, requires matching version, full source commit
+and input fingerprint, and checks the native tray layout. It repins the bundled
+public key and standalone installer to this server's local development key and
+signs the combined manifest locally. It does not build Windows binaries on Linux
+or prove native behavior; Windows CI and interactive desktop acceptance still
+matter. Differences in checkout bytes or dirty edits must be reconciled first.
+An ordinary refresh returns to the host's local platform; repeat the import when
+refreshing combined downloads.
+
+## Stop, repair and remove a trial installation
+
+Keep the downloaded installer to run lifecycle commands. Linux examples:
+
+```sh
+sh install.sh stop
+sh install.sh repair
+sh install.sh uninstall
+```
+
+For Windows, run these from PowerShell 7.4+:
+
+```powershell
+pwsh -File ./install.ps1 -Operation Stop
+pwsh -File ./install.ps1 -Operation Repair
+pwsh -File ./install.ps1 -Operation Uninstall
+```
+
+Repeat installs preserve enrollment, settings, private data and pending edits.
+Explicit development installs can refresh verified development releases after a
+rebuild, including changed package bytes with the same display version or a new
+source commit. The installer stops owned background tasks and refuses an active
+foreground companion or pending update. Stop foreground clients first. Failed
+replacement restores the previous release selection; check status and restart
+it after correcting the failure. Production release directories remain immutable.
+Stop before repair; reuse the same custom roots for every operation. Uninstall
+preserves configuration, state, skills and unmanaged files by default. Review
+retained data before removing it separately. Revoking a device in Devices is a
+separate action that invalidates its credentials. See
+[Linux lifecycle](../install/linux/README.md) and the
+[operations runbook](../operations/runbook.md) for ownership and recovery details.
+
+## Headless Linux and disposable tests
+
+Over SSH, run the installer as the enrolled user and approve the displayed code
+in a separate dashboard session. Automatic background operation requires a
+working `systemctl --user` manager. The installer reports missing managers and
+failed registration as failures instead of promising background sync. Logout
+survival needs authorized lingering. `--enable-linger` requests it explicitly
+and never invokes sudo; an administrator may need to authorize `loginctl
+enable-linger <user>` on the real host. A foreground process does not demonstrate
+logout survival.
+
+For disposable container tests without a user manager, explicitly use
+`--no-systemd --no-start` and separate `--install-root`, `--config-root`,
+`--data-root` and `--systemd-user-dir` paths. Pair/run the installed binary with
+the same config/data roots and isolate every coding-agent home using the
+[deployment settings](agent-deployment.md). Never point acceptance fixtures at
+personal skill directories. Uninstall with those same overrides afterward.
+Stop an explicitly launched foreground client with Ctrl+C or SIGTERM; the
+installer's service stop command reports unavailable user-systemd operation.
+Real user-systemd, authorized lingering and Windows interactive lifecycle remain
+unverified unless tested on those platforms.

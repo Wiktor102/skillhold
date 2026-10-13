@@ -8,7 +8,7 @@ A single-user self-hosted web app manages personal agent skills across Windows, 
 
 Skillhold is the chosen product identity. Stage 02B migrates the earlier SkillSync working name and existing Stage 02 data before durable device clients are built. Historical handoffs and repository URLs record their original names; they do not establish a permanent alias or claim that the repository, domain or trademark has changed.
 
-The experience: install with one command, approve pairing, choose checkboxes per computer and coding agent, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard.
+The experience: use the dashboard's platform-specific installation guidance, approve pairing, choose checkboxes per computer and coding agent, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard. Linux uses a shell command; Stage 10 introduces native Windows installation and graphical first-run pairing.
 
 ## Team execution
 
@@ -49,7 +49,11 @@ Transport: versioned HTTP API for operations/transfers, SignalR for timely event
 
 Build: pnpm workspace and .NET solution, root orchestration commands, pinned toolchains and lockfiles. Avoid a large monorepo framework without a demonstrated need.
 
-Distribution: self-contained platform packages, PowerShell/POSIX-shell installers, signed release manifest and separate updater helper.
+Distribution: self-contained platform packages and signed release manifests. Linux keeps its POSIX-shell installer. Stage 09 provides a complete temporary Windows script flow; Stage 10 validates MSIX first and uses MSI if concrete limitations require it. The updater helper remains separate where appropriate; Stage 10 adapts Windows updates to the chosen package model. Stage 12 hosts production companion assets on GitHub Releases and the Stage 11 server image on GHCR. These services distribute software, not live skill state.
+
+Hosting: the API and built dashboard can run together in the non-root Docker/Compose server deployment added by Stage 11, with persistent server storage and controlled account bootstrap. Native systemd server installation remains supported. Companions run on each computer's operating system, outside the server container, to access personal skill folders and OS lifecycle facilities.
+
+Versioning: follow [versioning.md](versioning.md). Stage 09 establishes one authoritative SemVer product version and development build/source identification. Stage 10 defines the Windows numeric version mapping; Stage 12 enforces versions across release tags, artifacts and image tags. The sync protocol version remains independent.
 
 Suggested folders:
 
@@ -126,15 +130,18 @@ Keyboard access, visible focus, contrast, accessible icon labels/tooltips, reduc
 
 ## Installation and updates
 
-- Hosted scripts detect OS/architecture, verify/download a versioned release, install to an appropriate user-owned location, register lifecycle and guide pairing.
-- Windows uses an enrolled-user background agent separate from the logon tray. Test/document Task Scheduler lifecycle; do not promise logout survival unless verified. Linux uses user systemd with authorized lingering setup. No ordinary sync as root/LocalSystem.
+- Linux hosted scripts detect OS/architecture, verify/download a versioned release, install to an appropriate user-owned location, register lifecycle and guide pairing. Windows moves from a complete temporary script bundle to native installation and graphical first-run pairing in Stage 10, without requiring separately installed PowerShell.
+- Windows uses an enrolled-user background agent separate from the tray. Task Scheduler is the current script lifecycle; Stage 10 adapts lifecycle to the chosen native package. Test/document actual behavior; do not promise logout survival unless verified. Linux uses user systemd with authorized lingering setup, including headless SSH pairing. No ordinary sync as root/LocalSystem.
+- Stage 09 keeps `pnpm dev` as startup and adds `pnpm dev:packages` for explicit rebuilds. The Development server hosts locally built companion assets through the API and the dashboard uses a reachable LAN address. Development HTTP and trust require explicit development configuration; production retains HTTPS, trusted signing and pairing approval. Private development keys stay in ignored local state. Display only actually available packages, report stale builds and show a server-driven `DEV` pill above sign-out.
 - Reinstall is idempotent and preserves identity/settings. Uninstall preserves skills by default; owned links can be removed without deleting targets. Define credential revocation separately.
 - The hosted Linux bootstrap has an explicit server-install mode with controlled account bootstrap and systemd registration. Server configuration/backup is separate from client enrollment. Document required TLS/storage inputs, database migrations and consistent snapshot restore. The server's own personal skills use a normal client.
+- Stage 11 provides the Docker/Compose server path with persistent complete storage, non-root execution, bootstrap-secret handling, health checks and documented HTTPS/proxy configuration. Test restart, recreation, upgrade, backup and restore; preserve the historical-restore authority/client recovery policy. The container does not host native companions or replace host skill access.
 - Windows x64 and Linux x64 minimum. Unsupported architectures get honest errors; arm64 only if built/validated.
 - Signed manifest binds version/platform/architecture/hash/protocol compatibility to an embedded verification key. An unsigned checksum from the same server is not authenticity. Test keys remain fixtures; production private keys never enter Git. Document key rotation/revocation.
 - Updater verifies, stages, quiesces, backs up, switches, restarts, checks health and rolls back. Handle file locks, interrupted/repeated jobs, power loss, offline clients and single-updater locking.
 - Preserve offline edits, identity and outbox. Binary rollback must respect local schema compatibility; avoid irreversible migrations in automatic client updates.
 - Dashboard updates device clients only. Server self-update is out of scope; document server upgrade/rollback.
+- Stage 12 adds one pnpm command initiating cross-platform CI for native packages and the server image. GitHub Releases and GHCR are the production distribution hosts. Validate prereleases before stable release, reject duplicate/dirty/development publication input and keep signing secrets external. Implement/test publication tooling with fixtures and dry runs; actual remote publication still requires explicit authorization.
 
 ## Validation
 
