@@ -192,12 +192,12 @@ public sealed class UpdaterTests {
 			var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
 				(updater ? "" : " --data-root " + installation.DataRoot);
 			var fragment = updater ? Path.Combine(Path.GetDirectoryName(installation.UnitPath!)!, "skillhold-updater.service") : installation.UnitPath;
-			var safe = $"FragmentPath={fragment}\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={arguments} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment=HOME={installation.AccountHome} PATH=/usr/bin:/bin\nEnvironmentFiles=\nPassEnvironment=\nUnsetEnvironment=\n";
+			var safe = $"FragmentPath={fragment}\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={arguments} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment=HOME={installation.AccountHome} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
 			foreach (var action in updater ? new[] { "start" } : new[] { "start", "stop", "restart" }) {
 				foreach (var output in new[] { safe, safe.Replace("User=root", "User=nobody"),
 					safe.Replace("path=" + executable, "path=/bin/false"), safe.Replace("argv[]=" + arguments, "argv[]=/bin/false"),
 					safe.Replace("HOME=" + installation.AccountHome, "HOME=/other"),
-					safe.Replace("EnvironmentFiles=", "EnvironmentFiles=/other (ignore_errors=no)"),
+					safe + "EnvironmentFiles=/other (ignore_errors=no)\n",
 					safe.Replace("DropInPaths=", "DropInPaths=/other/override.conf"),
 					safe.Replace("FragmentPath=" + fragment, "FragmentPath=/other.service"),
 					safe.Replace("PassEnvironment=", "PassEnvironment=HOME"), safe.Replace("UnsetEnvironment=", "UnsetEnvironment=HOME") }) {
@@ -227,6 +227,31 @@ public sealed class UpdaterTests {
 				}
 			}
 		}
+	}
+
+	[Theory]
+	[InlineData("/root/home with spaces", "\"HOME=/root/home with spaces\"")]
+	[InlineData("/root/home\\folder", "\"HOME=/root/home\\\\folder\"")]
+	[InlineData("/root/home\"quoted", "\"HOME=/root/home\\\"quoted\"")]
+	[InlineData("/root/home\u007f", "\"HOME=/root/home\\177\"")]
+	[InlineData("/root/home$`value", "\"HOME=/root/home\\$\\`value\"")]
+	public void EffectiveEnvironmentUsesSystemctlShellEscaping(string home, string serialized) {
+		using var fixture = new Fixture();
+		var installation = fixture.Installation with {
+			AccountHome = home,
+			UnitPath = "/fixture/skillhold-agent.service",
+			HelperPath = fixture.Installation.HelperPath + " space\\\"quoted",
+			ConfigRoot = fixture.Installation.ConfigRoot + " with spaces"
+		};
+		var executable = installation.HelperPath;
+		var output = $"FragmentPath=/fixture/skillhold-updater.service\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={executable} --config-root {installation.ConfigRoot} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment={serialized} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
+		SystemdLifecycle.ValidateEffectiveUnit(installation, output, updater: true);
+		SystemdLifecycle.ValidateEffectiveUnit(installation, output + "EnvironmentFiles=\n", updater: true);
+		foreach (var environment in new[] { "HOME=/other", serialized + " HOME=/other", "\"HOME=/unterminated", serialized + "suffix" })
+			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation,
+				output.Replace("Environment=" + serialized + " PATH=/usr/bin:/bin", "Environment=" + environment), updater: true));
+		foreach (var property in new[] { "DropInPaths=", "PassEnvironment=", "UnsetEnvironment=" })
+			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation, output.Replace(property + "\n", ""), updater: true));
 	}
 
 	private sealed class Fixture : IDisposable {

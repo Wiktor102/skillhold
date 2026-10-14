@@ -127,8 +127,9 @@ internal static partial class SystemdLifecycle {
 			throw new InvalidDataException("Missing effective system companion setting.");
 		ValidateFragmentPath(installation, Property("FragmentPath"), updater);
 		// Fail closed on drop-ins: even a currently harmless override can change launch policy.
+		// Unlike string arrays, systemctl omits EnvironmentFiles entirely when it is empty.
 		if (Property("DropInPaths") != "" || Property("User") != "root" ||
-			Property("EnvironmentFiles") != "" || Property("PassEnvironment") != "" || Property("UnsetEnvironment") != "")
+			(properties.TryGetValue("EnvironmentFiles", out var environmentFiles) && environmentFiles != "") || Property("PassEnvironment") != "" || Property("UnsetEnvironment") != "")
 			throw new InvalidDataException("Effective system companion account or environment differs from its installation.");
 		var executable = updater ? installation.HelperPath : installation.InstallRoot + "/current/bin/Skillhold.Agent";
 		var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
@@ -139,13 +140,51 @@ internal static partial class SystemdLifecycle {
 			command[prefix.Length..].Contains('{') || command[prefix.Length..].Contains("argv[]=", StringComparison.Ordinal))
 			throw new InvalidDataException("Effective system companion executable differs from its installation.");
 		var environment = Property("Environment");
-		var tokens = System.Text.RegularExpressions.Regex.Matches(environment, @"""(?:[^""\\]|\\.)*""|[^ ]+")
-			.Select(match => match.Value).ToArray();
-		var homes = tokens.Select(token => token.StartsWith('"') && token.EndsWith('"') ?
-			System.Text.RegularExpressions.Regex.Unescape(token[1..^1]) : token)
-			.Where(token => token.StartsWith("HOME=", StringComparison.Ordinal)).ToArray();
+		var tokens = ParseEffectiveEnvironment(environment);
+		var homes = tokens.Where(token => token.StartsWith("HOME=", StringComparison.Ordinal)).ToArray();
 		if (homes.Length != 1 || homes[0] != "HOME=" + installation.AccountHome)
 			throw new InvalidDataException("Effective system companion home differs from its installation.");
+	}
+
+	private static string[] ParseEffectiveEnvironment(string environment) {
+		// systemctl uses shell_maybe_quote, not regex escaping, for string arrays.
+		var tokens = new List<string>();
+		for (var index = 0; index < environment.Length;) {
+			if (environment[index] == ' ') { index++; continue; }
+			var quoted = environment[index] == '"';
+			if (quoted) index++;
+			var token = new System.Text.StringBuilder();
+			var closed = !quoted;
+			while (index < environment.Length) {
+				var character = environment[index++];
+				if (quoted && character == '"') { closed = true; break; }
+				if (!quoted && character == ' ') break;
+				if (quoted && character == '\\') {
+					if (index == environment.Length) throw new InvalidDataException("Invalid effective system companion environment.");
+					character = environment[index++];
+					if (character is >= '0' and <= '3' && index + 1 < environment.Length &&
+						environment[index] is >= '0' and <= '7' && environment[index + 1] is >= '0' and <= '7') {
+						character = (char)((character - '0') * 64 + (environment[index] - '0') * 8 + environment[index + 1] - '0');
+						index += 2;
+					} else character = character switch {
+						'"' or '\\' or '`' or '$' => character,
+						'a' => '\a',
+						'b' => '\b',
+						'f' => '\f',
+						'n' => '\n',
+						'r' => '\r',
+						't' => '\t',
+						'v' => '\v',
+						_ => throw new InvalidDataException("Invalid effective system companion environment.")
+					};
+				}
+				token.Append(character);
+			}
+			if (!closed || quoted && index < environment.Length && environment[index] != ' ')
+				throw new InvalidDataException("Invalid effective system companion environment.");
+			tokens.Add(token.ToString());
+		}
+		return tokens.ToArray();
 	}
 
 	internal static void ValidateFragmentPath(UpdateInstallation installation, string output, bool updater) {
