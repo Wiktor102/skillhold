@@ -537,6 +537,62 @@ HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-pa
     "$ROOT/root-partial-app/bin/skillhold-install" repair >/dev/null 2>&1
 diff -r "$ROOT/root-partial-units.saved" "$ROOT/root-partial-units" || fail "foreground repair changed shared registrations"
 
+# Precreated empty roots are fresh in both scopes, including signed HTTPS root
+# installs. A missing manager must not strand a foreground retry with context.
+for empty_scope in user root; do
+    empty_prefix=$ROOT/precreated-$empty_scope
+    mkdir "$empty_prefix-app"
+    if [ "$empty_scope" = root ]; then
+        empty_home=$ROOT/root-home
+        empty_bin=$ROOT/root-bin
+        empty_scope_args="--allow-root --systemd-system-dir"
+    else
+        empty_home=$ROOT/home
+        empty_bin=$ROOT/mock-bin
+        empty_scope_args=--systemd-user-dir
+    fi
+    run_precreated() {
+        HOME="$empty_home" PATH="$empty_bin:$PATH" SYSTEMCTL_LOG="$empty_prefix-systemctl.log" \
+            SYSTEMCTL_UNIT_DIR="$empty_prefix-units" SKILLHOLD_NO_SYSTEMD=0 \
+            SYSTEMCTL_MANAGER_UNAVAILABLE=1 sh "$ROOT/root-production-install.sh" install \
+            $empty_scope_args "$empty_prefix-units" --ca-file "$ROOT/tls.crt" \
+            --origin "$ORIGIN_URL/root-production" --install-root "$empty_prefix-app" \
+            --config-root "$empty_prefix-config" --data-root "$empty_prefix-data" "$@"
+    }
+    if run_precreated >/dev/null 2>"$empty_prefix.err"; then
+        fail "$empty_scope precreated root ignored unavailable manager"
+    fi
+    grep -F 'no install state has been written. Retry with --no-systemd' "$empty_prefix.err" >/dev/null ||
+        fail "$empty_scope precreated root lacks foreground retry advice"
+    python3 - "$empty_prefix-app" <<'PYPRECREATED'
+import pathlib, sys
+assert not list(pathlib.Path(sys.argv[1]).iterdir())
+PYPRECREATED
+    for path in "$empty_prefix-config" "$empty_prefix-data" "$empty_prefix-units"; do
+        [ ! -e "$path" ] && [ ! -L "$path" ] || fail "$empty_scope preflight wrote lifecycle state"
+    done
+    run_precreated --no-systemd >/dev/null
+    python3 - "$empty_prefix-app/install-context.json" <<'PYPRECREATEDCONTEXT'
+import json, sys
+v = json.load(open(sys.argv[1]))
+assert v['scope'] == 'none' and v['registrationComplete']
+PYPRECREATEDCONTEXT
+    if grep -E 'daemon-reload|enable|start|stop' "$empty_prefix-systemctl.log" >/dev/null; then
+        fail "$empty_scope foreground retry called lifecycle manager"
+    fi
+
+    # Nonempty unowned roots remain protected, including hidden user files.
+    empty_prefix=$ROOT/unowned-$empty_scope
+    mkdir "$empty_prefix-app"
+    printf '%s\n' synthetic-user-data > "$empty_prefix-app/.keep"
+    if run_precreated --no-systemd >/dev/null 2>"$empty_prefix.err"; then
+        fail "$empty_scope adopted nonempty unowned root"
+    fi
+    grep -F 'non-empty and not owned by Skillhold' "$empty_prefix.err" >/dev/null ||
+        fail "$empty_scope unowned root refusal missing"
+    [ "$(cat "$empty_prefix-app/.keep")" = synthetic-user-data ] || fail "$empty_scope changed unowned data"
+    [ ! -e "$empty_prefix-app/.skillhold-install-root" ] || fail "$empty_scope marked unowned root"
+done
 HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
     SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" sh "$ROOT/root-production-install.sh" install \
     --allow-root --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" \

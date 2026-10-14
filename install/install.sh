@@ -2146,11 +2146,22 @@ install_from_origin() {
     validate_requested_version
     # Refuse before writing install state so a fresh foreground retry stays safe.
     if [ "$MODE" = client ] && [ "$NO_SYSTEMD" -eq 0 ] &&
-        [ ! -e "$INSTALL_ROOT" ] && [ ! -L "$INSTALL_ROOT" ] &&
+        [ ! -e "$INSTALL_ROOT/.skillhold-install-root" ] && [ ! -L "$INSTALL_ROOT/.skillhold-install-root" ] &&
         [ ! -e "$CONTEXT_PATH" ] && [ ! -L "$CONTEXT_PATH" ] &&
         [ ! -e "$CONFIG_ROOT/device.json" ] && [ ! -L "$CONFIG_ROOT/device.json" ] &&
         [ ! -e "$UNIT_PATH" ] && [ ! -L "$UNIT_PATH" ] &&
-        [ ! -e "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && [ ! -L "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
+        [ ! -e "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && [ ! -L "$SYSTEMD_USER_DIR/skillhold-updater.service" ] &&
+        python3 - "$INSTALL_ROOT" <<'PYFRESH'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+# Only an absent or genuinely empty root is fresh. Never adopt unowned contents.
+try:
+    fresh = not root.is_symlink() and (not root.exists() or (root.is_dir() and not any(root.iterdir())))
+except OSError:
+    fresh = False
+raise SystemExit(0 if fresh else 1)
+PYFRESH
+    then
         systemd_available || die "systemd $SYSTEMD_SCOPE manager is unavailable; no install state has been written. Retry with --no-systemd for foreground operation."
     fi
     prepare_temp
