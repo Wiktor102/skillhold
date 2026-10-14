@@ -568,9 +568,9 @@ PYUNIT
 
 write_install_context() {
     [ "$MODE" = client ] || return 0
-    python3 - "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$ACCOUNT_HOME" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$(id -u)" "$INSTALLATION_PATH" "$ALLOW_ROOT" <<'PYCONTEXT'
-import json, os, pathlib, sys
-root, config, data, home, units, scope, uid, agent_path, authorized = sys.argv[1:]
+    python3 - "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$ACCOUNT_HOME" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$(id -u)" "$INSTALLATION_PATH" "$ALLOW_ROOT" "${CONTEXT_REGISTRATION_COMPLETE:-}" <<'PYCONTEXT'
+import json, os, pathlib, sys, tempfile
+root, config, data, home, units, scope, uid, agent_path, authorized, completed = sys.argv[1:]
 keys = ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME')
 v = dict(installRoot=root, configRoot=config, dataRoot=data, accountHome=home, unitDirectory=units, scope=scope, accountUid=uid, allowRoot=authorized == "1",
          environment={key:os.environ[key] for key in keys if key in os.environ})
@@ -582,10 +582,17 @@ if path.is_symlink(): raise SystemExit("unsafe installation context")
 v['registrationComplete'] = True if scope == 'none' else False
 if path.exists() and scope != 'none':
     v['registrationComplete'] = json.loads(path.read_text()).get('registrationComplete', True)
-tmp = path.with_suffix('.tmp')
-with tmp.open('x') as f: json.dump(v,f)
-tmp.chmod(0o600)
-tmp.replace(path)
+if completed: v['registrationComplete'] = completed == '1'
+tmp = None
+try:
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.install-context-', delete=False) as f:
+        tmp = pathlib.Path(f.name)
+        json.dump(v, f)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+finally:
+    if tmp is not None: tmp.unlink(missing_ok=True)
 PYCONTEXT
 }
 
@@ -1467,13 +1474,9 @@ reload_and_register_unit() {
         die "systemd $SYSTEMD_SCOPE daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
     }
     if [ "$MODE" = client ]; then
-        python3 - "$CONTEXT_PATH" <<'PYREGISTER'
-import json, pathlib, sys
-path = pathlib.Path(sys.argv[1])
-value = json.loads(path.read_text())
-value['registrationComplete'] = True
-path.write_text(json.dumps(value))
-PYREGISTER
+        CONTEXT_REGISTRATION_COMPLETE=1
+        write_install_context
+        CONTEXT_REGISTRATION_COMPLETE=
     fi
     [ "$NO_START" -eq 1 ] && return 0
     systemctl_scope enable --now "$UNIT_NAME" >/dev/null 2>&1 ||

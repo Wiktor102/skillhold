@@ -442,6 +442,33 @@ v = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert v['lifecycle'] == 'systemd-system' and v['accountHome'] == sys.argv[2]
 assert pathlib.Path(v['stateRoot']).is_dir()
 PYROOTMETA
+# A stale fixed-name temporary file never blocks context replacement.
+printf '%s\n' interrupted > "$ROOT/root-production-app/install-context.tmp"
+python3 - "$INSTALLER" "$ROOT/context-write-failure" <<'PYWRITEFAIL'
+import json, os, pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text()
+root = pathlib.Path(sys.argv[2])
+root.mkdir(mode=0o700)
+path = root / 'install-context.json'
+path.write_text('{"registrationComplete":true}')
+path.chmod(0o600)
+before = path.read_bytes()
+body = source.split('write_install_context() {',1)[1].split("<<'PYCONTEXT'\n",1)[1].split('\nPYCONTEXT',1)[0]
+sys.argv = ['context', str(root), str(root), str(root), str(root), str(root), 'none', str(os.getuid()), os.environ['PATH'], '0', '']
+original = pathlib.Path.replace
+def fail_replace(self, target):
+    assert self.stat().st_mode & 0o077 == 0
+    raise OSError('synthetic replacement failure')
+pathlib.Path.replace = fail_replace
+try:
+    try: exec(compile(body, '<context-writer>', 'exec'), {})
+    except OSError: pass
+    else: raise AssertionError('replacement unexpectedly succeeded')
+finally:
+    pathlib.Path.replace = original
+assert path.read_bytes() == before
+assert not list(root.glob('.install-context-*'))
+PYWRITEFAIL
 ROOT_PRODUCTION_PATH=$(sed -n '/Environment="PATH=/p' "$ROOT/root-production-units/skillhold-agent.service")
 for operation in install repair; do
     HOME="$ROOT/other-home" PATH="$ROOT/root-bin:/usr/bin:/bin" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
