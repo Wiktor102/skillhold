@@ -163,3 +163,54 @@ and caught omitted empty properties before publication. Native systemd
 operation remains unverified. No CI was dispatched or rerun.
 The coordinator confirmed the host system unit directory remains mode 755 and
 neither Skillhold system unit exists there. No host service operation occurred.
+
+## Partial-install review follow-up
+
+The two additional findings on 2026-10-14 start from the exact reviewed PR head
+`bd720c4ec0d2b93866028cac68a309a5507a9526`. At the start of this pass,
+`maintenance/root-companion-fallback-fixes`, its parent local branch
+`maintenance/root-companion`, and the remote PR head all matched that commit.
+The PR still targets `main` at
+`369f9b048888ba78481b746c68820f48524604f3`, which is also the merge base.
+There is no pending parent or stack. The fixes preserve the existing history.
+
+- P1, [shared system-unit directory fallback](https://github.com/Wiktor102/skills-sync/pull/21#discussion_r4268884191),
+  is fixed in `7bb922abb519f051dcf51d19858bdf0388e5f862`. After the existing
+  enrollment and inactive/disabled companion checks accept fallback, unit output
+  moves to `<installRoot>/foreground-units`. The original shared directory,
+  both inactive registrations and updater configuration remain untouched.
+  Signed HTTPS root regressions check directory mode 755, exact unit and unrelated
+  file contents, private foreground permissions, retained pending data and helper
+  repair. They also verify both manager probes and absence of lifecycle mutations.
+- P2, [pre-created empty application roots](https://github.com/Wiktor102/skills-sync/pull/21#discussion_r4268884203),
+  is fixed in `75bed6429a3a14c4924ce2dbff61aa6d10b679b6`. Fresh preflight checks
+  ownership/context metadata and requires an absent or genuinely empty directory.
+  Existing context, enrollment and companion-unit checks remain conservative.
+  Signed HTTPS user/root regressions prove that unavailable-manager preflight
+  writes no application, configuration, data or unit state and permits foreground
+  retry while that manager remains unavailable. Hidden files in nonempty unowned
+  roots are preserved and the roots are refused.
+
+Two gpt-6.1-sol workers at low reasoning effort owned one issue and its tests
+each in separate worktrees. The coordinator integrated P1 by fast-forward and
+P2 from worker commit `496a6019c5175641eb2e333b6548fbfc03e0a1a5`, preserving
+both independent test blocks at their shared insertion point. Both regressions
+failed against the starting installer in worker checks. The coordinator reviewed
+the combined diff; a separate read-only low-reasoning review found no remaining
+correctness findings. No migrations, shared contracts or generated files changed.
+
+Coordinator local acceptance passed pinned `pnpm restore`, the full
+`sh tests/install/test-install.sh` suite including offline unit verification,
+`sh tests/install/test-development-guards.sh`, shell syntax and diff checks,
+workspace lint, repository formatting and `pnpm api:check`. All 16 updater tests
+passed with `dotnet test tests/Skillhold.Runtime.Tests/Skillhold.Runtime.Tests.csproj
+--configuration Release --no-restore --filter FullyQualifiedName~UpdaterTests`.
+Each issue commit includes its tests and `[skip ci]`; mandatory hooks remain
+enabled. Maintenance evidence is recorded in a documentation follow-up.
+
+All tests fenced units into disposable directories and used mocked manager
+calls. This pass performed no host service operation and did not write to the
+host system-unit directory or personal skills. Real systemd boot, logout,
+lingering and native service update recovery remain unverified, as do the
+existing Windows and physical-machine gates. CI was not dispatched or rerun.
+No new PR, merge or release publication occurred. Stage 10 remains planned.

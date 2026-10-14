@@ -48,11 +48,17 @@ Root-owned Linux companion maintenance is implemented on
 [PR #21](https://github.com/Wiktor102/skills-sync/pull/21) with no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
 records explicit root opt-in, persisted lifecycle context, scoped update
 recovery and local acceptance. Stage 10 remains planned and unstarted.
-The 2026-10-14 follow-up addresses all six review findings in separate issue
-commits. Combined local acceptance passed 394 portable .NET tests, the complete
-installer suite, development guards, lint and formatting; final review found no
-remaining issues. Fresh unavailable-manager installs can safely retry in
+The earlier 2026-10-14 follow-up addressed six review findings in separate issue
+commits, with 394 portable .NET tests and the complete installer suite passing.
+Two additional partial-install findings are fixed in `7bb922a` and `75bed64`,
+starting from exact reviewed head `bd720c4ec0d2b93866028cac68a309a5507a9526`.
+Root foreground fallback now uses private installation units and preserves the
+shared system-unit directory. Fresh unavailable-manager installs, including
+pre-created empty application roots in user and root scopes, can retry in
 foreground mode before any lifecycle context is written. Existing partial
-installations retain service-verification requirements.
+installations retain service-verification requirements; nonempty unowned roots
+remain protected. Coordinator acceptance passed the complete installer suite,
+development guards, all 16 updater tests, lint, formatting, API drift and
+shell/diff checks. Independent review found no remaining correctness findings.
 CI is intentionally skipped for this maintenance PR at the owner's request;
 local tests do not close native Linux or Windows acceptance gates.
