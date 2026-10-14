@@ -317,6 +317,22 @@ cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
 for unit do :; done
 case "$*" in
+    *FragmentPath,DropInPaths*)
+        python3 - "$SYSTEMCTL_UNIT_DIR/$unit" <<'PYSHOW'
+import os, pathlib, shlex, sys
+p = pathlib.Path(sys.argv[1])
+lines = p.read_text().splitlines()
+print('FragmentPath=' + str(p))
+print('DropInPaths=' + __import__('os').environ.get('SYSTEMCTL_DROPINS',''))
+print('User=' + os.environ.get('SYSTEMCTL_EFFECTIVE_USER', 'root'))
+environment = [shlex.split(line.split('=',1)[1])[0] for line in lines if line.startswith('Environment=')]
+print('Environment=' + os.environ.get('SYSTEMCTL_EFFECTIVE_ENVIRONMENT', shlex.join(environment)))
+for key in ('EnvironmentFiles','PassEnvironment','UnsetEnvironment'): print(key + '=')
+argv = shlex.split(next(line.split('=',1)[1] for line in lines if line.startswith('ExecStart=')))
+argv[0] = os.environ.get('SYSTEMCTL_EFFECTIVE_EXECUTABLE', argv[0])
+print('ExecStart={ path=' + argv[0] + ' ; argv[]=' + ' '.join(argv) + ' ; ignore_errors=no ; }')
+PYSHOW
+        exit 0 ;;
     *FragmentPath*) printf '%s/%s\n' "$SYSTEMCTL_UNIT_DIR" "$unit"; exit 0 ;;
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
     *daemon-reload*) exit "${SYSTEMCTL_RELOAD_EXIT:-0}" ;;
@@ -416,6 +432,18 @@ for operation in install repair; do
         --install-root "$ROOT/root-production-app" --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" --no-start >/dev/null
     [ "$(sed -n '/Environment="PATH=/p' "$ROOT/root-production-units/skillhold-agent.service")" = "$ROOT_PRODUCTION_PATH" ] || fail "refresh changed intended PATH"
 done
+# A conflicting recovery fragment prevents even stopping the agent.
+cp "$ROOT/root-production-units/skillhold-updater.service" "$ROOT/updater.saved"
+sed '/^\[Service\]/a\User=nobody' "$ROOT/updater.saved" > "$ROOT/root-production-units/skillhold-updater.service"
+: > "$ROOT/root-systemctl.log"
+if HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" "$ROOT/root-production-app/bin/skillhold-install" stop >/dev/null 2>&1; then
+    fail "agent stop accepted conflicting recovery service"
+fi
+if grep -E -- '--system (start|stop|restart|enable|disable)' "$ROOT/root-systemctl.log" >/dev/null; then
+    fail "mutated a root service before checking its companion"
+fi
+cp "$ROOT/updater.saved" "$ROOT/root-production-units/skillhold-updater.service"
 rm "$ROOT/root-production-units/skillhold-updater.service"
 HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
     SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" "$ROOT/root-production-app/bin/skillhold-install" repair >/dev/null
@@ -429,6 +457,19 @@ HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-sy
 assert_file "$ROOT/root-production-config/release-public-key.pem"
 
 ROOT_UNIT=$ROOT/root-units/skillhold-agent.service
+cp "$ROOT_UNIT" "$ROOT/unit.saved"
+if SYSTEMCTL_DROPINS=/synthetic/override.conf run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective drop-in"; fi
+if SYSTEMCTL_EFFECTIVE_USER=nobody run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective user override"; fi
+if SYSTEMCTL_EFFECTIVE_ENVIRONMENT=HOME=/synthetic/other run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective HOME override"; fi
+if SYSTEMCTL_EFFECTIVE_EXECUTABLE=/synthetic/other run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective command override"; fi
+
+
+for directive in 'User=nobody' 'EnvironmentFile=/untrusted'; do
+    sed "/^\[Service\]/a\\$directive" "$ROOT/unit.saved" > "$ROOT_UNIT"
+    if run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted conflicting $directive"; fi
+    cp "$ROOT/unit.saved" "$ROOT_UNIT"
+done
+
 grep -Fx 'User=root' "$ROOT_UNIT" >/dev/null || fail "root unit has no explicit account"
 grep -Fx "Environment=\"HOME=$ROOT/root-home\"" "$ROOT_UNIT" >/dev/null || fail "root unit has no home"
 grep -Fx 'WantedBy=multi-user.target' "$ROOT_UNIT" >/dev/null || fail "root unit has wrong target"

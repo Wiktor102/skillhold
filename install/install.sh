@@ -492,20 +492,60 @@ systemctl_scope() {
         system)
             case ${1:-} in
                 start|stop|restart|enable|disable)
-                    for lifecycle_argument in "$@"; do
-                        case $lifecycle_argument in
+                    for requested_unit in "$@"; do
+                        case $requested_unit in
                             skillhold-agent.service|skillhold-updater.service)
-                                lifecycle_unit=$SYSTEMD_USER_DIR/$lifecycle_argument
-                                [ -f "$lifecycle_unit" ] && [ ! -L "$lifecycle_unit" ] &&
-                                    head -n 1 "$lifecycle_unit" | grep -Fqx '# Managed by Skillhold installer v1' || die "system lifecycle unit is unowned"
-                                if [ "$lifecycle_argument" = skillhold-agent.service ]; then lifecycle_exec=$(client_unit_exec_line); else lifecycle_exec=$(updater_unit_exec_line); fi
-                                grep -Fqx "$lifecycle_exec" "$lifecycle_unit" &&
-                                    grep -Fqx 'User=root' "$lifecycle_unit" &&
-                                    grep -Fqx "Environment=$(systemd_quote "HOME=$ACCOUNT_HOME")" "$lifecycle_unit" || die "system lifecycle unit has conflicting account or paths"
-                                loaded_unit=$(systemctl --system show --property=FragmentPath --value "$lifecycle_argument") || die "could not verify the loaded system unit"
-                                [ "$loaded_unit" = "$SYSTEMD_USER_DIR/$lifecycle_argument" ] || die "system manager loaded a different unit; install units in its configured search path and run repair"
-                                ;;
+                                [ -f "$SYSTEMD_USER_DIR/$requested_unit" ] || die "system lifecycle unit is missing" ;;
                         esac
+                    done
+                    # Preflight both companions before any lifecycle mutation.
+                    for lifecycle_argument in skillhold-agent.service skillhold-updater.service; do
+                        lifecycle_unit=$SYSTEMD_USER_DIR/$lifecycle_argument
+                        [ -e "$lifecycle_unit" ] || continue
+                        if [ "$lifecycle_argument" = skillhold-agent.service ]; then lifecycle_exec=$(client_unit_exec_line); else lifecycle_exec=$(updater_unit_exec_line); fi
+                        effective_settings=$(systemctl --system show --property=FragmentPath,DropInPaths,User,ExecStart,Environment,EnvironmentFiles,PassEnvironment,UnsetEnvironment "$lifecycle_argument") || die "could not verify effective system unit"
+                        python3 - "$lifecycle_unit" "$lifecycle_exec" "$(unit_account_environment)" "$effective_settings" <<'PYUNIT'
+import os, pathlib, shlex, sys
+unit, expected_exec, expected_environment, effective = sys.argv[1:]
+path = pathlib.Path(unit)
+if path.is_symlink() or path.stat().st_uid != 0 or path.stat().st_mode & 0o022:
+    raise SystemExit('unsafe system unit ownership')
+lines = path.read_text().splitlines()
+if not lines or lines[0] != '# Managed by Skillhold installer v1':
+    raise SystemExit('system lifecycle unit is unowned')
+directives = {}
+section = ''
+for line in lines[1:]:
+    line = line.strip()
+    if not line or line.startswith(('#',';')): continue
+    if line.startswith('['): section = line; continue
+    key, sep, value = line.partition('=')
+    if section == '[Service]' and sep:
+        directives.setdefault(key, []).append(value)
+expected = {}
+for line in (expected_exec + '\n' + expected_environment).splitlines():
+    key, value = line.split('=',1)
+    expected.setdefault(key, []).append(value)
+for key, values in expected.items():
+    if directives.get(key) != values: raise SystemExit('conflicting system unit directive: ' + key)
+allowed = set(expected) | {'Restart','RestartSec','KillSignal','TimeoutStopSec','NoNewPrivileges','PrivateTmp','UMask'}
+if set(directives) - allowed: raise SystemExit('unexpected system service directive')
+settings = dict(line.split('=',1) for line in effective.splitlines() if '=' in line)
+if settings.get('FragmentPath') != unit or settings.get('User') != 'root':
+    raise SystemExit('conflicting effective unit path or user')
+for key in ('DropInPaths','EnvironmentFiles','PassEnvironment','UnsetEnvironment'):
+    if settings.get(key) != '': raise SystemExit('conflicting effective unit setting: ' + key)
+environment = [item for value in expected['Environment'] for item in shlex.split(value)]
+if sorted(shlex.split(settings.get('Environment',''))) != sorted(environment):
+    raise SystemExit('conflicting effective unit environment')
+argv = shlex.split(expected_exec.split('=',1)[1])
+execution = settings.get('ExecStart','')
+# systemd show uses a single structured command record, including status fields.
+prefix = '{ path=' + argv[0] + ' ; argv[]=' + ' '.join(argv) + ' ; '
+if not execution.startswith(prefix) or execution.count('{ path=') != 1 or 'ignore_errors=no' not in execution:
+    raise SystemExit('conflicting effective unit command')
+PYUNIT
+                        [ "$?" -eq 0 ] || die "system lifecycle unit has conflicting effective settings"
                     done
                     ;;
             esac
