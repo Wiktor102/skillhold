@@ -398,23 +398,26 @@ CONTEXT_ROOT=$INSTALL_ROOT
 if [ "$MODE" = client ] && [ "$(basename "$SCRIPT_PATH")" = skillhold-install ] && [ -z "$INSTALL_ROOT_OVERRIDE" ]; then
     CONTEXT_ROOT=$(dirname "$SCRIPT_DIR")
 fi
+CONTEXT_ENVIRONMENT_NAMES='PATH XDG_CONFIG_HOME XDG_DATA_HOME CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR OPENCODE_CONFIG XDG_STATE_HOME'
 CONTEXT_PATH=$CONTEXT_ROOT/install-context.json
 if [ "$MODE" = client ] && { [ -e "$CONTEXT_PATH" ] || [ -L "$CONTEXT_PATH" ]; }; then
-    context_values=$(python3 - "$CONTEXT_PATH" "$(id -u)" "$INSTALL_ROOT_OVERRIDE" "$CONFIG_ROOT_OVERRIDE" "$DATA_ROOT_OVERRIDE" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$UNIT_DIR_EXPLICIT" "$NO_SYSTEMD_REQUESTED" "$COMMAND" <<'PYCONTEXT'
+    context_values=$(python3 - "$CONTEXT_PATH" "$(id -u)" "$INSTALL_ROOT_OVERRIDE" "$CONFIG_ROOT_OVERRIDE" "$DATA_ROOT_OVERRIDE" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$UNIT_DIR_EXPLICIT" "$NO_SYSTEMD_REQUESTED" "$COMMAND" "$CONTEXT_ENVIRONMENT_NAMES" <<'PYCONTEXT'
 import json, os, pathlib, sys
-path = pathlib.Path(sys.argv[1])
+context_path, account_uid, install_override, config_override, data_override, unit_directory, requested_scope, unit_directory_explicit, no_systemd_requested, command, environment_names = sys.argv[1:]
+environment_names = environment_names.split()
+path = pathlib.Path(context_path)
 for ancestor in (path, *path.parents):
     if ancestor.is_symlink(): raise SystemExit("installation context has a symbolic-link ancestor")
 if not path.is_file() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
     raise SystemExit("installation context ownership or permissions are unsafe")
 v = json.loads(path.read_text())
-if v['accountUid'] != sys.argv[2] or v['installRoot'] != str(path.parent):
+if v['accountUid'] != account_uid or v['installRoot'] != str(path.parent):
     raise SystemExit("installation context belongs to another account or root")
-for key, supplied in zip(('installRoot','configRoot','dataRoot'), sys.argv[3:6]):
+for key, supplied in zip(('installRoot','configRoot','dataRoot'), (install_override, config_override, data_override)):
     if supplied and os.path.abspath(supplied) != v[key]: raise SystemExit("conflicting installation context: " + key)
-if sys.argv[9] == '1' and v['scope'] != 'none':
+if no_systemd_requested == '1' and v['scope'] != 'none':
     import subprocess
-    if sys.argv[10] != 'install' or v.get('registrationComplete', True) is not False:
+    if command != 'install' or v.get('registrationComplete', True) is not False:
         raise SystemExit('conflicting installation lifecycle: no-systemd')
     if (pathlib.Path(v['configRoot']) / 'device.json').exists():
         raise SystemExit('cannot bypass an enrolled installation')
@@ -424,42 +427,45 @@ if sys.argv[9] == '1' and v['scope'] != 'none':
             if result.returncode == 0 or result.stdout.strip() not in accepted:
                 raise SystemExit('cannot verify an inactive, unregistered service for foreground fallback')
     v['scope'] = 'none'
-if sys.argv[7] == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
-if sys.argv[8] == '1' and os.path.abspath(sys.argv[6]) != v['unitDirectory']:
+if requested_scope == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
+if unit_directory_explicit == '1' and os.path.abspath(unit_directory) != v['unitDirectory']:
     raise SystemExit('conflicting installation context: unitDirectory')
 for key in ('installRoot','configRoot','dataRoot','accountHome','unitDirectory','scope'):
     value = v[key]
     if not isinstance(value,str) or not value or any(ord(c)<32 or ord(c)==127 for c in value): raise SystemExit("invalid installation context")
     if key != 'scope' and (not os.path.isabs(value) or os.path.normpath(value) != value): raise SystemExit('invalid absolute installation path')
-    print(value)
+    print(key + '=' + value)
 if v['scope'] not in ('none','user','system'): raise SystemExit("invalid lifecycle scope")
 v.setdefault('allowRoot', v['scope'] == 'system')
 if type(v['allowRoot']) is not bool: raise SystemExit('invalid root authorization')
 if v['scope'] == 'system' and (v['accountUid'] != '0' or not v['allowRoot']): raise SystemExit('invalid root lifecycle')
-print('1' if v['allowRoot'] else '0')
+print('allowRoot=' + ('1' if v['allowRoot'] else '0'))
 if not isinstance(v['environment'],dict): raise SystemExit('invalid installation environment')
 for key, value in v['environment'].items():
-    if key not in ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME') or not isinstance(value,str) or any(ord(c)<32 or ord(c)==127 for c in value):
+    if key not in environment_names or not isinstance(value,str) or any(ord(c)<32 or ord(c)==127 for c in value):
         raise SystemExit("invalid installation environment")
-    print(key + '=' + value)
+    if value: print('environment.' + key + '=' + value)
+if not v['environment'].get('PATH'): raise SystemExit('installation environment requires PATH')
 PYCONTEXT
     ) || die "cannot load the intended installation context"
-    INSTALL_ROOT=$(printf '%s\n' "$context_values" | sed -n '1p')
-    CONFIG_ROOT=$(printf '%s\n' "$context_values" | sed -n '2p')
-    DATA_ROOT=$(printf '%s\n' "$context_values" | sed -n '3p')
-    ACCOUNT_HOME=$(printf '%s\n' "$context_values" | sed -n '4p')
-    SYSTEMD_USER_DIR=$(printf '%s\n' "$context_values" | sed -n '5p')
-    SYSTEMD_SCOPE=$(printf '%s\n' "$context_values" | sed -n '6p')
-    ALLOW_ROOT=$(printf '%s\n' "$context_values" | sed -n '7p')
-    unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR OPENCODE_CONFIG XDG_STATE_HOME XDG_CONFIG_HOME XDG_DATA_HOME
-    while IFS= read -r context_environment; do
-        case $context_environment in
-            PATH=*) INSTALLATION_PATH=${context_environment#PATH=} ;;
-            '') ;;
-            *) export "$context_environment" ;;
+    for environment_name in $CONTEXT_ENVIRONMENT_NAMES; do
+        [ "$environment_name" = PATH ] || unset "$environment_name"
+    done
+    while IFS= read -r context_field; do
+        case $context_field in
+            installRoot=*) INSTALL_ROOT=${context_field#*=} ;;
+            configRoot=*) CONFIG_ROOT=${context_field#*=} ;;
+            dataRoot=*) DATA_ROOT=${context_field#*=} ;;
+            accountHome=*) ACCOUNT_HOME=${context_field#*=} ;;
+            unitDirectory=*) SYSTEMD_USER_DIR=${context_field#*=} ;;
+            scope=*) SYSTEMD_SCOPE=${context_field#*=} ;;
+            allowRoot=*) ALLOW_ROOT=${context_field#*=} ;;
+            environment.PATH=*) INSTALLATION_PATH=${context_field#*=} ;;
+            environment.*) export "${context_field#environment.}" ;;
+            *) die "unexpected installation context field" ;;
         esac
     done <<EOFCONTEXT
-$(printf '%s\n' "$context_values" | sed -n '8,$p')
+$context_values
 EOFCONTEXT
     HOME=$ACCOUNT_HOME
     export HOME
@@ -481,10 +487,11 @@ fi
 if [ "$(id -u)" = 0 ] && [ "$ALLOW_ROOT" -eq 1 ]; then
     python3 - "$ACCOUNT_HOME" "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" <<'PYHOME'
 import os, pathlib, sys
-home = pathlib.Path(sys.argv[1])
+home_path, install_root, config_root, data_root, unit_directory, scope = sys.argv[1:]
+home = pathlib.Path(home_path)
 if not home.is_absolute() or not home.is_dir(): raise SystemExit('root companion HOME must be an existing absolute directory')
-paths = sys.argv[1:5]
-if sys.argv[6] == 'system': paths.append(sys.argv[5])
+paths = [home_path, install_root, config_root, data_root]
+if scope == 'system': paths.append(unit_directory)
 for value in paths:
     p = pathlib.Path(value)
     if not p.is_absolute(): raise SystemExit('root companion paths must be absolute')
@@ -568,10 +575,10 @@ PYUNIT
 
 write_install_context() {
     [ "$MODE" = client ] || return 0
-    python3 - "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$ACCOUNT_HOME" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$(id -u)" "$INSTALLATION_PATH" "$ALLOW_ROOT" "${CONTEXT_REGISTRATION_COMPLETE:-}" <<'PYCONTEXT'
+    python3 - "$INSTALL_ROOT" "$CONFIG_ROOT" "$DATA_ROOT" "$ACCOUNT_HOME" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$(id -u)" "$INSTALLATION_PATH" "$ALLOW_ROOT" "${CONTEXT_REGISTRATION_COMPLETE:-}" "$CONTEXT_ENVIRONMENT_NAMES" <<'PYCONTEXT'
 import json, os, pathlib, sys, tempfile
-root, config, data, home, units, scope, uid, agent_path, authorized, completed = sys.argv[1:]
-keys = ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME')
+root, config, data, home, units, scope, uid, agent_path, authorized, completed, environment_names = sys.argv[1:]
+keys = environment_names.split()
 v = dict(installRoot=root, configRoot=config, dataRoot=data, accountHome=home, unitDirectory=units, scope=scope, accountUid=uid, allowRoot=authorized == "1",
          environment={key:os.environ[key] for key in keys if os.environ.get(key)})
 v['environment']['PATH'] = agent_path
@@ -600,7 +607,7 @@ unit_account_environment() {
     [ "$SYSTEMD_SCOPE" != none ] || return 0
     if [ "$SYSTEMD_SCOPE" = system ]; then printf '%s\n' 'User=root'; fi
     printf 'Environment=%s\n' "$(systemd_quote "HOME=$ACCOUNT_HOME")"
-    for environment_name in PATH XDG_CONFIG_HOME XDG_DATA_HOME CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR OPENCODE_CONFIG XDG_STATE_HOME; do
+    for environment_name in $CONTEXT_ENVIRONMENT_NAMES; do
         if [ "$environment_name" = PATH ]; then environment_value=$INSTALLATION_PATH; else environment_value=$(printenv "$environment_name" || true); fi
         [ -z "$environment_value" ] || printf 'Environment=%s\n' "$(systemd_quote "$environment_name=$environment_value")"
     done

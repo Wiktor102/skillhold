@@ -460,6 +460,24 @@ v = json.loads(pathlib.Path(sys.argv[1]).read_text())
 assert v['lifecycle'] == 'systemd-system' and v['accountHome'] == sys.argv[2]
 assert pathlib.Path(v['stateRoot']).is_dir()
 PYROOTMETA
+# Field order is irrelevant, and context values are never evaluated as shell.
+python3 - "$ROOT/root-production-app/install-context.json" "$ROOT/context-executed" <<'PYFIELDS'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text())
+value['environment']['OPENCODE_CONFIG'] = '$(touch ' + sys.argv[2] + ')'
+path.write_text(json.dumps(dict(reversed(list(value.items())))))
+PYFIELDS
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" "$ROOT/root-production-app/bin/skillhold-install" status >/dev/null
+[ ! -e "$ROOT/context-executed" ] || fail "executed context data"
+python3 - "$ROOT/root-production-app/install-context.json" <<'PYRESTOREFIELD'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text())
+del value['environment']['OPENCODE_CONFIG']
+path.write_text(json.dumps(value))
+PYRESTOREFIELD
 # A stale fixed-name temporary file never blocks context replacement.
 printf '%s\n' interrupted > "$ROOT/root-production-app/install-context.tmp"
 python3 - "$INSTALLER" "$ROOT/context-write-failure" <<'PYWRITEFAIL'
@@ -472,7 +490,7 @@ path.write_text('{"registrationComplete":true}')
 path.chmod(0o600)
 before = path.read_bytes()
 body = source.split('write_install_context() {',1)[1].split("<<'PYCONTEXT'\n",1)[1].split('\nPYCONTEXT',1)[0]
-sys.argv = ['context', str(root), str(root), str(root), str(root), str(root), 'none', str(os.getuid()), os.environ['PATH'], '0', '']
+sys.argv = ['context', str(root), str(root), str(root), str(root), str(root), 'none', str(os.getuid()), os.environ['PATH'], '0', '', source.split("CONTEXT_ENVIRONMENT_NAMES='",1)[1].split("'",1)[0]]
 original = pathlib.Path.replace
 def fail_replace(self, target):
     assert self.stat().st_mode & 0o077 == 0
