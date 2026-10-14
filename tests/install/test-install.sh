@@ -316,6 +316,11 @@ cat > "$ROOT/mock-bin/systemctl" <<'SHMOCK'
 #!/bin/sh
 printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
 for unit do :; done
+# A genuinely unavailable manager cannot answer activity queries either.
+if [ "${SYSTEMCTL_MANAGER_UNAVAILABLE:-0}" = 1 ]; then
+    printf '%s\n' 'Failed to connect to bus: No medium found' >&2
+    exit 1
+fi
 case "$*" in
     *FragmentPath,DropInPaths*)
         SYSTEMCTL_SHOW_ARGS="$*" python3 - "$SYSTEMCTL_UNIT_DIR/$unit" <<'PYSHOW'
@@ -395,10 +400,18 @@ assert 'Environment="CODEX_HOME=' not in unit
 PYEMPTY
 
 # An incomplete first installation can fall back only after manager verification.
-if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+# Unavailable-manager errors provide no evidence that registration is absent.
+if SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
     --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/retry-app" \
     --config-root "$ROOT/retry-config" --data-root "$ROOT/retry-data" \
-    --systemd-user-dir "$ROOT/retry-units" >/dev/null 2>&1; then fail "unavailable manager succeeded"; fi
+    --systemd-user-dir "$ROOT/retry-units" >/dev/null 2>"$ROOT/retry.err"; then fail "unavailable manager succeeded"; fi
+grep -F 'cannot bypass an unavailable manager' "$ROOT/retry.err" >/dev/null || fail "unavailable manager advice was misleading"
+RETRY_CONTEXT_BEFORE=$(sha256sum "$ROOT/retry-app/install-context.json")
+if SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed unavailable manager"; fi
+[ "$(sha256sum "$ROOT/retry-app/install-context.json")" = "$RETRY_CONTEXT_BEFORE" ] || fail "unverified fallback changed context"
+printf '%s\n' synthetic-enrollment > "$ROOT/retry-config/device.json"
+if run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed prior enrollment"; fi
+rm "$ROOT/retry-config/device.json"
 if SYSTEMCTL_ACTIVE_STATE=active run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed active service"; fi
 if SYSTEMCTL_ENABLED_STATE=enabled run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed enabled service"; fi
 run_lifecycle install --no-systemd --development --public-key "$ROOT/public-key.pem" \

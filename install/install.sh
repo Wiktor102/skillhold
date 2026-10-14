@@ -421,11 +421,14 @@ if no_systemd_requested == '1' and v['scope'] != 'none':
         raise SystemExit('conflicting installation lifecycle: no-systemd')
     if (pathlib.Path(v['configRoot']) / 'device.json').exists():
         raise SystemExit('cannot bypass an enrolled installation')
+    # An incomplete local context does not prove the manager never registered a
+    # service. Missing/inaccessible manager replies cannot prove inactivity or
+    # disabled startup, so fallback requires affirmative lifecycle evidence.
     for unit in ('skillhold-agent.service','skillhold-updater.service'):
         for operation, accepted in (('is-active', ('inactive','unknown')), ('is-enabled', ('disabled','not-found'))):
             result = subprocess.run(['systemctl', '--' + v['scope'], operation, unit], capture_output=True, text=True)
             if result.returncode == 0 or result.stdout.strip() not in accepted:
-                raise SystemExit('cannot verify an inactive, unregistered service for foreground fallback')
+                raise SystemExit('foreground fallback requires manager access and verified inactive, disabled companions')
     v['scope'] = 'none'
 if requested_scope == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
 if unit_directory_explicit == '1' and os.path.abspath(unit_directory) != v['unitDirectory']:
@@ -1484,7 +1487,7 @@ reload_and_register_unit() {
             fi
             return 0
         fi
-        die "systemd $SYSTEMD_SCOPE manager is unavailable; unit was written at $UNIT_PATH but background operation was not registered. Start a user session or use --no-systemd for foreground operation."
+        die "systemd $SYSTEMD_SCOPE manager is unavailable; unit was written at $UNIT_PATH but background operation was not registered. Restore manager access and retry. Foreground retry of an incomplete, never-enrolled client install requires verification that both companions are inactive and disabled; --no-systemd cannot bypass an unavailable manager."
     fi
     systemctl_scope daemon-reload >/dev/null 2>&1 || {
         die "systemd $SYSTEMD_SCOPE daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
