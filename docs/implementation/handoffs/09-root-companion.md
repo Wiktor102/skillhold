@@ -118,3 +118,48 @@ The installer now selects the system directory only for system scope. The
 fixture exports a disposable fallback for system directories, then verifies
 root foreground defaults stay under its temporary HOME and never create that
 fallback. Final acceptance used the corrected, frozen source.
+
+## Review follow-up
+
+The 2026-10-14 review fixes start from PR head
+`71e0600cfedb5a25bc6501f58902f8416c53c460`, still directly based on
+`369f9b048888ba78481b746c68820f48524604f3` with no pending parent.
+gpt-6.1-sol workers at low reasoning effort used separate T3 worktrees for
+installer, updater and follow-up changes. Each finding has its own commit or commits,
+all carrying `[skip ci]`. The coordinator cherry-picked and reviewed their work.
+
+- Effective root unit validation is in `1999ca4` and `9791ad9`. Both controllers
+  inspect loaded account, executable, environment and fragment settings, and
+  reject drop-ins. Installer operations preflight both present companion units.
+  `15119b5` and `a5e45cd` correct parsing for real systemctl output, including
+  omitted empty environment-file properties and literal percent expansion.
+  `3280d70` decodes the installer's effective environment with systemd's
+  double-quoted escape rules; fixtures cover spaces, quotes, backslashes,
+  dollar signs, backticks and Unicode discovery values without evaluation.
+- Incomplete first-registration fallback is in `a939376`; `ca781da` makes its
+  verification requirement explicit. Older contexts remain conservatively
+  registered, and enrolled or active installations cannot switch to foreground
+  operation. `b734ccb` preflights a fresh install before writing state, so an
+  unavailable-manager failure can retry with `--no-systemd` while the manager
+  remains unavailable. Existing partial installations still need affirmative
+  inactivity and disabled-startup evidence. Missing manager replies do not
+  prove service inactivity.
+- Interrupted context writes are corrected in `5be7d06` with private unique
+  temporary files, cleanup on failure and atomic replacement.
+- Empty optional discovery overrides are omitted in `1f31866`; PATH remains
+  required, and reload keeps the same default behavior.
+- Updater directive parsing and named policy checks are in `41f0685`.
+- Named context transport and one discovery environment allowlist are in
+  `4070982`. Context values remain data and are never evaluated as shell code.
+
+Coordinator checks passed all 394 portable .NET tests, including 16 updater
+cases, the complete installer suite with offline unit verification, development
+installer guards, shell syntax, workspace lint, formatting and diff checks. A
+separate read-only gpt-6.1-sol-low review of `71e0600..3280d70` found no remaining
+findings. The working tree has no generated-output changes. Review
+checked mock serialization against
+[upstream systemd v255](https://github.com/systemd/systemd/blob/v255/src/systemctl/systemctl-show.c)
+and caught omitted empty properties before publication. Native systemd
+operation remains unverified. No CI was dispatched or rerun.
+The coordinator confirmed the host system unit directory remains mode 755 and
+neither Skillhold system unit exists there. No host service operation occurred.

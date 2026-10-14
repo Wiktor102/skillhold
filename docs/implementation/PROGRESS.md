@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-13. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
+Updated 2026-10-14. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
 Stage 10 is the next planned implementation stage.
 
 | Stage | Current state                                                  | Historical evidence                                             |
@@ -48,5 +48,11 @@ Root-owned Linux companion maintenance is implemented on
 [PR #21](https://github.com/Wiktor102/skills-sync/pull/21) with no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
 records explicit root opt-in, persisted lifecycle context, scoped update
 recovery and local acceptance. Stage 10 remains planned and unstarted.
+The 2026-10-14 follow-up addresses all six review findings in separate issue
+commits. Combined local acceptance passed 394 portable .NET tests, the complete
+installer suite, development guards, lint and formatting; final review found no
+remaining issues. Fresh unavailable-manager installs can safely retry in
+foreground mode before any lifecycle context is written. Existing partial
+installations retain service-verification requirements.
 CI is intentionally skipped for this maintenance PR at the owner's request;
 local tests do not close native Linux or Windows acceptance gates.
