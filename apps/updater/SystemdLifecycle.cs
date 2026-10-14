@@ -85,19 +85,52 @@ internal static partial class SystemdLifecycle {
 		return info;
 	}
 
-	internal static Process? Start(UpdateInstallation installation, string action, bool updater = false) {
+	internal static Process? Start(UpdateInstallation installation, string action, bool updater = false, Func<ProcessStartInfo, Process?>? startProcess = null) {
+		startProcess ??= Process.Start;
 		var info = CreateStartInfo(installation, action, updater);
 		if (installation.Lifecycle == "systemd-system") {
 			var query = new ProcessStartInfo("/usr/bin/systemctl") { UseShellExecute = false, RedirectStandardOutput = true };
 			query.Environment["HOME"] = installation.AccountHome;
-			foreach (var argument in new[] { "--system", "show", "--property=FragmentPath", "--value", info.ArgumentList[^1] }) query.ArgumentList.Add(argument);
-			using var controller = Process.Start(query) ?? throw new IOException("Cannot inspect owned system companion unit.");
+			foreach (var argument in new[] { "--system", "show", "--property=FragmentPath,DropInPaths,User,ExecStart,Environment,EnvironmentFiles,PassEnvironment,UnsetEnvironment", "--all", info.ArgumentList[^1] }) query.ArgumentList.Add(argument);
+			using var controller = startProcess(query) ?? throw new IOException("Cannot inspect owned system companion unit.");
 			var output = controller.StandardOutput.ReadToEndAsync();
 			if (!controller.WaitForExit(15000) || controller.ExitCode != 0 || !output.Wait(1000))
 				throw new IOException("Cannot inspect owned system companion unit.");
-			ValidateFragmentPath(installation, output.Result, updater);
+			ValidateEffectiveUnit(installation, output.Result, updater);
 		}
-		return Process.Start(info);
+		return startProcess(info);
+	}
+
+	internal static void ValidateEffectiveUnit(UpdateInstallation installation, string output, bool updater) {
+		var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries)) {
+			var separator = line.IndexOf('=');
+			if (separator < 0 || !properties.TryAdd(line[..separator], line[(separator + 1)..]))
+				throw new InvalidDataException("Cannot inspect effective system companion settings.");
+		}
+		string Property(string name) => properties.TryGetValue(name, out var value) ? value :
+			throw new InvalidDataException("Missing effective system companion setting.");
+		ValidateFragmentPath(installation, Property("FragmentPath"), updater);
+		// Fail closed on drop-ins: even a currently harmless override can change launch policy.
+		if (Property("DropInPaths") != "" || Property("User") != "root" ||
+			Property("EnvironmentFiles") != "" || Property("PassEnvironment") != "" || Property("UnsetEnvironment") != "")
+			throw new InvalidDataException("Effective system companion account or environment differs from its installation.");
+		var executable = updater ? installation.HelperPath : installation.InstallRoot + "/current/bin/Skillhold.Agent";
+		var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
+			(updater ? "" : " --data-root " + installation.DataRoot);
+		var command = Property("ExecStart");
+		var prefix = "{ path=" + executable + " ; argv[]=" + arguments + " ; ignore_errors=no ; ";
+		if (!command.StartsWith(prefix, StringComparison.Ordinal) || !command.EndsWith(" }", StringComparison.Ordinal) ||
+			command[prefix.Length..].Contains('{') || command[prefix.Length..].Contains("argv[]=", StringComparison.Ordinal))
+			throw new InvalidDataException("Effective system companion executable differs from its installation.");
+		var environment = Property("Environment");
+		var tokens = System.Text.RegularExpressions.Regex.Matches(environment, @"""(?:[^""\\]|\\.)*""|[^ ]+")
+			.Select(match => match.Value).ToArray();
+		var homes = tokens.Select(token => token.StartsWith('"') && token.EndsWith('"') ?
+			System.Text.RegularExpressions.Regex.Unescape(token[1..^1]) : token)
+			.Where(token => token.StartsWith("HOME=", StringComparison.Ordinal)).ToArray();
+		if (homes.Length != 1 || homes[0] != "HOME=" + installation.AccountHome)
+			throw new InvalidDataException("Effective system companion home differs from its installation.");
 	}
 
 	internal static void ValidateFragmentPath(UpdateInstallation installation, string output, bool updater) {

@@ -181,6 +181,53 @@ public sealed class UpdaterTests {
 		installation.Validate();
 	}
 
+	[UnixFact]
+	public void EffectiveSystemSettingsAreCheckedBeforeEveryLifecycleOperation() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		if (Environment.UserName != "root") return;
+		foreach (var updater in new[] { false, true }) {
+			var executable = updater ? installation.HelperPath : installation.InstallRoot + "/current/bin/Skillhold.Agent";
+			var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
+				(updater ? "" : " --data-root " + installation.DataRoot);
+			var fragment = updater ? Path.Combine(Path.GetDirectoryName(installation.UnitPath!)!, "skillhold-updater.service") : installation.UnitPath;
+			var safe = $"FragmentPath={fragment}\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={arguments} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment=HOME={installation.AccountHome} PATH=/usr/bin:/bin\nEnvironmentFiles=\nPassEnvironment=\nUnsetEnvironment=\n";
+			foreach (var action in updater ? new[] { "start" } : new[] { "start", "stop", "restart" }) {
+				foreach (var output in new[] { safe, safe.Replace("User=root", "User=nobody"),
+					safe.Replace("path=" + executable, "path=/bin/false"), safe.Replace("argv[]=" + arguments, "argv[]=/bin/false"),
+					safe.Replace("HOME=" + installation.AccountHome, "HOME=/other"),
+					safe.Replace("EnvironmentFiles=", "EnvironmentFiles=/other (ignore_errors=no)"),
+					safe.Replace("DropInPaths=", "DropInPaths=/other/override.conf"),
+					safe.Replace("FragmentPath=" + fragment, "FragmentPath=/other.service"),
+					safe.Replace("PassEnvironment=", "PassEnvironment=HOME"), safe.Replace("UnsetEnvironment=", "UnsetEnvironment=HOME") }) {
+					var response = Path.Combine(installation.StateRoot, "systemctl-response");
+					File.WriteAllText(response, output);
+					var managed = false;
+					System.Diagnostics.Process? StartMock(System.Diagnostics.ProcessStartInfo info) {
+						if (info.ArgumentList[1] == "show") {
+							Assert.Contains("ExecStart", info.ArgumentList[2]);
+							return System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/cat") {
+								UseShellExecute = false,
+								RedirectStandardOutput = true,
+								ArgumentList = { response }
+							});
+						}
+						managed = true;
+						return System.Diagnostics.Process.Start("/bin/true");
+					}
+					if (output == safe) {
+						using var process = SystemdLifecycle.Start(installation, action, updater, StartMock);
+						process!.WaitForExit();
+						Assert.True(managed);
+					} else {
+						Assert.Throws<InvalidDataException>(() => SystemdLifecycle.Start(installation, action, updater, StartMock));
+						Assert.False(managed);
+					}
+				}
+			}
+		}
+	}
+
 	private sealed class Fixture : IDisposable {
 		private readonly string root = Path.Combine(Path.GetTempPath(), "skillhold-updater-" + Guid.NewGuid().ToString("N"));
 		public RSA Signer { get; } = RSA.Create(3072);
