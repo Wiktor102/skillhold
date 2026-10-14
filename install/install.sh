@@ -573,7 +573,7 @@ import json, os, pathlib, sys, tempfile
 root, config, data, home, units, scope, uid, agent_path, authorized, completed = sys.argv[1:]
 keys = ('PATH','XDG_CONFIG_HOME','XDG_DATA_HOME','CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG_DIR','OPENCODE_CONFIG','XDG_STATE_HOME')
 v = dict(installRoot=root, configRoot=config, dataRoot=data, accountHome=home, unitDirectory=units, scope=scope, accountUid=uid, allowRoot=authorized == "1",
-         environment={key:os.environ[key] for key in keys if key in os.environ})
+         environment={key:os.environ[key] for key in keys if os.environ.get(key)})
 v['environment']['PATH'] = agent_path
 for value in (root, config, data, home, units, *v['environment'].values()):
     if not value or any(ord(c)<32 or ord(c)==127 for c in value): raise SystemExit('invalid installation context value')

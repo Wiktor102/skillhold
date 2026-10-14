@@ -371,6 +371,24 @@ run_lifecycle() {
         PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
         "$INSTALLER" "$@"
 }
+# Empty discovery overrides use defaults and remain omitted after reload.
+XDG_CONFIG_HOME= XDG_DATA_HOME= CODEX_HOME= CLAUDE_CONFIG_DIR= OPENCODE_CONFIG_DIR= OPENCODE_CONFIG= XDG_STATE_HOME= \
+    HOME="$ROOT/home" PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
+    "$INSTALLER" install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+    --origin "$ORIGIN_URL" --install-root "$ROOT/empty-app" --config-root "$ROOT/empty-config" \
+    --data-root "$ROOT/empty-data" --systemd-user-dir "$ROOT/empty-units" --no-start >/dev/null
+run_lifecycle repair --install-root "$ROOT/empty-app" --no-start >/dev/null
+python3 - "$ROOT/empty-app/install-context.json" "$ROOT/empty-units/skillhold-agent.service" <<'PYEMPTY'
+import json, pathlib, sys
+v = json.load(open(sys.argv[1]))
+assert v['environment']['PATH']
+assert set(v['environment']) == {'PATH'}
+unit = pathlib.Path(sys.argv[2]).read_text()
+assert 'Environment="PATH=' in unit
+assert 'Environment="XDG_CONFIG_HOME=' not in unit
+assert 'Environment="CODEX_HOME=' not in unit
+PYEMPTY
+
 # An incomplete first installation can fall back only after manager verification.
 if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
     --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/retry-app" \
