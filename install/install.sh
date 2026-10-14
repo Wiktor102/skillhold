@@ -564,9 +564,50 @@ for key in ('DropInPaths','PassEnvironment','UnsetEnvironment'):
 # v255 prints no EnvironmentFiles property for an empty array, even with --all.
 if settings.get('EnvironmentFiles', '') != '':
     raise SystemExit('conflicting effective unit setting: EnvironmentFiles')
-# Unit quoting escapes literal specifiers; show returns the expanded values.
+def parse_show_words(value):
+    # systemctl prints string arrays with systemd's shell_maybe_quote(), not
+    # shell syntax. Decode only its double-quoted escape set and three-digit
+    # octal escapes; never evaluate or apply shell expansion.
+    words, word = [], []
+    quoted = False
+    active = False
+    i = 0
+    while i < len(value):
+        c = value[i]
+        if c == '"':
+            quoted = not quoted
+            active = True
+            i += 1
+            continue
+        if c.isspace() and not quoted:
+            if active:
+                words.append(''.join(word)); word = []; active = False
+            i += 1
+            continue
+        if c == '\\':
+            i += 1
+            if i >= len(value): raise SystemExit('malformed effective unit environment')
+            if i + 2 < len(value) and all(ch in '01234567' for ch in value[i:i+3]):
+                number = int(value[i:i+3], 8)
+                if number > 255: raise SystemExit('malformed effective unit environment')
+                word.append(chr(number))
+                i += 3
+                active = True
+                continue
+            escaped = value[i]
+            controls = {'a':'\a', 'b':'\b', 'f':'\f', 'n':'\n', 'r':'\r', 't':'\t', 'v':'\v'}
+            if escaped in controls: escaped = controls[escaped]
+            elif escaped not in '\\"$`': raise SystemExit('malformed effective unit environment')
+            word.append(escaped); active = True; i += 1
+            continue
+        word.append(c); active = True; i += 1
+    if quoted: raise SystemExit('malformed effective unit environment')
+    if active: words.append(''.join(word))
+    return words
+
+# Unit quoting escapes literal specifiers; show returns expanded values.
 environment = [item.replace('%%', '%') for value in expected['Environment'] for item in shlex.split(value)]
-if sorted(shlex.split(settings.get('Environment',''))) != sorted(environment):
+if sorted(parse_show_words(settings.get('Environment',''))) != sorted(environment):
     raise SystemExit('conflicting effective unit environment')
 argv = [item.replace('%%', '%') for item in shlex.split(expected_exec.split('=',1)[1])]
 execution = settings.get('ExecStart','')

@@ -327,12 +327,21 @@ case "$*" in
 import os, pathlib, shlex, sys
 p = pathlib.Path(sys.argv[1])
 lines = p.read_text().splitlines()
+def show_quote(value):
+    if not any(c.isspace() or c in '"\\`$' or ord(c) < 32 or ord(c) == 127 for c in value):
+        return value
+    escaped = []
+    for c in value:
+        if c in '"\\`$': escaped.append('\\' + c)
+        elif ord(c) < 32 or ord(c) == 127: escaped.append('\\%03o' % ord(c))
+        else: escaped.append(c)
+    return '"' + ''.join(escaped) + '"'
 print('FragmentPath=' + str(p))
 if '--all' in os.environ['SYSTEMCTL_SHOW_ARGS'].split() or os.environ.get('SYSTEMCTL_DROPINS'):
     print('DropInPaths=' + os.environ.get('SYSTEMCTL_DROPINS',''))
 print('User=' + os.environ.get('SYSTEMCTL_EFFECTIVE_USER', 'root'))
 environment = [shlex.split(line.split('=',1)[1])[0].replace('%%', '%') for line in lines if line.startswith('Environment=')]
-print('Environment=' + os.environ.get('SYSTEMCTL_EFFECTIVE_ENVIRONMENT', shlex.join(environment)))
+print('Environment=' + os.environ.get('SYSTEMCTL_EFFECTIVE_ENVIRONMENT', ' '.join(show_quote(item) for item in environment)))
 if os.environ.get('SYSTEMCTL_ENVIRONMENT_FILES'):
     print('EnvironmentFiles=' + os.environ['SYSTEMCTL_ENVIRONMENT_FILES'])
 if '--all' in os.environ['SYSTEMCTL_SHOW_ARGS'].split():
@@ -583,15 +592,42 @@ if SYSTEMCTL_EFFECTIVE_EXECUTABLE=/synthetic/other run_root start --install-root
 if SYSTEMCTL_ENVIRONMENT_FILES='/synthetic/env (ignore_errors=no)' run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted populated effective environment files"; fi
 if SYSTEMCTL_DUPLICATE_PROPERTY=1 run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted duplicate effective property"; fi
 
+# Exercise Unicode and octal decoding independently of the installer's existing
+# POSIX-shell printable-path validation, which rejects Unicode on this host.
+python3 - "$INSTALLER" <<'PYDECODE'
+import pathlib, sys
+source = pathlib.Path(sys.argv[1]).read_text()
+code = source.split('def parse_show_words(value):', 1)[1].split('# Unit quoting escapes', 1)[0]
+namespace = {}
+exec('def parse_show_words(value):' + code, namespace)
+parse = namespace['parse_show_words']
+assert parse(r'"HOME=/space 雪\\slash\"quote\$dollar\`tick\`"') == ['HOME=/space 雪\\slash"quote$dollar`tick`']
+assert parse(r'"HOME=/octal\040space"') == ['HOME=/octal space']
+PYDECODE
+
 # Effective systemd values expand %% and preserve spaces, quotes and backslashes.
-SPECIAL_ROOT="$ROOT/special space\"quote\\slash%"
-HOME="$ROOT/root-home" CODEX_HOME="$SPECIAL_ROOT/discovery" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+SPECIAL_ROOT="$ROOT/special space\"quote\\slash% dollar\$tick\`"
+SPECIAL_HOME="$SPECIAL_ROOT/home"
+mkdir -p "$SPECIAL_HOME"
+HOME="$SPECIAL_HOME" CODEX_HOME="$SPECIAL_ROOT/discovery λ" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
     SYSTEMCTL_UNIT_DIR="$ROOT/special-units" "$INSTALLER" install --allow-root --development \
     --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" \
     --install-root "$SPECIAL_ROOT/app" --config-root "$SPECIAL_ROOT/config" --data-root "$SPECIAL_ROOT/data" \
     --systemd-system-dir "$ROOT/special-units" --no-start >/dev/null
-HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+HOME="$SPECIAL_HOME" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
     SYSTEMCTL_UNIT_DIR="$ROOT/special-units" "$INSTALLER" start --install-root "$SPECIAL_ROOT/app" >/dev/null
+if SYSTEMCTL_EFFECTIVE_ENVIRONMENT='HOME="unterminated' run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then
+    fail "accepted malformed effective environment serialization"
+fi
+if SYSTEMCTL_EFFECTIVE_ENVIRONMENT='HOME=/wrong HOME=/also-wrong' run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then
+    fail "accepted duplicate effective HOME values"
+fi
+
+for malformed in '"HOME=bad\q"' '"HOME=bad\12"' '"HOME=bad\777"'; do
+    if SYSTEMCTL_EFFECTIVE_ENVIRONMENT="$malformed" run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then
+        fail "accepted malformed effective environment escape"
+    fi
+done
 
 for directive in 'User=nobody' 'EnvironmentFile=/untrusted'; do
     sed "/^\[Service\]/a\\$directive" "$ROOT/unit.saved" > "$ROOT_UNIT"
