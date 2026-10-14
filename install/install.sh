@@ -2100,6 +2100,15 @@ install_from_origin() {
     require_install_commands
     validate_origin
     validate_requested_version
+    # Refuse before writing install state so a fresh foreground retry stays safe.
+    if [ "$MODE" = client ] && [ "$NO_SYSTEMD" -eq 0 ] &&
+        [ ! -e "$INSTALL_ROOT" ] && [ ! -L "$INSTALL_ROOT" ] &&
+        [ ! -e "$CONTEXT_PATH" ] && [ ! -L "$CONTEXT_PATH" ] &&
+        [ ! -e "$CONFIG_ROOT/device.json" ] && [ ! -L "$CONFIG_ROOT/device.json" ] &&
+        [ ! -e "$UNIT_PATH" ] && [ ! -L "$UNIT_PATH" ] &&
+        [ ! -e "$SYSTEMD_USER_DIR/skillhold-updater.service" ] && [ ! -L "$SYSTEMD_USER_DIR/skillhold-updater.service" ]; then
+        systemd_available || die "systemd $SYSTEMD_SCOPE manager is unavailable; no install state has been written. Retry with --no-systemd for foreground operation."
+    fi
     prepare_temp
     resolve_public_key
     manifest_file=$TMP_DIR/release.json

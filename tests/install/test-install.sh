@@ -399,13 +399,32 @@ assert 'Environment="XDG_CONFIG_HOME=' not in unit
 assert 'Environment="CODEX_HOME=' not in unit
 PYEMPTY
 
+# A fresh unavailable-manager failure leaves no state and permits foreground retry.
+if SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/fresh-app" \
+    --config-root "$ROOT/fresh-config" --data-root "$ROOT/fresh-data" \
+    --systemd-user-dir "$ROOT/fresh-units" >/dev/null 2>"$ROOT/fresh.err"; then fail "fresh unavailable manager succeeded"; fi
+grep -F 'no install state has been written. Retry with --no-systemd' "$ROOT/fresh.err" >/dev/null || fail "fresh fallback advice missing"
+for path in "$ROOT/fresh-app" "$ROOT/fresh-config" "$ROOT/fresh-data" "$ROOT/fresh-units"; do
+    [ ! -e "$path" ] && [ ! -L "$path" ] || fail "fresh preflight wrote install artifacts"
+done
+SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --no-systemd --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/fresh-app" \
+    --config-root "$ROOT/fresh-config" --data-root "$ROOT/fresh-data" \
+    --systemd-user-dir "$ROOT/fresh-units" >/dev/null
+python3 - "$ROOT/fresh-app/install-context.json" <<'PYFRESH'
+import json, sys
+v = json.load(open(sys.argv[1]))
+assert v['scope'] == 'none' and v['registrationComplete']
+PYFRESH
+
 # An incomplete first installation can fall back only after manager verification.
 # Unavailable-manager errors provide no evidence that registration is absent.
-if SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+if SYSTEMCTL_RELOAD_EXIT=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
     --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/retry-app" \
     --config-root "$ROOT/retry-config" --data-root "$ROOT/retry-data" \
-    --systemd-user-dir "$ROOT/retry-units" >/dev/null 2>"$ROOT/retry.err"; then fail "unavailable manager succeeded"; fi
-grep -F 'cannot bypass an unavailable manager' "$ROOT/retry.err" >/dev/null || fail "unavailable manager advice was misleading"
+    --systemd-user-dir "$ROOT/retry-units" >/dev/null 2>"$ROOT/retry.err"; then fail "failed daemon-reload succeeded"; fi
+grep -F 'daemon-reload failed' "$ROOT/retry.err" >/dev/null || fail "late registration failure missing"
 RETRY_CONTEXT_BEFORE=$(sha256sum "$ROOT/retry-app/install-context.json")
 if SYSTEMCTL_MANAGER_UNAVAILABLE=1 run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed unavailable manager"; fi
 [ "$(sha256sum "$ROOT/retry-app/install-context.json")" = "$RETRY_CONTEXT_BEFORE" ] || fail "unverified fallback changed context"
