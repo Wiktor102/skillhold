@@ -113,7 +113,8 @@ public sealed class UpdaterTests {
 			File.WriteAllText(path, original.Replace("[Install]", "Environment=\"PATH=/usr/bin:/bin\"\nEnvironment=\"CODEX_HOME=/fixture/codex\"\n[Install]"));
 			installation.Validate();
 			foreach (var altered in new[] { original.Replace("User=root", "User=nobody"), original.Replace("HOME=", "OTHER="),
-				original + "ExecStart=/bin/false\n", original + "EnvironmentFile=/tmp/other\n",
+				original + "ExecStart=/bin/false\n", original + "ExecStart\n", original + "User=root\n",
+				original + " User = root\n", original + "Environment=\"HOME=" + installation.AccountHome + "\"\n", original + "EnvironmentFile=/tmp/other\n",
 				original + "Environment=\"HOME=/other\"\n", original + "Environment=\"PATH=/bin\" \"HOME=/other\"\n",
 				original + "UnsetEnvironment=HOME\n", original + " User = nobody\n",
 				original.Replace("[Service]", "[Install]") }) {

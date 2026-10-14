@@ -46,31 +46,46 @@ internal static partial class SystemdLifecycle {
 		}
 	}
 
+	private sealed record UnitDirective(string Section, string Name, string Value, string Line);
+
+	private static UnitDirective[] ParseUnitDirectives(string text) {
+		var directives = new List<UnitDirective>();
+		var section = "";
+		foreach (var line in text.Split('\n')) {
+			if (line.StartsWith('[')) { section = line; continue; }
+			var separator = line.IndexOf('=');
+			directives.Add(separator >= 0 ? new(section, line[..separator].Trim(), line[(separator + 1)..], line) :
+				new(section, line.Trim(), "", line));
+		}
+		return directives.ToArray();
+	}
+
 	private static void ValidateUnit(string path, string expected, UpdateInstallation installation) {
 		var text = File.ReadAllText(path);
-		var lines = text.Split('\n');
+		var directives = ParseUnitDirectives(text);
+		ValidateUnitOwnership(text, directives, expected);
+		if (installation.Lifecycle == "systemd-system") ValidateRootUnitPolicy(directives, expected, installation.AccountHome!);
+	}
+
+	private static void ValidateUnitOwnership(string text, UnitDirective[] directives, string expected) {
 		if (!text.StartsWith("# Managed by Skillhold installer v1\n", StringComparison.Ordinal) ||
-			lines.Count(line => line.TrimStart().StartsWith("ExecStart", StringComparison.Ordinal)) != 1 ||
-			!lines.Contains(expected, StringComparer.Ordinal))
+			directives.Count(directive => directive.Name.StartsWith("ExecStart", StringComparison.Ordinal)) != 1 ||
+			!directives.Any(directive => directive.Line == expected))
 			throw new InvalidDataException("Systemd unit ownership differs from the installed configuration.");
-		if (installation.Lifecycle != "systemd-system") return;
-		var serviceLines = new List<string>();
-		var section = "";
-		foreach (var line in lines) {
-			if (line.StartsWith('[')) section = line;
-			else if (section == "[Service]") serviceLines.Add(line);
-		}
-		if (!serviceLines.Contains(expected, StringComparer.Ordinal) ||
-			!serviceLines.Contains("User=root", StringComparer.Ordinal) ||
-			!serviceLines.Contains($"Environment={Quote("HOME=" + installation.AccountHome)}", StringComparer.Ordinal) ||
-			lines.Count(line => line.Split('=')[0].Trim() == "User") != 1 ||
-			!lines.Contains("User=root", StringComparer.Ordinal) ||
-			lines.Any(line => line.Split('=')[0].Trim() is "EnvironmentFile" or "PassEnvironment" or "UnsetEnvironment") ||
-			lines.Where(line => line.Split('=')[0].Trim() == "Environment").Any(line =>
-				!System.Text.RegularExpressions.Regex.IsMatch(line, """^Environment="[A-Za-z_][A-Za-z0-9_]*=(?:[^"\\]|\\[\\"])*"$""")) ||
-			lines.Count(line => line.StartsWith("Environment=\"HOME=", StringComparison.Ordinal)) != 1 ||
-			!lines.Contains($"Environment={Quote("HOME=" + installation.AccountHome)}", StringComparer.Ordinal) ||
-			!lines.Contains("WantedBy=multi-user.target", StringComparer.Ordinal))
+	}
+
+	private static void ValidateRootUnitPolicy(UnitDirective[] directives, string expected, string home) {
+		var users = directives.Where(directive => directive.Name == "User").ToArray();
+		var environment = directives.Where(directive => directive.Name == "Environment").ToArray();
+		var homes = environment.Where(directive => directive.Line.StartsWith("Environment=\"HOME=", StringComparison.Ordinal)).ToArray();
+		var preservesCommand = directives.Any(directive => directive.Section == "[Service]" && directive.Line == expected);
+		var preservesAccount = users.Length == 1 && users[0].Section == "[Service]" && users[0].Line == "User=root";
+		var preservesHome = homes.Length == 1 && homes[0].Section == "[Service]" && homes[0].Line == "Environment=" + Quote("HOME=" + home);
+		var hasOnlyExplicitEnvironment = !directives.Any(directive => directive.Name is "EnvironmentFile" or "PassEnvironment" or "UnsetEnvironment") &&
+			environment.All(directive => System.Text.RegularExpressions.Regex.IsMatch(directive.Line,
+				"""^Environment="[A-Za-z_][A-Za-z0-9_]*=(?:[^"\\]|\\[\\"])*"$"""));
+		var hasSystemTarget = directives.Any(directive => directive.Line == "WantedBy=multi-user.target");
+		if (!preservesCommand || !preservesAccount || !preservesHome || !hasOnlyExplicitEnvironment || !hasSystemTarget)
 			throw new InvalidDataException("System companion unit must preserve its root account and home.");
 	}
 
