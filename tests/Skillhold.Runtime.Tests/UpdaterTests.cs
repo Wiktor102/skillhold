@@ -8,6 +8,8 @@ using Skillhold.Updater;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class UpdaterTests {
+	private static readonly string[] UserLaunchArguments = ["--user", "start", "skillhold-updater.service"];
+	private static readonly string[] SystemLaunchArguments = ["--system", "start", "skillhold-updater.service"];
 	[UnixFact]
 	public async Task InvalidSignatureNeverStopsOldServiceOrChangesLocalState() {
 		using var fixture = new Fixture();
@@ -72,6 +74,186 @@ public sealed class UpdaterTests {
 			await File.ReadAllTextAsync(Path.Combine(staging, "metadata", "tree.sha256")));
 	}
 
+	[UnixFact]
+	public void LegacyMetadataAndScopedLifecycleArgumentsRemainCompatible() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: false);
+		var metadata = JsonSerializer.SerializeToNode(installation, ReleaseVerifier.JsonOptions)!;
+		metadata.AsObject().Remove("accountHome");
+		File.WriteAllText(Path.Combine(installation.ConfigRoot, "update-config.json"), metadata.ToJsonString());
+		var loaded = UpdateInstallation.Load(installation.ConfigRoot)!;
+		Assert.Null(loaded.AccountHome);
+		foreach (var action in new[] { "stop", "restart" }) {
+			var info = SystemdLifecycle.CreateStartInfo(loaded, action);
+			Assert.Equal("/usr/bin/systemctl", info.FileName);
+			Assert.Equal(new[] { "--user", action, "skillhold-agent.service" }, info.ArgumentList);
+		}
+		Assert.Equal(UserLaunchArguments, UpdateLauncher.CreateStartInfo(loaded).ArgumentList);
+		Assert.Equal(fixture.Installation.HelperPath, UpdateLauncher.CreateStartInfo(fixture.Installation).FileName);
+	}
+
+	[UnixFact]
+	public void SystemLifecyclePreservesRecordedRootHomeAndRejectsAlteredUnits() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		if (Environment.UserName != "root") {
+			Assert.Throws<InvalidDataException>(installation.Validate);
+			return;
+		}
+		foreach (var action in new[] { "stop", "restart" }) {
+			var info = SystemdLifecycle.CreateStartInfo(installation, action);
+			Assert.Equal(new[] { "--system", action, "skillhold-agent.service" }, info.ArgumentList);
+			Assert.Equal(installation.AccountHome, info.Environment["HOME"]);
+		}
+		Assert.Equal(SystemLaunchArguments, UpdateLauncher.CreateStartInfo(installation).ArgumentList);
+		Assert.Throws<InvalidDataException>(() => (installation with { AccountHome = null }).Validate());
+		Assert.Throws<InvalidDataException>(() => (installation with { UnitPath = installation.UnitPath!.Replace("skillhold-agent", "unrelated") }).Validate());
+		foreach (var path in new[] { installation.UnitPath!, Path.Combine(Path.GetDirectoryName(installation.UnitPath)!, "skillhold-updater.service") }) {
+			var original = File.ReadAllText(path);
+			File.WriteAllText(path, original.Replace("[Install]", "Environment=\"PATH=/usr/bin:/bin\"\nEnvironment=\"CODEX_HOME=/fixture/codex\"\n[Install]"));
+			installation.Validate();
+			foreach (var altered in new[] { original.Replace("User=root", "User=nobody"), original.Replace("HOME=", "OTHER="),
+				original + "ExecStart=/bin/false\n", original + "ExecStart\n", original + "User=root\n",
+				original + " User = root\n", original + "Environment=\"HOME=" + installation.AccountHome + "\"\n", original + "EnvironmentFile=/tmp/other\n",
+				original + "Environment=\"HOME=/other\"\n", original + "Environment=\"PATH=/bin\" \"HOME=/other\"\n",
+				original + "UnsetEnvironment=HOME\n", original + " User = nobody\n",
+				original.Replace("[Service]", "[Install]") }) {
+				File.WriteAllText(path, altered);
+				Assert.Throws<InvalidDataException>(installation.Validate);
+			}
+			File.WriteAllText(path, original);
+		}
+	}
+
+	[UnixFact]
+	public void LoadedSystemUnitMustMatchRecordedPathExactly() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		SystemdLifecycle.ValidateFragmentPath(installation, installation.UnitPath + "\n", updater: false);
+		SystemdLifecycle.ValidateFragmentPath(installation, Path.Combine(Path.GetDirectoryName(installation.UnitPath!)!, "skillhold-updater.service") + "\n", updater: true);
+		foreach (var output in new[] { "", "/other/skillhold-agent.service\n", installation.UnitPath + "\n/other.service\n", " " + installation.UnitPath + "\n" })
+			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateFragmentPath(installation, output, updater: false));
+		Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateFragmentPath(installation, installation.UnitPath!, updater: true));
+	}
+
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	public void SystemUnitsRejectWritableFilesAndLinkedAncestors() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		if (Environment.UserName != "root") return;
+		var unit = installation.UnitPath!;
+		File.SetUnixFileMode(unit, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherWrite);
+		Assert.Throws<InvalidDataException>(installation.Validate);
+		File.SetUnixFileMode(unit, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+		var directory = Path.GetDirectoryName(unit)!;
+		var link = directory + "-link";
+		Directory.CreateSymbolicLink(link, directory);
+		Assert.Throws<InvalidDataException>(() => (installation with { UnitPath = Path.Combine(link, "skillhold-agent.service") }).Validate());
+		using var ownership = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/chown") {
+			UseShellExecute = false,
+			ArgumentList = { "65534", unit }
+		})!;
+		ownership.WaitForExit();
+		Assert.Equal(0, ownership.ExitCode);
+		Assert.Throws<InvalidDataException>(installation.Validate);
+	}
+
+	[UnixFact]
+	public async Task SystemVerificationAndExhaustedRecoveryPreserveCredentialsOutboxAndEdits() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		if (Environment.UserName != "root") return;
+		var credential = Path.Combine(installation.ConfigRoot, "credential-fixture.json");
+		var outbox = Path.Combine(installation.DataRoot, "outbox-fixture.bin");
+		File.WriteAllText(credential, "synthetic credential");
+		File.WriteAllBytes(outbox, [0, 1, 2, 255]);
+		using (var held = new FileStream(Path.Combine(installation.StateRoot, "updater.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+			await Assert.ThrowsAsync<IOException>(() => new UpdateEngine(installation).RunAsync(fixture.Command(fixture.Signer), CancellationToken.None));
+		using var wrong = RSA.Create(3072);
+		Assert.Equal("failed", (await new UpdateEngine(installation).RunAsync(fixture.Command(wrong), CancellationToken.None)).State);
+		var command = fixture.Command(fixture.Signer);
+		UpdateFiles.Write(Path.Combine(installation.StateRoot, "update-journal.json"),
+			new UpdateJournal(command.Job.JobId, "1.0.0", "1.1.0", "rolling-back", 9, command, "fixture-failed", "fixture-nonce", 3));
+		Assert.Equal("rollback-health-failed", (await new UpdateEngine(installation).RunAsync(null, CancellationToken.None)).ErrorCode);
+		Assert.Equal("synthetic credential", File.ReadAllText(credential));
+		Assert.Equal(new byte[] { 0, 1, 2, 255 }, File.ReadAllBytes(outbox));
+		Assert.Equal("unsent edit", File.ReadAllText(fixture.EditPath));
+		installation.Validate();
+	}
+
+	[UnixFact]
+	public void EffectiveSystemSettingsAreCheckedBeforeEveryLifecycleOperation() {
+		using var fixture = new Fixture();
+		var installation = fixture.SystemdInstallation(system: true);
+		if (Environment.UserName != "root") return;
+		foreach (var updater in new[] { false, true }) {
+			var executable = updater ? installation.HelperPath : installation.InstallRoot + "/current/bin/Skillhold.Agent";
+			var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
+				(updater ? "" : " --data-root " + installation.DataRoot);
+			var fragment = updater ? Path.Combine(Path.GetDirectoryName(installation.UnitPath!)!, "skillhold-updater.service") : installation.UnitPath;
+			var safe = $"FragmentPath={fragment}\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={arguments} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment=HOME={installation.AccountHome} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
+			foreach (var action in updater ? new[] { "start" } : new[] { "start", "stop", "restart" }) {
+				foreach (var output in new[] { safe, safe.Replace("User=root", "User=nobody"),
+					safe.Replace("path=" + executable, "path=/bin/false"), safe.Replace("argv[]=" + arguments, "argv[]=/bin/false"),
+					safe.Replace("HOME=" + installation.AccountHome, "HOME=/other"),
+					safe + "EnvironmentFiles=/other (ignore_errors=no)\n",
+					safe.Replace("DropInPaths=", "DropInPaths=/other/override.conf"),
+					safe.Replace("FragmentPath=" + fragment, "FragmentPath=/other.service"),
+					safe.Replace("PassEnvironment=", "PassEnvironment=HOME"), safe.Replace("UnsetEnvironment=", "UnsetEnvironment=HOME") }) {
+					var response = Path.Combine(installation.StateRoot, "systemctl-response");
+					File.WriteAllText(response, output);
+					var managed = false;
+					System.Diagnostics.Process? StartMock(System.Diagnostics.ProcessStartInfo info) {
+						if (info.ArgumentList[1] == "show") {
+							Assert.Contains("ExecStart", info.ArgumentList[2]);
+							return System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/cat") {
+								UseShellExecute = false,
+								RedirectStandardOutput = true,
+								ArgumentList = { response }
+							});
+						}
+						managed = true;
+						return System.Diagnostics.Process.Start("/bin/true");
+					}
+					if (output == safe) {
+						using var process = SystemdLifecycle.Start(installation, action, updater, StartMock);
+						process!.WaitForExit();
+						Assert.True(managed);
+					} else {
+						Assert.Throws<InvalidDataException>(() => SystemdLifecycle.Start(installation, action, updater, StartMock));
+						Assert.False(managed);
+					}
+				}
+			}
+		}
+	}
+
+	[Theory]
+	[InlineData("/root/home with spaces", "\"HOME=/root/home with spaces\"")]
+	[InlineData("/root/home\\folder", "\"HOME=/root/home\\\\folder\"")]
+	[InlineData("/root/home\"quoted", "\"HOME=/root/home\\\"quoted\"")]
+	[InlineData("/root/home\u007f", "\"HOME=/root/home\\177\"")]
+	[InlineData("/root/home$`value", "\"HOME=/root/home\\$\\`value\"")]
+	public void EffectiveEnvironmentUsesSystemctlShellEscaping(string home, string serialized) {
+		using var fixture = new Fixture();
+		var installation = fixture.Installation with {
+			AccountHome = home,
+			UnitPath = "/fixture/skillhold-agent.service",
+			HelperPath = fixture.Installation.HelperPath + " space\\\"quoted",
+			ConfigRoot = fixture.Installation.ConfigRoot + " with spaces"
+		};
+		var executable = installation.HelperPath;
+		var output = $"FragmentPath=/fixture/skillhold-updater.service\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={executable} --config-root {installation.ConfigRoot} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment={serialized} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
+		SystemdLifecycle.ValidateEffectiveUnit(installation, output, updater: true);
+		SystemdLifecycle.ValidateEffectiveUnit(installation, output + "EnvironmentFiles=\n", updater: true);
+		foreach (var environment in new[] { "HOME=/other", serialized + " HOME=/other", "\"HOME=/unterminated", serialized + "suffix" })
+			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation,
+				output.Replace("Environment=" + serialized + " PATH=/usr/bin:/bin", "Environment=" + environment), updater: true));
+		foreach (var property in new[] { "DropInPaths=", "PassEnvironment=", "UnsetEnvironment=" })
+			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation, output.Replace(property + "\n", ""), updater: true));
+	}
+
 	private sealed class Fixture : IDisposable {
 		private readonly string root = Path.Combine(Path.GetTempPath(), "skillhold-updater-" + Guid.NewGuid().ToString("N"));
 		public RSA Signer { get; } = RSA.Create(3072);
@@ -86,6 +268,23 @@ public sealed class UpdaterTests {
 			var helper = Path.Combine(install, "helper"); File.WriteAllText(helper, "fixture");
 			EditPath = Path.Combine(data, "pending-edit.txt"); File.WriteAllText(EditPath, "unsent edit");
 			Installation = new(install, config, data, state, "http://127.0.0.1:1/releases", key, helper, "1.0.0", "process", FixtureMode: true);
+		}
+		public UpdateInstallation SystemdInstallation(bool system) {
+			var units = Path.Combine(root, "units");
+			var home = Path.Combine(root, "home");
+			Directory.CreateDirectory(units);
+			Directory.CreateDirectory(home);
+			var installation = Installation with {
+				Lifecycle = system ? "systemd-system" : "systemd-user",
+				UnitPath = Path.Combine(units, "skillhold-agent.service"),
+				AccountHome = system ? home : null
+			};
+			string Unit(string command) => "# Managed by Skillhold installer v1\n[Service]\n" +
+				(system ? $"User=root\nEnvironment={SystemdLifecycle.Quote("HOME=" + home)}\n" : "") + command +
+				"\n[Install]\nWantedBy=" + (system ? "multi-user.target" : "default.target") + "\n";
+			File.WriteAllText(installation.UnitPath, Unit($"ExecStart={SystemdLifecycle.Quote(installation.InstallRoot + "/current/bin/Skillhold.Agent")} run --config-root {SystemdLifecycle.Quote(installation.ConfigRoot)} --data-root {SystemdLifecycle.Quote(installation.DataRoot)}"));
+			File.WriteAllText(Path.Combine(units, "skillhold-updater.service"), Unit($"ExecStart={SystemdLifecycle.Quote(installation.HelperPath)} --config-root {SystemdLifecycle.Quote(installation.ConfigRoot)}"));
+			return installation;
 		}
 		public UpdateCommandResponse Command(RSA signer) {
 			var manifest = new ReleaseManifest(1, "1.1.0", DateTimeOffset.UtcNow, new(1, 1),

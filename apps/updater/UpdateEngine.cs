@@ -210,8 +210,8 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 		File.Delete(stopPath);
 		File.Delete(healthPath);
 		if (installation.Lifecycle == "task-scheduler") { WindowsLifecycle("start", version); return; }
-		if (installation.Lifecycle == "systemd-user") {
-			RunSystemctl("restart");
+		if (SystemdLifecycle.IsSystemd(installation)) {
+			SystemdLifecycle.Run(installation, "restart");
 			return;
 		}
 		var info = new ProcessStartInfo(AgentPath(VersionRoot(version))) { UseShellExecute = false };
@@ -227,16 +227,9 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 		using var process = Process.Start(info) ?? throw new IOException("Cannot start Windows lifecycle adapter.");
 		if (!process.WaitForExit(30000) || process.ExitCode != 0) throw new IOException("Windows lifecycle operation failed.");
 	}
-	private void RunSystemctl(string action) {
-		installation.Validate();
-		var info = new ProcessStartInfo("/usr/bin/systemctl") { UseShellExecute = false };
-		foreach (var argument in new[] { "--user", action, Path.GetFileName(installation.UnitPath!) }) info.ArgumentList.Add(argument);
-		using var process = Process.Start(info) ?? throw new IOException("Cannot start lifecycle controller.");
-		if (!process.WaitForExit(15000) || process.ExitCode != 0) throw new IOException("Lifecycle operation failed.");
-	}
 	private async Task WaitStoppedAsync(CancellationToken token) {
 		if (installation.Lifecycle == "task-scheduler") WindowsLifecycle("stop", journal.OldVersion);
-		if (installation.Lifecycle == "systemd-user") RunSystemctl("stop");
+		if (SystemdLifecycle.IsSystemd(installation)) SystemdLifecycle.Run(installation, "stop");
 		var deadline = DateTime.UtcNow.AddSeconds(30);
 		while (true) {
 			try {

@@ -116,9 +116,10 @@ export function DevelopmentInstallInstructions({
 					your host firewall only for your trusted network. The API port does not need LAN exposure.
 				</p>
 				<p>
-					Over SSH, run the Linux command as the enrolled user and approve its code in this dashboard. Background
-					operation needs a working user systemd manager. If it is unavailable, installation reports that
-					limitation. Logout survival needs an administrator to authorize lingering for that user.
+					Over SSH, run the Linux command as the account owning the coding agents and approve its code here. For
+					root's personal home, add <code>--allow-root</code> to install root-owned system services with boot
+					startup. User services need a working user systemd manager and authorized lingering for logout survival.
+					Missing managers cause registration to fail.
 				</p>
 				<p>
 					Repeat installation preserves device identity, settings, private data and pending edits. Stop the

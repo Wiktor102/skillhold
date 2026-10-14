@@ -99,20 +99,34 @@ install; `--pair --server ...` combines the two operations. The optional
 `--allow-http` flag is intentionally restricted to an explicit local pairing
 test and is never used for release downloads.
 
-The normal client unit is a user unit with `Restart=on-failure`, a five-second
-backoff, `KillSignal=SIGTERM`, a 30-second stop timeout, `NoNewPrivileges`,
-`PrivateTmp`, and `UMask=0077`. `systemctl --user daemon-reload` and
-`enable --now` are attempted when a user manager is available. In a container,
-SSH command, or other session without a user manager, the installer succeeds
-after writing the unit and reports that registration is unverified. It does
-not start a system-wide root service. `--enable-linger` is explicit and calls
-`loginctl enable-linger <user>` directly; hosts that require administrator
-approval must supply that approval separately.
+The client unit uses `Restart=on-failure`, a five-second backoff,
+`KillSignal=SIGTERM`, a 30-second stop timeout, `NoNewPrivileges`, `PrivateTmp`,
+and `UMask=0077`. Ordinary accounts use user systemd and `default.target`.
+Registration reloads the manager and enables startup. A missing manager or
+failed start is an installation failure with verified files retained for repair.
+`--enable-linger` explicitly requests user logout survival through `loginctl`;
+it never invokes sudo.
 
-Client and server installs refuse UID 0. The only root exception is the
-explicit `--development --no-systemd` combination used by disposable fixture
-tests; it cannot register a root service or configure lingering. Production
-installations run as the enrolled user.
+When root owns the coding agents' personal home, companion installation requires
+explicit `--allow-root`. System scope uses `/etc/systemd/system`, `User=root`,
+the recorded `HOME`, `PATH` and supported discovery environment, and
+`multi-user.target`. Both agent and updater recovery use that scope. Override
+unit placement with `--systemd-system-dir` only for an explicitly configured
+system manager or a disposable mocked fixture. Root opt-in is independent of
+release signing, development trust, HTTP and pairing approval. It does not
+permit root server installation or lingering for root.
+
+`--no-systemd` records foreground scope and registers no automatic startup.
+Root without opt-in retains only the existing `--development --no-systemd`
+disposable-fixture exception. Foreground commands must be launched and stopped
+explicitly, and their process/session lifetime determines sync availability.
+
+The private `install-context.json` in the application root records account,
+home, paths, service scope and discovery environment. The retained helper reads
+it from its own application root. A separate script needs `--install-root` for
+a relocated installation. Conflicting overrides and unsafe context ownership
+are rejected. Existing context-free installs retain explicit-root compatibility
+until reinstalled. Enrollment, settings and pending edits stay outside binaries.
 
 ## Server bootstrap mode
 
@@ -155,14 +169,14 @@ skills still use a separately paired normal client with the client roots above.
 
 ## Lifecycle and uninstall matrix
 
-| Operation          | User systemd available              | No user manager                      | Data effect                        |
-| ------------------ | ----------------------------------- | ------------------------------------ | ---------------------------------- |
-| install/reinstall  | reload, enable, start               | write unit and report unverified     | preserves config/data/state/outbox |
-| status             | includes active state               | reports `unavailable`                | read-only                          |
-| diagnostics        | checks unit and agent/server config | checks files only                    | read-only                          |
-| repair             | rewrites owned unit and reloads     | rewrites unit and reports unverified | preserves data                     |
-| start/stop/restart | invokes `systemctl --user`          | actionable failure                   | no file deletion                   |
-| uninstall          | disables/removes owned unit         | removes file-owned unit marker       | preserves skills and config        |
+| Operation          | Recorded systemd scope                             | Foreground scope                                 | Data effect                        |
+| ------------------ | -------------------------------------------------- | ------------------------------------------------ | ---------------------------------- |
+| install/reinstall  | reload, enable, start; fail if manager unavailable | register no automatic startup                    | preserves config/data/state/outbox |
+| status             | includes scoped active state                       | reports foreground startup                       | read-only                          |
+| diagnostics        | checks owned unit and agent/server config          | checks files only                                | read-only                          |
+| repair             | restores owned lifecycle registration              | retains foreground scope                         | preserves data                     |
+| start/stop/restart | invokes recorded user or system manager            | actionable failure; control the process directly | no file deletion                   |
+| uninstall          | disables/removes exact owned units                 | removes owned application files                  | preserves skills and config        |
 
 Uninstall never recursively scans arbitrary project folders. It reads the
 agent's deployment registry under `<data>/state/deployments/deployments.json`; an exact
@@ -178,14 +192,13 @@ on disk for inspection.
 
 ## Validation limits
 
-`tests/install/test-install.sh` exercises a disposable HTTPS origin and
-temporary XDG roots: production-pin fail-closed behavior, development-key
-verification, archive extraction, repeat installation, changed-release
-protection, signature/hash failures, server bootstrap secret handling, unit
-contents, and uninstall preservation. It sets `SKILLHOLD_NO_SYSTEMD=1`, so
-the real user manager and authorized lingering are intentionally not claimed
-as passed here. A VM or host with a real per-user systemd manager must still
-verify boot/session restart, SIGTERM shutdown, lingering, and service recovery.
+`tests/install/test-install.sh` exercises a disposable HTTPS origin, temporary
+homes and mocked lifecycle commands. Coverage includes trust refusal, root
+opt-in, account/home context, user/system/foreground units, development refresh,
+repair, update ownership and uninstall preservation. These checks do not prove
+native systemd startup. Real user lingering/logout and root system boot/reboot,
+SIGTERM and updater recovery require an isolated VM or intended host acceptance.
+No live service or personal skill folder is changed by the fixtures.
 
 Production prerequisites remain operational: a protected RSA private signing
 key, a published HTTPS origin serving exact signed bytes, certificate and

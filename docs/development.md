@@ -137,7 +137,10 @@ source commit. The installer stops owned background tasks and refuses an active
 foreground companion or pending update. Stop foreground clients first. Failed
 replacement restores the previous release selection; check status and restart
 it after correcting the failure. Production release directories remain immutable.
-Stop before repair; reuse the same custom roots for every operation. Uninstall
+Stop before repair. Use the retained `app/bin/skillhold-install` for Linux
+operations; it reads recorded roots and service scope. A separately saved script
+needs `--install-root` for a relocated installation. Windows keeps its custom
+root options. Uninstall
 preserves configuration, state, skills and unmanaged files by default. Review
 retained data before removing it separately. Revoking a device in Devices is a
 separate action that invalidates its credentials. See
@@ -146,9 +149,13 @@ separate action that invalidates its credentials. See
 
 ## Headless Linux and disposable tests
 
-Over SSH, run the installer as the enrolled user and approve the displayed code
-in a separate dashboard session. Automatic background operation requires a
-working `systemctl --user` manager. The installer reports missing managers and
+Over SSH, run the installer as the account running the coding agents and approve
+the displayed code in a separate dashboard session. If that account is root,
+add `--allow-root` to the Linux companion command. It records root's home and
+discovery overrides and installs root-owned system services under
+`/etc/systemd/system` with boot startup. This flag does not change development
+signing, HTTP or pairing requirements, and does not apply to server installation.
+Ordinary user background operation requires a working `systemctl --user` manager. The installer reports missing managers and
 failed registration as failures instead of promising background sync. Logout
 survival needs authorized lingering. `--enable-linger` requests it explicitly
 and never invokes sudo; an administrator may need to authorize `loginctl
@@ -162,6 +169,9 @@ the same config/data roots and isolate every coding-agent home using the
 [deployment settings](agent-deployment.md). Never point acceptance fixtures at
 personal skill directories. Uninstall with those same overrides afterward.
 Stop an explicitly launched foreground client with Ctrl+C or SIGTERM; the
-installer's service stop command reports unavailable user-systemd operation.
-Real user-systemd, authorized lingering and Windows interactive lifecycle remain
+installer's service stop command reports foreground scope rather than managing
+that process. Disposable root system-scope tests must redirect units with
+`--systemd-system-dir` and mock the lifecycle controller; they must never target
+this host's system units. Real systemd boot/logout/recovery, authorized user
+lingering and Windows interactive lifecycle remain
 unverified unless tested on those platforms.

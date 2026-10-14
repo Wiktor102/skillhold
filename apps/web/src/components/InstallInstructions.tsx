@@ -45,6 +45,10 @@ function ProductionInstallInstructions({ serverOrigin }: { serverOrigin: string 
 					<pre>
 						<code>{`curl -fsSL '${trustedOrigin}/install.sh' | sh -s -- --origin '${trustedOrigin}' --pair --server '${server}'`}</code>
 					</pre>
+					<p>
+						If root owns the Linux coding-agent home, add <code>--allow-root</code> for root-owned system
+						services with boot startup.
+					</p>
 					<h3>Windows x64 · PowerShell 7.4+</h3>
 					<pre>
 						<code>{`& ([scriptblock]::Create((Invoke-WebRequest '${trustedOrigin}/install.ps1').Content)) -Origin '${trustedOrigin}' -Server '${server}'`}</code>

@@ -32,8 +32,12 @@ done
 DEVELOPMENT=1
 validate_manifest "$ROOT/production-dev-version.json" "$ROOT/output"
 validate_manifest "$ROOT/development-trust.json" "$ROOT/output"
-systemd_user_available() { return 1; }
+systemd_available() { return 1; }
+SYSTEMD_SCOPE=user
 UNIT_PATH=$ROOT/skillhold-agent.service
+ACTIVE_BINARY=$ROOT/Skillhold.Agent
+CONFIG_ROOT=$ROOT/config
+DATA_ROOT=$ROOT/data
 NO_SYSTEMD=0
 if (reload_and_register_unit) >/dev/null 2>"$ROOT/error"; then
     die "missing user manager was reported as successful registration"

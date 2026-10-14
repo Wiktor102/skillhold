@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-13. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
+Updated 2026-10-14. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
 Stage 10 is the next planned implementation stage.
 
 | Stage | Current state                                                  | Historical evidence                                             |
@@ -30,16 +30,35 @@ Handoffs retain the decisions, base relationships, checks and limitations record
 
 Native Windows installation, Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
-user-systemd logout/lingering, a second physical computer, production signing and
+user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
 HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.
 Portable checks and historical CI results do not close native acceptance.
 No production readiness, public release or real-device deployment is claimed.
 
 ## Maintenance after Stage 09
 
-Safety fixes target `main` from the exact Stage 09 merge above. Their
-[handoff](handoffs/09-safety.md) records recovery, compatibility, schema export
-and watcher diagnostics. The dependent cleanup PR #18 targets `maintenance/safety`
-and its [handoff](handoffs/09-maintenance.md) records actual code deletion,
-fixture ownership, reconnect metadata and acceptance. This work does not
-implement Stage 10.
+Cleanup PR #18 is merged into `main` at
+`369f9b048888ba78481b746c68820f48524604f3`, including the safety parent
+`60370cba881bbd961daa783bf43227b1bd14fe69`. The historical
+[recovery handoff](handoffs/09-safety.md) and
+[cleanup handoff](handoffs/09-maintenance.md) retain the original branch bases.
+
+Root-owned Linux companion maintenance is implemented on
+`maintenance/root-companion`, directly from that exact `main` head, in
+[PR #21](https://github.com/Wiktor102/skills-sync/pull/21) with no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
+records explicit root opt-in, persisted lifecycle context, scoped update
+recovery and local acceptance. Stage 10 remains planned and unstarted.
+The earlier 2026-10-14 follow-up addressed six review findings in separate issue
+commits, with 394 portable .NET tests and the complete installer suite passing.
+Two additional partial-install findings are fixed in `7bb922a` and `75bed64`,
+starting from exact reviewed head `bd720c4ec0d2b93866028cac68a309a5507a9526`.
+Root foreground fallback now uses private installation units and preserves the
+shared system-unit directory. Fresh unavailable-manager installs, including
+pre-created empty application roots in user and root scopes, can retry in
+foreground mode before any lifecycle context is written. Existing partial
+installations retain service-verification requirements; nonempty unowned roots
+remain protected. Coordinator acceptance passed the complete installer suite,
+development guards, all 16 updater tests, lint, formatting, API drift and
+shell/diff checks. Independent review found no remaining correctness findings.
+CI is intentionally skipped for this maintenance PR at the owner's request;
+local tests do not close native Linux or Windows acceptance gates.
