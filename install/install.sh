@@ -400,7 +400,7 @@ if [ "$MODE" = client ] && [ "$(basename "$SCRIPT_PATH")" = skillhold-install ] 
 fi
 CONTEXT_PATH=$CONTEXT_ROOT/install-context.json
 if [ "$MODE" = client ] && { [ -e "$CONTEXT_PATH" ] || [ -L "$CONTEXT_PATH" ]; }; then
-    context_values=$(python3 - "$CONTEXT_PATH" "$(id -u)" "$INSTALL_ROOT_OVERRIDE" "$CONFIG_ROOT_OVERRIDE" "$DATA_ROOT_OVERRIDE" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$UNIT_DIR_EXPLICIT" "$NO_SYSTEMD_REQUESTED" <<'PYCONTEXT'
+    context_values=$(python3 - "$CONTEXT_PATH" "$(id -u)" "$INSTALL_ROOT_OVERRIDE" "$CONFIG_ROOT_OVERRIDE" "$DATA_ROOT_OVERRIDE" "$SYSTEMD_USER_DIR" "$SYSTEMD_SCOPE" "$UNIT_DIR_EXPLICIT" "$NO_SYSTEMD_REQUESTED" "$COMMAND" <<'PYCONTEXT'
 import json, os, pathlib, sys
 path = pathlib.Path(sys.argv[1])
 for ancestor in (path, *path.parents):
@@ -412,7 +412,18 @@ if v['accountUid'] != sys.argv[2] or v['installRoot'] != str(path.parent):
     raise SystemExit("installation context belongs to another account or root")
 for key, supplied in zip(('installRoot','configRoot','dataRoot'), sys.argv[3:6]):
     if supplied and os.path.abspath(supplied) != v[key]: raise SystemExit("conflicting installation context: " + key)
-if sys.argv[9] == '1' and v['scope'] != 'none': raise SystemExit('conflicting installation lifecycle: no-systemd')
+if sys.argv[9] == '1' and v['scope'] != 'none':
+    import subprocess
+    if sys.argv[10] != 'install' or v.get('registrationComplete', True) is not False:
+        raise SystemExit('conflicting installation lifecycle: no-systemd')
+    if (pathlib.Path(v['configRoot']) / 'device.json').exists():
+        raise SystemExit('cannot bypass an enrolled installation')
+    for unit in ('skillhold-agent.service','skillhold-updater.service'):
+        for operation, accepted in (('is-active', ('inactive','unknown')), ('is-enabled', ('disabled','not-found'))):
+            result = subprocess.run(['systemctl', '--' + v['scope'], operation, unit], capture_output=True, text=True)
+            if result.returncode == 0 or result.stdout.strip() not in accepted:
+                raise SystemExit('cannot verify an inactive, unregistered service for foreground fallback')
+    v['scope'] = 'none'
 if sys.argv[7] == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
 if sys.argv[8] == '1' and os.path.abspath(sys.argv[6]) != v['unitDirectory']:
     raise SystemExit('conflicting installation context: unitDirectory')
@@ -568,6 +579,9 @@ for value in (root, config, data, home, units, *v['environment'].values()):
     if not value or any(ord(c)<32 or ord(c)==127 for c in value): raise SystemExit('invalid installation context value')
 path = pathlib.Path(root) / 'install-context.json'
 if path.is_symlink(): raise SystemExit("unsafe installation context")
+v['registrationComplete'] = True if scope == 'none' else False
+if path.exists() and scope != 'none':
+    v['registrationComplete'] = json.loads(path.read_text()).get('registrationComplete', True)
 tmp = path.with_suffix('.tmp')
 with tmp.open('x') as f: json.dump(v,f)
 tmp.chmod(0o600)
@@ -1452,6 +1466,15 @@ reload_and_register_unit() {
     systemctl_scope daemon-reload >/dev/null 2>&1 || {
         die "systemd $SYSTEMD_SCOPE daemon-reload failed; unit remains at $UNIT_PATH but background operation was not registered"
     }
+    if [ "$MODE" = client ]; then
+        python3 - "$CONTEXT_PATH" <<'PYREGISTER'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+value = json.loads(path.read_text())
+value['registrationComplete'] = True
+path.write_text(json.dumps(value))
+PYREGISTER
+    fi
     [ "$NO_START" -eq 1 ] && return 0
     systemctl_scope enable --now "$UNIT_NAME" >/dev/null 2>&1 ||
         die "could not enable/start $UNIT_NAME; run the retained helper start"

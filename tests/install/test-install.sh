@@ -334,6 +334,8 @@ print('ExecStart={ path=' + argv[0] + ' ; argv[]=' + ' '.join(argv) + ' ; ignore
 PYSHOW
         exit 0 ;;
     *FragmentPath*) printf '%s/%s\n' "$SYSTEMCTL_UNIT_DIR" "$unit"; exit 0 ;;
+    *is-active*) printf '%s\n' "${SYSTEMCTL_ACTIVE_STATE:-inactive}"; exit 3 ;;
+    *is-enabled*) printf '%s\n' "${SYSTEMCTL_ENABLED_STATE:-disabled}"; exit 1 ;;
     *show-environment*) exit "${SYSTEMCTL_AVAILABLE_EXIT:-0}" ;;
     *daemon-reload*) exit "${SYSTEMCTL_RELOAD_EXIT:-0}" ;;
     *'stop skillhold-agent.service'*)
@@ -369,6 +371,21 @@ run_lifecycle() {
         PATH="$ROOT/mock-bin:$PATH" SYSTEMCTL_LOG="$ROOT/systemctl.log" SKILLHOLD_NO_SYSTEMD=0 \
         "$INSTALLER" "$@"
 }
+# An incomplete first installation can fall back only after manager verification.
+if SYSTEMCTL_AVAILABLE_EXIT=1 run_lifecycle install --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/retry-app" \
+    --config-root "$ROOT/retry-config" --data-root "$ROOT/retry-data" \
+    --systemd-user-dir "$ROOT/retry-units" >/dev/null 2>&1; then fail "unavailable manager succeeded"; fi
+if SYSTEMCTL_ACTIVE_STATE=active run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed active service"; fi
+if SYSTEMCTL_ENABLED_STATE=enabled run_lifecycle install --no-systemd --install-root "$ROOT/retry-app" >/dev/null 2>&1; then fail "fallback bypassed enabled service"; fi
+run_lifecycle install --no-systemd --development --public-key "$ROOT/public-key.pem" \
+    --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" --install-root "$ROOT/retry-app" >/dev/null
+python3 - "$ROOT/retry-app/install-context.json" <<'PYRETRY'
+import json, sys
+v = json.load(open(sys.argv[1]))
+assert v['scope'] == 'none' and v['registrationComplete']
+PYRETRY
+
 # Explicit root ownership uses the mocked system manager, independently of HTTP
 # and development trust. No host account or system unit is touched.
 mkdir -p "$ROOT/root-bin" "$ROOT/root-home"
