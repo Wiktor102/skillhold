@@ -318,17 +318,22 @@ printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
 for unit do :; done
 case "$*" in
     *FragmentPath,DropInPaths*)
-        python3 - "$SYSTEMCTL_UNIT_DIR/$unit" <<'PYSHOW'
+        SYSTEMCTL_SHOW_ARGS="$*" python3 - "$SYSTEMCTL_UNIT_DIR/$unit" <<'PYSHOW'
 import os, pathlib, shlex, sys
 p = pathlib.Path(sys.argv[1])
 lines = p.read_text().splitlines()
 print('FragmentPath=' + str(p))
-print('DropInPaths=' + __import__('os').environ.get('SYSTEMCTL_DROPINS',''))
+if '--all' in os.environ['SYSTEMCTL_SHOW_ARGS'].split() or os.environ.get('SYSTEMCTL_DROPINS'):
+    print('DropInPaths=' + os.environ.get('SYSTEMCTL_DROPINS',''))
 print('User=' + os.environ.get('SYSTEMCTL_EFFECTIVE_USER', 'root'))
-environment = [shlex.split(line.split('=',1)[1])[0] for line in lines if line.startswith('Environment=')]
+environment = [shlex.split(line.split('=',1)[1])[0].replace('%%', '%') for line in lines if line.startswith('Environment=')]
 print('Environment=' + os.environ.get('SYSTEMCTL_EFFECTIVE_ENVIRONMENT', shlex.join(environment)))
-for key in ('EnvironmentFiles','PassEnvironment','UnsetEnvironment'): print(key + '=')
-argv = shlex.split(next(line.split('=',1)[1] for line in lines if line.startswith('ExecStart=')))
+if os.environ.get('SYSTEMCTL_ENVIRONMENT_FILES'):
+    print('EnvironmentFiles=' + os.environ['SYSTEMCTL_ENVIRONMENT_FILES'])
+if '--all' in os.environ['SYSTEMCTL_SHOW_ARGS'].split():
+    for key in ('PassEnvironment','UnsetEnvironment'): print(key + '=')
+if os.environ.get('SYSTEMCTL_DUPLICATE_PROPERTY'): print('User=root')
+argv = [item.replace('%%', '%') for item in shlex.split(next(line.split('=',1)[1] for line in lines if line.startswith('ExecStart=')))]
 argv[0] = os.environ.get('SYSTEMCTL_EFFECTIVE_EXECUTABLE', argv[0])
 print('ExecStart={ path=' + argv[0] + ' ; argv[]=' + ' '.join(argv) + ' ; ignore_errors=no ; }')
 PYSHOW
@@ -543,6 +548,18 @@ if SYSTEMCTL_EFFECTIVE_USER=nobody run_root start --install-root "$ROOT/root-app
 if SYSTEMCTL_EFFECTIVE_ENVIRONMENT=HOME=/synthetic/other run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective HOME override"; fi
 if SYSTEMCTL_EFFECTIVE_EXECUTABLE=/synthetic/other run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted effective command override"; fi
 
+if SYSTEMCTL_ENVIRONMENT_FILES='/synthetic/env (ignore_errors=no)' run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted populated effective environment files"; fi
+if SYSTEMCTL_DUPLICATE_PROPERTY=1 run_root start --install-root "$ROOT/root-app" >/dev/null 2>&1; then fail "accepted duplicate effective property"; fi
+
+# Effective systemd values expand %% and preserve spaces, quotes and backslashes.
+SPECIAL_ROOT="$ROOT/special space\"quote\\slash%"
+HOME="$ROOT/root-home" CODEX_HOME="$SPECIAL_ROOT/discovery" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/special-units" "$INSTALLER" install --allow-root --development \
+    --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL" \
+    --install-root "$SPECIAL_ROOT/app" --config-root "$SPECIAL_ROOT/config" --data-root "$SPECIAL_ROOT/data" \
+    --systemd-system-dir "$ROOT/special-units" --no-start >/dev/null
+HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
+    SYSTEMCTL_UNIT_DIR="$ROOT/special-units" "$INSTALLER" start --install-root "$SPECIAL_ROOT/app" >/dev/null
 
 for directive in 'User=nobody' 'EnvironmentFile=/untrusted'; do
     sed "/^\[Service\]/a\\$directive" "$ROOT/unit.saved" > "$ROOT_UNIT"

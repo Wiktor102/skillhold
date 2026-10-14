@@ -521,7 +521,7 @@ systemctl_scope() {
                         lifecycle_unit=$SYSTEMD_USER_DIR/$lifecycle_argument
                         [ -e "$lifecycle_unit" ] || continue
                         if [ "$lifecycle_argument" = skillhold-agent.service ]; then lifecycle_exec=$(client_unit_exec_line); else lifecycle_exec=$(updater_unit_exec_line); fi
-                        effective_settings=$(systemctl --system show --property=FragmentPath,DropInPaths,User,ExecStart,Environment,EnvironmentFiles,PassEnvironment,UnsetEnvironment "$lifecycle_argument") || die "could not verify effective system unit"
+                        effective_settings=$(systemctl --system show --all --property=FragmentPath,DropInPaths,User,ExecStart,Environment,EnvironmentFiles,PassEnvironment,UnsetEnvironment "$lifecycle_argument") || die "could not verify effective system unit"
                         python3 - "$lifecycle_unit" "$lifecycle_exec" "$(unit_account_environment)" "$effective_settings" <<'PYUNIT'
 import os, pathlib, shlex, sys
 unit, expected_exec, expected_environment, effective = sys.argv[1:]
@@ -548,15 +548,24 @@ for key, values in expected.items():
     if directives.get(key) != values: raise SystemExit('conflicting system unit directive: ' + key)
 allowed = set(expected) | {'Restart','RestartSec','KillSignal','TimeoutStopSec','NoNewPrivileges','PrivateTmp','UMask'}
 if set(directives) - allowed: raise SystemExit('unexpected system service directive')
-settings = dict(line.split('=',1) for line in effective.splitlines() if '=' in line)
+settings = {}
+for line in effective.splitlines():
+    key, sep, value = line.partition('=')
+    if not sep or key in settings:
+        raise SystemExit('invalid or duplicate effective unit property')
+    settings[key] = value
 if settings.get('FragmentPath') != unit or settings.get('User') != 'root':
     raise SystemExit('conflicting effective unit path or user')
-for key in ('DropInPaths','EnvironmentFiles','PassEnvironment','UnsetEnvironment'):
+for key in ('DropInPaths','PassEnvironment','UnsetEnvironment'):
     if settings.get(key) != '': raise SystemExit('conflicting effective unit setting: ' + key)
-environment = [item for value in expected['Environment'] for item in shlex.split(value)]
+# v255 prints no EnvironmentFiles property for an empty array, even with --all.
+if settings.get('EnvironmentFiles', '') != '':
+    raise SystemExit('conflicting effective unit setting: EnvironmentFiles')
+# Unit quoting escapes literal specifiers; show returns the expanded values.
+environment = [item.replace('%%', '%') for value in expected['Environment'] for item in shlex.split(value)]
 if sorted(shlex.split(settings.get('Environment',''))) != sorted(environment):
     raise SystemExit('conflicting effective unit environment')
-argv = shlex.split(expected_exec.split('=',1)[1])
+argv = [item.replace('%%', '%') for item in shlex.split(expected_exec.split('=',1)[1])]
 execution = settings.get('ExecStart','')
 # systemd show uses a single structured command record, including status fields.
 prefix = '{ path=' + argv[0] + ' ; argv[]=' + ' '.join(argv) + ' ; '
