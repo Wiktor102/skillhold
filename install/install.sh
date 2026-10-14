@@ -429,6 +429,9 @@ if no_systemd_requested == '1' and v['scope'] != 'none':
             result = subprocess.run(['systemctl', '--' + v['scope'], operation, unit], capture_output=True, text=True)
             if result.returncode == 0 or result.stdout.strip() not in accepted:
                 raise SystemExit('foreground fallback requires manager access and verified inactive, disabled companions')
+    # Foreground unit output must never reuse a shared manager directory. Keep
+    # the inactive registration untouched and use the installation's private root.
+    v['unitDirectory'] = str(path.parent / 'foreground-units')
     v['scope'] = 'none'
 if requested_scope == 'system' and v['scope'] != 'system': raise SystemExit('conflicting installation lifecycle: system')
 if unit_directory_explicit == '1' and os.path.abspath(unit_directory) != v['unitDirectory']:

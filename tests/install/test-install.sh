@@ -487,6 +487,56 @@ output.write_text(installer.read_text().replace('__SKILLHOLD_RELEASE_PUBLIC_KEY_
 PYROOTPROD
 openssl dgst -sha256 -sign "$ROOT/signing-key.pem" -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 \
     "$ORIGIN/root-production/release.json" | openssl base64 -A > "$ORIGIN/root-production/release.sig"
+# A failed root registration must not turn its shared system directory into
+# foreground output. Both companion registrations and unrelated files survive.
+mkdir -p "$ROOT/root-partial-units"
+chmod 755 "$ROOT/root-partial-units"
+printf '%s\n' unrelated-unit > "$ROOT/root-partial-units/unrelated.service"
+run_root_partial() {
+    HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-partial-systemctl.log" \
+        SYSTEMCTL_UNIT_DIR="$ROOT/root-partial-units" sh "$ROOT/root-production-install.sh" install \
+        --allow-root --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" \
+        --install-root "$ROOT/root-partial-app" --config-root "$ROOT/root-partial-config" \
+        --data-root "$ROOT/root-partial-data" "$@"
+}
+if SYSTEMCTL_RELOAD_EXIT=1 run_root_partial --systemd-system-dir "$ROOT/root-partial-units" \
+    >/dev/null 2>"$ROOT/root-partial.err"; then fail "root partial registration succeeded"; fi
+grep -F 'daemon-reload failed' "$ROOT/root-partial.err" >/dev/null || fail "root partial failure missed registration"
+cp -pR "$ROOT/root-partial-units" "$ROOT/root-partial-units.saved"
+cp -p "$ROOT/root-partial-config/update-config.json" "$ROOT/root-partial-update.saved"
+printf '%s\n' synthetic-pending-edit > "$ROOT/root-partial-data/preserved"
+: > "$ROOT/root-partial-systemctl.log"
+run_root_partial --no-systemd >/dev/null 2>"$ROOT/root-partial-foreground.err"
+python3 - "$ROOT/root-partial-app" "$ROOT/root-partial-units" <<'PYROOTPARTIAL'
+import json, pathlib, stat, sys
+root, shared = map(pathlib.Path, sys.argv[1:])
+v = json.loads((root / 'install-context.json').read_text())
+assert v['scope'] == 'none' and v['registrationComplete'] and v['allowRoot']
+assert v['unitDirectory'] == str(root / 'foreground-units')
+assert stat.S_IMODE(shared.stat().st_mode) == 0o755
+assert stat.S_IMODE(pathlib.Path(v['unitDirectory']).stat().st_mode) == 0o700
+unit = pathlib.Path(v['unitDirectory']) / 'skillhold-agent.service'
+assert stat.S_IMODE(unit.stat().st_mode) == 0o600
+assert 'User=root' not in unit.read_text()
+assert not (unit.parent / 'skillhold-updater.service').exists()
+PYROOTPARTIAL
+diff -r "$ROOT/root-partial-units.saved" "$ROOT/root-partial-units" || fail "foreground fallback changed shared unit contents"
+cmp "$ROOT/root-partial-update.saved" "$ROOT/root-partial-config/update-config.json" || fail "foreground fallback changed retained updater configuration"
+grep -Fx synthetic-pending-edit "$ROOT/root-partial-data/preserved" >/dev/null || fail "foreground fallback changed pending data"
+for unit in skillhold-agent.service skillhold-updater.service; do
+    for operation in is-active is-enabled; do
+        grep -Fx -- "--system $operation $unit" "$ROOT/root-partial-systemctl.log" >/dev/null || fail "fallback did not verify $unit $operation"
+    done
+done
+if grep -E -- '--(system|user) (start|stop|restart|enable|disable|daemon-reload)' "$ROOT/root-partial-systemctl.log" >/dev/null; then
+    fail "foreground fallback changed manager registration"
+fi
+grep -F 'no background service was started' "$ROOT/root-partial-foreground.err" >/dev/null || fail "partial foreground startup was dishonest"
+# Retained helpers must keep using the private foreground context on repair.
+HOME="$ROOT/other-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-partial-systemctl.log" \
+    "$ROOT/root-partial-app/bin/skillhold-install" repair >/dev/null 2>&1
+diff -r "$ROOT/root-partial-units.saved" "$ROOT/root-partial-units" || fail "foreground repair changed shared registrations"
+
 HOME="$ROOT/root-home" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
     SYSTEMCTL_UNIT_DIR="$ROOT/root-production-units" sh "$ROOT/root-production-install.sh" install \
     --allow-root --ca-file "$ROOT/tls.crt" --origin "$ORIGIN_URL/root-production" \
