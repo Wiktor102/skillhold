@@ -1,0 +1,111 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import { SkillDelivery } from "./SkillDelivery";
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+it.each([false, true])("guards conflict actions and exact retries when sharingStopped is %s", async sharingStopped => {
+	const writes: Record<string, unknown>[] = [];
+	vi.spyOn(window, "confirm").mockReturnValue(true);
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (init?.method === "POST") {
+				writes.push(JSON.parse(String(init.body)));
+				if (writes.length === 1) throw new Error("Lost response");
+				return Response.json({ operationId: writes[0]?.operationId });
+			}
+			if (url === "/api/devices")
+				return Response.json({
+					devices: [
+						{
+							deviceId: "laptop",
+							name: "Laptop",
+							state: "online",
+							revokedAt: null,
+							platform: "Linux",
+							agentVersion: "1",
+							negotiatedProtocol: 1,
+							capabilities: [],
+							createdAt: "2026-10-15T00:00:00Z",
+							lastSeenAt: null
+						}
+					],
+					pairings: []
+				});
+			return Response.json({
+				targets: [],
+				localSkills: [
+					{
+						skillId: "unrelated",
+						name: "foo",
+						revisionId: "other-base",
+						kind: "personal",
+						status: "available",
+						location: "/fixture/.claude/skills/foo",
+						sharedSkillId: "shared",
+						relationship: "source"
+					},
+					{ skillId: "local", name: "foo", revisionId: "local-base", kind: "personal", status: "available" }
+				],
+				desired: [{ targetId: "agents", skillId: "shared", operationId: "previous" }],
+				observed: [
+					{
+						targetId: "agents",
+						skillId: "shared",
+						status: "conflict",
+						localSkillId: "local",
+						localRevisionId: "local-base"
+					}
+				],
+				lastReportedAt: new Date().toISOString()
+			});
+		})
+	);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<MemoryRouter>
+				<SkillDelivery
+					skillId="shared"
+					name="foo"
+					revisionId="shared-base"
+					csrfToken="csrf"
+					sharingStopped={sharingStopped}
+				/>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await screen.findByText("Needs attention");
+	expect(screen.getByText("/fixture/.claude/skills/foo")).not.toBeVisible();
+	expect(screen.getByText("HOME/.agents/skills")).not.toBeVisible();
+	await userEvent.click(screen.getByText("Locations and delivery details"));
+	expect(screen.getByText("/fixture/.claude/skills/foo")).toBeVisible();
+	expect(screen.getByRole("link", { name: "Read or edit the original on this computer" })).toHaveAttribute(
+		"href",
+		"/devices/laptop/local/unrelated"
+	);
+	await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
+	expect(screen.getByRole("button", { name: "Keep this computer's version" })).toBeInTheDocument();
+	if (sharingStopped) {
+		expect(screen.getByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
+	} else expect(screen.getByRole("button", { name: "Use this computer's version everywhere" })).toBeInTheDocument();
+	await userEvent.click(screen.getByRole("button", { name: "Use shared version" }));
+	await screen.findByRole("alert");
+	if (sharingStopped) expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Sharing stays stopped"));
+	expect(writes[0]).toMatchObject({
+		action: "use-shared",
+		expectedOperationId: "previous",
+		expectedSharedRevisionId: "shared-base",
+		expectedLocalRevisionId: "local-base",
+		localSkillId: "local"
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
+	await waitFor(() => expect(writes).toHaveLength(2));
+	expect(writes[1]).toEqual(writes[0]);
+});

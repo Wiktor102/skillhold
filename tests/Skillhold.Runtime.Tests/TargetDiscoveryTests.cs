@@ -9,12 +9,12 @@ public sealed class TargetDiscoveryTests {
 		var targets = TargetDiscovery.Discover(new TargetDiscoveryOptions(fixture.Path))
 			.ToDictionary(target => target.TargetId.Value);
 
-		Assert.Equal(4, targets.Count);
+		Assert.Equal(5, targets.Count);
 		Assert.Equal(fixture.At(".agents", "skills"), targets["codex"].DeploymentRoot);
 		Assert.Equal(fixture.At(".claude", "skills"), targets["claude-code"].DeploymentRoot);
 		Assert.Equal(fixture.At(".cursor", "skills"), targets["cursor"].DeploymentRoot);
 		Assert.Equal(fixture.At(".config", "opencode", "skills"), targets["opencode"].DeploymentRoot);
-		Assert.Equal(["cursor", "opencode"],
+		Assert.Equal(["agents", "cursor", "opencode"],
 			targets["codex"].OtherTargetsConsumingDeploymentRoot.Select(id => id.Value));
 		Assert.Equal(["cursor", "opencode"],
 			targets["claude-code"].OtherTargetsConsumingDeploymentRoot.Select(id => id.Value));
@@ -23,7 +23,8 @@ public sealed class TargetDiscoveryTests {
 		Assert.Contains(targets["cursor"].ConsumedPersonalRoots,
 			root => root.Path == fixture.At(".codex", "skills") &&
 				root.Kind == SkillRootKind.Compatibility);
-		Assert.All(targets.Values, target => Assert.False(target.IsInstalledOrConfigured));
+		Assert.True(targets["agents"].IsInstalledOrConfigured);
+		Assert.All(targets.Values.Where(target => target.TargetId.Value != "agents"), target => Assert.False(target.IsInstalledOrConfigured));
 	}
 
 	[Fact]
@@ -73,6 +74,8 @@ public sealed class TargetDiscoveryTests {
 
 		Assert.True(codex.ConfigurationFound);
 		Assert.Equal(fixture.At(".agents", "skills"), codex.DeploymentRoot);
+		Assert.Contains(codex.ConsumedPersonalRoots, root => root.Path == Path.Combine(config, "skills"));
+		Assert.Contains(codex.ConsumedPersonalRoots, root => root.Path == Path.Combine(config, "skills", ".system") && root.Kind == SkillRootKind.BuiltIn);
 	}
 
 	[Fact]

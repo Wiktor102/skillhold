@@ -5,11 +5,11 @@ Use this as a review aid, not a substitute for evidence. Record actual commands,
 ## Product
 
 - [ ] Shared complete skill folders have stable IDs and immutable history.
-- [ ] Per-device/per-agent selections reflect actual deployment capability.
+- [ ] Shared skills synchronize automatically to every paired computer through HOME/.agents/skills; durable local exceptions retain their names.
 - [ ] Machine-local personal skills remain private to their device; project skills are excluded.
-- [ ] Explicit promotion/import works without destroying original content.
+- [ ] Discovery changes no files; explicit sharing preserves identity, bytes and provenance.
 - [ ] Markdown/supporting-file editing, preview, search, history and conflicts work against real APIs.
-- [ ] External edits from every supported location are detected, including copied deployments.
+- [ ] External shared edits from the synchronization destination propagate; other personal locations remain visible and untouched.
 - [ ] Server save, client receipt and target deployment are distinct states.
 - [ ] All active Windows tray clients receive grouped relevant notifications.
 - [ ] Returning Windows tray clients receive a deduplicated catch-up summary and unresolved failures.
@@ -25,7 +25,7 @@ Use this as a review aid, not a substitute for evidence. Record actual commands,
 - [ ] Own-write handling does not drop external writes.
 - [ ] Interrupted DB/filesystem operations recover consistently.
 - [ ] Dirty target copies and unsaved editor buffers are never overwritten silently.
-- [ ] Unmanaged folders, local-only content and source targets survive disable/uninstall.
+- [ ] Computer-specific files, local exceptions and deferred source locations survive stop-sharing and uninstall.
 - [ ] Tombstones prevent offline resurrection.
 - [ ] Backup/restore includes consistent metadata and file snapshots.
 - [ ] Updates and rollback preserve queue, credentials and pending edits.
@@ -34,7 +34,7 @@ Use this as a review aid, not a substitute for evidence. Record actual commands,
 
 - [ ] Path traversal, archives, Unicode/case collisions, ADS, reserved names and link escapes rejected.
 - [ ] Authoritative target discovery paths and overrides recorded with sources.
-- [ ] Shared discovery directories do not create false independent toggles.
+- [ ] The UI has no per-agent deployment controls or per-computer skill opt-in.
 - [ ] Login bootstrap, CSRF, pairing replay/expiry, scope and revocation tested.
 - [ ] Open connections lose authority after revocation.
 - [ ] Device credentials cannot create administrative jobs or impersonate another device.

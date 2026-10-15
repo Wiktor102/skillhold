@@ -199,7 +199,7 @@ describe("web shell authentication and device routes", () => {
 		renderRoute();
 		expect(await screen.findByText(/No skills/)).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Create or import" })).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Machine-local" })).toHaveAttribute("href", "/devices");
+		expect(screen.getByRole("combobox", { name: "Location" })).toHaveValue("all");
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
 		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=false").credentials).toBe("same-origin");
 	});

@@ -1,3 +1,5 @@
+import { SkillDelivery } from "../components/SkillDelivery";
+import { StopSharingDialog } from "../components/StopSharingDialog";
 import { newOperationId } from "../api/operationId";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -46,6 +48,8 @@ function SkillEditor({
 	const [message, setMessage] = useState("");
 	const [error, setError] = useState("");
 	const [showHistory, setShowHistory] = useState(false);
+	const [showStopSharing, setShowStopSharing] = useState(false);
+	const isShared = detail.data?.skill.isShared !== false;
 	const actionOperation = useRef<{ key: string; id: string } | null>(null);
 	const base = snapshot.data;
 	const current = !draftLoaded
@@ -136,7 +140,7 @@ function SkillEditor({
 		setMessage("");
 	}
 	async function mutate(action: "save" | "delete" | "restore", revisionId?: string) {
-		if (!current || !csrfToken || busy) return;
+		if (!current || !csrfToken || busy || !isShared) return;
 		setBusy(true);
 		setError("");
 		setMessage("");
@@ -182,7 +186,7 @@ function SkillEditor({
 			persist(null);
 			setMessage(
 				action === "save"
-					? "Saved on server. Device delivery is shown in Devices."
+					? "Saved. Changes will sync to your computers."
 					: action === "delete"
 						? "Skill deleted. Its history remains available."
 						: "Revision restored."
@@ -299,6 +303,9 @@ function SkillEditor({
 					{message}
 				</p>
 			)}
+			{!isShared && (
+				<p role="status">Sharing has stopped. Independent copies are listed under their computers in the Library.</p>
+			)}
 			{current && (
 				<>
 					<div className={styles.controls}>
@@ -306,7 +313,7 @@ function SkillEditor({
 							Skill name
 							<input
 								value={current.name}
-								disabled={busy || (detail.data?.skill.isDeleted && !dirty)}
+								disabled={!isShared || busy || (detail.data?.skill.isDeleted && !dirty)}
 								onChange={event => change({ name: event.target.value })}
 							/>
 						</label>
@@ -316,7 +323,7 @@ function SkillEditor({
 						</span>
 						<button
 							className={styles.save}
-							disabled={!dirty || busy || !csrfToken}
+							disabled={!isShared || !dirty || busy || !csrfToken}
 							onClick={() => void mutate("save")}
 						>
 							{busy ? "Saving…" : "Save"}
@@ -331,28 +338,62 @@ function SkillEditor({
 						editSessionKey={`${current.baseRevisionId}:${editSession}`}
 						files={current.files}
 						onChange={files => change({ files })}
-						readOnly={busy || (detail.data?.skill.isDeleted && !dirty)}
+						readOnly={!isShared || busy || (detail.data?.skill.isDeleted && !dirty)}
 						onSave={() => {
 							if (dirty) void mutate("save");
 						}}
 						saving={busy}
 					/>
 					<div className={styles.footer}>
-						<Link className={styles.ghost} to="/devices">
-							Manage device selections
-						</Link>
-						<button
-							className={styles.danger}
-							disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
-							onClick={() => {
-								if (window.confirm("Delete this shared skill from the library and all managed devices?"))
-									void mutate("delete");
-							}}
-						>
-							Delete shared skill
-						</button>
+						{isShared && (
+							<details className="skill-actions">
+								<summary aria-label="Skill actions">•••</summary>
+								<button
+									disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+									onClick={() => setShowStopSharing(true)}
+								>
+									Stop sharing…
+								</button>
+								<button
+									className={styles.danger}
+									disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+									onClick={() => {
+										if (
+											window.confirm(
+												"Delete this shared skill from the library and all shared installations? Computer-specific versions are preserved."
+											)
+										)
+											void mutate("delete");
+									}}
+								>
+									Delete shared skill…
+								</button>
+							</details>
+						)}
 					</div>
 				</>
+			)}
+			{detail.data && !detail.data.skill.isDeleted && (
+				<SkillDelivery
+					skillId={skillId}
+					name={detail.data.skill.name}
+					revisionId={detail.data.skill.revisionId}
+					sharingStopped={!isShared}
+					csrfToken={csrfToken}
+					onSessionExpired={onSessionExpired}
+				/>
+			)}
+			{showStopSharing && current && csrfToken && (
+				<StopSharingDialog
+					skillId={skillId}
+					revisionId={current.baseRevisionId}
+					csrfToken={csrfToken}
+					onClose={() => setShowStopSharing(false)}
+					onStopped={() =>
+						setMessage("Sharing stopped. Computer-specific copies will update when each computer reconnects.")
+					}
+					onSessionExpired={onSessionExpired}
+				/>
 			)}
 			{showHistory && (
 				<section className={styles.history} aria-label="History">
@@ -372,6 +413,7 @@ function SkillEditor({
 								<button
 									className={styles.ghost}
 									disabled={
+										!isShared ||
 										busy ||
 										dirty ||
 										!csrfToken ||

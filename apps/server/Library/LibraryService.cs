@@ -527,6 +527,9 @@ internal sealed class LibraryService(
 		string requestHash,
 		string kind,
 		CancellationToken cancellationToken) {
+		// Refuse stopped/exception publications before staging any incoming bytes.
+		// The mutation repeats this check inside its acceptance transaction.
+		await mutations.ValidatePublishingScopeAsync(snapshot.SkillId.Value, source, operationId, false, cancellationToken);
 		var storageKey = await storage.PrepareAsync(snapshot, operationId, cancellationToken);
 		var prepared = Prepare(
 			snapshot,

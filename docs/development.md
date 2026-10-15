@@ -62,6 +62,23 @@ and rejection of development manifests and versions. Development routes are
 unavailable outside the server's Development environment. The DEV indicator
 comes from that environment, independently of the frontend build mode.
 
+## Shared-skill workflow upgrades
+
+Upgrade every paired companion together when moving from per-agent selections
+to automatic sharing. Shared skills now deliver to `HOME/.agents/skills` on all
+paired computers without enable checkboxes. Other personal roots remain visible
+through discovery, and their files stay untouched until an explicit action.
+Personal read/edit requires its owning computer online; sharing preserves its
+identity. See [discovery, scope and migration](agent-deployment.md) for collisions,
+local exceptions and stop-sharing retention.
+
+The upgraded companion detaches legacy per-agent installations before applying
+new shared cache revisions. Links become independent same-path copies; the
+server retains old selections and observations as migration evidence. Do not
+run an older companion against the same account during this transition. Use
+isolated temporary homes for development acceptance, never real personal skill
+folders.
+
 ## Rebuild and identify downloads
 
 ```sh

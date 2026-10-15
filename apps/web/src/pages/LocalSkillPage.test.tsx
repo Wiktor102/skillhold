@@ -43,7 +43,7 @@ it("only reads local bytes after an explicit action and rejects failed relay out
 							skillId: "skill",
 							name: "Local notes",
 							revisionId: "local-revision",
-							kind: "managed",
+							kind: "personal",
 							status: "available"
 						}
 					],
@@ -61,8 +61,8 @@ it("only reads local bytes after an explicit action and rejects failed relay out
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	const read = await screen.findByRole("button", { name: "Read / edit on owning device" });
-	expect(await screen.findByText(/Owned by Personal laptop/)).toBeInTheDocument();
+	const read = await screen.findByRole("button", { name: "Read from computer" });
+	expect(await screen.findByText(/Only on Personal laptop/)).toBeInTheDocument();
 	expect(commands).toHaveLength(0);
 	await userEvent.click(read);
 	expect(await screen.findByRole("alert")).toHaveTextContent("local_command_failed");
@@ -114,59 +114,170 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("button", { name: "Read / edit on owning device" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Promote to shared library" })).toBeDisabled();
+	expect(await screen.findByRole("button", { name: "Read from computer" })).toBeDisabled();
+	await userEvent.click(screen.getByText("•••"));
+	expect(screen.getByRole("button", { name: "Share across computers" })).toBeDisabled();
 	expect(await screen.findByText("This device is revoked. Local actions are unavailable.")).toBeInTheDocument();
 });
-it("keeps imported metadata visible before the next report without caching content", async () => {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+it.each([
+	["system", "Built-in · Codex"],
+	["plugin", "Plugin-owned · Codex"]
+])("reads %s explicitly and keeps its name and files read-only", async (kind, label) => {
+	const commands: Record<string, unknown>[] = [];
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init?: RequestInit) => {
-			if (url === "/api/devices") return new Response(JSON.stringify({ devices: [owner], pairings: [] }));
-			if (init?.method === "POST")
-				return new Response(
-					JSON.stringify({
-						status: "ok",
-						skillId: "imported",
-						name: "Imported notes",
-						revisionId: "import-revision",
-						files: null
-					})
-				);
-			return new Response(
-				JSON.stringify({
-					targets: [],
-					desired: [],
-					observed: [],
-					localSkills: [
-						{
-							skillId: "original",
-							name: "Original notes",
-							revisionId: "original-revision",
-							kind: "unmanaged",
-							status: "available"
-						}
-					],
-					lastReportedAt: new Date().toISOString()
-				})
-			);
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (init?.method === "POST") {
+				commands.push(JSON.parse(String(init.body)));
+				return Response.json({
+					status: "ok",
+					name: "builtin",
+					revisionId: "revision",
+					files: [{ relativePath: "SKILL.md", contentBase64: btoa("Built-in bytes"), isExecutable: false }]
+				});
+			}
+			return Response.json({
+				targets: [],
+				desired: [],
+				observed: [],
+				lastReportedAt: new Date().toISOString(),
+				localSkills: [
+					{
+						skillId: "skill",
+						name: "builtin",
+						revisionId: "revision",
+						kind,
+						status: "available",
+						targetIds: ["codex"],
+						location: "/fixture/codex/system/builtin"
+					}
+				]
+			});
 		})
 	);
 	render(
-		<QueryClientProvider client={client}>
-			<MemoryRouter initialEntries={["/devices/device/local/original"]}>
+		<QueryClientProvider client={new QueryClient()}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
 				<Routes>
 					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
 				</Routes>
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await userEvent.click(await screen.findByRole("button", { name: "Import original into managed local skills" }));
-	expect(await screen.findByRole("heading", { name: "Imported notes" })).toBeInTheDocument();
-	expect(await screen.findByText(/Imported on the owning device. Awaiting inventory report./)).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Read / edit on owning device" })).toBeEnabled();
-	expect(screen.queryByText("This skill is absent from the device inventory.")).not.toBeInTheDocument();
-	expect(JSON.stringify(client.getQueryData(["deployment", "device"]))).not.toContain("files");
-	expect(JSON.stringify(client.getQueryData(["deployment", "device"]))).not.toContain("contentBase64");
+	expect(await screen.findByText(label)).toBeInTheDocument();
+	expect(screen.getByText("/fixture/codex/system/builtin")).toBeInTheDocument();
+	expect(commands).toHaveLength(0);
+	await userEvent.click(screen.getByRole("button", { name: "Read from computer" }));
+	expect(await screen.findByRole("textbox", { name: "Name" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	expect(screen.queryByText("•••")).not.toBeInTheDocument();
+	expect(commands[0]).toMatchObject({ action: "read", expectedRevisionId: "revision" });
+});
+
+it("links an associated local version to sharing without offering duplicate promotion", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string) =>
+			Response.json(
+				url === "/api/devices"
+					? { devices: [owner], pairings: [] }
+					: url.includes("/api/library")
+						? { skills: [{ skillId: "shared", name: "shared-name" }] }
+						: {
+								targets: [],
+								desired: [],
+								observed: [],
+								lastReportedAt: new Date().toISOString(),
+								localSkills: [
+									{
+										skillId: "skill",
+										name: "local-name",
+										revisionId: "revision",
+										kind: "personal",
+										status: "available",
+										sharedSkillId: "shared",
+										relationship: "exception"
+									}
+								]
+							}
+			)
+		)
+	);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await screen.findByRole("link", { name: "shared-name" });
+	await userEvent.click(screen.getByLabelText("Skill actions"));
+	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveAttribute("href", "/skills/shared");
+	expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Delete from this computer" })).toBeEnabled();
+});
+
+it.each(["following", "source"])("explains a %s relationship and protects shared delivery bookmarks", async relationship => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (url.includes("/api/library")) return Response.json({ skills: [{ skillId: "shared", name: "shared-name" }] });
+			if (init?.method === "POST")
+				return Response.json({
+					status: "ok",
+					skillId: "skill",
+					name: "notes",
+					revisionId: "base",
+					files: [{ relativePath: "SKILL.md", contentBase64: btoa("bytes"), isExecutable: false }]
+				});
+			return Response.json({
+				targets: [],
+				desired: [],
+				observed: [],
+				lastReportedAt: new Date().toISOString(),
+				localSkills: [
+					{
+						skillId: "skill",
+						name: "notes",
+						revisionId: "base",
+						kind: "personal",
+						status: "available",
+						sharedSkillId: "shared",
+						relationship
+					}
+				]
+			});
+		})
+	);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	const read = await screen.findByRole("button", { name: "Read from computer" });
+	if (relationship === "following") {
+		expect(screen.getByText("Shared delivery on this computer")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Edit the shared skill" })).toHaveAttribute("href", "/skills/shared");
+		expect(screen.queryByLabelText("Skill actions")).not.toBeInTheDocument();
+	} else {
+		expect(screen.getByText(/Changes here do not synchronize/)).toBeInTheDocument();
+	}
+	await userEvent.click(read);
+	const name = await screen.findByRole("textbox", { name: "Name" });
+	if (relationship === "following") {
+		expect(name).toBeDisabled();
+		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	} else {
+		expect(name).toBeEnabled();
+		expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+	}
 });

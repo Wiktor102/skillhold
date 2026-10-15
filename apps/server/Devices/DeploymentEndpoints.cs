@@ -17,19 +17,26 @@ public static class DeploymentEndpoints {
 		owner.MapGet("/", static (Guid deviceId, DeploymentStore store, CancellationToken ct) =>
 			InvokeAsync(async () => Results.Ok(await store.ReadAsync(deviceId, ct))))
 			.WithName("GetDeviceDeployments").Produces<DeploymentStateResponse>();
-		owner.MapPost("/targets/{targetId}/skills/{skillId:guid}",
-			static (Guid deviceId, string targetId, Guid skillId, SetDeploymentRequest request,
-				DeploymentStore store, DeviceAuthorityService authority, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
-					await RequireActiveAsync(authority, deviceId, ct);
-					var result = await store.SetAsync(deviceId, targetId, skillId, request, ct);
-					await hub.Clients.Group(DeviceAuthorityHub.GetDeviceGroup(deviceId)).DeploymentChanged(
-						new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
-					await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(
-						new DeploymentSyncPrompt(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
-					return Results.Ok(result);
-				}))
-			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
-			.WithName("SetDeviceDeployment").Produces<DeploymentSelection>();
+		owner.MapPost("/targets/{targetId}/skills/{skillId:guid}", static (SetDeploymentRequest request) =>
+			Results.Problem(statusCode: 410, title: "automatic_sync", detail: "Shared skills synchronize to every paired computer. Use the skill's computer-specific action instead."))
+			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute()).WithName("SetDeviceDeployment").Produces<DeploymentSelection>();
+		owner.MapPost("/skills/{skillId:guid}/action", static (Guid deviceId, Guid skillId, DeviceSkillActionRequest request,
+			DeploymentStore store, DeviceAuthorityService authority, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
+				await RequireActiveAsync(authority, deviceId, ct);
+				var result = await store.SetSkillActionAsync(deviceId, skillId, request, ct);
+				await hub.Clients.Group(DeviceAuthorityHub.GetDeviceGroup(deviceId)).DeploymentChanged(new(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
+				await hub.Clients.Group(DeviceAuthorityHub.OwnerGroup).DeploymentChanged(new(Guid.NewGuid(), 1, deviceId, DateTimeOffset.UtcNow));
+				return Results.Ok(result);
+			})).WithMetadata(new RequiresBrowserCsrfMetadataAttribute()).WithName("ChangeDeviceSkillScope").Produces<DeploymentSelection>();
+		endpoints.MapGet("/api/library/skills/{skillId:guid}/sharing", static (Guid skillId, DeploymentStore store, CancellationToken ct) =>
+			InvokeAsync(async () => Results.Ok(await store.ReadSharingAsync(skillId, ct))))
+			.RequireAuthorization(ownerPolicy).WithName("GetSkillSharing").Produces<SkillSharingState>();
+		endpoints.MapPost("/api/library/skills/{skillId:guid}/stop-sharing", static (Guid skillId, StopSharingRequest request,
+			DeploymentStore store, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
+				var result = await store.StopSharingAsync(skillId, request, ct);
+				await hub.Clients.All.DeploymentChanged(new(Guid.NewGuid(), 1, Guid.Empty, DateTimeOffset.UtcNow));
+				return Results.Ok(result);
+			})).RequireAuthorization(ownerPolicy).WithMetadata(new RequiresBrowserCsrfMetadataAttribute()).WithName("StopSharingSkill").Produces<SkillSharingState>();
 		owner.MapPost("/local-commands", static (Guid deviceId, LocalSkillCommandRequest request,
 			LocalSkillRelay relay, DeviceAuthorityService authority, CancellationToken ct) => InvokeAsync(async () => {
 				await RequireActiveAsync(authority, deviceId, ct);

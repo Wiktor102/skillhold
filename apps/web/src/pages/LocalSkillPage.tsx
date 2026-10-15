@@ -1,15 +1,10 @@
+import { builtinLabel } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
 import { lazy, Suspense, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
-import {
-	localCommand,
-	deviceOnline,
-	type LocalCommand,
-	type DeploymentState,
-	type LocalInventory
-} from "../api/deployments";
-import { deploymentQuery, devicesQuery } from "../api/queries";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
+import { deploymentQuery, devicesQuery, libraryQuery } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
 import { describeApiError, ApiRequestError } from "../api/request";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -25,12 +20,6 @@ export function LocalSkillPage({
 	onSessionExpired?: () => void;
 }) {
 	const { deviceId = "", skillId = "" } = useParams();
-	const location = useLocation();
-	const navigationState = location.state as {
-		pendingImport?: { deviceId: string; skillId: string; name: string; revisionId: string };
-	} | null;
-	const imported = navigationState?.pendingImport;
-	const pendingImport = imported?.deviceId === deviceId && imported.skillId === skillId ? imported : undefined;
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const inventory = useQuery({
@@ -56,18 +45,16 @@ export function LocalSkillPage({
 	const [pending, setPending] = useState<LocalCommand | null>(null);
 	const [message, setMessage] = useState("");
 	useUnsavedChanges(dirty);
-	const reportedSkill = inventory.data?.localSkills.find(item => item.skillId === skillId);
-	const skill: LocalInventory | undefined =
-		reportedSkill ??
-		(pendingImport
-			? {
-					skillId,
-					name: pendingImport.name,
-					revisionId: pendingImport.revisionId,
-					kind: "managed",
-					status: "Awaiting inventory report"
-				}
-			: undefined);
+	const skill: LocalInventory | undefined = inventory.data?.localSkills.find(item => item.skillId === skillId);
+	const sharedLibrary = useQuery({
+		...libraryQuery(),
+		enabled: !!skill?.sharedSkillId
+	});
+	const sharedName = sharedLibrary.data?.skills.find(item => item.skillId === skill?.sharedSkillId)?.name;
+	const following = skill?.relationship === "following";
+	const personal = skill?.kind === "personal" || skill?.kind === "managed";
+	const alias = skill?.relationship === "alias";
+	const editable = personal && !following && !alias;
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
 	const online = owner !== undefined && !revoked && deviceOnline(inventory.data);
@@ -90,49 +77,12 @@ export function LocalSkillPage({
 				setRevision(result.revisionId);
 				setName(result.name);
 				setDirty(false);
-				setMessage(
-					request.action === "edit"
-						? "Saved on the owning device. Deployment status may still be pending."
-						: "Loaded from the owning device."
-				);
-			} else if (request.action === "import") {
-				if (!result.skillId || !result.name || !result.revisionId || result.files != null)
-					throw new Error("The device returned an invalid import response.");
-				const metadata: LocalInventory = {
-					skillId: result.skillId,
-					name: result.name,
-					revisionId: result.revisionId,
-					kind: "managed",
-					status: "available"
-				};
-				client.setQueryData<DeploymentState>(["deployment", deviceId], state =>
-					state
-						? {
-								...state,
-								localSkills: [
-									...state.localSkills.filter(item => item.skillId !== metadata.skillId),
-									metadata
-								]
-							}
-						: state
-				);
-				setFiles(null);
-				setRevision(null);
+				setMessage(request.action === "edit" ? "Saved on this computer." : "Loaded from the owning device.");
+			} else if (request.action === "delete") {
 				setDirty(false);
-				navigate(`/devices/${deviceId}/local/${result.skillId}`, {
-					state: {
-						pendingImport: {
-							deviceId,
-							skillId: result.skillId,
-							name: result.name,
-							revisionId: result.revisionId
-						}
-					}
-				});
+				navigate("/");
 			} else {
-				setMessage(
-					"Promotion queued on the owning device. Check the shared library after synchronization. The machine-local original remains."
-				);
+				setMessage("Sharing queued. This skill will follow shared changes on all paired computers.");
 			}
 			void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
 			if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
@@ -144,7 +94,7 @@ export function LocalSkillPage({
 		}
 	}
 	function command(action: string) {
-		if (!online || busy || pending !== null || (action === "edit" && !dirty)) return;
+		if (!online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
 		void execute({
 			operationId: newOperationId(),
 			skillId,
@@ -155,12 +105,20 @@ export function LocalSkillPage({
 	}
 	return (
 		<div className={styles.page}>
-			<Link className={styles.backLink} to="/devices">
-				Devices
+			<Link className={styles.backLink} to="/">
+				Library
 			</Link>
 			<header className={styles.header}>
 				<h1>{skill?.name ?? "Machine-local skill"}</h1>
-				<p className={styles.subline}>Owned by {owner?.name ?? "this device"}.</p>
+				<p className={styles.subline}>
+					{following
+						? "Shared delivery on this computer"
+						: personal
+							? `Only on ${owner?.name ?? "this computer"}`
+							: skill
+								? builtinLabel(skill)
+								: "Built-in"}
+				</p>
 			</header>
 			{devices.isError && (
 				<p role="alert" className={styles.error}>
@@ -183,33 +141,52 @@ export function LocalSkillPage({
 					</button>
 				</p>
 			)}
-			{pendingImport && !reportedSkill && (
-				<p role="status" className={styles.notice}>
-					Imported on the owning device. Awaiting inventory report.{" "}
-					<button className={styles.secondaryButton} type="button" onClick={() => void inventory.refetch()}>
-						Refresh inventory
-					</button>
+			{alias && skill?.sourceSkillId && (
+				<p className={styles.notice}>
+					This retained copy matches{" "}
+					<Link to={`/devices/${deviceId}/local/${skill.sourceSkillId}`}>the original skill</Link>.
+				</p>
+			)}
+			{following && skill?.sharedSkillId && (
+				<p className={styles.notice}>
+					This copy follows shared changes.{" "}
+					<Link to={`/skills/${skill.sharedSkillId}`}>Edit the shared skill</Link>.
+				</p>
+			)}
+			{skill?.relationship === "source" && (
+				<p className={styles.notice}>
+					The original in this location stays on this computer. Changes here do not synchronize.{" "}
+					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across computers.
 				</p>
 			)}
 			{skill && (
 				<>
 					<dl className={styles.metaGrid}>
-						<dt>Kind / state</dt>
+						<dt>Scope / state</dt>
 						<dd>
-							{skill.kind} / {skill.status}
+							{following ? "Shared" : personal ? "Computer-specific" : builtinLabel(skill)} / {skill.status}
 						</dd>
 						<dt>Device</dt>
 						<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
-						<dt>Revision</dt>
-						<dd title={revision ?? skill.revisionId ?? undefined}>
-							{(revision ?? skill.revisionId)?.slice(0, 8) ?? "Unknown"}
-						</dd>
 					</dl>
+					{skill.location && (
+						<details>
+							<summary>Location</summary>
+							<code>{skill.location}</code>
+						</details>
+					)}
+
 					{!online && (
 						<p className={styles.notice}>
 							{revoked
 								? "This device is revoked. Local actions are unavailable."
-								: "Reconnect the owning device to read, import, edit or promote this skill."}
+								: "Reconnect this computer to read or change this skill."}
+						</p>
+					)}
+					{skill.sharedSkillId && skill.relationship === "exception" && (
+						<p className={styles.notice}>
+							Kept separate from shared{" "}
+							<Link to={`/skills/${skill.sharedSkillId}`}>{sharedName ?? "version"}</Link>.
 						</p>
 					)}
 					<div className={styles.actions}>
@@ -229,36 +206,38 @@ export function LocalSkillPage({
 								Discard draft
 							</button>
 						)}
-						{skill.kind === "managed" ? (
-							<button
-								className={styles.primaryButton}
-								type="button"
-								disabled={!online || busy || dirty || pending !== null}
-								onClick={() => command("read")}
-							>
-								Read / edit on owning device
-							</button>
-						) : skill.kind === "unmanaged" ? (
-							<button
-								className={styles.primaryButton}
-								type="button"
-								disabled={!online || busy || !skill.revisionId || pending !== null}
-								onClick={() => command("import")}
-							>
-								Import original into managed local skills
-							</button>
-						) : (
-							<p className={styles.notice}>Plugin and system skills cannot be edited here.</p>
-						)}
-						{skill.kind === "managed" && (
-							<button
-								className={styles.secondaryButton}
-								type="button"
-								disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
-								onClick={() => command("promote")}
-							>
-								Promote to shared library
-							</button>
+						<button
+							className={styles.primaryButton}
+							type="button"
+							disabled={!online || busy || dirty || pending !== null}
+							onClick={() => command("read")}
+						>
+							Read from computer
+						</button>
+						{editable && (
+							<details className="skill-actions">
+								<summary aria-label="Skill actions">•••</summary>
+								{skill.sharedSkillId ? (
+									<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
+								) : (
+									<button
+										type="button"
+										disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+										onClick={() => command("promote")}
+									>
+										Share across computers
+									</button>
+								)}
+								<button
+									type="button"
+									disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+									onClick={() => {
+										if (window.confirm("Delete this skill from this computer?")) command("delete");
+									}}
+								>
+									Delete from this computer
+								</button>
+							</details>
 						)}
 					</div>
 				</>
@@ -315,7 +294,7 @@ export function LocalSkillPage({
 						Name
 						<input
 							value={name}
-							disabled={busy || pending !== null}
+							disabled={!editable || busy || pending !== null}
 							onChange={event => {
 								setName(event.target.value);
 								setDirty(true);
@@ -330,19 +309,21 @@ export function LocalSkillPage({
 								setFiles(next);
 								setDirty(true);
 							}}
-							readOnly={busy || pending !== null}
+							readOnly={!editable || busy || pending !== null}
 							onSave={() => command("edit")}
 							saving={busy}
 						/>
 					</Suspense>
-					<button
-						className={styles.primaryButton}
-						type="button"
-						disabled={!online || busy || !dirty || pending !== null}
-						onClick={() => command("edit")}
-					>
-						Save on owning device
-					</button>
+					{editable && (
+						<button
+							className={styles.primaryButton}
+							type="button"
+							disabled={!online || busy || !dirty || pending !== null}
+							onClick={() => command("edit")}
+						>
+							Save
+						</button>
+					)}
 				</section>
 			)}
 		</div>

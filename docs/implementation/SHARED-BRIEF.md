@@ -4,11 +4,11 @@ Read this file, the stage prompt, repository AGENTS.md files and previous handof
 
 ## Product
 
-A single-user self-hosted web app manages personal agent skills across Windows, Linux and headless Linux. An always-on Linux server holds the canonical shared library. Background clients detect external filesystem edits, synchronize files and deploy per-device selections to Codex, Claude Code, Cursor and OpenCode. Machine-specific personal skills remain separate. Project skills are out of scope.
+A single-user self-hosted web app manages personal agent skills across Windows, Linux and headless Linux. An always-on Linux server holds the canonical shared library. Background clients detect external filesystem edits, synchronize shared skills automatically to `HOME/.agents/skills` on every paired computer. Other supported personal roots are discovery sources, not deployment destinations. Machine-specific personal skills remain separate. Project skills are out of scope.
 
 Skillhold is the chosen product identity. Stage 02B migrates the earlier SkillSync working name and existing Stage 02 data before durable device clients are built. Historical handoffs and repository URLs record their original names; they do not establish a permanent alias or claim that the repository, domain or trademark has changed.
 
-The experience: use the dashboard's platform-specific installation guidance, approve pairing, choose checkboxes per computer and coding agent, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard. Linux uses a shell command; Stage 10 introduces native Windows installation and graphical first-run pairing.
+The experience: use the dashboard's platform-specific installation guidance, approve pairing, find personal skills automatically, explicitly share a skill across computers, edit anywhere, see delivery status, get native notifications on all Windows clients and update selected clients from the dashboard. Linux uses a shell command; Stage 10 introduces native Windows installation and graphical first-run pairing.
 
 ## Team execution
 
@@ -70,11 +70,11 @@ Suggested folders:
 
 ## Sync invariants
 
-- Skill identity is stable across rename, path and coding-agent selection. Sync complete folders including scripts, references, templates and binary assets.
+- Skill identity is stable across rename and scope changes. New personal identities are device-local and persisted outside skill files; independent skills on different computers must not receive the same ID merely because their paths match. Sync complete folders including scripts, references, templates and binary assets.
 - Shared skills have canonical server revisions. Local-only skills belong to a device and never enter shared snapshots, backup or other devices automatically.
-- Local inventory can report metadata/status. Reading/editing local-only contents is an explicit action against the owning online device. Do not retain that content in shared storage or routine logs. Promotion is explicit.
-- Selection is per device, target agent and skill ID. Local-only skills can be enabled for multiple coding agents on their owner device.
-- Separate desired state from observed state: canonical revision, local stored revision, per-target applied revision, acknowledgement and error. Server save is not deployment success.
+- Local inventory can report metadata/status. Reading/editing local-only contents is an explicit action against the owning online device. Do not retain that content in shared storage or routine logs. Sharing is explicit and preserves the personal skill identity. Discovery registers metadata without copying or modifying files.
+- Shared membership delivers automatically to every paired computer, independent of installed coding-agent executables. There are no per-agent or per-computer enable checkboxes. Personal skills remain at their owning location until an explicit action changes their scope.
+- Separate desired state from observed state: canonical revision, local stored revision, per-computer applied revision, acknowledgement and error. Server save is not deployment success.
 - Each mutation carries operation ID and expected base revision. Transactional server acceptance and idempotent retry are mandatory. Stale concurrent edits preserve both versions as conflicts; no wall-clock last-writer-wins.
 - Initial conflict handling may operate on whole skills: keep canonical, use incoming, or keep incoming as a new skill. Conflict resolution also checks its base revision.
 - Rename preserves identity. Deletion uses revisioned tombstones. Offline devices cannot resurrect deletions. Do not garbage-collect needed tombstones before a documented device-expiry/full-resync policy exists.
@@ -88,17 +88,17 @@ Suggested folders:
 - Preserve raw bytes and line endings. Define Unicode collision policy and executable-bit behavior across Linux/Windows. Validate complete manifests before materialization.
 - Bound total size, file count and transfers with actionable errors. Reject incomplete uploads and do not execute skill content.
 
-## Deployment ownership
+## Discovery, delivery and scope
 
-- Verify current global/personal discovery paths from authoritative coding-agent docs at implementation time. Respect configured homes and overrides; do not rely on remembered paths.
-- Track exact app-owned deployments. Never replace/remove/adopt a pre-existing path just because the name matches.
-- Prefer a managed per-device cache with per-skill links where supported and safe. Validate Unix symlinks and Windows junction targets. Copy fallback is mandatory.
-- Watch copied installations, attribute edits to skill/base revision and preserve local differences. Later deployment cannot silently overwrite modified copies.
-- Detect shared discovery paths consumed by multiple coding agents. Separate checkboxes cannot promise independent control when the underlying path is shared. Use separate supported paths or show the linked constraint explicitly.
-- Disable removes only an owned deployment or uses a verified native mechanism. It does not delete library content. Hiding a UI entry is not disabling a disk-discoverable skill.
-- Built-in/system/plugin-managed skills stay unmanaged in MVP. Explicit import creates a separate managed copy with provenance.
-- Status means files are applied, not proof that a running coding agent reloaded instructions. Explain reload limits only when verified relevant.
-- Scan/deploy personal directories only. No recursive discovery of arbitrary project folders.
+- Synchronize complete shared folders only to `HOME/.agents/skills`, through the generic `agents` destination. Honor account homes and configured discovery homes. Other personal roots remain visible and untouched by automatic delivery. Do not recursively discover projects.
+- Register discovered personal metadata automatically. Explicit read/edit uses the owning online computer and the safe original location. No import step or automatic content upload is required. Keep local revisions and operation metadata outside user skill files.
+- Scan `CODEX_HOME/skills/.system` directly as read-only built-ins. Ordinary `CODEX_HOME/skills` entries are personal, separate from built-ins. System and known plugin sources cannot be edited, shared or deleted. Filesystem discovery does not claim a complete native plugin registry.
+- Compare complete folders at same-name collisions, including supporting, binary and hidden files. Equal bytes and executable flags may establish the shared relationship without rewriting files. Differences require explicit resolution. Never infer identity or overwrite a folder from its name alone.
+- A rare computer menu can keep a local version, use the shared version or use its current local version everywhere. Check both shared and local revisions. Keeping local creates a durable same-name exception without duplicating or renaming its folder. Exceptions survive restart, reconnect, shared updates, stop-sharing and shared deletion until explicitly changed.
+- Stop-sharing is separate from deletion. The owner explicitly chooses keep on all computers or keep on one named paired computer. Persist this intent for offline computers. Retain independent local files on chosen computers; remove only clean owned shared installations elsewhere. Dirty or unsent content blocks removal until the owner keeps it locally or otherwise resolves it. Existing local exceptions survive.
+- Track exact owned paths and preserve external edits. Delivery uses owned copies at the shared destination. Staging, recovery journals and retained revisions protect interrupted operations; file application does not prove a coding agent has reloaded a running session.
+- Migration v008 adds sharing-policy metadata and retains old selections and observations as evidence. Shared installations within the one synchronization destination transfer their ownership metadata to the generic target. Before changing shared caches, relinquish other legacy per-agent installations in place, materializing links into independent copies. Do not destructively clean up other discovery roots. Historical imported copies retain distinct IDs and provenance when their contents differ; do not guess a merge.
+- Upgrade all paired companions together. Old companions still understand the obsolete per-target workflow and must not run alongside the new automatic workflow.
 
 ## Auth and device authority
 
@@ -124,7 +124,7 @@ Suggested folders:
 
 Minimal, modern, dark by default. Quiet neutral surfaces, subtle borders, restrained accent and disciplined spacing. No title eyebrows: no small uppercase category label above a heading. No promotional hero, paragraphs on every card, decorative metrics, ornamental gradients/glows or excessive rounded containers.
 
-Compact navigation, searchable library rows, focused skill editor/details, clear device status and target checkboxes. Useful empty states with one action. Secondary explanation belongs in details/contextual help. Labels are short; errors are actionable; protocol jargon stays out of ordinary flows.
+Compact navigation, searchable library rows, focused skill editor/details, clear computer delivery status and contextual scope actions. Useful empty states with one action. Secondary explanation belongs in details/contextual help. Labels are short; errors are actionable; protocol jargon stays out of ordinary flows.
 
 Keyboard access, visible focus, contrast, accessible icon labels/tooltips, reduced motion and narrow-screen usability are required. Remote revision arrival never silently replaces an unsaved editor buffer. Preview is optional to display.
 

@@ -8,7 +8,8 @@ public sealed record TargetInventoryItem(
 
 public sealed record LocalSkillInventoryItem(
 	Guid SkillId, string Name, Guid? RevisionId, string Kind, string Status,
-	string? TargetId = null, Guid? SourceSkillId = null, IReadOnlyList<string>? TargetIds = null);
+	string? TargetId = null, Guid? SourceSkillId = null, IReadOnlyList<string>? TargetIds = null,
+	string? Location = null, Guid? SharedSkillId = null, string? Relationship = null);
 
 public sealed record DeploymentInventoryRequest(
 	IReadOnlyList<TargetInventoryItem> Targets,
@@ -18,11 +19,13 @@ public sealed record SetDeploymentRequest(
 	Guid OperationId, Guid? ExpectedOperationId, string Scope, bool Enabled, string Mode = "auto");
 
 public sealed record DeploymentSelection(
-	string TargetId, Guid SkillId, string Scope, bool Enabled, string Mode, Guid OperationId);
+	string TargetId, Guid SkillId, string Scope, bool Enabled, string Mode, Guid OperationId,
+	string Action = "follow", Guid? ExpectedSharedRevisionId = null,
+	Guid? ExpectedLocalRevisionId = null, Guid? LocalSkillId = null);
 
 public sealed record DeploymentObservation(
 	string TargetId, Guid SkillId, Guid OperationId, Guid? LocalRevisionId,
-	Guid? AppliedRevisionId, string Status, string? ErrorCode = null);
+	Guid? AppliedRevisionId, string Status, string? ErrorCode = null, Guid? LocalSkillId = null);
 
 public sealed record DeploymentStateResponse(
 	IReadOnlyList<TargetInventoryItem> Targets,
@@ -43,3 +46,14 @@ public sealed record LocalSkillCommandListResponse(IReadOnlyList<LocalSkillComma
 public sealed record LocalSkillCommandResponse(
 	string Status, Guid? SkillId = null, Guid? RevisionId = null, string? Name = null,
 	IReadOnlyList<LibraryFileInput>? Files = null, string? ErrorCode = null);
+// Rare, explicit scope changes. Revisions guard both sides of a name collision.
+public sealed record DeviceSkillActionRequest(
+	Guid OperationId, Guid? ExpectedOperationId, string Action,
+	Guid ExpectedSharedRevisionId, Guid? ExpectedLocalRevisionId = null, Guid? LocalSkillId = null);
+
+public sealed record StopSharingRequest(
+	Guid OperationId, Guid ExpectedSharedRevisionId, string Retention, Guid? KeepOnDeviceId = null);
+
+public sealed record SkillSharingState(
+	Guid SkillId, bool IsShared, Guid? OperationId = null,
+	string? Retention = null, Guid? KeepOnDeviceId = null);

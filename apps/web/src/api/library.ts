@@ -88,3 +88,18 @@ export function mutateLibrary(
 export function exportUrl(id: string, revisionId?: string) {
 	return `${root}/skills/${encodeURIComponent(id)}/export${revisionId ? `?revisionId=${encodeURIComponent(revisionId)}` : ""}`;
 }
+
+export function stopSharing(id: string, request: Schema["StopSharingRequest"], csrf: string) {
+	return postJson(
+		`${root}/skills/${encodeURIComponent(id)}/stop-sharing`,
+		"stopping skill sharing",
+		request,
+		csrf,
+		value =>
+			parse<Schema["SkillSharingState"]>(
+				value,
+				record => typeof record.isShared === "boolean",
+				"The sharing response was invalid."
+			)
+	);
+}

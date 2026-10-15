@@ -20,7 +20,7 @@ public sealed class DeploymentCoordinator {
 	private readonly TargetDiscoveryOptions options;
 	private readonly string sequencePath;
 	private IReadOnlyList<TargetDiscoveryResult> targets = [];
-	private readonly HashSet<SkillId> localConflicts = [];
+
 
 	public DeploymentCoordinator(BackgroundServicePaths paths, BackgroundServiceApiClient api,
 		BackgroundServiceReconciler sync, TargetDiscoveryOptions? options = null) {
@@ -33,136 +33,297 @@ public sealed class DeploymentCoordinator {
 		snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
 	}
 
+	private sealed record Association(Guid LocalSkillId, string Relationship);
+	private sealed class PolicyState {
+		public Dictionary<Guid, Association> Associations { get; set; } = [];
+		public Dictionary<Guid, Guid> Completed { get; set; } = [];
+		public List<DeploymentSelection> Desired { get; set; } = [];
+	}
+	private PolicyState policy = new();
+	private string PolicyPath => sequencePath + ".policies.json";
+
+	private void LoadPolicy() {
+		if (File.Exists(PolicyPath)) policy = JsonSerializer.Deserialize<PolicyState>(File.ReadAllText(PolicyPath), Json)
+			?? throw new InvalidDataException("The computer's skill policy is invalid.");
+	}
+	private void SavePolicy() {
+		var temporary = PolicyPath + ".tmp";
+		using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) {
+			JsonSerializer.Serialize(stream, policy, Json); stream.Flush(true);
+		}
+		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+		File.Move(temporary, PolicyPath, true);
+	}
+
 	public async Task CaptureAsync(CancellationToken ct) {
+		LoadPolicy();
 		await engine.RecoverAsync(ct);
 		targets = TargetDiscovery.Discover(options);
-		localConflicts.Clear();
-		// Links write the source directly. Copies need their own immutable outbox entry.
+		// Retire the former target registry without deleting installations. Links become
+		// independent copies before the shared cache can receive another revision.
+		foreach (var previous in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value != "agents")) {
+			try {
+				if (previous.Scope == SkillScope.Shared && SamePath(Path.GetDirectoryName(previous.Path)!, Path.Combine(options.HomeDirectory, ".agents", "skills")))
+					await engine.ReassignTargetAsync(previous.TargetId, new TargetId("agents"), previous.SkillId, ct);
+				else await engine.RelinquishAsync(previous.TargetId, previous.SkillId, ct);
+			} catch (IOException) when (previous.Mode != DeploymentMode.Link) { /* Independent copies cannot follow cache updates. */ }
+		}
+		Exception? policyFailure = null;
+		try {
+			policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
+			sync.SetDeliveryPolicies(policy.Desired);
+			SavePolicy();
+		} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
+		sync.SetDeliveryPolicies(policy.Desired);
+		// Scope changes take effect before collecting or uploading another external edit.
+		foreach (var selection in policy.Desired.Where(d => d.Action is "keep-local" or "stop-retain")) {
+			if (policy.Completed.GetValueOrDefault(selection.SkillId) == selection.OperationId) {
+				await sync.RetainDeploymentEditsLocallyAsync(new SkillId(selection.SkillId), ct);
+				continue;
+			}
+			var id = new SkillId(selection.SkillId);
+			var existing = (await engine.ListAsync(ct)).FirstOrDefault(d => d.TargetId.Value == "agents" && d.SkillId == id);
+			if (existing is null) continue;
+			try { await engine.RelinquishAsync(existing.TargetId, id, ct); } catch (IOException) when (existing.Mode != DeploymentMode.Link) { continue; }
+			var localItems = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
+			var item = localItems.FirstOrDefault(i => SamePath(i.Directory!, existing.Path));
+			if (item is not null) policy.Associations[selection.SkillId] = new(item.SkillId.Value,
+				selection.Action == "keep-local" ? "exception" : "stopped");
+			await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+			policy.Completed[selection.SkillId] = selection.OperationId;
+			SavePolicy();
+		}
 		foreach (var edit in (await engine.ScanDetailedAsync(ct)).Edits) {
 			if (edit.Deployment.Mode == DeploymentMode.Link) continue;
-			var operation = EditOperation(edit);
+			var selected = policy.Desired.FirstOrDefault(d => d.SkillId == edit.Snapshot.SkillId.Value);
+			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete") continue;
 			if (edit.Snapshot.Scope == SkillScope.Shared)
-				await sync.QueueDeploymentEditAsync(operation, edit.Deployment.AppliedRevision, edit.Snapshot, ct);
-			else {
-				try {
-					local.Edit(edit.Snapshot.SkillId, edit.Deployment.AppliedRevision, operation, edit.Snapshot);
-				} catch (LocalSkillRevisionConflictException) { localConflicts.Add(edit.Snapshot.SkillId); }
+				await sync.QueueDeploymentEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, edit.Snapshot, ct);
+		}
+		// Preserve offline edits, but never publish against a stale scope policy.
+		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
+	}
+
+	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(CancellationToken ct) {
+		var scan = await engine.ScanDetailedAsync(ct);
+		var owned = (await engine.ListAsync(ct)).Where(d => !scan.Issues.Any(i => i.Deployment == d) && !scan.Edits.Any(e => e.Deployment == d)).ToArray();
+		var items = local.List(DiscoverLocalEntries(owned));
+		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
+		foreach (var provenance in local.ListLegacyPromotions()) {
+			if (policy.Associations.ContainsKey(provenance.SharedSkillId.Value) ||
+				!states.TryGetValue(provenance.SharedSkillId, out var state) || state.AppliedRevisionId is not { } revision || state.TombstoneRevisionId is not null) continue;
+			var original = items.FirstOrDefault(i => i.SkillId == provenance.LocalSkillId && i.Status == LocalSkillInventoryStatus.Available);
+			if (original is null) continue;
+			var shared = await snapshots.ReadAsync(provenance.SharedSkillId, revision, ct);
+			var localSnapshot = local.Read(original.SkillId);
+			if (Equivalent(localSnapshot, shared)) {
+				policy.Associations[provenance.SharedSkillId.Value] = new(original.SkillId.Value, "source");
+				SavePolicy();
 			}
 		}
+		var aliases = new HashSet<Guid>();
+		foreach (var item in items.Where(i => i.SourceDiscoveryId is not null && i.Status == LocalSkillInventoryStatus.Available)) {
+			var original = items.FirstOrDefault(i => i.SkillId == item.SourceDiscoveryId && i.Status == LocalSkillInventoryStatus.Available);
+			if (original is not null && Equivalent(local.Read(item.SkillId), local.Read(original.SkillId))) aliases.Add(item.SkillId.Value);
+		}
+		await api.ReportInventoryAsync(new(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
+			items.Select(item => {
+				var dirtyDeployment = scan.Edits.FirstOrDefault(e => SamePath(e.Deployment.Path, item.Directory!));
+				var association = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == item.SkillId.Value);
+				if (dirtyDeployment is not null && association.Value is null)
+					association = new(dirtyDeployment.Deployment.SkillId.Value, new(item.SkillId.Value, "following"));
+				if (association.Value is null && item.SourceDiscoveryId is { } sourceId) {
+					var fromSource = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == sourceId.Value);
+					if (fromSource.Value is not null && aliases.Contains(item.SkillId.Value)) association = new(fromSource.Key, new(item.SkillId.Value, "source"));
+				}
+				if (association.Value is null) {
+					var imported = items.FirstOrDefault(i => i.SourceDiscoveryId == item.SkillId && aliases.Contains(i.SkillId.Value));
+					if (imported is not null) {
+						var promoted = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == imported.SkillId.Value);
+						if (promoted.Value is not null) association = new(promoted.Key, new(item.SkillId.Value, "source"));
+					}
+				}
+				var relation = aliases.Contains(item.SkillId.Value) && association.Value is null ? "alias" : association.Value?.Relationship;
+				return new Skillhold.Contracts.Transport.LocalSkillInventoryItem(item.SkillId.Value, item.Name, item.RevisionId?.Value,
+					item.Origin switch { LocalSkillOrigin.Managed => "managed", LocalSkillOrigin.PluginManaged => "plugin", LocalSkillOrigin.System => "system", _ => "personal" },
+					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
+					item.Targets.Select(t => t.Value).ToArray(), item.Directory,
+					relation is "stopped" ? null : association.Value is null ? null : association.Key,
+					relation is "stopped" ? null : relation);
+			}).ToArray()), ct);
+		return items;
 	}
 
 	public async Task ReconcileAsync(CancellationToken ct) {
 		targets = TargetDiscovery.Discover(options);
-		var owned = await engine.ListAsync(ct);
-		var scan = await engine.ScanDetailedAsync(ct);
-		var verifiedOwned = owned.Where(d => !scan.Issues.Any(i => i.Deployment == d)).ToArray();
-		var items = local.List(DiscoverLocalEntries(verifiedOwned));
-		await api.ReportInventoryAsync(new(targets.Select(ToTransport).ToArray(), items.Select(item =>
-			new Skillhold.Contracts.Transport.LocalSkillInventoryItem(item.SkillId.Value, item.Name, item.RevisionId?.Value,
-				item.Origin switch { LocalSkillOrigin.Managed => "managed", LocalSkillOrigin.PluginManaged => "plugin", LocalSkillOrigin.System => "system", _ => "unmanaged" },
-				item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
-				item.Targets.Select(t => t.Value).ToArray())).ToArray()), ct);
+		var items = await ReportInventoryAsync(ct);
 		var desired = await api.GetDeploymentsAsync(ct);
+		policy.Desired = desired.Desired.Where(d => d.TargetId == "agents").ToList(); SavePolicy();
 		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
 		var reports = new List<DeploymentObservation>();
-		foreach (var selection in desired.Desired) {
-			var skillId = new SkillId(selection.SkillId);
-			var target = targets.Single(t => t.TargetId.Value == selection.TargetId);
-			var existing = owned.SingleOrDefault(d => d.TargetId.Value == selection.TargetId && d.SkillId == skillId);
-			Guid? localRevision = null;
+		foreach (var selection in policy.Desired) {
+			var id = new SkillId(selection.SkillId);
+			var target = targets.Single(t => t.TargetId.Value == "agents");
+			var existing = (await engine.ListAsync(ct)).FirstOrDefault(d => d.TargetId.Value == "agents" && d.SkillId == id);
+			Guid? localId = null; Guid? localRevision = null;
 			try {
-				PortableSkillSnapshot? snapshot = null;
-				string? source = null;
-				var enabled = selection.Enabled;
-				if (enabled && (!target.IsInstalledOrConfigured && !target.HasExplicitRootOverride))
-					throw new DeploymentUnavailableException("target_missing");
-				if (enabled && targets.SelectMany(t => t.ConsumedPersonalRoots).Any(root =>
-					!SamePath(root.Path, target.DeploymentRoot) && IsInside(root.Path, target.DeploymentRoot)))
-					throw new DeploymentUnavailableException("nested_discovery_roots");
-				if (enabled && !target.DeploymentRootIsKnownToAgent)
-					throw new DeploymentUnavailableException("target_root_unverified");
-				if (enabled && selection.Scope == "shared") {
-					if (!states.TryGetValue(skillId, out var state) || state.AppliedRevisionId is null)
-						throw new DeploymentUnavailableException("revision_pending");
-					localRevision = state.LocalRevisionId?.Value;
-					if (state.ConflictId is not null || state.IsDirty)
-						throw new DeploymentDirtyException("The shared skill has pending edits or a conflict.");
-					if (state.TombstoneRevisionId is not null) enabled = false;
-					else {
-						snapshot = await snapshots.ReadAsync(skillId, state.AppliedRevisionId.Value, ct);
-						source = state.WorkingDirectory;
+				states.TryGetValue(id, out var state);
+				var completed = policy.Completed.GetValueOrDefault(selection.SkillId) == selection.OperationId;
+				var action = completed && selection.Action is "use-shared" or "use-local-everywhere" ? "follow" : selection.Action;
+				if (action is "stop-retain" or "keep-local") {
+					if (!completed) {
+						if (existing is null && (action == "keep-local" || selection.ExpectedSharedRevisionId is not null)) {
+							if (action == "stop-retain" && selection.ExpectedSharedRevisionId is { } retained)
+								state = await sync.EnsureRetentionSourceAsync(id, new RevisionId(retained), ct);
+							if (state?.AppliedRevisionId is not { } applied) throw new DeploymentUnavailableException("revision_pending");
+							var snapshot = await snapshots.ReadAsync(id, applied, ct);
+							var entryName = EntryName(id, snapshot, null);
+							var path = Path.Combine(target.DeploymentRoot, entryName);
+							string? expectedRetained = null;
+							if (action == "stop-retain") {
+								var retentionCandidate = selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
+									: items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, entryName));
+								if (retentionCandidate is not null) {
+									if (retentionCandidate.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
+										throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
+									localId = retentionCandidate.SkillId.Value; localRevision = retentionCandidate.RevisionId?.Value;
+									if (selection.ExpectedLocalRevisionId is { } expectedLocal) {
+										var current = local.Read(retentionCandidate.SkillId);
+										if (retentionCandidate.SkillId.Value != selection.LocalSkillId || current.RevisionId.Value != expectedLocal)
+											throw new DeploymentDirtyException("The local version changed before retention.");
+										expectedRetained = PortableSkillSnapshot.Create(id, snapshot.RevisionId, snapshot.Name, current.Files, SkillScope.Shared).ManifestSha256;
+									}
+								}
+							}
+							if (action == "stop-retain" || !EntryExists(path)) {
+								await engine.ApplyAsync(new(target.TargetId, id, StableOperation($"materialize:{selection.OperationId}"),
+									target.DeploymentRoot, entryName, true, state.WorkingDirectory, snapshot, ExpectedExistingManifestSha256: expectedRetained), ct);
+								existing = (await engine.ListAsync(ct)).First(d => d.SkillId == id && d.TargetId.Value == "agents");
+							}
+						}
+						var pathToKeep = existing?.Path;
+						if (existing is not null) await engine.RelinquishAsync(existing.TargetId, id, ct);
+						items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
+						var localItem = selection.LocalSkillId is { } selectedLocal ? items.FirstOrDefault(i => i.SkillId.Value == selectedLocal)
+							: pathToKeep is not null ? items.FirstOrDefault(i => SamePath(i.Directory!, pathToKeep))
+							: items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, state?.Name));
+						if (localItem is not null) {
+							if (localItem.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
+								throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
+							policy.Associations[selection.SkillId] = new(localItem.SkillId.Value, action == "keep-local" ? "exception" : "stopped");
+						}
+						await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+						policy.Completed[selection.SkillId] = selection.OperationId; SavePolicy();
+					} else {
+						// Repair completion receipts written by an interrupted older run.
+						await sync.RetainDeploymentEditsLocallyAsync(id, ct);
 					}
-				} else if (enabled) {
-					if (localConflicts.Contains(skillId)) throw new DeploymentDirtyException("A local copy has competing edits.");
-					snapshot = local.Read(skillId);
-					localRevision = snapshot.RevisionId.Value;
-					source = local.GetSourceDirectory(skillId);
-				}
-				if (enabled && target.TargetId.Value == "opencode" &&
-					(!IsSkillName(snapshot!.Frontmatter?.Get("name")) ||
-					 string.IsNullOrWhiteSpace(snapshot.Frontmatter?.Get("description")) ||
-					 snapshot.Frontmatter.Get("description")!.Length > 1024))
-					throw new DeploymentUnavailableException("opencode_frontmatter_required");
-				var importedItem = items.FirstOrDefault(item => item.SkillId == skillId);
-				var original = importedItem?.SourceDiscoveryId is { } originalId
-					? items.FirstOrDefault(item => item.SkillId == originalId) : null;
-				var entryName = EntryName(skillId, snapshot, existing);
-				if (importedItem?.SourceDiscoveryId is not null) {
-					var originalDirectory = local.GetImportedOriginalDirectory(skillId);
-					// Provenance, rather than existence, keeps the chosen destination stable after
-					// disable/re-enable or disappearance of the unmanaged original.
-					var originalCollision = originalDirectory is not null &&
-						SameDeploymentEntry(originalDirectory, Path.Combine(target.DeploymentRoot, entryName));
-					if (originalCollision) {
-						// OpenCode requires the directory name to match unchanged frontmatter.
-						if (target.TargetId.Value == "opencode") {
-							if (enabled && EntryExists(originalDirectory!) &&
-								(existing is null || !SamePath(existing.Path, originalDirectory!)))
-								throw new DeploymentUnavailableException("imported_original_name_collision");
-						} else entryName = $"skillhold-{skillId.Value:N}";
+					if (policy.Associations.TryGetValue(selection.SkillId, out var association)) {
+						localId = association.LocalSkillId;
+						localRevision = local.Refresh(new SkillId(localId.Value)).RevisionId?.Value;
 					}
+					reports.Add(new("agents", selection.SkillId, selection.OperationId, localRevision, null,
+						action == "keep-local" ? "local" : localId is null ? "not-present" : "retained", LocalSkillId: localId));
+					continue;
 				}
-				var dirty = scan.Edits.FirstOrDefault(e => e.Deployment.TargetId.Value == selection.TargetId && e.Snapshot.SkillId == skillId);
-				// The operation binds the target, applied base and exact captured manifest.
-				// A later copy edit cannot reuse permission from a published or resolved edit.
-				var replaceableHash = dirty is not null && selection.Scope == "shared" &&
-					await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirty), ct) ? dirty.Snapshot.ManifestSha256 : null;
-				var result = await engine.ApplyAsync(new(new TargetId(selection.TargetId), skillId,
-					StableOperation(JsonSerializer.Serialize(new object?[]
-					{
-						"deploy", selection.OperationId, snapshot?.RevisionId, enabled, source,
-						NormalizeOperationPath(target.DeploymentRoot), entryName,
-					}, Json)), target.DeploymentRoot,
-					entryName, enabled, source, snapshot, selection.Mode != "copy", replaceableHash), ct);
-				var coupled = !enabled && desired.Desired.Any(other => other.Enabled && other.SkillId == selection.SkillId &&
-					other.TargetId != selection.TargetId && targets.Single(t => t.TargetId.Value == other.TargetId)
-						.OtherTargetsConsumingDeploymentRoot.Any(t => t.Value == selection.TargetId));
-				var originalRemains = !enabled && original?.Status == LocalSkillInventoryStatus.Available &&
-					original.Targets.Any(t => t.Value == selection.TargetId);
-				reports.Add(new(selection.TargetId, selection.SkillId, selection.OperationId, localRevision,
-					result.Deployment?.AppliedRevision.Value, enabled ? "applied" : coupled || originalRemains ? "coupled" : "disabled",
-					originalRemains ? "unmanaged_original_remains" : coupled ? "shared_discovery_path" : null));
+				if (action is "stop-remove" or "delete") {
+					if (existing is not null) {
+						var dirty = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
+						var unsent = (await sync.ListPendingAsync(ct)).Any(e => e.SkillId == id);
+						if (dirty is not null || unsent) throw new DeploymentDirtyException("This computer has unsent edits. Keep a local version before removing it.");
+						await engine.ApplyAsync(new(target.TargetId, id, new OperationId(selection.OperationId), target.DeploymentRoot, existing.Name, false), ct);
+					}
+					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled")); continue;
+				}
+				if (state?.AppliedRevisionId is not { } revision) throw new DeploymentUnavailableException("revision_pending");
+				if (state.IsDirty || state.ConflictId is not null) throw new DeploymentDirtyException("Shared revisions need attention.");
+				var shared = await snapshots.ReadAsync(id, revision, ct);
+				var name = EntryName(id, shared, existing);
+				var associatedId = selection.LocalSkillId ?? (policy.Associations.TryGetValue(selection.SkillId, out var previousAssociation)
+					&& previousAssociation.Relationship == "exception" ? previousAssociation.LocalSkillId : (Guid?)null);
+				var candidate = associatedId is { } chosen ? items.FirstOrDefault(i => i.SkillId.Value == chosen) : null;
+				candidate ??= items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, name));
+				if (candidate is not null) { localId = candidate.SkillId.Value; localRevision = candidate.RevisionId?.Value; }
+				string? expectedExisting = null;
+				string? resolvedOwned = null;
+				SkillId? retireLocal = null;
+				RevisionId? retireRevision = null;
+				if (action is "use-shared" or "use-local-everywhere") {
+					if (candidate?.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
+						throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
+					var published = action == "use-local-everywhere" && await sync.IsDeploymentEditReplaceableAsync(new OperationId(selection.OperationId), ct);
+					if (!published && revision.Value != selection.ExpectedSharedRevisionId) throw new DeploymentDirtyException("The shared revision changed.");
+					if (candidate is not null && !published) {
+						if (candidate.SkillId.Value != selection.LocalSkillId || candidate.RevisionId?.Value != selection.ExpectedLocalRevisionId)
+							throw new DeploymentDirtyException("The local revision changed.");
+						var localSnapshot = local.Read(candidate.SkillId);
+						if (localSnapshot.RevisionId.Value != selection.ExpectedLocalRevisionId)
+							throw new DeploymentDirtyException("The local version changed while reading.");
+						if (action == "use-local-everywhere") {
+							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name, localSnapshot.Files, SkillScope.Shared);
+							await sync.QueueDeploymentEditAsync(new OperationId(selection.OperationId), new RevisionId(selection.ExpectedSharedRevisionId!.Value), update, ct);
+							throw new DeploymentUnavailableException("publishing_local_version");
+						}
+						if (!IsDestination(candidate.Directory!, target.DeploymentRoot, name)) {
+							retireLocal = candidate.SkillId; retireRevision = localSnapshot.RevisionId;
+						} else {
+							expectedExisting = PortableSkillSnapshot.Create(id, shared.RevisionId, shared.Name, localSnapshot.Files, SkillScope.Shared).ManifestSha256;
+							if (existing is not null) resolvedOwned = PortableSkillSnapshot.Create(id, existing.AppliedRevision,
+								existing.Name, localSnapshot.Files, SkillScope.Shared).ManifestSha256;
+						}
+					} else if (candidate is null && action == "use-local-everywhere" && !published)
+						throw new DeploymentDirtyException("The local version is unavailable.");
+				}
+				if (action == "use-local-everywhere" && candidate is not null &&
+					!IsDestination(candidate.Directory!, target.DeploymentRoot, name) && Directory.Exists(candidate.Directory)) {
+					if (candidate.RevisionId?.Value != selection.ExpectedLocalRevisionId)
+						throw new DeploymentDirtyException("The retained local version changed after publication.");
+					retireLocal = candidate.SkillId; retireRevision = new RevisionId(selection.ExpectedLocalRevisionId!.Value);
+				}
+				var dirtyEdit = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
+				var replaceable = dirtyEdit is not null && await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirtyEdit), ct)
+					? dirtyEdit.Snapshot.ManifestSha256 : null;
+				var result = await engine.ApplyAsync(new(target.TargetId, id,
+					StableOperation($"automatic:{selection.OperationId}:{shared.RevisionId}"), target.DeploymentRoot, name, true, state.WorkingDirectory, shared,
+					false, resolvedOwned ?? replaceable, expectedExisting), ct);
+				if (retireLocal is { } retired && retireRevision is { } retainedRevision)
+					local.Delete(retired, retainedRevision, StableOperation($"rejoin-retain:{selection.OperationId}"));
+				if (candidate is not null) policy.Associations[selection.SkillId] = new(candidate.SkillId.Value, "following");
+				if (action is "use-shared" or "use-local-everywhere") {
+					policy.Associations.Remove(selection.SkillId);
+					policy.Completed[selection.SkillId] = selection.OperationId;
+					await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+				}
+				SavePolicy();
+				reports.Add(new("agents", selection.SkillId, selection.OperationId, shared.RevisionId.Value, result.Deployment?.AppliedRevision.Value, "applied"));
 			} catch (DeploymentUnavailableException ex) {
-				reports.Add(Report(selection, localRevision, existing, "pending", ex.Code));
-			} catch (DeploymentDirtyException) {
-				reports.Add(Report(selection, localRevision, existing, "conflict", "deployment_modified"));
-			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or PortableLibraryValidationException) {
-				reports.Add(Report(selection, localRevision, existing, "failed", "deployment_unavailable"));
+				reports.Add(new("agents", selection.SkillId, selection.OperationId, localRevision, existing?.AppliedRevision.Value, "pending", ex.Code, localId));
+			} catch (Exception ex) when (ex is DeploymentDirtyException or DeploymentOwnershipException or LocalSkillRevisionConflictException) {
+				reports.Add(new("agents", selection.SkillId, selection.OperationId, localRevision, existing?.AppliedRevision.Value, "conflict", "versions_differ", localId));
+			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or PortableLibraryValidationException or KeyNotFoundException) {
+				reports.Add(new("agents", selection.SkillId, selection.OperationId, localRevision, existing?.AppliedRevision.Value, "failed", "delivery_unavailable", localId));
 			}
 		}
-		foreach (var report in reports) {
-			await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
-		}
+		foreach (var report in reports) await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
+		await ReportInventoryAsync(ct);
 	}
+
+	private static bool Equivalent(PortableSkillSnapshot left, PortableSkillSnapshot right) =>
+		PortablePath.GetCollisionKey(left.Name) == PortablePath.GetCollisionKey(right.Name) && left.Files.Count == right.Files.Count &&
+		left.Files.All(file => right.Files.Any(other => file.RelativePath == other.RelativePath && file.Content.Span.SequenceEqual(other.Content.Span) &&
+			(OperatingSystem.IsWindows() || file.IsExecutable == other.IsExecutable)));
+
+	private static bool IsDestination(string path, string root, string? name) => name is not null &&
+		SamePath(Path.GetDirectoryName(path)!, root) && PortablePath.GetCollisionKey(Path.GetFileName(path)) == PortablePath.GetCollisionKey(name);
 
 	private async Task RecordNotificationAsync(DeploymentObservation report, string? skillName, CancellationToken ct) {
 		var entity = StableOperation($"notification-deployment:{report.TargetId}:{report.SkillId:D}").Value;
-		if (report.Status is "applied" or "disabled" or "coupled") {
+		if (report.Status is "applied" or "disabled" or "coupled" or "local" or "retained" or "not-present") {
 			await sync.NotificationJournal.ResolveEntityAsync(entity, ct);
 			return;
 		}
-		if (report.Status == "pending" && report.ErrorCode == "revision_pending") return;
+		if (report.Status == "pending" && report.ErrorCode is "revision_pending" or "publishing_local_version") return;
 		if (report.Status is not ("failed" or "conflict" or "pending")) return;
 		var kind = report.Status == "conflict" ? NotificationKind.Conflict : NotificationKind.Failure;
 		await sync.NotificationJournal.AppendEpisodeAsync(new NotificationEvent(
@@ -196,9 +357,9 @@ public sealed class DeploymentCoordinator {
 						response = new("ok", read.SkillId.Value, read.RevisionId.Value, read.Name,
 							read.Files.Select(f => new LibraryFileInput(f.RelativePath, Convert.ToBase64String(f.Content.Span), f.IsExecutable)).ToArray());
 						break;
-					case "import":
-						var imported = local.Import(skillId, expected, operation);
-						response = new("ok", imported.SkillId.Value, imported.RevisionId?.Value, imported.Name);
+					case "delete":
+						var deleted = local.Delete(skillId, expected, operation);
+						response = new("ok", deleted.SkillId.Value, deleted.RevisionId?.Value, deleted.Name);
 						break;
 					case "edit":
 						var proposed = PortableSkillSnapshot.Create(skillId, RevisionId.New(), request.Name ?? local.Read(skillId).Name,
@@ -209,6 +370,7 @@ public sealed class DeploymentCoordinator {
 					case "promote":
 						var promotion = local.Promote(skillId, expected, operation);
 						await sync.QueuePromotionAsync(operation, promotion.Snapshot, ct);
+						policy.Associations[promotion.Snapshot.SkillId.Value] = new(skillId.Value, "source"); SavePolicy();
 						response = new("ok", promotion.Snapshot.SkillId.Value, promotion.Snapshot.RevisionId.Value, promotion.Snapshot.Name);
 						break;
 					default: throw new InvalidOperationException("Unsupported local command.");
@@ -229,13 +391,9 @@ public sealed class DeploymentCoordinator {
 				foreach (var directory in Directory.EnumerateDirectories(root.Path)) {
 					if (Path.GetFileName(directory).StartsWith('.') ||
 						owned.Any(d => SamePath(d.Path, directory))) continue;
-					yield return new(directory, target.TargetId, LocalSkillOrigin.PersonalUnmanaged);
+					yield return new(directory, target.TargetId, root.Kind == SkillRootKind.BuiltIn ? LocalSkillOrigin.System : LocalSkillOrigin.PersonalUnmanaged);
 				}
-				// Only known native built-in folders are classified; never recurse arbitrary projects/plugins.
-				var system = Path.Combine(root.Path, ".system");
-				if (Directory.Exists(system) && !HasReparseAncestor(system))
-					foreach (var directory in Directory.EnumerateDirectories(system))
-						yield return new(directory, target.TargetId, LocalSkillOrigin.System);
+
 			}
 	}
 
@@ -271,8 +429,8 @@ public sealed class DeploymentCoordinator {
 	private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
 		OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 	private static string EntryName(SkillId id, PortableSkillSnapshot? snapshot, DeploymentRecord? existing) {
-		var name = snapshot?.Frontmatter?.Get("name");
-		return IsSkillName(name) ? name! : snapshot is null && existing is not null ? existing.Name : $"skillhold-{id.Value:N}";
+		var name = snapshot?.Name;
+		return name is not null && !PortablePath.NormalizeAndValidate(name).Contains('/') ? name : existing?.Name ?? $"skillhold-{id.Value:N}";
 	}
 
 	private static bool EntryExists(string path) {
@@ -293,9 +451,7 @@ public sealed class DeploymentCoordinator {
 	private static OperationId StableOperation(string text) => new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16)));
 	private static TargetInventoryItem ToTransport(TargetDiscoveryResult target) => new(target.TargetId.Value,
 		target.IsInstalledOrConfigured || target.HasExplicitRootOverride ? "available" : "unavailable", target.DeploymentRoot,
-		target.ConsumedPersonalRoots.Select(r => r.Path).ToArray(), target.OtherTargetsConsumingDeploymentRoot.Select(t => t.Value).ToArray(),
-		!target.DeploymentRootIsKnownToAgent ? "Configure the coding agent to scan this override before deploying." :
-		target.OtherTargetsConsumingDeploymentRoot.Count > 0 ? "Skills in this directory are also discovered by the listed targets. Independent disabling is unavailable there." : null);
+		target.ConsumedPersonalRoots.Select(r => r.Path).ToArray(), [], null);
 
 	private static TargetDiscoveryOptions LoadOptions(string configRoot) {
 		var path = Path.Combine(configRoot, "targets.json");

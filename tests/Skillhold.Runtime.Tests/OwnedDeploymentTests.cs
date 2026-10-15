@@ -271,10 +271,11 @@ public sealed class OwnedDeploymentTests {
 		await Assert.ThrowsAsync<DeploymentCrashException>(() => fixture.Engine(DeploymentCrashPoint.AfterInstallation)
 			.ApplyAsync(fixture.Request(next, preferLink: false)));
 		var destination = Path.Combine(fixture.Target, "example");
-		Directory.Delete(Path.Combine(destination, ".skillhold"), recursive: true);
-		File.WriteAllText(Path.Combine(destination, "unmanaged"), "keep");
+		Directory.Move(destination, destination + "-replaced");
+		File.WriteAllText(destination, "unrelated file");
+		File.WriteAllText(Path.Combine(destination + "-replaced", "unmanaged"), "keep");
 		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().RecoverAsync());
-		Assert.Equal("keep", File.ReadAllText(Path.Combine(destination, "unmanaged")));
+		Assert.Equal("keep", File.ReadAllText(Path.Combine(destination + "-replaced", "unmanaged")));
 		var retentionRoot = Assert.Single(Directory.GetDirectories(fixture.Root, ".skillhold-retained-*"));
 		var retained = Assert.Single(Directory.GetDirectories(retentionRoot));
 		Assert.Equal("original", File.ReadAllText(Path.Combine(retained, "SKILL.md")));
@@ -317,6 +318,259 @@ public sealed class OwnedDeploymentTests {
 		var retainedRoot = Assert.Single(Directory.GetDirectories(fixture.Root, ".skillhold-retained-*"));
 		Assert.Contains(Directory.GetDirectories(retainedRoot), path =>
 			File.ReadAllText(Path.Combine(path, "SKILL.md")) == "late staged edit");
+	}
+
+	[Fact]
+	public async Task MatchingCompleteFolderJoinsWithoutWritingAndTracksEdits() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("equal");
+		var path = Path.Combine(fixture.Target, "example");
+		Directory.CreateDirectory(path);
+		var file = Path.Combine(path, "SKILL.md");
+		File.WriteAllText(file, "equal");
+		var time = File.GetLastWriteTimeUtc(file);
+		await fixture.Engine().ApplyAsync(fixture.Request(snapshot));
+		Assert.Equal(time, File.GetLastWriteTimeUtc(file));
+		Assert.Single(Directory.EnumerateFileSystemEntries(path));
+		File.WriteAllText(file, "edited");
+		Assert.Single(await fixture.Engine().ScanEditsAsync());
+	}
+
+	[UnixFact]
+	public async Task MatchingExistingSymlinkIsNeverAdopted() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("same");
+		var path = Path.Combine(fixture.Target, "example");
+		Directory.CreateSymbolicLink(path, fixture.Source);
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(fixture.Request(snapshot)));
+		Assert.Empty(await fixture.Engine().ListAsync());
+		Assert.Equal(fixture.Source, new DirectoryInfo(path).LinkTarget);
+	}
+
+	[Fact]
+	public async Task SupportingFileDifferenceRequiresExactCurrentManifestAndRetainsOriginal() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("same markdown");
+		var path = Path.Combine(fixture.Target, "example");
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "same markdown");
+		File.WriteAllText(Path.Combine(path, "support.txt"), "personal");
+		var expected = new LocalSkillScanner().Scan(path, fixture.SkillId, "example", snapshot.RevisionId);
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(fixture.Request(snapshot)));
+		var request = fixture.Request(snapshot) with { ExpectedExistingManifestSha256 = expected.ManifestSha256 };
+		File.WriteAllText(Path.Combine(path, "support.txt"), "later");
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(request));
+		File.WriteAllText(Path.Combine(path, "support.txt"), "personal");
+		var result = await fixture.Engine().ApplyAsync(request);
+		Assert.Equal("personal", File.ReadAllText(Path.Combine(result.RetainedPath!, "support.txt")));
+		Assert.False(File.Exists(Path.Combine(path, "support.txt")));
+	}
+
+	[Theory]
+	[InlineData(DeploymentCrashPoint.AfterJournal)]
+	[InlineData(DeploymentCrashPoint.AfterDisplacement)]
+	[InlineData(DeploymentCrashPoint.AfterInstallation)]
+	[InlineData(DeploymentCrashPoint.AfterRegistrySave)]
+	public async Task InterruptedExplicitReplacementPreservesUnownedOriginal(DeploymentCrashPoint point) {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("shared");
+		var path = Path.Combine(fixture.Target, "example");
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "personal");
+		var expected = new LocalSkillScanner().Scan(path, fixture.SkillId, "example", snapshot.RevisionId);
+		await Assert.ThrowsAsync<DeploymentCrashException>(() => fixture.Engine(point).ApplyAsync(
+			fixture.Request(snapshot) with { ExpectedExistingManifestSha256 = expected.ManifestSha256 }));
+		await fixture.Engine().RecoverAsync();
+		if (point == DeploymentCrashPoint.AfterRegistrySave) {
+			Assert.Equal("shared", File.ReadAllText(Path.Combine(path, "SKILL.md")));
+			Assert.Single(await fixture.Engine().ListAsync());
+			Assert.Contains(Directory.GetFiles(fixture.Root, "SKILL.md", SearchOption.AllDirectories),
+				file => File.ReadAllText(file) == "personal");
+		} else {
+			Assert.Equal("personal", File.ReadAllText(Path.Combine(path, "SKILL.md")));
+			Assert.Empty(await fixture.Engine().ListAsync());
+		}
+	}
+
+	[Fact]
+	public async Task LegacyMarkedCopyRelinquishesWithoutDiscoveryMetadata() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("legacy");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		var registryPath = Path.Combine(fixture.Root, "state", "deployments.json");
+		var registry = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(registryPath))!;
+		var entry = registry[0]!;
+		entry["markerless"] = false;
+		var markerDirectory = Path.Combine(applied.Deployment!.Path, ".skillhold");
+		Directory.CreateDirectory(markerDirectory);
+		File.WriteAllText(Path.Combine(markerDirectory, "deployment.json"), System.Text.Json.JsonSerializer.Serialize(new {
+			token = entry["token"]!.GetValue<string>(),
+			skillId = fixture.SkillId.Value,
+			targetId = fixture.TargetId.Value,
+		}));
+		File.WriteAllText(registryPath, registry.ToJsonString());
+		var result = await fixture.Engine().RelinquishAsync(fixture.TargetId, fixture.SkillId);
+		Assert.Equal(applied.Deployment.Path, result.RetainedPath);
+		Assert.Equal("legacy", File.ReadAllText(Path.Combine(result.RetainedPath!, "SKILL.md")));
+		Assert.False(Directory.Exists(Path.Combine(result.RetainedPath!, ".skillhold")));
+		Assert.Empty(await fixture.Engine().ListAsync());
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RelinquishLeavesIndependentSameNameBytes(bool link) {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("original");
+		var result = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: link));
+		var detached = await fixture.Engine().RelinquishAsync(fixture.TargetId, fixture.SkillId);
+		Assert.Equal(result.Deployment!.Path, detached.RetainedPath);
+		Assert.Empty(await fixture.Engine().ListAsync());
+		Assert.Equal(FileAttributes.None, File.GetAttributes(detached.RetainedPath!) & FileAttributes.ReparsePoint);
+		File.WriteAllText(Path.Combine(fixture.Source, "SKILL.md"), "changed cache");
+		Assert.Equal("original", File.ReadAllText(Path.Combine(detached.RetainedPath!, "SKILL.md")));
+		Assert.False(Directory.Exists(Path.Combine(detached.RetainedPath!, ".skillhold")));
+	}
+
+	[Theory]
+	[InlineData(DeploymentCrashPoint.AfterJournal)]
+	[InlineData(DeploymentCrashPoint.AfterDisplacement)]
+	[InlineData(DeploymentCrashPoint.AfterInstallation)]
+	[InlineData(DeploymentCrashPoint.AfterRegistrySave)]
+	public async Task InterruptedLinkRelinquishRecovers(DeploymentCrashPoint point) {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("original");
+		await fixture.Engine().ApplyAsync(fixture.Request(snapshot));
+		await Assert.ThrowsAsync<DeploymentCrashException>(() => fixture.Engine(point).RelinquishAsync(fixture.TargetId, fixture.SkillId));
+		await fixture.Engine().RecoverAsync();
+		Assert.Equal("original", File.ReadAllText(Path.Combine(fixture.Target, "example", "SKILL.md")));
+		if (point == DeploymentCrashPoint.AfterRegistrySave) Assert.Empty(await fixture.Engine().ListAsync());
+		else Assert.Single(await fixture.Engine().ListAsync());
+	}
+
+	[Fact]
+	public async Task ReassignTargetPreservesDirtyBaselineAndDoesNotRewriteFiles() {
+		using var fixture = new Fixture();
+		var first = fixture.Snapshot("base");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(first, preferLink: false));
+		var file = Path.Combine(applied.Deployment!.Path, "SKILL.md");
+		File.WriteAllText(file, "unsent edit");
+		var time = File.GetLastWriteTimeUtc(file);
+		var agents = new TargetId("agents");
+		var migrated = await fixture.Engine().ReassignTargetAsync(fixture.TargetId, agents, fixture.SkillId);
+		Assert.Equal(agents, migrated!.TargetId);
+		Assert.Equal(applied.Deployment.Path, migrated.Path);
+		Assert.Equal(applied.Deployment.AppliedRevision, migrated.AppliedRevision);
+		Assert.Equal(time, File.GetLastWriteTimeUtc(file));
+		Assert.Equal(migrated, await fixture.Engine().ReassignTargetAsync(fixture.TargetId, agents, fixture.SkillId));
+		var edit = Assert.Single(await fixture.Engine().ScanEditsAsync());
+		Assert.Equal(first.RevisionId, edit.Deployment.AppliedRevision);
+		var update = fixture.Snapshot("new shared");
+		var request = fixture.Request(update, preferLink: false) with { TargetId = agents, EntryName = "renamed" };
+		await Assert.ThrowsAsync<DeploymentDirtyException>(() => fixture.Engine().ApplyAsync(request));
+		var result = await fixture.Engine().ApplyAsync(request with { ResolvedDirtyManifestSha256 = edit.Snapshot.ManifestSha256 });
+		Assert.False(Directory.Exists(applied.Deployment.Path));
+		Assert.Equal("new shared", File.ReadAllText(Path.Combine(result.Deployment!.Path, "SKILL.md")));
+		Assert.Equal("unsent edit", File.ReadAllText(Path.Combine(result.RetainedPath!, "SKILL.md")));
+	}
+
+	[Fact]
+	public async Task LegacyMarkerRetainsOriginalTargetAfterReassignmentAndCanRename() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("legacy");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		var registryPath = Path.Combine(fixture.Root, "state", "deployments.json");
+		var registry = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(registryPath))!;
+		var entry = registry[0]!;
+		entry["markerless"] = false;
+		var markerDirectory = Path.Combine(applied.Deployment!.Path, ".skillhold");
+		Directory.CreateDirectory(markerDirectory);
+		var markerPath = Path.Combine(markerDirectory, "deployment.json");
+		File.WriteAllText(markerPath, System.Text.Json.JsonSerializer.Serialize(new {
+			token = entry["token"]!.GetValue<string>(),
+			skillId = fixture.SkillId.Value,
+			targetId = fixture.TargetId.Value,
+		}));
+		File.WriteAllText(registryPath, registry.ToJsonString());
+		var markerBytes = File.ReadAllBytes(markerPath);
+		var time = File.GetLastWriteTimeUtc(markerPath);
+		var agents = new TargetId("agents");
+		await fixture.Engine().ReassignTargetAsync(fixture.TargetId, agents, fixture.SkillId);
+		Assert.Empty(await fixture.Engine().ScanEditsAsync());
+		Assert.Equal(markerBytes, File.ReadAllBytes(markerPath));
+		Assert.Equal(time, File.GetLastWriteTimeUtc(markerPath));
+		var renamed = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false) with {
+			TargetId = agents,
+			EntryName = "renamed-legacy",
+		});
+		Assert.Equal("legacy", File.ReadAllText(Path.Combine(renamed.Deployment!.Path, "SKILL.md")));
+		Assert.False(Directory.Exists(applied.Deployment.Path));
+	}
+
+	[UnixFact]
+	public async Task ReassignedLinkConvertsToIndependentCopy() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("linked");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot));
+		var agents = new TargetId("agents");
+		await fixture.Engine().ReassignTargetAsync(fixture.TargetId, agents, fixture.SkillId);
+		Assert.Equal(fixture.Source, new DirectoryInfo(applied.Deployment!.Path).LinkTarget);
+		var copied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false) with { TargetId = agents });
+		Assert.Equal(DeploymentMode.Copy, copied.Deployment!.Mode);
+		File.WriteAllText(Path.Combine(fixture.Source, "SKILL.md"), "new source");
+		Assert.Equal("linked", File.ReadAllText(Path.Combine(copied.Deployment.Path, "SKILL.md")));
+	}
+
+	[Fact]
+	public async Task ReassignmentRefusesAnotherInstallationForNewTarget() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("base");
+		await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		var agents = new TargetId("agents");
+		await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false) with { TargetId = agents, EntryName = "other" });
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ReassignTargetAsync(fixture.TargetId, agents, fixture.SkillId));
+		Assert.Equal(2, (await fixture.Engine().ListAsync()).Count);
+		Assert.Equal("base", File.ReadAllText(Path.Combine(fixture.Target, "example", "SKILL.md")));
+		Assert.Equal("base", File.ReadAllText(Path.Combine(fixture.Target, "other", "SKILL.md")));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task MissingInstallationCanBeDisabledOrReinstalled(bool reinstall) {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("base");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		Directory.Delete(applied.Deployment!.Path, recursive: true);
+		var result = await fixture.Engine().ApplyAsync(fixture.Request(reinstall ? snapshot : null, enabled: reinstall, preferLink: false));
+		Assert.Equal(reinstall, result.Enabled);
+		if (reinstall) Assert.Equal("base", File.ReadAllText(Path.Combine(result.Deployment!.Path, "SKILL.md")));
+		else Assert.Empty(await fixture.Engine().ListAsync());
+	}
+
+	[Fact]
+	public async Task FileReplacingInstallationIsNeverForgottenAsMissing() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("base");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		Directory.Delete(applied.Deployment!.Path, recursive: true);
+		File.WriteAllText(applied.Deployment.Path, "unrelated file");
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(fixture.Request(null, enabled: false)));
+		Assert.Single(await fixture.Engine().ListAsync());
+		Assert.Equal("unrelated file", File.ReadAllText(applied.Deployment.Path));
+	}
+
+	[UnixFact]
+	public async Task UnsafeReplacementIsNeverForgottenAsMissing() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("base");
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		Directory.Delete(applied.Deployment!.Path, recursive: true);
+		Directory.CreateSymbolicLink(applied.Deployment.Path, fixture.Source);
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(fixture.Request(null, enabled: false)));
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ReassignTargetAsync(fixture.TargetId, new TargetId("agents"), fixture.SkillId));
+		Assert.Single(await fixture.Engine().ListAsync());
+		Assert.Equal(fixture.Source, new DirectoryInfo(applied.Deployment.Path).LinkTarget);
 	}
 
 	private sealed class Fixture : IDisposable {

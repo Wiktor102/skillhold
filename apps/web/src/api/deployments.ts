@@ -45,3 +45,18 @@ export async function localCommand(id: string, request: LocalCommand, csrf: stri
 export function deviceOnline(state: DeploymentState | undefined): boolean {
 	return state?.lastReportedAt != null && Date.now() - new Date(state.lastReportedAt).getTime() < 90_000;
 }
+
+export function skillDeviceAction(
+	id: string,
+	skillId: string,
+	request: components["schemas"]["DeviceSkillActionRequest"],
+	csrf: string
+) {
+	return postJson(
+		`${endpoint(id)}/skills/${encodeURIComponent(skillId)}/action`,
+		"changing computer skill",
+		request,
+		csrf,
+		parse<components["schemas"]["DeploymentSelection"]>
+	);
+}

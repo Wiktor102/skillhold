@@ -16,7 +16,7 @@ From stage 03 onward, call the Skillhold synchronization process the "background
 - Filesystem edits debounce into operations. Periodic scans recover missed events. Own-write detection must not drop unrelated external writes during application.
 - Reconnect and restart reconcile both local edits and server changes. Do not download over dirty content before preserving it. Handle revisions, renames, tombstones and conflict states.
 - Use HTTP for uploads/downloads and SignalR as a prompt to reconcile. Handle dropped, duplicate and out-of-order events. Implement retry/backoff and bounded transfers.
-- Report connected/offline, pending work, conflict and local applied revision accurately. Per-target deployment is stage 04.
+- Report connected/offline, pending work, conflict and local applied revision accurately. Automatic personal-folder delivery is stage 04.
 - Implement base-version capabilities and explicit errors for unsupported protocol versions.
 - Create a test harness with two or more background service processes with isolated roots and databases. Include process restart and fault injection, not only pure mocked transport.
 - Keep device-local personal skill content out of this shared cache; its inventory/deployment support comes next.

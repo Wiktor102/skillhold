@@ -12,9 +12,9 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 
 	public static void Validate(LocalSkillCommandRequest request) {
 		if (request.OperationId == Guid.Empty || request.SkillId == Guid.Empty ||
-			request.Action is not ("read" or "edit" or "import" or "promote") ||
+			request.Action is not ("read" or "edit" or "promote" or "delete") ||
 			request.Name?.Length > 200 ||
-			(request.Action is "edit" or "promote" or "import" && request.ExpectedRevisionId is null) ||
+			(request.Action is "edit" or "promote" or "delete" && request.ExpectedRevisionId is null) ||
 			(request.Action == "edit" && request.Files is null) ||
 			(request.Action != "edit" && request.Files is not null))
 			throw new LibraryException(400, "invalid_local_command", "The local skill command is invalid.");
@@ -82,7 +82,7 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 		Pending item;
 		lock (gate) {
 			if (!pending.TryGetValue(requestId, out item!) || item.DeviceId != deviceId) return false;
-			if ((item.Command.Request.Action is "read" or "edit" && result.Status == "ok" &&
+			if ((result.Status == "ok" &&
 				result.SkillId != item.Command.Request.SkillId) ||
 				(item.Command.Request.Action != "read" && result.Files is not null) ||
 				(item.Command.Request.Action == "read" && result.Status == "ok" && result.Files is null))

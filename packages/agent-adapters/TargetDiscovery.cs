@@ -31,6 +31,7 @@ public enum SkillRootKind {
 	Native,
 	Compatibility,
 	Configured,
+	BuiltIn,
 }
 
 public sealed record PersonalSkillRoot(string Path, SkillRootKind Kind);
@@ -44,11 +45,11 @@ public sealed record TargetDiscoveryResult(
 	bool HasExplicitRootOverride,
 	bool DeploymentRootIsKnownToAgent,
 	IReadOnlyList<TargetId> OtherTargetsConsumingDeploymentRoot) {
-	public bool IsInstalledOrConfigured => ExecutableFound || ConfigurationFound;
+	public bool IsInstalledOrConfigured => TargetId.Value == "agents" || ExecutableFound || ConfigurationFound;
 }
 
 /// <summary>
-/// Discovers documented personal skill roots only. Project, plugin, managed and system skill roots are excluded.
+/// Discovers personal skill roots and the explicitly marked Codex built-in root. Project roots are excluded.
 /// This is a filesystem/PATH probe, not proof that an authenticated agent session loaded a skill.
 /// </summary>
 public static class TargetDiscovery {
@@ -72,7 +73,10 @@ public static class TargetDiscovery {
 
 		var paths = new[]
 		{
-			Spec("codex", agents, [Root(agents, SkillRootKind.Native)], [codexHome], "codex"),
+			Spec("agents", agents, [Root(agents, SkillRootKind.Native)], [], ""),
+			Spec("codex", agents, [Root(agents, SkillRootKind.Native),
+				Root(Path.Combine(codexHome, "skills"), SkillRootKind.Native),
+				Root(Path.Combine(codexHome, "skills", ".system"), SkillRootKind.BuiltIn)], [codexHome], "codex"),
 			Spec("claude-code", claude, [Root(claude, SkillRootKind.Native)], [claudeHome], "claude"),
 			Spec("cursor", cursor,
 				[Root(cursor, SkillRootKind.Native), Root(agents, SkillRootKind.Compatibility),
@@ -94,6 +98,8 @@ public static class TargetDiscovery {
 			string? overridePath = null;
 			var hasOverride = options.TargetRootOverrides is not null &&
 				options.TargetRootOverrides.TryGetValue(spec.Id, out overridePath);
+			if (spec.Id == "agents" && hasOverride)
+				throw new ArgumentException("The shared skill destination is always HOME/.agents/skills.", nameof(options));
 			var destination = hasOverride ? Absolute(overridePath!, nameof(options.TargetRootOverrides)) : spec.Root;
 			var consumed = spec.Consumed.ToList();
 			if (options.AdditionalConsumedRoots?.TryGetValue(spec.Id, out var extra) == true) {
@@ -105,7 +111,7 @@ public static class TargetDiscovery {
 			var known = consumed.Any(root => SamePath(root.Path, destination));
 			return new TargetDiscoveryResult(
 				new TargetId(spec.Id), destination, consumed,
-				HasExecutable(env, spec.Executable),
+				spec.Executable.Length > 0 && HasExecutable(env, spec.Executable),
 				spec.ConfigHomes.Any(Directory.Exists), hasOverride, known, []);
 		}).ToArray();
 
@@ -157,7 +163,7 @@ public static class TargetDiscovery {
 	private static bool SamePath(string left, string right) =>
 		PathComparer.Equals(ComparablePath(left), ComparablePath(right));
 
-	private static string ComparablePath(string path) {
+	internal static string ComparablePath(string path) {
 		var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 		var root = Path.GetPathRoot(full)!;
 		var current = root;

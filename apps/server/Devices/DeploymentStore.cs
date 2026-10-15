@@ -5,16 +5,16 @@ using Skillhold.Server.Library;
 
 namespace Skillhold.Server.Devices;
 
-public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeProvider) {
+public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvider timeProvider) {
 	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-	private static readonly HashSet<string> Targets = ["codex", "claude-code", "cursor", "opencode"];
+	private static readonly HashSet<string> Targets = ["agents", "codex", "claude-code", "cursor", "opencode"];
 	private static void Invalid([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(true)] bool condition) {
 		if (condition) throw new LibraryException(400, "invalid_deployment", "The deployment request is invalid.");
 	}
 
 	public async Task ReportInventoryAsync(Guid deviceId, DeploymentInventoryRequest request, CancellationToken ct) {
 		Invalid(request.Targets is null || request.LocalSkills is null);
-		Invalid(request.Targets!.Count > 4 || request.LocalSkills!.Count > 2000 ||
+		Invalid(request.Targets!.Count > 5 || request.LocalSkills!.Count > 2000 ||
 			request.Targets.Any(t => t is null) || request.LocalSkills.Any(s => s is null));
 		Invalid(request.Targets.Select(t => t.TargetId).Distinct().Count() != request.Targets.Count ||
 			request.LocalSkills.Select(s => s.SkillId).Distinct().Count() != request.LocalSkills.Count);
@@ -22,16 +22,17 @@ public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeP
 			Invalid(!Targets.Contains(target.TargetId) || target.DeploymentRoot is null || target.DeploymentRoot.Length > 4096 ||
 				target.DiscoveryRoots is null || target.DiscoveryRoots.Count > 20 ||
 				target.DiscoveryRoots.Any(r => r is null || r.Length > 4096) ||
-				target.CoupledTargetIds is null || target.CoupledTargetIds.Count > 4 ||
+				target.CoupledTargetIds is null || target.CoupledTargetIds.Count > 5 ||
 				target.CoupledTargetIds.Any(t => !Targets.Contains(t)) || target.Constraint?.Length > 2000 ||
 				target.Availability is not ("available" or "unavailable" or "unknown"));
 		}
 		foreach (var skill in request.LocalSkills) {
 			Invalid(skill.SkillId == Guid.Empty || string.IsNullOrWhiteSpace(skill.Name) || skill.Name.Length > 200 ||
-				skill.Kind is not ("managed" or "unmanaged" or "plugin" or "system") ||
+				skill.Kind is not ("personal" or "managed" or "unmanaged" or "plugin" or "system") ||
+				skill.Location?.Length > 4096 || skill.Relationship is not (null or "source" or "following" or "exception" or "alias") ||
 				skill.Status is not ("available" or "missing" or "invalid" or "conflict") ||
 				(skill.TargetId is not null && !Targets.Contains(skill.TargetId)) ||
-				(skill.TargetIds is not null && (skill.TargetIds.Count > 4 || skill.TargetIds.Any(t => !Targets.Contains(t)))));
+				(skill.TargetIds is not null && (skill.TargetIds.Count > 5 || skill.TargetIds.Any(t => !Targets.Contains(t)))));
 		}
 		await using var connection = await database.OpenConnectionAsync(ct);
 		await using var command = connection.CreateCommand();
@@ -46,6 +47,7 @@ public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeP
 	}
 
 	public async Task<DeploymentStateResponse> ReadAsync(Guid deviceId, CancellationToken ct) {
+		await EnsureAutomaticAsync(deviceId, ct);
 		await using var connection = await database.OpenConnectionAsync(ct);
 		DeploymentInventoryRequest inventory = new([], []);
 		DateTimeOffset? reported = null;
@@ -59,16 +61,25 @@ public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeP
 			}
 		}
 		var selections = await ReadRowsAsync<DeploymentSelection>(connection, deviceId,
-			"SELECT selection_json FROM device_deployment_selections WHERE device_id=$d ORDER BY target_id,skill_id", ct);
+			"SELECT selection_json FROM device_deployment_selections WHERE device_id=$d AND target_id='agents' ORDER BY skill_id", ct);
 		var observations = await ReadRowsAsync<DeploymentObservation>(connection, deviceId,
-			"SELECT observation_json FROM device_deployment_observations WHERE device_id=$d ORDER BY target_id,skill_id", ct);
+			"SELECT observation_json FROM device_deployment_observations WHERE device_id=$d AND target_id='agents' ORDER BY skill_id", ct);
+		var revisions = new Dictionary<Guid, Guid>();
+		await using (var canonical = connection.CreateCommand()) {
+			canonical.CommandText = "SELECT skill_id,canonical_revision_id FROM skills";
+			await using var reader = await canonical.ExecuteReaderAsync(ct);
+			while (await reader.ReadAsync(ct)) revisions[Guid.Parse(reader.GetString(0))] = Guid.Parse(reader.GetString(1));
+		}
 		var offline = reported is null || timeProvider.GetUtcNow() - reported > TimeSpan.FromSeconds(90);
 		var projected = selections.Select(selection => {
 			var observation = observations.FirstOrDefault(o => o.TargetId == selection.TargetId && o.SkillId == selection.SkillId);
 			if (observation is null || observation.OperationId != selection.OperationId)
 				return new DeploymentObservation(selection.TargetId, selection.SkillId, selection.OperationId,
 					observation?.LocalRevisionId, observation?.AppliedRevisionId, offline ? "offline" : "pending");
-			return offline ? observation with { Status = "offline" } : observation;
+			if (offline) return observation with { Status = "offline" };
+			return observation.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
+				revisions.GetValueOrDefault(selection.SkillId) != observation.AppliedRevisionId
+				? observation with { Status = "pending" } : observation;
 		}).ToArray();
 		await using var sequenceCommand = connection.CreateCommand();
 		sequenceCommand.CommandText = "SELECT sequence FROM device_deployment_report_sequences WHERE device_id=$d";
@@ -77,66 +88,6 @@ public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeP
 		return new(inventory.Targets, inventory.LocalSkills, selections, projected, reported, sequence);
 	}
 
-	public async Task<DeploymentSelection> SetAsync(Guid deviceId, string targetId, Guid skillId,
-		SetDeploymentRequest request, CancellationToken ct) {
-		Invalid(!Targets.Contains(targetId) || skillId == Guid.Empty || request.OperationId == Guid.Empty ||
-			request.Scope is not ("shared" or "local-only") || request.Mode is not ("auto" or "link" or "copy"));
-		var fingerprint = JsonSerializer.Serialize(new { deviceId, targetId, skillId, request }, Json);
-		await using var connection = await database.OpenConnectionAsync(ct);
-		using var transaction = connection.BeginTransaction();
-		await using var replay = connection.CreateCommand();
-		replay.Transaction = transaction;
-		replay.CommandText = "SELECT request_json,result_json FROM device_deployment_operations WHERE operation_id=$o";
-		replay.Parameters.AddWithValue("$o", request.OperationId.ToString("D"));
-		await using (var reader = await replay.ExecuteReaderAsync(ct)) {
-			if (await reader.ReadAsync(ct)) {
-				if (reader.GetString(0) != fingerprint)
-					throw new LibraryException(409, "operation_reused", "The operation ID was used for another request.");
-				return JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(1), Json)!;
-			}
-		}
-		await using var current = connection.CreateCommand();
-		current.Transaction = transaction;
-		current.CommandText = "SELECT operation_id FROM device_deployment_selections WHERE device_id=$d AND target_id=$t AND skill_id=$s";
-		Key(current, deviceId, targetId, skillId);
-		var previous = await current.ExecuteScalarAsync(ct) as string;
-		if (previous != request.ExpectedOperationId?.ToString("D"))
-			throw new LibraryException(409, "selection_changed", "Reload the deployment selection before saving.");
-		if (request.Enabled) {
-			await using var check = connection.CreateCommand();
-			check.Transaction = transaction;
-			check.Parameters.AddWithValue("$s", skillId.ToString("D"));
-			if (request.Scope == "shared") {
-				check.CommandText = "SELECT COUNT(*) FROM skills WHERE skill_id=$s AND is_deleted=0";
-				if (Convert.ToInt32(await check.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture) == 0)
-					throw new LibraryException(404, "skill_not_found", "The shared skill is unavailable.");
-			} else {
-				check.CommandText = "SELECT metadata_json FROM device_deployment_inventory WHERE device_id=$d";
-				check.Parameters.AddWithValue("$d", deviceId.ToString("D"));
-				var metadata = await check.ExecuteScalarAsync(ct) as string;
-				var inventory = metadata is null ? null : JsonSerializer.Deserialize<DeploymentInventoryRequest>(metadata, Json);
-				if (inventory?.LocalSkills.Any(s => s.SkillId == skillId && s.Kind == "managed") != true)
-					throw new LibraryException(404, "local_skill_not_found", "Import the local skill on its owning device first.");
-			}
-		}
-		var result = new DeploymentSelection(targetId, skillId, request.Scope, request.Enabled, request.Mode, request.OperationId);
-		var resultJson = JsonSerializer.Serialize(result, Json);
-		await using var write = connection.CreateCommand();
-		write.Transaction = transaction;
-		write.CommandText = """
-            INSERT INTO device_deployment_selections(device_id,target_id,skill_id,selection_json,operation_id)
-            VALUES($d,$t,$s,$j,$o) ON CONFLICT(device_id,target_id,skill_id) DO UPDATE SET
-            selection_json=excluded.selection_json,operation_id=excluded.operation_id;
-            INSERT INTO device_deployment_operations(operation_id,device_id,request_json,result_json) VALUES($o,$d,$r,$j);
-            """;
-		Key(write, deviceId, targetId, skillId);
-		write.Parameters.AddWithValue("$j", resultJson);
-		write.Parameters.AddWithValue("$o", request.OperationId.ToString("D"));
-		write.Parameters.AddWithValue("$r", fingerprint);
-		await write.ExecuteNonQueryAsync(ct);
-		transaction.Commit();
-		return result;
-	}
 
 	public async Task ObserveAsync(Guid deviceId, DeploymentObservationsRequest request, CancellationToken ct) {
 		Invalid(request.Sequence <= 0 || request.Sequence == long.MaxValue);
@@ -151,7 +102,7 @@ public sealed class DeploymentStore(LibraryDatabase database, TimeProvider timeP
 			return;
 		foreach (var item in request.Observations!) {
 			Invalid(!Targets.Contains(item.TargetId) || item.SkillId == Guid.Empty || item.OperationId == Guid.Empty ||
-				item.Status is not ("pending" or "applied" or "disabled" or "conflict" or "failed" or "coupled") ||
+				item.Status is not ("pending" or "applied" or "disabled" or "conflict" or "failed" or "coupled" or "local" or "retained" or "not-present") ||
 				item.ErrorCode?.Length > 128);
 			await using var write = connection.CreateCommand();
 			write.Transaction = transaction;

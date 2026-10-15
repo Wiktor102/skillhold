@@ -1,6 +1,7 @@
 # Implementation progress
 
-Updated 2026-10-14. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
+Updated 2026-10-15. Stage 09 and subsequent maintenance are merged through
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`, the merge of PR #21.
 Stage 10 is the next planned implementation stage.
 
 | Stage | Current state                                                  | Historical evidence                                             |
@@ -62,3 +63,12 @@ development guards, all 16 updater tests, lint, formatting, API drift and
 shell/diff checks. Independent review found no remaining correctness findings.
 CI is intentionally skipped for this maintenance PR at the owner's request;
 local tests do not close native Linux or Windows acceptance gates.
+
+## Automatic skill library improvement
+
+Implemented locally on `feat/automatic-skill-sharing`, directly from
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`, with no pending parent or stack.
+The [dedicated handoff](handoffs/09-skill-library.md) records automatic personal
+registration, one shared destination, durable local exceptions, explicit global
+retention, migration, delegation and validation. This is a separate product
+improvement. Windows Stage 10 remains planned and unstarted.
