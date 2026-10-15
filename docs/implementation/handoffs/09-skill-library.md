@@ -186,6 +186,10 @@ unverified. Applied status establishes files on disk only.
 
 ## PR
 
-Implementation and acceptance are complete locally. The PR targets current `main`,
-still exact base `1614d878decacaa1a98ea15fe59ad9beef75fe9b`. The PR link will be
-recorded immediately after creation.
+Implementation and acceptance are complete in
+[PR #22](https://github.com/Wiktor102/skills-sync/pull/22), open for review against
+`main`. Implementation commit `3c579acb7f766022e98f87339f5ce29a4e57830c` has exact
+parent `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, still the current main base.
+Husky formatted the staged web and C# files during the commit. The PR is linked
+to its T3 thread. This documentation follow-up records publication; no merge or
+release was performed.

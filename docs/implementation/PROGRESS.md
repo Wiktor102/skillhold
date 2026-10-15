@@ -66,7 +66,8 @@ local tests do not close native Linux or Windows acceptance gates.
 
 ## Automatic skill library improvement
 
-Implemented locally on `feat/automatic-skill-sharing`, directly from
+Implemented in open [PR #22](https://github.com/Wiktor102/skills-sync/pull/22)
+on `feat/automatic-skill-sharing`, directly from
 `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, with no pending parent or stack.
 The [dedicated handoff](handoffs/09-skill-library.md) records automatic personal
 registration, one shared destination, durable local exceptions, explicit global
