@@ -303,3 +303,95 @@ formatted the ten staged web/repository files and eight staged C# files and
 completed successfully. This documentation follow-up records the final checks
 and publication to the existing PR; the implementation base remains
 `1614d878decacaa1a98ea15fe59ad9beef75fe9b` with no pending parent or stack.
+
+## Stopped-sharing follow-up, 2026-10-17
+
+The next four review fixes continue PR #22 on the same branch and worktree.
+Local HEAD and remote PR head both started clean at
+`9cfe7846aaf79b9378e26ba44750f71d4bf5c8f4`. The target is `main`, and the exact
+implementation base and merge base remain
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`. There is no pending parent or stack.
+The original six fixes and their history remain intact.
+
+- Conflict resolution cannot replace a stopped canonical revision. Both
+  keep-canonical and use-incoming check sharing scope before staging and again
+  inside the mutation transaction. Pending keepers can still explicitly replace
+  a differing folder with the retained revision after restart. Keep-both remains
+  an explicit new shared identity, and accepted resolution retries still replay
+  after sharing stops.
+- A failed local deletion cancels its pending journal only when neither a move
+  nor an external edit occurred. The source must still match its complete
+  fingerprint and no retirement destination may exist. Untouched sources remain
+  readable and editable immediately and after restart. Cross-filesystem moves
+  still fail safely; this change does not implement a non-atomic copy/delete.
+  Uncertain or changed sources retain the existing recovery safeguards.
+- Surviving personal originals appear in Library and Computers when their
+  linked shared identity is stopped, deleted or absent. Their direct local route
+  supports reads and private edits. The source association remains as provenance;
+  current sharing state controls visibility. Active originals remain represented
+  by the shared row, and aliases retain their existing treatment.
+- Stopped local exceptions and source originals offer an explicit Share across
+  computers action with the current local revision. Promotion retires only the
+  promoting computer's completed exception and path reservation. Same-identity
+  promotion rejoins that identity; a separately retained local identity creates
+  a new shared record while the old global policy remains stopped. Both paths
+  require complete-folder equality before adoption and preserve other computers'
+  independent exceptions. Restart and exact request replay do not roll back the
+  newly shared version or reattach the retired identity.
+
+Live provider discovery again confirmed `codex`, `gpt-6.1-sol` and low reasoning.
+Three workers owned disjoint server conflict, adapter deletion and React files.
+The coordinator owned the explicit promotion transfer across server and companion,
+real-server integration and browser checks, and final integration. A fourth
+low-reasoning worker reviewed the combined changes without editing. The coordinator
+reviewed the final diff and added coverage for a freshly read local revision newer
+than the last deployment observation. No migrations, shared transport contracts
+or generated files changed.
+
+Acceptance used Node `24.18.0`, pnpm `11.9.0` and .NET SDK `10.0.112`.
+Locked restore, the Release build, lint, formatting, API drift and contract checks
+passed. The complete suite passed 477 runtime tests, 133 web tests and five
+portable tray tests. After the final promotion bookkeeping and source-provenance
+adjustments, the build and all 74 affected runtime tests passed again. All ten
+real-commit formatting-hook cases passed with Husky enabled.
+
+Linux real-process acceptance passed automatic complete delivery, peer edits,
+outage/outbox/restart recovery, concurrent conflict/keep-both, tombstone/restore,
+personal isolation, protocol rejection and durable server/client restart.
+The process check now compares the discovered personal directory with `samefile`
+instead of path spelling, fixing the prior Windows process assertion while
+retaining the automatic workflow. The runtime regression exercised an actual
+cross-filesystem refusal between `/dev/shm` and the disposable application data
+root, including exact binary bytes, executable mode, restart and subsequent edit.
+Portable tests also cover a blocked retirement parent and interrupted recovery.
+
+Fresh real-server browser acceptance covers a surviving original reached through
+both Library and Computers, a private edit that leaves the retained peer unchanged,
+and explicit stopped-exception promotion with successful folder adoption. Desktop
+and 390-pixel screenshots were inspected without page errors or horizontal
+overflow. Evidence is in
+[the original's Library entry](../evidence/skill-library-retention/surviving-original-library.png),
+[the re-share menu](../evidence/skill-library-retention/stopped-exception-reshare.png)
+and [the narrow menu](../evidence/skill-library-retention/stopped-exception-reshare-narrow.png).
+The repeatable check is `tests/end-to-end/stopped-sharing-browser-check.mjs`
+against `stage05-fixture.py` with disposable synthetic homes.
+
+T3 preview was tried first and again reported the explicit host AppArmor sandbox
+failure recorded above. The documented Playwright fallback supplied browser
+acceptance. No real personal folders, OS registration or lifecycle settings changed.
+Native Windows execution remains unavailable locally. Previous Windows CI logs
+showed five unchanged `UpdaterTests.EffectiveEnvironmentUsesSystemctlShellEscaping`
+failures involving Linux-style home paths. Those tests and the earlier unrelated
+package/onboarding failures are outside this follow-up. A new Windows CI run must
+validate the portable changes and corrected process assertion. Physical-device,
+native lifecycle, provider reload and release gates remain open. The earlier
+backup/restore results were not rerun for these changes. No merge or release was
+performed.
+
+Implementation and regression evidence are committed in
+`f7082483be13274e282195de4647e34b18260163`, whose exact parent is
+`9cfe7846aaf79b9378e26ba44750f71d4bf5c8f4`. The ordinary Husky hook formatted
+seven staged web/repository files and nine C# files successfully while preserving
+the unstaged handoff. This documentation follow-up records the completed checks
+and publication to existing PR #22. The implementation base remains
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`; no merge or release is authorized.

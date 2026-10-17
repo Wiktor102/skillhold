@@ -80,3 +80,13 @@ validated locally. The follow-up started at exact reviewed head
 copies after deletion, structural personal edits, valid long filenames,
 automatic process acceptance and portable recovery assertions. The dedicated
 handoff records the final checks and unchanged platform gates.
+
+Four additional PR #22 findings are fixed in `f708248` from exact reviewed head
+`9cfe7846aaf79b9378e26ba44750f71d4bf5c8f4`, on the same implementation base.
+Stopped canonical revisions remain stable during conflict resolution, untouched
+sources stay usable after failed cross-filesystem deletion, surviving originals
+remain reachable, and stopped local exceptions can be explicitly re-shared.
+The complete local suite passed 477 runtime, 133 web and five portable tray tests;
+real-process and browser acceptance also passed. The handoff records the precise
+transfer rules, safe deletion refusal and Windows limitations. Stage 10 remains
+planned and unstarted.
