@@ -76,6 +76,8 @@ public sealed class DeploymentCoordinator {
 			SavePolicy();
 		} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
 		sync.SetDeliveryPolicies(policy.Desired);
+		foreach (var released in policy.Desired.Where(selection => selection.Action == "reshared-local"))
+			await ReleaseResharedExceptionAsync(released, ct);
 		// Scope changes take effect before collecting or uploading another external edit.
 		foreach (var selection in policy.Desired.Where(d => d.Action is "keep-local" or "stop-retain")) {
 			if (selection.Action != "keep-local" && policy.Completed.GetValueOrDefault(selection.SkillId) == selection.OperationId) {
@@ -119,7 +121,7 @@ public sealed class DeploymentCoordinator {
 				continue;
 			}
 			var selected = policy.Desired.FirstOrDefault(d => d.SkillId == edit.Snapshot.SkillId.Value);
-			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete" or "discard-local") continue;
+			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete" or "discard-local" or "reshared-local") continue;
 			if (edit.Snapshot.Scope == SkillScope.Shared)
 				await sync.QueueDeploymentEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, edit.Snapshot, ct);
 		}
@@ -192,7 +194,20 @@ public sealed class DeploymentCoordinator {
 			try {
 				states.TryGetValue(id, out var state);
 				var completed = policy.Completed.GetValueOrDefault(selection.SkillId) == selection.OperationId;
+				if (selection.Action == "reshared-local") {
+					await ReleaseResharedExceptionAsync(selection, ct);
+					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled"));
+					continue;
+				}
 				var action = completed && selection.Action is "use-shared" or "use-local-everywhere" ? "follow" : selection.Action;
+				if (action == "reshare") {
+					// Accepted explicit sharing releases this identity's exception. Equal-folder
+					// adoption still refuses edits made after the promoted snapshot was read.
+					policy.LocalExceptionPaths.Remove(selection.SkillId);
+					policy.Associations.Remove(selection.SkillId);
+					SavePolicy();
+					action = "follow";
+				}
 				var destination = state?.Name is { } sharedName ? Path.Combine(target.DeploymentRoot, EntryNameFromName(id, sharedName, existing)) : existing?.Path;
 				if (action != "keep-local" && policy.LocalExceptionPaths.Any(exception =>
 					((destination is not null && SameDeploymentEntry(exception.Value, destination)) ||
@@ -367,6 +382,17 @@ public sealed class DeploymentCoordinator {
 		foreach (var report in reports) await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
 		await ReportInventoryAsync(ct);
+	}
+
+	private async Task ReleaseResharedExceptionAsync(DeploymentSelection selection, CancellationToken ct) {
+		var id = new SkillId(selection.SkillId);
+		var existing = (await engine.ListAsync(ct)).FirstOrDefault(item => item.TargetId.Value == "agents" && item.SkillId == id);
+		if (existing is not null) await engine.RelinquishAsync(existing.TargetId, id, ct);
+		await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+		policy.LocalExceptionPaths.Remove(selection.SkillId);
+		policy.Associations.Remove(selection.SkillId);
+		policy.Completed[selection.SkillId] = selection.OperationId;
+		SavePolicy();
 	}
 
 	private static bool Equivalent(PortableSkillSnapshot left, PortableSkillSnapshot right) =>

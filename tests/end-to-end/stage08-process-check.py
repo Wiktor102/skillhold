@@ -244,7 +244,7 @@ def main():
         prefix = '/api/devices/' + a['claim']['deviceId'] + '/deployment/'
         original = wait(lambda: next((item for item in request(prefix)['localSkills'] if item['name'] == 'local-a'), None), 'local inventory')
         assert original['kind'] == 'personal'
-        assert Path(original['location']) == a['local']
+        assert Path(original['location']).samefile(a['local'])
         assert original['revisionId']
         other = request('/api/devices/' + b['claim']['deviceId'] + '/deployment/')
         assert not any(item['skillId'] == original['skillId'] for item in other['localSkills'])

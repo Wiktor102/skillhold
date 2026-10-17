@@ -413,6 +413,10 @@ internal sealed class LibraryService(
 			throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
 		}
 
+		if (request.Resolution != LibraryConflictResolution.KeepBoth) {
+			await mutations.ValidatePublishingScopeAsync(conflict.SkillId, "conflict-resolution", request.OperationId, false, cancellationToken);
+		}
+
 		var sourceRevisionId = request.Resolution == LibraryConflictResolution.UseIncoming ||
 			request.Resolution == LibraryConflictResolution.KeepBoth
 			? conflict.IncomingRevisionId

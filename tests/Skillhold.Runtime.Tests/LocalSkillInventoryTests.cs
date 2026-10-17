@@ -333,6 +333,80 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal(LocalSkillInventoryStatus.Missing, fixture.Open().Refresh(item.SkillId).Status);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void FailedDeleteLeavesUntouchedPersonalSourceReadableAndEditable(bool interrupted) {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("personal", "original\r\n");
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var operation = OperationId.New();
+		// A file blocking the retirement parent makes Directory.CreateDirectory fail on every OS.
+		File.WriteAllText(Path.Combine(fixture.LocalRoot, "deletions"), "blocking file");
+		if (interrupted) {
+			var indexPath = Path.Combine(fixture.LocalRoot, "inventory.json");
+			var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexPath))!;
+			var entry = index["entries"]!.AsObject().Single().Value!;
+			entry["status"] = (int)LocalSkillInventoryStatus.Invalid;
+			entry["pendingDeletion"] = System.Text.Json.JsonSerializer.SerializeToNode(new {
+				operationId = operation.ToString(),
+				signature = $"delete:{item.SkillId}:{item.RevisionId!.Value}"
+			});
+			File.WriteAllText(indexPath, index.ToJsonString());
+		} else {
+			Assert.Throws<IOException>(() => inventory.Delete(item.SkillId, item.RevisionId!.Value, operation));
+			Assert.Equal(LocalSkillInventoryStatus.Available, inventory.Refresh(item.SkillId).Status);
+		}
+		AssertFailedDeletionStillEditable(fixture.Open(), item, source);
+		Assert.Equal("blocking file", File.ReadAllText(Path.Combine(fixture.LocalRoot, "deletions")));
+	}
+
+	[Fact]
+	public void CrossFilesystemDeleteFailureLeavesOriginalBytesAndModesAndAllowsEditingAfterRestart() {
+		if (!OperatingSystem.IsLinux() || !Directory.Exists("/dev/shm")) return;
+		using var fixture = new Fixture();
+		var source = Path.Combine("/dev/shm", "skillhold-delete-test-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(source);
+		try {
+			File.WriteAllText(Path.Combine(source, "SKILL.md"), "original\r\n");
+			File.WriteAllBytes(Path.Combine(source, "asset.bin"), [0, 255, 13, 10]);
+			var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead;
+			File.SetUnixFileMode(Path.Combine(source, "asset.bin"), mode);
+			var inventory = fixture.Open();
+			var item = Assert.Single(inventory.List([
+				new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+			]));
+			var operation = OperationId.New();
+			Assert.Throws<IOException>(() => inventory.Delete(item.SkillId, item.RevisionId!.Value, operation));
+			Assert.False(Path.Exists(Path.Combine(fixture.LocalRoot, "deletions", operation.ToString())));
+			Assert.Equal(new byte[] { 0, 255, 13, 10 }, File.ReadAllBytes(Path.Combine(source, "asset.bin")));
+			Assert.Equal(mode, File.GetUnixFileMode(Path.Combine(source, "asset.bin")));
+			Assert.Equal(LocalSkillInventoryStatus.Available, inventory.Refresh(item.SkillId).Status);
+			AssertFailedDeletionStillEditable(fixture.Open(), item, source);
+			Assert.Equal(new byte[] { 0, 255, 13, 10 }, File.ReadAllBytes(Path.Combine(source, "asset.bin")));
+		} finally {
+			Directory.Delete(source, recursive: true);
+		}
+	}
+
+	private static void AssertFailedDeletionStillEditable(LocalSkillInventory inventory, LocalSkillInventoryItem item, string source) {
+		var refreshed = inventory.Refresh(item.SkillId);
+		Assert.Equal(LocalSkillInventoryStatus.Available, refreshed.Status);
+		Assert.Null(refreshed.Error);
+		Assert.Equal(item.RevisionId, refreshed.RevisionId);
+		var current = inventory.Read(item.SkillId);
+		Assert.Equal("original\r\n", System.Text.Encoding.UTF8.GetString(current.GetFile("SKILL.md").Content.Span));
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), current.Name,
+			current.Files.Where(file => file.RelativePath != "SKILL.md")
+				.Append(new PortableSkillFile("SKILL.md", "edited\r\n"u8.ToArray())), SkillScope.LocalOnly);
+		Assert.Equal(LocalSkillInventoryStatus.Available,
+			inventory.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposal).Status);
+		Assert.Equal("edited\r\n", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
 	[Fact]
 	public void DeleteRejectsStaleRevisionAndPreservesExternalBytes() {
 		using var fixture = new Fixture();

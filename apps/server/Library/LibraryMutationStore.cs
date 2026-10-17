@@ -30,6 +30,7 @@ internal sealed class LibraryMutationStore(
 		}
 
 		var previous = await ReadCurrentAsync(connection, transaction, revision.SkillId, cancellationToken);
+		await RejoinPromotedLocalExceptionsAsync(connection, transaction, revision, cancellationToken);
 		if (previous is not null) {
 			await using var stopped = connection.CreateCommand(); stopped.Transaction = transaction;
 			stopped.CommandText = "DELETE FROM skill_sharing_policy WHERE skill_id=$s";
@@ -79,6 +80,59 @@ internal sealed class LibraryMutationStore(
 			cancellationToken);
 		await transaction.CommitAsync(cancellationToken);
 		return result;
+	}
+
+	private static async Task RejoinPromotedLocalExceptionsAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		PreparedLibraryRevision revision,
+		CancellationToken cancellationToken) {
+		if (!revision.Source.StartsWith("device:", StringComparison.Ordinal) ||
+			!Guid.TryParse(revision.Source[7..], out var deviceId)) return;
+
+		var replacements = new List<DeploymentSelection>();
+		await using (var candidates = connection.CreateCommand()) {
+			candidates.Transaction = transaction;
+			candidates.CommandText = """
+                SELECT s.selection_json, o.observation_json
+                  FROM device_deployment_selections s
+                  JOIN skill_sharing_policy p ON p.skill_id=s.skill_id
+                  JOIN device_deployment_observations o
+                    ON o.device_id=s.device_id AND o.target_id=s.target_id AND o.skill_id=s.skill_id
+                 WHERE s.device_id=$d AND s.target_id='agents';
+                """;
+			candidates.Parameters.AddWithValue("$d", deviceId.ToString("D"));
+			await using var reader = await candidates.ExecuteReaderAsync(cancellationToken);
+			while (await reader.ReadAsync(cancellationToken)) {
+				var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), JsonOptions);
+				var observation = JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), JsonOptions);
+				if (selection?.Action != "keep-local" || observation?.Status != "local" ||
+					observation.OperationId != selection.OperationId || observation.LocalSkillId != revision.SkillId) continue;
+
+				// Explicit promotion retires only this computer's completed exception for this identity.
+				// A same-identity promotion rejoins only after complete-folder equality is checked.
+				var sameIdentity = selection.SkillId == revision.SkillId;
+				replacements.Add(selection with {
+					Enabled = sameIdentity,
+					OperationId = revision.OperationId,
+					Action = sameIdentity ? "reshare" : "reshared-local",
+					ExpectedSharedRevisionId = sameIdentity ? revision.RevisionId : selection.ExpectedSharedRevisionId,
+					ExpectedLocalRevisionId = observation.LocalRevisionId,
+					LocalSkillId = revision.SkillId,
+				});
+			}
+		}
+		foreach (var selection in replacements) {
+			await ExecuteAsync(connection, transaction, """
+                UPDATE device_deployment_selections
+                   SET selection_json=$j, operation_id=$o
+                 WHERE device_id=$d AND target_id='agents' AND skill_id=$s;
+                """, cancellationToken,
+				("$j", JsonSerializer.Serialize(selection, JsonOptions)),
+				("$o", revision.OperationId.ToString("D")),
+				("$d", deviceId.ToString("D")),
+				("$s", selection.SkillId.ToString("D")));
+		}
 	}
 
 	public async Task<LibraryMutationResponse> PublishAsync(
@@ -303,6 +357,12 @@ internal sealed class LibraryMutationStore(
 			if (!string.Equals(status, "open", StringComparison.Ordinal)) {
 				throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
 			}
+		}
+
+		// Retention refers to the exact canonical revision selected when sharing stopped.
+		// Even keeping canonical would replace that revision and strand pending keepers.
+		if (resolution != LibraryConflictResolution.KeepBoth) {
+			await ValidateScopeAsync(connection, transaction, originalSkillId, "conflict-resolution", revision.OperationId, false, cancellationToken);
 		}
 
 		if (resolution == LibraryConflictResolution.KeepBoth) {

@@ -30,7 +30,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	private readonly SemaphoreSlim gate = new(1, 1);
 	private HashSet<Guid> stoppedSkills = [];
 	public void SetDeliveryPolicies(IEnumerable<DeploymentSelection> selections) =>
-		stoppedSkills = selections.Where(s => s.Action is "stop-retain" or "stop-remove").Select(s => s.SkillId).ToHashSet();
+		stoppedSkills = selections.Where(s => s.Action is "stop-retain" or "stop-remove" or "reshared-local").Select(s => s.SkillId).ToHashSet();
 
 	public BackgroundServiceReconciler(
 		BackgroundServicePaths paths,

@@ -95,6 +95,14 @@ export function LibraryPage({
 								skill.relationship !== "alias" &&
 								(!skill.sharedSkillId ||
 									skill.relationship === "exception" ||
+									(skill.relationship === "source" &&
+										query.data !== undefined &&
+										!query.data.skills.some(
+											item =>
+												item.skillId === skill.sharedSkillId &&
+												!item.isDeleted &&
+												item.isShared !== false
+										)) ||
 									skill.status === "conflict" ||
 									skill.status === "invalid" ||
 									inventory.data?.observed.some(
@@ -263,7 +271,9 @@ export function LibraryPage({
 							<li key={`${device.deviceId}:${skill.skillId}`} className={styles.card}>
 								<Link
 									to={
-										skill.sharedSkillId && skill.relationship !== "exception"
+										skill.sharedSkillId &&
+										skill.relationship !== "exception" &&
+										skill.relationship !== "source"
 											? `/skills/${skill.sharedSkillId}`
 											: `/devices/${device.deviceId}/local/${skill.skillId}`
 									}
@@ -272,7 +282,9 @@ export function LibraryPage({
 										{skill.name} ·{" "}
 										{isBuiltin(skill)
 											? builtinLabel(skill)
-											: skill.sharedSkillId && skill.relationship !== "exception"
+											: skill.sharedSkillId &&
+												  skill.relationship !== "exception" &&
+												  skill.relationship !== "source"
 												? `Needs attention on ${device.name}`
 												: `Only on ${device.name}`}
 									</strong>

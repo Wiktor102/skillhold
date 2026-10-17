@@ -608,6 +608,123 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		Assert.True((await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}"))!.Skill.IsDeleted);
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task StoppingSharingKeepsSurvivingPersonalOriginalReadableAndEditable(bool deleteAfterStop) {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var source = await Agent.CreateAsync(fixture, "Personal original owner");
+		await using var keeper = await Agent.CreateAsync(fixture, "Shared copy keeper");
+		var original = Path.Combine(source.Home, ".cursor", "skills", "surviving-original");
+		Directory.CreateDirectory(original);
+		await File.WriteAllTextAsync(Path.Combine(original, "SKILL.md"), "personal original");
+		await source.CycleAsync();
+		var personal = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		Assert.Equal("ok", (await CommandAsync(fixture, source.DeviceId, source.Coordinator,
+			new(Guid.NewGuid(), "promote", personal.SkillId, personal.RevisionId))).Status);
+		await source.CycleAsync();
+		await keeper.CycleAsync();
+		var shared = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{personal.SkillId:D}"))!.Skill;
+		Assert.Equal("source", Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills, item => item.Location == original).Relationship);
+		await fixture.SendOwnerMutationAsync<StopSharingRequest, SkillSharingState>(
+			$"/api/library/skills/{shared.SkillId:D}/stop-sharing", new(Guid.NewGuid(), shared.RevisionId, "keep-one", keeper.DeviceId));
+		if (deleteAfterStop) await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{shared.SkillId:D}/delete", new(Guid.NewGuid(), shared.RevisionId));
+		await source.CycleAsync();
+		await keeper.CycleAsync();
+		await source.RestartAsync();
+		await source.CycleAsync();
+		var surviving = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills, item => item.Location == original);
+		Assert.Equal("available", surviving.Status);
+		Assert.Equal(shared.SkillId, surviving.SharedSkillId);
+		Assert.Equal("source", surviving.Relationship);
+		Assert.False((await fixture.Client.GetFromJsonAsync<SkillSharingState>($"/api/library/skills/{shared.SkillId:D}/sharing"))!.IsShared);
+		Assert.False(Directory.Exists(source.Directory("surviving-original")));
+		var read = await CommandAsync(fixture, source.DeviceId, source.Coordinator, new(Guid.NewGuid(), "read", surviving.SkillId));
+		Assert.Equal("ok", read.Status);
+		var saved = await CommandAsync(fixture, source.DeviceId, source.Coordinator,
+			new(Guid.NewGuid(), "edit", surviving.SkillId, read.RevisionId, surviving.Name, Inputs("edited personal original", null)));
+		Assert.Equal("ok", saved.Status);
+		await source.CycleAsync();
+		Assert.Equal("edited personal original", await File.ReadAllTextAsync(Path.Combine(original, "SKILL.md")));
+		Assert.Equal("personal original", await File.ReadAllTextAsync(keeper.File("surviving-original")));
+		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExplicitReshareOfStoppedExceptionTransfersOnlyItsOwnFolderAndSurvivesRestart(bool sameIdentity) {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var source = await Agent.CreateAsync(fixture, "Exception re-share source");
+		await using var privatePeer = await Agent.CreateAsync(fixture, "Independent exception");
+		LibraryMutationResponse shared;
+		if (sameIdentity) {
+			await WriteSkillAsync(source, "exception-reshare", "shared original");
+			await source.CycleAsync();
+			var original = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+			Assert.Equal("ok", (await CommandAsync(fixture, source.DeviceId, source.Coordinator,
+				new(Guid.NewGuid(), "promote", original.SkillId, original.RevisionId))).Status);
+			await source.CycleAsync();
+			var current = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{original.SkillId:D}"))!.Skill;
+			shared = new(Guid.NewGuid(), current.SkillId, current.RevisionId, "published");
+		} else shared = await CreateAsync(fixture, "exception-reshare", "shared original");
+		await source.CycleAsync();
+		await privatePeer.CycleAsync();
+		await SetActionAsync(fixture, source, shared, "keep-local");
+		await SetActionAsync(fixture, privatePeer, shared, "keep-local");
+		await source.CycleAsync();
+		await privatePeer.CycleAsync();
+		await File.WriteAllTextAsync(source.File("exception-reshare"), "chosen private version");
+		await File.WriteAllTextAsync(privatePeer.File("exception-reshare"), "other computer private version");
+		await source.CycleAsync();
+		await privatePeer.CycleAsync();
+		await fixture.SendOwnerMutationAsync<StopSharingRequest, SkillSharingState>(
+			$"/api/library/skills/{shared.SkillId:D}/stop-sharing", new(Guid.NewGuid(), shared.RevisionId!.Value, "keep-all"));
+		await source.CycleAsync();
+		await privatePeer.CycleAsync();
+		var localVersion = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills,
+			item => item.Location == source.Directory("exception-reshare"));
+		Assert.Equal("exception", localVersion.Relationship);
+		Assert.Equal(sameIdentity, localVersion.SkillId == shared.SkillId);
+		// The explicit read can be newer than the last deployment observation.
+		await File.WriteAllTextAsync(source.File("exception-reshare"), "freshly read private version");
+		var readVersion = await CommandAsync(fixture, source.DeviceId, source.Coordinator,
+			new(Guid.NewGuid(), "read", localVersion.SkillId));
+		Assert.NotEqual(localVersion.RevisionId, readVersion.RevisionId);
+		var request = new LocalSkillCommandRequest(Guid.NewGuid(), "promote", localVersion.SkillId, readVersion.RevisionId);
+		var queued = await CommandAsync(fixture, source.DeviceId, source.Coordinator, request);
+		Assert.Equal("ok", queued.Status);
+		await source.RestartAsync();
+		await source.CycleAsync();
+		await source.CycleAsync();
+		await source.RestartAsync();
+		await source.CycleAsync();
+		var reshared = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{localVersion.SkillId:D}"))!.Skill;
+		Assert.True(reshared.IsShared);
+		Assert.Equal("freshly read private version", await fixture.Client.GetStringAsync($"/api/library/skills/{reshared.SkillId:D}/files/SKILL.md"));
+		var replay = await CommandAsync(fixture, source.DeviceId, source.Coordinator, request);
+		Assert.Equal(queued, replay);
+		await source.CycleAsync();
+		Assert.Equal(reshared.RevisionId, (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{reshared.SkillId:D}"))!.Skill.RevisionId);
+		Assert.Equal("applied", Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).Observed, item => item.SkillId == reshared.SkillId).Status);
+		if (!sameIdentity) {
+			Assert.False((await fixture.Client.GetFromJsonAsync<SkillSharingState>($"/api/library/skills/{shared.SkillId:D}/sharing"))!.IsShared);
+			Assert.Equal("disabled", Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).Observed, item => item.SkillId == shared.SkillId).Status);
+		}
+		await using var fresh = await Agent.CreateAsync(fixture, "Fresh shared follower");
+		await fresh.CycleAsync();
+		Assert.Equal("freshly read private version", await File.ReadAllTextAsync(fresh.File("exception-reshare")));
+		await File.WriteAllTextAsync(source.File("exception-reshare"), "shared edit after rejoining");
+		await source.CycleAsync();
+		await fresh.CycleAsync();
+		await privatePeer.CycleAsync();
+		Assert.Equal("shared edit after rejoining", await File.ReadAllTextAsync(fresh.File("exception-reshare")));
+		Assert.Equal("other computer private version", await File.ReadAllTextAsync(privatePeer.File("exception-reshare")));
+		Assert.Empty(await privatePeer.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
+	}
+
 	private static Task<LibraryMutationResponse> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture,
 		string name, string text, byte[]? binary = null) => fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 		"/api/library/skills", new(Guid.NewGuid(), name, Inputs(text, binary), null));

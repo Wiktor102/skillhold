@@ -281,3 +281,72 @@ it.each(["following", "source"])("explains a %s relationship and protects shared
 		expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
 	}
 });
+
+it.each([
+	["exception", false],
+	["source", false],
+	["source", true]
+] as const)(
+	"reads a retained %s after deletion %s and re-shares stopped versions with the current local revision",
+	async (relationship, isDeleted) => {
+		const commands: Record<string, unknown>[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init?: RequestInit) => {
+				if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+				if (url.includes("/api/library"))
+					return Response.json({
+						skills: [{ skillId: "shared", name: "notes", isShared: false, isDeleted }]
+					});
+				if (init?.method === "POST") {
+					const request = JSON.parse(String(init.body));
+					commands.push(request);
+					return Response.json({
+						status: "ok",
+						name: "notes",
+						revisionId: "read-revision",
+						files: [{ relativePath: "SKILL.md", contentBase64: btoa("local bytes"), isExecutable: false }]
+					});
+				}
+				return Response.json({
+					targets: [],
+					desired: [],
+					observed: [],
+					lastReportedAt: new Date().toISOString(),
+					localSkills: [
+						{
+							skillId: "skill",
+							name: "notes",
+							revisionId: "inventory-revision",
+							kind: "personal",
+							status: "available",
+							sharedSkillId: "shared",
+							relationship
+						}
+					]
+				});
+			})
+		);
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+					<Routes>
+						<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+					</Routes>
+				</MemoryRouter>
+			</QueryClientProvider>
+		);
+		await userEvent.click(await screen.findByRole("button", { name: "Read from computer" }));
+		await screen.findByText("Local editor");
+		await userEvent.click(screen.getByLabelText("Skill actions"));
+		if (isDeleted) {
+			expect(screen.getByRole("link", { name: "Manage sharing" })).toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
+			return;
+		}
+		await userEvent.click(await screen.findByRole("button", { name: "Share across computers" }));
+		await screen.findByText(/Sharing queued/);
+		expect(commands[1]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "read-revision" });
+		expect(screen.queryByRole("link", { name: "Manage sharing" })).not.toBeInTheDocument();
+	}
+);

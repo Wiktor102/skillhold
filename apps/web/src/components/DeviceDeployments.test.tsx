@@ -128,3 +128,45 @@ it.each([false, true])(
 		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	}
 );
+
+it.each([false, true])(
+	"keeps the original accessible with stale inventory after sharing stops or is deleted: %s",
+	async isDeleted => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) =>
+				Response.json(
+					url.includes("library")
+						? { skills: [{ skillId: "shared", name: "shared-name", isShared: false, isDeleted }] }
+						: {
+								targets: [],
+								desired: [],
+								observed: [],
+								lastReportedAt: null,
+								localSkills: [
+									{
+										skillId: "original",
+										name: "cursor-original",
+										kind: "personal",
+										status: "available",
+										sharedSkillId: "shared",
+										relationship: "source"
+									}
+								]
+							}
+				)
+			)
+		);
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter>
+					<DeviceDeployments deviceId="computer" csrfToken="csrf" revoked={false} />
+				</MemoryRouter>
+			</QueryClientProvider>
+		);
+		expect(await screen.findByRole("link", { name: "cursor-original" })).toHaveAttribute(
+			"href",
+			"/devices/computer/local/original"
+		);
+	}
+);

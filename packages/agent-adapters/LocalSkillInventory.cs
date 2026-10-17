@@ -378,9 +378,16 @@ public sealed class LocalSkillInventory {
 			var current = scanner.Scan(entry.Directory, skillId, entry.Name, expectedRevision);
 			if (Fingerprint(current) != entry.Fingerprint)
 				throw new LocalSkillRevisionConflictException(expectedRevision);
-			Directory.CreateDirectory(Path.GetDirectoryName(retained)!);
-			RestrictDirectory(Path.GetDirectoryName(retained)!);
-			Directory.Move(entry.Directory, retained);
+			try {
+				Directory.CreateDirectory(Path.GetDirectoryName(retained)!);
+				RestrictDirectory(Path.GetDirectoryName(retained)!);
+				Directory.Move(entry.Directory, retained);
+			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+				// A failed rename, including EXDEV, must not strand an untouched source.
+				// Keep recovery pending if either tree is uncertain or has changed.
+				CancelUnmovedDeletion(entry, retained, skillId, expectedRevision);
+				throw;
+			}
 		} else if (!Directory.Exists(retained)) {
 			throw new InvalidOperationException("The deleted source and its recovery directory are unavailable.");
 		}
@@ -396,6 +403,22 @@ public sealed class LocalSkillInventory {
 			skillId.ToString(), revision.ToString(), entry.Name));
 		Save();
 		return ToItem(entry);
+	}
+
+	private void CancelUnmovedDeletion(InventoryEntry entry, string retained, SkillId skillId, RevisionId revision) {
+		try {
+			RejectLinkedAncestors(retained);
+			RejectLinkedAncestors(entry.Directory);
+			if (Path.Exists(retained) || !Directory.Exists(entry.Directory)) return;
+			var current = scanner.Scan(entry.Directory, skillId, entry.Name, revision);
+			if (Fingerprint(current) != entry.Fingerprint) return;
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or PortableLibraryValidationException) {
+			return;
+		}
+		entry.PendingDeletion = null;
+		entry.Status = LocalSkillInventoryStatus.Available;
+		entry.Error = null;
+		Save();
 	}
 
 	public LocalSkillInventoryItem Save(SkillId skillId, RevisionId expectedRevision,
@@ -524,6 +547,7 @@ public sealed class LocalSkillInventory {
 					DeleteCore(id, new RevisionId(Guid.Parse(entry.RevisionId!)), new OperationId(Guid.Parse(deletion.OperationId)));
 				}
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or PortableLibraryValidationException) {
+				if (entry.PendingEdit is null && entry.PendingDeletion is null) continue;
 				entry.Status = LocalSkillInventoryStatus.Invalid;
 				entry.Error = exception is LocalSkillRevisionConflictException
 					? "Recovery found external changes. Both local revisions are retained; resolve the local files before retrying."

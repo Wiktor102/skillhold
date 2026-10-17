@@ -106,3 +106,44 @@ it.each([false, true])("combines shared and computer-specific skills and retains
 	expect(screen.queryByRole("link", { name: /foo · Only on Laptop/ })).not.toBeInTheDocument();
 	expect(screen.getByRole("link", { name: /Built-in · Codex/ })).toBeInTheDocument();
 });
+
+it.each([false, true])("keeps an available original reachable after sharing stops or is deleted: %s", async isDeleted => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string) =>
+			Response.json(
+				url === "/api/devices"
+					? { devices: [device], pairings: [] }
+					: url.includes("/deployment")
+						? {
+								targets: [],
+								desired: [],
+								observed: [],
+								lastReportedAt: null,
+								localSkills: [
+									{
+										skillId: "original",
+										name: "cursor-original",
+										kind: "personal",
+										status: "available",
+										sharedSkillId: "shared",
+										relationship: "source"
+									}
+								]
+							}
+						: { skills: [{ skillId: "shared", name: "shared-name", isDeleted, isShared: false }] }
+			)
+		)
+	);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MemoryRouter>
+				<LibraryPage csrfToken="csrf" />
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	expect(await screen.findByRole("link", { name: /cursor-original · Only on Laptop/ })).toHaveAttribute(
+		"href",
+		"/devices/laptop/local/original"
+	);
+});

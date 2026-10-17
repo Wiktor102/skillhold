@@ -33,13 +33,14 @@ public sealed partial class DeploymentStore {
 			var previous = previousJson is null ? null : JsonSerializer.Deserialize<DeploymentSelection>(previousJson, Json);
 			// A local exception survives global stop-sharing and shared deletion.
 			if (previous?.Action == "keep-local") continue;
+			if (previous?.Action == "reshared-local" && skill.Stop is not null) continue;
 			if (skill.Deleted && previous?.Action == "discard-local" && previous.ExpectedSharedRevisionId == skill.Revision) continue;
 			// An explicit replacement finishes retention without restarting sharing.
 			if (skill.Stop is not null && previous?.Action == "stop-retain" && previous.ExpectedLocalRevisionId is not null &&
 				previous.ExpectedSharedRevisionId == skill.RetainedRevision) continue;
 			var action = skill.Stop is not null ? skill.Retention == "keep-all" || skill.Keep == deviceId ? "stop-retain" : "stop-remove"
 				: skill.Deleted ? "delete" : "follow";
-			if (previous is not null && action == "follow" && previous.Action is not ("stop-retain" or "stop-remove" or "delete")) continue;
+			if (previous is not null && action == "follow" && previous.Action is not ("stop-retain" or "stop-remove" or "delete" or "reshared-local")) continue;
 			var op = StableId($"automatic:{deviceId:D}:{skill.Id:D}:{skill.Stop}:{action}");
 			var retainedRevision = skill.Retention == "keep-one" && skill.Keep == deviceId ? skill.RetainedRevision : null;
 			if (previous?.OperationId == op && previous.ExpectedSharedRevisionId == retainedRevision) continue;

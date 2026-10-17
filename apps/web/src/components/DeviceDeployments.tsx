@@ -126,7 +126,15 @@ export function DeviceDeployments({
 			<h4 className={styles.inventoryHeading}>On this computer</h4>
 			{state.localSkills.length === 0 && <p className={styles.notice}>No skills reported yet.</p>}
 			{state.localSkills
-				.filter(skill => !skill.sharedSkillId || skill.relationship === "exception")
+				.filter(
+					skill =>
+						!skill.sharedSkillId ||
+						skill.relationship === "exception" ||
+						(skill.relationship === "source" &&
+							!library.data.skills.some(
+								item => item.skillId === skill.sharedSkillId && !item.isDeleted && item.isShared !== false
+							))
+				)
 				.map(skill => (
 					<div className={styles.row} key={skill.skillId}>
 						<Link className={styles.scopeLink} to={`/devices/${deviceId}/local/${skill.skillId}`}>

@@ -47,10 +47,12 @@ export function LocalSkillPage({
 	useUnsavedChanges(dirty);
 	const skill: LocalInventory | undefined = inventory.data?.localSkills.find(item => item.skillId === skillId);
 	const sharedLibrary = useQuery({
-		...libraryQuery(),
+		...libraryQuery(true),
 		enabled: !!skill?.sharedSkillId
 	});
-	const sharedName = sharedLibrary.data?.skills.find(item => item.skillId === skill?.sharedSkillId)?.name;
+	const sharedSkill = sharedLibrary.data?.skills.find(item => item.skillId === skill?.sharedSkillId);
+	const sharedName = sharedSkill?.name;
+	const canReshare = sharedSkill?.isShared === false && !sharedSkill.isDeleted;
 	const following = skill?.relationship === "following";
 	const personal = skill?.kind === "personal" || skill?.kind === "managed";
 	const alias = skill?.relationship === "alias";
@@ -95,6 +97,7 @@ export function LocalSkillPage({
 	}
 	function command(action: string) {
 		if (!online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
+		if (action === "promote" && (!editable || dirty || (skill?.sharedSkillId && !canReshare))) return;
 		void execute({
 			operationId: newOperationId(),
 			skillId,
@@ -153,7 +156,7 @@ export function LocalSkillPage({
 					<Link to={`/skills/${skill.sharedSkillId}`}>Edit the shared skill</Link>.
 				</p>
 			)}
-			{skill?.relationship === "source" && (
+			{skill?.relationship === "source" && sharedSkill?.isShared !== false && !sharedSkill?.isDeleted && (
 				<p className={styles.notice}>
 					The original in this location stays on this computer. Changes here do not synchronize.{" "}
 					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across computers.
@@ -217,7 +220,7 @@ export function LocalSkillPage({
 						{editable && (
 							<details className="skill-actions">
 								<summary aria-label="Skill actions">•••</summary>
-								{skill.sharedSkillId ? (
+								{skill.sharedSkillId && !canReshare ? (
 									<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
 								) : (
 									<button
