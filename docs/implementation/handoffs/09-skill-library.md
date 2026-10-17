@@ -193,3 +193,113 @@ parent `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, still the current main base.
 Husky formatted the staged web and C# files during the commit. The PR is linked
 to its T3 thread. This documentation follow-up records publication; no merge or
 release was performed.
+
+## Six review fixes, 2026-10-17
+
+This follow-up updates existing PR #22 in its clean app-owned worktree on
+`feat/automatic-skill-sharing`. Local HEAD and the remote PR head both started at
+`056a10933c72eb5cfc7f9f1d23039311276ffdd3`. The PR targets `main`; its exact
+implementation base and merge base remain
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`. There is no pending parent or stack.
+The fixes preserve the existing history. No merge or release is authorized.
+
+The owner confirmed that automatic delivery, local exceptions, direct personal
+editing and one `.agents/skills` destination remain the product contract.
+
+- Folder ownership is exclusive. Equal complete personal folders still join a
+  single shared identity without rewriting bytes. Competing registry claims
+  block adoption and edit uploads. Keeping either competing identity local
+  relinquishes every claim to that folder and retires their deployment outbox
+  entries. A durable computer-local path reservation prevents another identity
+  from reacquiring equal bytes, including after restart, canonical updates or a
+  rename into a temporarily absent exception path. Existing completed exceptions
+  backfill this reservation from their retained local association.
+- Deleted shared details retain computer delivery controls. Library and computer
+  attention links expose dirty following copies even when their inventory status
+  is `available` and no server conflict exists. The user can keep the version
+  locally or discard it. Discard checks the tombstone revision, selection operation
+  and exact local identity/revision, then uses the existing recoverable local
+  deletion before relinquishing ownership and retiring deployment edits. It
+  retains recovery bytes outside discovery. Both choices leave global deletion
+  intact; publishing and use-shared controls are absent from this resolution.
+- Personal saves remove obsolete files before replacement and prune only known,
+  empty prior directories. Both file-to-directory and directory-to-file changes
+  recover after interruption. External additions, changed bytes and deletions
+  still block recovery and preserve the proposed and previous snapshots.
+- Temporary writes use short operation-specific sibling filenames. Valid long
+  filenames retain their bytes and platform-supported executable flags. Recovery recognizes legacy
+  temporary names and avoids probing invalid overlong legacy suffix paths.
+- Process acceptance now verifies automatic complete-folder delivery and applied
+  acknowledgements under `.agents/skills`, without target selection. Personal
+  discovery metadata replaces the obsolete import request. Legacy Claude roots
+  are asserted empty of new deliveries. Existing outage, conflict, tombstone,
+  restart and protocol checks remain.
+- Deliberately blocked-save tests accept `IOException` or
+  `UnauthorizedAccessException`, preserving every recovery and intervening-edit
+  assertion for Linux and Windows.
+
+Live `orchestrator_capabilities` confirmed provider `codex`, model `gpt-6.1-sol`
+and `reasoningEffort=low`. Three workers used that model with disjoint shared
+worktree ownership for deployment ownership, local save/recovery, and React UI
+and their tests. The coordinator owned server action semantics, reconciliation,
+process/browser acceptance and this handoff. A fourth low-reasoning read-only
+review found the absent-path rename case, now covered by a regression. The
+coordinator inspected the combined diff and corrected the UI fixture to match
+real dirty inventory metadata. No migrations, shared contracts or generated
+files changed.
+
+Coordinator acceptance used Node `24.18.0`, pnpm `11.9.0` and .NET SDK
+`10.0.112`. Locked restore and advisory audit, build, lint, formatting, generated
+API drift and contract checks passed. The web suite passed all 126 tests and the
+portable tray suite passed all five. The standalone runtime suite passed all
+465 tests. A combined `pnpm test` invocation had already passed web and tray,
+then ended with SIGTERM before a runtime result; that incomplete invocation is
+not counted as a runtime pass. The completed standalone run supplies the result.
+The final build and 108-test affected-runtime rerun cover the shared naming helper
+and the platform-aware executable-bit fixtures after that full run.
+
+All ten real-commit formatting-hook cases passed with Husky enabled. The Linux
+`stage08-process-check.py` run passed on two current-build companions, including
+automatic complete delivery, copied filesystem edits, actual server outage,
+durable outbox/restart, concurrent conflict/keep-both, tombstone/restore, automatic
+personal metadata, content isolation, protocol rejection and durable restart.
+All eleven operations tests and `stage08-restore-check.py` passed, covering
+stopped backup, fresh login, historical/conflict/tombstone bytes, idempotent replay
+and credential recovery. The local process run used the same build on both computers;
+distinct-version peer coverage remains in process CI.
+
+Real-server browser acceptance passed both the existing complete skill-library
+workflow and new `deleted-skill-browser-check.mjs`. The new check suspends only
+its own disposable companions, edits both delivered copies, deletes the shared
+record before capture, and verifies reachable Library attention links, explicit
+keep-local on one computer, discard on the other, exact retained bytes and an
+unchanged global tombstone. Desktop and 390-pixel screenshots were inspected;
+no page errors or horizontal page overflow occurred. Evidence:
+[deleted copy controls](../evidence/skill-library-deletion/deleted-dirty-desktop.png)
+and [narrow controls](../evidence/skill-library-deletion/deleted-dirty-narrow.png).
+The existing browser script accepts `EVIDENCE_DIR` so fresh checks can preserve
+historical committed screenshots. Its latest additional evidence is outside Git
+under `/tmp/pr22-fixes-library-evidence`.
+
+T3 preview was tried first and returned:
+`Preview automation open failed: This host blocks the sandbox T3's browser runs in (AppArmor on Ubuntu 23.10+).`
+The documented standalone Playwright workflow was used. All checks used disposable
+synthetic roots; no real personal skill folder or host lifecycle registration
+changed. Native Windows execution was unavailable locally. The portable Windows
+and Windows process CI jobs must verify the adjusted recovery assertions and
+automatic workflow. Native Windows lifecycle/notifications, physical Linux
+lifecycle, a second physical computer and running-provider reload remain
+unverified. The unchanged package/onboarding failures captured on the starting
+head in `/tmp/pr22-package.log` and `/tmp/pr22-onboarding.log` are outside these
+six findings; this follow-up does not claim to repair those failures.
+
+No migrations, transport contract changes, hand-edited generated output, merge
+or release are part of the follow-up.
+
+The fixes and regression evidence are committed in
+`6c915122d9f98a9a6b79073aeca8ee154f6905b8`, whose exact parent is the reviewed
+`056a10933c72eb5cfc7f9f1d23039311276ffdd3`. The ordinary Husky commit hook
+formatted the ten staged web/repository files and eight staged C# files and
+completed successfully. This documentation follow-up records the final checks
+and publication to the existing PR; the implementation base remains
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b` with no pending parent or stack.

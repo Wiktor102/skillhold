@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-15. Stage 09 and subsequent maintenance are merged through
+Updated 2026-10-17. Stage 09 and subsequent maintenance are merged through
 `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, the merge of PR #21.
 Stage 10 is the next planned implementation stage.
 
@@ -73,3 +73,10 @@ The [dedicated handoff](handoffs/09-skill-library.md) records automatic personal
 registration, one shared destination, durable local exceptions, explicit global
 retention, migration, delegation and validation. This is a separate product
 improvement. Windows Stage 10 remains planned and unstarted.
+
+PR #22's six reviewed reliability fixes are implemented in `6c91512` and
+validated locally. The follow-up started at exact reviewed head
+`056a10933c72eb5cfc7f9f1d23039311276ffdd3` on the same base. They cover exclusive folder ownership and local privacy, reachable dirty
+copies after deletion, structural personal edits, valid long filenames,
+automatic process acceptance and portable recovery assertions. The dedicated
+handoff records the final checks and unchanged platform gates.
