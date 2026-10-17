@@ -161,15 +161,18 @@ def main():
         for device in devices:
             wait(lambda: has_bytes(device, skill_id, content), 'complete shared bytes on ' + device['label'])
             prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
-            wait(lambda: request(prefix)['targets'], 'target discovery')
-            request(prefix + 'targets/claude-code/skills/' + skill_id, operation(expectedOperationId=None, scope='shared', enabled=True, mode='copy'))
+            wait(lambda: any(target['targetId'] == 'agents' for target in request(prefix)['targets']), 'automatic destination discovery')
+            wait(lambda: any(item['skillId'] == skill_id and item['status'] == 'applied' for item in request(prefix)['observed']), 'automatic delivery acknowledgement')
         print('PASS approved pairing, protocol-compatible enrollment and complete shared folder bytes', flush=True)
         # Find the actual deployed entry in the isolated fixture target root.
         def deployed(device):
-            paths = list((device['home'] / '.claude/skills').glob('*/SKILL.md'))
+            paths = list((device['home'] / '.agents/skills').glob('shared-fixture/SKILL.md'))
             return paths[0] if len(paths) == 1 else None
         for device in devices:
-            wait(lambda: deployed(device) and deployed(device).read_bytes() == content, 'copy deployment ' + device['label'])
+            wait(lambda: deployed(device) and deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
+            assert (deployed(device).parent / 'asset.bin').read_bytes() == bytes([0, 1, 128, 254, 255])
+            assert (deployed(device).parent / 'references/empty.txt').read_bytes() == b''
+            assert not list((device['home'] / '.claude/skills').iterdir())
         edited = content.replace(b'Original', b'Copied filesystem edit')
         deployed(a).write_bytes(edited)
         wait(lambda: has_bytes(b, skill_id, edited), 'copy-mode edit uploaded and delivered')
@@ -237,13 +240,14 @@ def main():
         request(skill_path + '/restore', operation(expectedBaseRevisionId=deleted['revisionId'], revisionId=renamed['revisionId']))
         for device in devices:
             wait(lambda: has_bytes(device, skill_id, online), 'restored complete folder')
-        # Import explicitly into A local-only storage; neither metadata nor content crosses to B.
+        # Discovery registers personal metadata automatically, without importing or uploading bytes.
         prefix = '/api/devices/' + a['claim']['deviceId'] + '/deployment/'
         original = wait(lambda: next((item for item in request(prefix)['localSkills'] if item['name'] == 'local-a'), None), 'local inventory')
-        imported = request(prefix + 'local-commands', operation(action='import', skillId=original['skillId'], expectedRevisionId=original['revisionId']))
-        assert imported['status'] == 'ok'
+        assert original['kind'] == 'personal'
+        assert Path(original['location']) == a['local']
+        assert original['revisionId']
         other = request('/api/devices/' + b['claim']['deviceId'] + '/deployment/')
-        assert not any(item['skillId'] == imported['skillId'] for item in other['localSkills'])
+        assert not any(item['skillId'] == original['skillId'] for item in other['localSkills'])
         for device in devices:
             assert (device['local'] / 'SKILL.md').read_bytes() == device['local_bytes']
         assert not any(item['name'] == 'local-a' for item in request('/api/library/skills')['skills'])

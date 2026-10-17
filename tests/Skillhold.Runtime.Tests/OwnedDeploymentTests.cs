@@ -573,6 +573,50 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal(fixture.Source, new DirectoryInfo(applied.Deployment.Path).LinkTarget);
 	}
 
+	[Fact]
+	public async Task EqualFolderAlreadyOwnedByAnotherSkillCannotJoinOrReplace() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("shared");
+		var engine = fixture.Engine();
+		var applied = await engine.ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		var otherId = SkillId.New();
+		var other = PortableSkillSnapshot.Create(otherId, RevisionId.New(), "example", snapshot.Files);
+		var request = fixture.Request(other, preferLink: false) with { SkillId = otherId };
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => engine.ApplyAsync(request));
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => engine.ApplyAsync(request with {
+			ExpectedExistingManifestSha256 = snapshot.ManifestSha256
+		}));
+		Assert.Equal(applied.Deployment, Assert.Single(await engine.ListAsync()));
+		Assert.Equal("shared", File.ReadAllText(Path.Combine(applied.Deployment!.Path, "SKILL.md")));
+	}
+
+	[Fact]
+	public async Task LegacyDuplicatePathCannotUploadOrMutateAndKeepLocalRelinquishesEveryClaim() {
+		using var fixture = new Fixture();
+		var snapshot = fixture.Snapshot("shared");
+		var engine = fixture.Engine();
+		var applied = await engine.ApplyAsync(fixture.Request(snapshot, preferLink: false));
+		var registryPath = Path.Combine(fixture.Root, "state", "deployments.json");
+		var registry = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(registryPath))!.AsArray();
+		var duplicate = registry[0]!.DeepClone();
+		var otherId = SkillId.New();
+		duplicate["skillId"] = otherId.Value;
+		duplicate["key"] = fixture.TargetId.Value + ":" + otherId.Value.ToString("D");
+		registry.Add(duplicate);
+		File.WriteAllText(registryPath, registry.ToJsonString());
+		var path = Path.Combine(applied.Deployment!.Path, "SKILL.md");
+		File.WriteAllText(path, "private edit");
+		var scan = await engine.ScanDetailedAsync();
+		Assert.Empty(scan.Edits);
+		Assert.Equal(2, scan.Issues.Count);
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => engine.ApplyAsync(fixture.Request(null, enabled: false)));
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => engine.ReassignTargetAsync(fixture.TargetId, new TargetId("agents"), fixture.SkillId));
+		await engine.RelinquishAsync(fixture.TargetId, fixture.SkillId);
+		Assert.Empty(await engine.ListAsync());
+		Assert.Empty(await engine.ScanEditsAsync());
+		Assert.Equal("private edit", File.ReadAllText(path));
+	}
+
 	private sealed class Fixture : IDisposable {
 		public Fixture() {
 			Root = Path.Combine(Path.GetTempPath(), "skillhold-deployment-" + Guid.NewGuid().ToString("N"));

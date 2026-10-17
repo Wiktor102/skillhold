@@ -20,7 +20,7 @@ const device = {
 	lastSeenAt: null,
 	revokedAt: null
 };
-it("combines shared and computer-specific skills, hides following aliases and filters by computer", async () => {
+it.each([false, true])("combines shared and computer-specific skills and retains dirty following rows: %s", async dirty => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) =>
@@ -31,7 +31,16 @@ it("combines shared and computer-specific skills, hides following aliases and fi
 						? {
 								targets: [],
 								desired: [],
-								observed: [],
+								observed: dirty
+									? [
+											{
+												skillId: "shared",
+												targetId: "agents",
+												status: "conflict",
+												errorCode: "versions_differ"
+											}
+										]
+									: [],
 								lastReportedAt: null,
 								localSkills: [
 									{
@@ -64,7 +73,7 @@ it("combines shared and computer-specific skills, hides following aliases and fi
 									{
 										skillId: "shared",
 										name: "foo",
-										isDeleted: false,
+										isDeleted: dirty,
 										isShared: true,
 										validationStatus: "valid"
 									},
@@ -85,9 +94,12 @@ it("combines shared and computer-specific skills, hides following aliases and fi
 		"href",
 		"/devices/laptop/local/local"
 	);
-	expect(screen.getByRole("link", { name: /foo · Shared/ })).toBeInTheDocument();
+	if (dirty) expect(screen.queryByRole("link", { name: /foo · Shared/ })).not.toBeInTheDocument();
+	else expect(screen.getByRole("link", { name: /foo · Shared/ })).toBeInTheDocument();
 	expect(screen.getByRole("link", { name: /system-helper · Built-in · Codex/ })).toBeInTheDocument();
-	expect(screen.queryByText(/shared-alias|stopped-copy/)).not.toBeInTheDocument();
+	if (dirty) expect(screen.getByRole("link", { name: /shared-alias/ })).toHaveAttribute("href", "/skills/shared");
+	else expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
+	expect(screen.queryByText(/stopped-copy/)).not.toBeInTheDocument();
 	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Location" }), "laptop");
 	expect(screen.queryByRole("link", { name: /foo · Shared/ })).not.toBeInTheDocument();
 	await userEvent.type(screen.getByRole("searchbox"), "system");

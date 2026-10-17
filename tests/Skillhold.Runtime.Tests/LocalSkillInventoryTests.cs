@@ -281,7 +281,7 @@ public sealed class LocalSkillInventoryTests {
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		Assert.ThrowsAny<IOException>(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Assert.Equal("updated", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		File.WriteAllText(Path.Combine(source, "SKILL.md"), "external");
@@ -373,7 +373,7 @@ public sealed class LocalSkillInventoryTests {
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		Assert.ThrowsAny<IOException>(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		var restarted = fixture.Open();
 		var recovered = restarted.Read(item.SkillId);
@@ -394,7 +394,7 @@ public sealed class LocalSkillInventoryTests {
 		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
-		Assert.ThrowsAny<IOException>(() => inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed));
+		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		Assert.Equal(new byte[] { 42 }, inventory.Read(item.SkillId).GetFile("zz.bin").Content.ToArray());
 	}
@@ -462,6 +462,105 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal(sharedId, provenance.SharedSkillId);
 		Assert.Equal("original", File.ReadAllText(Path.Combine(source + "-unavailable", "SKILL.md")));
 	}
+
+	[Theory]
+	[InlineData(false, false, false)]
+	[InlineData(true, false, false)]
+	[InlineData(false, true, false)]
+	[InlineData(true, true, false)]
+	[InlineData(false, false, true)]
+	[InlineData(true, false, true)]
+	public void StructuralSaveRecoversAndPreservesInterveningEdits(bool directoryToFile, bool externalEdit, bool interruptedAfterRemoval) {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("structural", "original");
+		var oldPath = directoryToFile ? "assets/nested/old.bin" : "assets";
+		var newPath = directoryToFile ? "assets" : "assets/nested/new.bin";
+		Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(source, oldPath))!);
+		File.WriteAllBytes(Path.Combine(source, oldPath), [0, 255, 13, 10]);
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
+			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()),
+			 new PortableSkillFile(newPath, [255, 0, 10, 13], !OperatingSystem.IsWindows()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
+		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
+		var operation = OperationId.New();
+		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		Assert.Equal(new byte[] { 255, 0, 10, 13 }, File.ReadAllBytes(Path.Combine(source, newPath)));
+		Directory.Delete(Path.Combine(source, "zz.bin"));
+		if (externalEdit) {
+			File.WriteAllBytes(Path.Combine(source, newPath), [99]);
+			Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+			Assert.Equal(new byte[] { 99 }, File.ReadAllBytes(Path.Combine(source, newPath)));
+			File.WriteAllBytes(Path.Combine(source, newPath), [255, 0, 10, 13]);
+		}
+		if (interruptedAfterRemoval) {
+			// Recreate the durable filesystem state after deleting obsolete files,
+			// before publishing their replacement. No old file remains to scan.
+			if (directoryToFile) {
+				File.Delete(Path.Combine(source, newPath));
+				Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(source, oldPath))!);
+			} else {
+				Directory.Delete(Path.Combine(source, "assets"), recursive: true);
+			}
+		}
+		var recovered = fixture.Open().Read(item.SkillId);
+		Assert.Equal(recovered.RevisionId, fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed).RevisionId);
+		Assert.Equal(new byte[] { 255, 0, 10, 13 }, recovered.GetFile(newPath).Content.ToArray());
+		if (!OperatingSystem.IsWindows()) Assert.True(recovered.GetFile(newPath).IsExecutable);
+		Assert.Equal(new byte[] { 42 }, recovered.GetFile("zz.bin").Content.ToArray());
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void PersonalSaveSupportsLongFilenamesAndExactBytes(bool changeLongFile) {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("long-name", "original");
+		var name = new string('a', 224);
+		File.WriteAllBytes(Path.Combine(source, name), [0, 255, 13, 10]);
+		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Path.Combine(source, name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var current = inventory.Read(item.SkillId);
+		var bytes = changeLongFile ? new byte[] { 255, 0, 10, 13, 128 } : current.GetFile(name).Content.ToArray();
+		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
+			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile(name, bytes, !OperatingSystem.IsWindows())], SkillScope.LocalOnly);
+		var saved = inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed);
+		Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(source, name)));
+		Assert.Equal(saved.RevisionId, fixture.Open().Read(item.SkillId).RevisionId);
+		if (!OperatingSystem.IsWindows()) Assert.True((File.GetUnixFileMode(Path.Combine(source, name)) & UnixFileMode.UserExecute) != 0);
+		Assert.Equal(2, Directory.GetFiles(source).Length);
+	}
+
+	[Fact]
+	public void InterruptedPersonalSavePreservesExternalDeletion() {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("external-deletion", "original");
+		File.WriteAllBytes(Path.Combine(source, "asset.bin"), [0, 255, 13, 10]);
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
+			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("asset.bin", [42]),
+			 new PortableSkillFile("zz.bin", [99])], SkillScope.LocalOnly);
+		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
+		var operation = OperationId.New();
+		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		Directory.Delete(Path.Combine(source, "zz.bin"));
+		File.Delete(Path.Combine(source, "asset.bin"));
+		Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		Assert.False(File.Exists(Path.Combine(source, "asset.bin")));
+		Assert.False(File.Exists(Path.Combine(source, "zz.bin")));
+		Assert.Equal("updated", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
+	private static void AssertBlockedSave(Action save) =>
+		Assert.True(Record.Exception(save) is IOException or UnauthorizedAccessException);
 
 	private sealed class Fixture : IDisposable {
 		private readonly string root = Path.Combine(Path.GetTempPath(), "skillhold-local-fixture-" + Guid.NewGuid().ToString("N"));

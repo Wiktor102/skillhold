@@ -373,12 +373,13 @@ function SkillEditor({
 					</div>
 				</>
 			)}
-			{detail.data && !detail.data.skill.isDeleted && (
+			{detail.data && (
 				<SkillDelivery
 					skillId={skillId}
 					name={detail.data.skill.name}
 					revisionId={detail.data.skill.revisionId}
 					sharingStopped={!isShared}
+					isDeleted={detail.data.skill.isDeleted}
 					csrfToken={csrfToken}
 					onSessionExpired={onSessionExpired}
 				/>

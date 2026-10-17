@@ -12,17 +12,17 @@ public sealed partial class DeploymentStore {
 	private async Task EnsureAutomaticAsync(Guid deviceId, CancellationToken ct) {
 		await using var connection = await database.OpenConnectionAsync(ct);
 		using var transaction = connection.BeginTransaction(deferred: false);
-		var skills = new List<(Guid Id, bool Deleted, Guid? Stop, string? Retention, Guid? Keep, Guid? RetainedRevision)>();
+		var skills = new List<(Guid Id, bool Deleted, Guid? Stop, string? Retention, Guid? Keep, Guid? RetainedRevision, Guid Revision)>();
 		await using (var command = connection.CreateCommand()) {
 			command.Transaction = transaction;
 			command.CommandText = """
-                SELECT s.skill_id,s.is_deleted,p.operation_id,p.retention,p.keep_on_device_id,p.expected_revision_id
+                SELECT s.skill_id,s.is_deleted,p.operation_id,p.retention,p.keep_on_device_id,p.expected_revision_id,s.canonical_revision_id
                 FROM skills s LEFT JOIN skill_sharing_policy p ON p.skill_id=s.skill_id
                 """;
 			await using var reader = await command.ExecuteReaderAsync(ct);
 			while (await reader.ReadAsync(ct)) skills.Add((Guid.Parse(reader.GetString(0)), reader.GetInt64(1) != 0,
 				reader.IsDBNull(2) ? null : Guid.Parse(reader.GetString(2)), reader.IsDBNull(3) ? null : reader.GetString(3),
-				reader.IsDBNull(4) ? null : Guid.Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : Guid.Parse(reader.GetString(5))));
+				reader.IsDBNull(4) ? null : Guid.Parse(reader.GetString(4)), reader.IsDBNull(5) ? null : Guid.Parse(reader.GetString(5)), Guid.Parse(reader.GetString(6))));
 		}
 		foreach (var skill in skills) {
 			await using var current = connection.CreateCommand();
@@ -33,6 +33,7 @@ public sealed partial class DeploymentStore {
 			var previous = previousJson is null ? null : JsonSerializer.Deserialize<DeploymentSelection>(previousJson, Json);
 			// A local exception survives global stop-sharing and shared deletion.
 			if (previous?.Action == "keep-local") continue;
+			if (skill.Deleted && previous?.Action == "discard-local" && previous.ExpectedSharedRevisionId == skill.Revision) continue;
 			// An explicit replacement finishes retention without restarting sharing.
 			if (skill.Stop is not null && previous?.Action == "stop-retain" && previous.ExpectedLocalRevisionId is not null &&
 				previous.ExpectedSharedRevisionId == skill.RetainedRevision) continue;
@@ -50,7 +51,7 @@ public sealed partial class DeploymentStore {
 
 	public async Task<DeploymentSelection> SetSkillActionAsync(Guid deviceId, Guid skillId, DeviceSkillActionRequest request, CancellationToken ct) {
 		Invalid(request.OperationId == Guid.Empty || request.ExpectedSharedRevisionId == Guid.Empty ||
-			request.Action is not ("keep-local" or "use-shared" or "use-local-everywhere"));
+			request.Action is not ("keep-local" or "use-shared" or "use-local-everywhere" or "discard-local"));
 		await EnsureAutomaticAsync(deviceId, ct);
 		await using var connection = await database.OpenConnectionAsync(ct);
 		using var transaction = connection.BeginTransaction(deferred: false);
@@ -69,14 +70,21 @@ public sealed partial class DeploymentStore {
 		stopped.CommandText = "SELECT 1 FROM skill_sharing_policy WHERE skill_id=$s AND expected_revision_id=$r";
 		stopped.Parameters.AddWithValue("$s", skillId.ToString("D")); stopped.Parameters.AddWithValue("$r", request.ExpectedSharedRevisionId.ToString("D"));
 		var retainingStopped = request.Action == "use-shared" && await stopped.ExecuteScalarAsync(ct) is not null;
-		await RequireSharedRevisionAsync(connection, transaction, skillId, request.ExpectedSharedRevisionId, ct, request.Action == "keep-local" || retainingStopped);
+		await RequireSharedRevisionAsync(connection, transaction, skillId, request.ExpectedSharedRevisionId, ct, request.Action is "keep-local" or "discard-local" || retainingStopped);
+		if (request.Action == "discard-local") {
+			await using var deleted = connection.CreateCommand(); deleted.Transaction = transaction;
+			deleted.CommandText = "SELECT 1 FROM skills WHERE skill_id=$s AND is_deleted=1";
+			deleted.Parameters.AddWithValue("$s", skillId.ToString("D"));
+			if (await deleted.ExecuteScalarAsync(ct) is null)
+				throw new LibraryException(409, "skill_not_deleted", "Discard is only available after shared deletion.");
+		}
 		await using var current = connection.CreateCommand();
 		current.Transaction = transaction;
 		current.CommandText = "SELECT operation_id FROM device_deployment_selections WHERE device_id=$d AND target_id=$t AND skill_id=$s";
 		Key(current, deviceId, "agents", skillId);
 		if (await current.ExecuteScalarAsync(ct) as string != request.ExpectedOperationId?.ToString("D"))
 			throw new LibraryException(409, "selection_changed", "Reload this computer's skill status before trying again.");
-		if ((request.Action == "use-local-everywhere" || retainingStopped) && (request.LocalSkillId is null || request.ExpectedLocalRevisionId is null))
+		if ((request.Action is "use-local-everywhere" or "discard-local" || retainingStopped) && (request.LocalSkillId is null || request.ExpectedLocalRevisionId is null))
 			throw new LibraryException(400, "local_revision_required", "Read the computer's current version first.");
 		var selection = new DeploymentSelection("agents", skillId, "shared", true, "copy", request.OperationId,
 			retainingStopped ? "stop-retain" : request.Action, request.ExpectedSharedRevisionId, request.ExpectedLocalRevisionId, request.LocalSkillId);

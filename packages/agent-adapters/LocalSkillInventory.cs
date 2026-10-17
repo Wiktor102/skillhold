@@ -432,10 +432,16 @@ public sealed class LocalSkillInventory {
 		RejectLinkedAncestors(entry.Directory);
 		var before = previous.Files.ToDictionary(file => file.RelativePath, StringComparer.Ordinal);
 		var after = snapshot.Files.ToDictionary(file => file.RelativePath, StringComparer.Ordinal);
+		var temporaryNames = snapshot.Files.Select((file, position) => (file.RelativePath, Name: ".skillhold-" + operation + "-" + position))
+			.ToDictionary(file => file.RelativePath, file => file.Name, StringComparer.Ordinal);
+		string Destination(string path) => Path.Combine(entry.Directory, path.Replace('/', Path.DirectorySeparatorChar));
+		string Temporary(string path) => Path.Combine(Path.GetDirectoryName(Destination(path))!,
+			temporaryNames[path]);
 		foreach (var file in snapshot.Files) {
-			var temporary = Path.Combine(entry.Directory, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)) + ".skillhold-" + operation;
-			RejectLinkedAncestors(temporary);
-			if (File.Exists(temporary)) {
+			// Also recover temporary files left by the previous naming scheme.
+			foreach (var temporary in new[] { Temporary(file.RelativePath), Destination(file.RelativePath) + ".skillhold-" + operation }) {
+				if (!File.Exists(temporary)) continue;
+				RejectLinkedAncestors(temporary);
 				if (!File.ReadAllBytes(temporary).AsSpan().SequenceEqual(file.Content.Span))
 					throw new LocalSkillRevisionConflictException(previous.RevisionId);
 				File.Delete(temporary);
@@ -450,27 +456,48 @@ public sealed class LocalSkillInventory {
 			if (!SameFile(actual, oldFile) && !SameFile(actual, newFile))
 				throw new LocalSkillRevisionConflictException(entry.RevisionId is null ? null : new RevisionId(Guid.Parse(entry.RevisionId)));
 		}
-		foreach (var path in before.Keys.Union(after.Keys)) {
-			var destination = Path.Combine(entry.Directory, path.Replace('/', Path.DirectorySeparatorChar));
-			RejectLinkedAncestors(destination);
+		void CheckDestination(string path) {
+			var destination = Destination(path);
 			before.TryGetValue(path, out var oldFile);
 			after.TryGetValue(path, out var newFile);
-			if (File.Exists(destination)) {
-				var bytes = File.ReadAllBytes(destination);
-				if ((oldFile is null || !bytes.AsSpan().SequenceEqual(oldFile.Content.Span)) &&
-					(newFile is null || !bytes.AsSpan().SequenceEqual(newFile.Content.Span)))
+			if (!File.Exists(destination)) {
+				if (oldFile is not null && newFile is not null)
 					throw new LocalSkillRevisionConflictException(previous.RevisionId);
-			} else if (oldFile is not null && newFile is not null) {
-				throw new LocalSkillRevisionConflictException(previous.RevisionId);
+				return;
 			}
-			if (newFile is null) {
-				File.Delete(destination);
-				continue;
+			var bytes = File.ReadAllBytes(destination);
+			if ((oldFile is null || !bytes.AsSpan().SequenceEqual(oldFile.Content.Span)) &&
+				(newFile is null || !bytes.AsSpan().SequenceEqual(newFile.Content.Span)))
+				throw new LocalSkillRevisionConflictException(previous.RevisionId);
+		}
+		// Remove obsolete files first so a file can become a directory or the reverse.
+		foreach (var path in before.Keys.Except(after.Keys)) {
+			var destination = Destination(path);
+			RejectLinkedAncestors(destination);
+			CheckDestination(path);
+			if (File.Exists(destination)) File.Delete(destination);
+		}
+		var previousDirectories = before.Keys.SelectMany(path => {
+			var parents = new List<string>();
+			for (var parent = Path.GetDirectoryName(Destination(path)); parent != entry.Directory; parent = Path.GetDirectoryName(parent!))
+				parents.Add(parent!);
+			return parents;
+		}).ToHashSet(StringComparer.Ordinal);
+		foreach (var file in snapshot.Files) {
+			var destination = Destination(file.RelativePath);
+			RejectLinkedAncestors(destination);
+			CheckDestination(file.RelativePath);
+			if (Directory.Exists(destination) && previousDirectories.Contains(destination)) {
+				// Delete only known, empty directories. Unexpected additions must survive.
+				foreach (var directory in previousDirectories.Where(path => path.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+					.OrderByDescending(path => path.Length))
+					if (Directory.Exists(directory)) Directory.Delete(directory);
+				Directory.Delete(destination);
 			}
 			Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-			var temporary = destination + ".skillhold-" + operation.ToString();
+			var temporary = Temporary(file.RelativePath);
 			RejectLinkedAncestors(temporary);
-			File.Copy(Path.Combine(staged, path.Replace('/', Path.DirectorySeparatorChar)), temporary, overwrite: true);
+			File.Copy(Path.Combine(staged, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)), temporary, overwrite: true);
 			File.Move(temporary, destination, overwrite: true);
 		}
 	}

@@ -8,7 +8,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright")
 const root = resolve(process.argv[2]);
 const runtime = JSON.parse(await readFile(join(root, "runtime.json"), "utf8"));
 assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
-const evidence = resolve("docs/implementation/evidence/skill-library");
+const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/skill-library");
 await mkdir(evidence, { recursive: true });
 const a = runtime.devices.find(d => d.label === "A");
 const b = runtime.devices.find(d => d.label === "B");

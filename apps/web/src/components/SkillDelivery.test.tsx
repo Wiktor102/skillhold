@@ -9,7 +9,9 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
-it.each([false, true])("guards conflict actions and exact retries when sharingStopped is %s", async sharingStopped => {
+it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact retries for %s skills", async state => {
+	const sharingStopped = state === "stopped";
+	const isDeleted = state === "deleted";
 	const writes: Record<string, unknown>[] = [];
 	vi.spyOn(window, "confirm").mockReturnValue(true);
 	vi.stubGlobal(
@@ -51,7 +53,15 @@ it.each([false, true])("guards conflict actions and exact retries when sharingSt
 						sharedSkillId: "shared",
 						relationship: "source"
 					},
-					{ skillId: "local", name: "foo", revisionId: "local-base", kind: "personal", status: "available" }
+					{
+						skillId: "local",
+						name: "foo",
+						revisionId: "local-base",
+						kind: "personal",
+						status: isDeleted ? "conflict" : "available",
+						sharedSkillId: isDeleted ? "shared" : null,
+						relationship: isDeleted ? "following" : null
+					}
 				],
 				desired: [{ targetId: "agents", skillId: "shared", operationId: "previous" }],
 				observed: [
@@ -76,6 +86,7 @@ it.each([false, true])("guards conflict actions and exact retries when sharingSt
 					revisionId="shared-base"
 					csrfToken="csrf"
 					sharingStopped={sharingStopped}
+					isDeleted={isDeleted}
 				/>
 			</MemoryRouter>
 		</QueryClientProvider>
@@ -91,15 +102,20 @@ it.each([false, true])("guards conflict actions and exact retries when sharingSt
 	);
 	await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
 	expect(screen.getByRole("button", { name: "Keep this computer's version" })).toBeInTheDocument();
-	if (sharingStopped) {
-		expect(screen.getByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
+	if (sharingStopped || isDeleted) {
+		expect(
+			screen.getByText(isDeleted ? /The shared skill was deleted/ : /Resolve any copies that still need attention/)
+		).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
 	} else expect(screen.getByRole("button", { name: "Use this computer's version everywhere" })).toBeInTheDocument();
-	await userEvent.click(screen.getByRole("button", { name: "Use shared version" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: isDeleted ? "Discard this computer's version" : "Use shared version" })
+	);
 	await screen.findByRole("alert");
+	if (isDeleted) expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("stays deleted"));
 	if (sharingStopped) expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Sharing stays stopped"));
 	expect(writes[0]).toMatchObject({
-		action: "use-shared",
+		action: isDeleted ? "discard-local" : "use-shared",
 		expectedOperationId: "previous",
 		expectedSharedRevisionId: "shared-base",
 		expectedLocalRevisionId: "local-base",

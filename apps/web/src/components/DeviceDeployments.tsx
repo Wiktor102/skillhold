@@ -18,7 +18,7 @@ export function DeviceDeployments({
 	onSessionExpired?: () => void;
 }) {
 	const inventory = useQuery({ ...deploymentQuery(deviceId), refetchInterval: 30_000 });
-	const library = useQuery(libraryQuery());
+	const library = useQuery(libraryQuery(true));
 	useEffect(() => {
 		if ([inventory.error, library.error].some(error => error instanceof ApiRequestError && error.status === 401))
 			onSessionExpired?.();
@@ -78,13 +78,17 @@ export function DeviceDeployments({
 			{library.data.skills
 				.filter(
 					skill =>
-						!skill.isDeleted &&
-						(skill.isShared !== false ||
-							state.observed.some(
-								item =>
-									item.skillId === skill.skillId &&
-									(item.status === "conflict" || item.status === "failed" || item.errorCode)
-							))
+						(!skill.isDeleted && skill.isShared !== false) ||
+						state.observed.some(
+							item =>
+								item.skillId === skill.skillId &&
+								(item.status === "conflict" || item.status === "failed" || item.errorCode)
+						) ||
+						state.localSkills.some(
+							item =>
+								item.sharedSkillId === skill.skillId &&
+								(item.status === "conflict" || item.status === "invalid")
+						)
 				)
 				.map(skill => {
 					const observation =
@@ -96,7 +100,8 @@ export function DeviceDeployments({
 					return (
 						<div className={styles.row} key={skill.skillId}>
 							<Link className={styles.scopeLink} to={`/skills/${skill.skillId}`}>
-								{skill.name} · {skill.isShared === false ? "Sharing stopped" : "Shared"}
+								{skill.name} ·{" "}
+								{skill.isDeleted ? "Deleted" : skill.isShared === false ? "Sharing stopped" : "Shared"}
 							</Link>
 							<span>
 								{separate ? "Using a computer-specific version" : (observation?.status ?? "Pending")}

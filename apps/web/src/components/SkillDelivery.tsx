@@ -13,6 +13,7 @@ export function SkillDelivery({
 	revisionId,
 	csrfToken,
 	sharingStopped = false,
+	isDeleted = false,
 	onSessionExpired
 }: {
 	skillId: string;
@@ -20,6 +21,7 @@ export function SkillDelivery({
 	revisionId: string;
 	csrfToken: string | null;
 	sharingStopped?: boolean;
+	isDeleted?: boolean;
 	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
@@ -45,7 +47,8 @@ export function SkillDelivery({
 	return (
 		<section className={styles.panel} aria-label={`Computer delivery for ${name}`}>
 			<h2>Computers</h2>
-			{sharingStopped && (
+			{isDeleted && <p>The shared skill was deleted. Keep a computer's edits as a local skill or discard them.</p>}
+			{sharingStopped && !isDeleted && (
 				<p>
 					Sharing has stopped. Resolve any copies that still need attention. Using the shared version keeps a
 					one-time copy on that computer.
@@ -83,20 +86,31 @@ export function SkillDelivery({
 				const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
 				const local =
 					state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "exception") ??
-					state?.localSkills.find(item => item.skillId === observed?.localSkillId);
+					state?.localSkills.find(item => item.skillId === observed?.localSkillId) ??
+					state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "following");
 				const separate = local?.relationship === "exception" || desired?.action === "keep-local";
 				const attention =
 					observed?.status.toLowerCase().includes("conflict") ||
 					observed?.status.toLowerCase().includes("fail") ||
-					!!observed?.errorCode;
+					!!observed?.errorCode ||
+					local?.status === "conflict" ||
+					local?.status === "invalid";
 				function act(action: string) {
-					if (!csrfToken || busy || pending || (sharingStopped && action === "use-local-everywhere")) return;
 					if (
-						action === "use-shared" &&
+						!csrfToken ||
+						busy ||
+						pending ||
+						((sharingStopped || isDeleted) && action === "use-local-everywhere")
+					)
+						return;
+					if (
+						(action === "use-shared" || action === "discard-local") &&
 						!window.confirm(
-							sharingStopped
-								? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
-								: `Use the shared version on ${device.name}? A changed computer-specific version must be checked before replacement.`
+							isDeleted
+								? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
+								: sharingStopped
+									? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
+									: `Use the shared version on ${device.name}? A changed computer-specific version must be checked before replacement.`
 						)
 					)
 						return;
@@ -178,7 +192,7 @@ export function SkillDelivery({
 						{attention && !separate && local && (
 							<Link to={`/devices/${device.deviceId}/local/${local.skillId}`}>Read computer version</Link>
 						)}
-						{state && (!sharingStopped || local) && (
+						{state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local) && (
 							<details className="skill-actions">
 								<summary aria-label={`Skill actions for ${device.name}`}>•••</summary>
 								{!separate && (
@@ -188,12 +202,15 @@ export function SkillDelivery({
 											: "Keep a local version on this computer"}
 									</button>
 								)}
-								{(sharingStopped || separate || attention) && (
-									<button disabled={busy || !!pending || !csrfToken} onClick={() => act("use-shared")}>
-										Use shared version
+								{(isDeleted || sharingStopped || separate || attention) && (
+									<button
+										disabled={busy || !!pending || !csrfToken}
+										onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
+									>
+										{isDeleted ? "Discard this computer's version" : "Use shared version"}
 									</button>
 								)}
-								{!sharingStopped && (separate || attention) && local && (
+								{!sharingStopped && !isDeleted && (separate || attention) && local && (
 									<button
 										disabled={busy || !!pending || !csrfToken}
 										onClick={() => act("use-local-everywhere")}

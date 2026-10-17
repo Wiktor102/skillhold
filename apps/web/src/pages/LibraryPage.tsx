@@ -93,7 +93,15 @@ export function LibraryPage({
 						.filter(
 							skill =>
 								skill.relationship !== "alias" &&
-								(!skill.sharedSkillId || skill.relationship === "exception") &&
+								(!skill.sharedSkillId ||
+									skill.relationship === "exception" ||
+									skill.status === "conflict" ||
+									skill.status === "invalid" ||
+									inventory.data?.observed.some(
+										item =>
+											item.skillId === skill.sharedSkillId &&
+											(item.status === "conflict" || item.status === "failed" || !!item.errorCode)
+									)) &&
 								(scope === "all" || scope === device.deviceId) &&
 								`${skill.name} ${device.name} ${skill.kind}`
 									.toLowerCase()
@@ -253,9 +261,20 @@ export function LibraryPage({
 						))}
 						{localRows.map(({ skill, device }) => (
 							<li key={`${device.deviceId}:${skill.skillId}`} className={styles.card}>
-								<Link to={`/devices/${device.deviceId}/local/${skill.skillId}`}>
+								<Link
+									to={
+										skill.sharedSkillId && skill.relationship !== "exception"
+											? `/skills/${skill.sharedSkillId}`
+											: `/devices/${device.deviceId}/local/${skill.skillId}`
+									}
+								>
 									<strong>
-										{skill.name} · {isBuiltin(skill) ? builtinLabel(skill) : `Only on ${device.name}`}
+										{skill.name} ·{" "}
+										{isBuiltin(skill)
+											? builtinLabel(skill)
+											: skill.sharedSkillId && skill.relationship !== "exception"
+												? `Needs attention on ${device.name}`
+												: `Only on ${device.name}`}
 									</strong>
 									<span className={styles.desc}>{device.name}</span>
 									<span className={styles.status}>{skill.status}</span>

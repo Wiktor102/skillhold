@@ -94,9 +94,11 @@ public sealed class OwnedDeploymentEngine {
 		cancellationToken.ThrowIfCancellationRequested();
 		var edits = new List<DeploymentEdit>();
 		var issues = new List<DeploymentScanIssue>();
-		foreach (var entry in ReadRegistry()) {
+		var entries = ReadRegistry();
+		foreach (var entry in entries) {
 			cancellationToken.ThrowIfCancellationRequested();
 			try {
+				AssertExclusivePath(entries, entry.Path, entry.Key);
 				VerifyOwned(entry);
 				var current = Scan(entry);
 				if (!string.Equals(FilesFingerprint(current), entry.FilesSha256, StringComparison.Ordinal))
@@ -124,6 +126,7 @@ public sealed class OwnedDeploymentEngine {
 			if (previous is null) {
 				return new DeploymentResult(false, null);
 			}
+			AssertExclusivePath(entries, previous.Path, previous.Key);
 			VerifyOwned(previous);
 			var disabledRetained = previous.Mode == DeploymentMode.Copy ? RetainedPath(previous.Path) : null;
 			var journal = new DeploymentJournal(previous, null, previous.Path, null, disabledRetained, "disable");
@@ -164,6 +167,8 @@ public sealed class OwnedDeploymentEngine {
 
 		if (IsWithin(source, destination) || IsWithin(destination, source))
 			throw new DeploymentOwnershipException("The source and discovery entry cannot contain one another.");
+		AssertExclusivePath(entries, destination, key);
+		if (previous is not null) AssertExclusivePath(entries, previous.Path, key);
 		var samePath = previous is not null && SamePath(previous.Path, destination);
 		string? currentFilesFingerprint = null;
 		if (previous is not null) {
@@ -296,6 +301,7 @@ public sealed class OwnedDeploymentEngine {
 		var existing = entries.SingleOrDefault(entry => entry.Key == Key(newTarget, skillId));
 		if (previous is null) {
 			if (existing is null) return null;
+			AssertExclusivePath(entries, existing.Path, existing.Key);
 			VerifyOwned(existing);
 			return ToPublic(existing);
 		}
@@ -311,6 +317,8 @@ public sealed class OwnedDeploymentEngine {
 			existing.AppliedRevision != previous.AppliedRevision || existing.FilesSha256 != previous.FilesSha256 ||
 			existing.Mode != previous.Mode))
 			throw new DeploymentOwnershipException("The new target already owns a different installation or baseline.");
+		if (entries.Any(entry => entry.SkillId != previous.SkillId && SamePath(entry.Path, previous.Path)))
+			throw new DeploymentOwnershipException("The deployment path is claimed by another shared skill.");
 		var reassigned = previous with {
 			Key = Key(newTarget, skillId),
 			TargetId = newTarget.Value,
@@ -331,18 +339,18 @@ public sealed class OwnedDeploymentEngine {
 		CancellationToken cancellationToken = default) {
 		await RecoverAsync(cancellationToken);
 		var entries = ReadRegistry();
-		var previous = entries.SingleOrDefault(entry => entry.Key == Key(targetId, skillId));
+		var previous = entries.FirstOrDefault(entry => entry.Key == Key(targetId, skillId));
 		if (previous is null) return new DeploymentResult(false, null);
 		AssertNoReparseAncestors(Path.GetDirectoryName(previous.Path)!);
 		if (IsSafelyAbsent(previous.Path)) {
-			entries.Remove(previous);
+			entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
 			WriteRegistry(entries);
 			return new DeploymentResult(false, null);
 		}
 		VerifyOwned(previous);
 		if (previous.Mode == DeploymentMode.Copy && previous.Markerless) {
 			Scan(previous);
-			entries.Remove(previous);
+			entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
 			WriteRegistry(entries);
 			return new DeploymentResult(false, null, previous.Path);
 		}
@@ -375,7 +383,7 @@ public sealed class OwnedDeploymentEngine {
 			await RecoverAsync(cancellationToken);
 			throw new DeploymentDirtyException("The skill changed during detachment; its edits were kept.");
 		}
-		entries.Remove(previous);
+		entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
 		WriteRegistry(entries);
 		CrashAt(DeploymentCrashPoint.AfterRegistrySave);
 		File.Delete(journalPath);
@@ -472,6 +480,12 @@ public sealed class OwnedDeploymentEngine {
 			if (owned is null || !SamePath(path, owned.Path) || !IsOwned(owned))
 				throw new DeploymentOwnershipException($"The target entry '{name}' is already present.");
 		}
+	}
+
+	private static void AssertExclusivePath(IReadOnlyList<StoredDeployment> entries, string path, string key) {
+		if (entries.Count(entry => SamePath(entry.Path, path)) > 1 ||
+			entries.Any(entry => entry.Key != key && SamePath(entry.Path, path)))
+			throw new DeploymentOwnershipException("The deployment path is already claimed by another deployment.");
 	}
 
 	private void VerifyOwned(StoredDeployment entry) {

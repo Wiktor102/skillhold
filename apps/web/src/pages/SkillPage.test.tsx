@@ -101,6 +101,8 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	deleted = true;
 	await client.invalidateQueries({ queryKey: ["library"] });
 	await screen.findByText(/The server has a newer revision/);
+	expect(screen.getByRole("region", { name: "Computer delivery for original-name" })).toBeInTheDocument();
+	expect(screen.getByText(/The shared skill was deleted/)).toBeInTheDocument();
 	const editor = screen.getByRole("textbox", { name: "Draft file" });
 	expect(editor).not.toHaveAttribute("readonly");
 	expect(editor).toHaveValue("draft body\n");

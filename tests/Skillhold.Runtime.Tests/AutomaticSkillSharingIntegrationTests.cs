@@ -539,6 +539,75 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		Assert.Equal(shared.RevisionId, (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}"))!.Skill.RevisionId);
 	}
 
+	[Theory]
+	[InlineData("keep-local")]
+	[InlineData("discard-local")]
+	public async Task DirtyDeploymentAfterDeletionCanBeKeptOrDiscardedWithoutResurrection(string action) {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "deleted-dirty", "shared original", [0, 128, 255]);
+		await using var agent = await Agent.CreateAsync(fixture, "Deleted dirty copy");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("deleted-dirty"), "unsubmitted local edit");
+		var deleted = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{shared.SkillId:D}/delete", new(Guid.NewGuid(), shared.RevisionId!.Value));
+		await agent.CycleAsync();
+		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal("conflict", Assert.Single(state.Observed).Status);
+		var personal = Assert.Single(state.LocalSkills, i => i.Location == agent.Directory("deleted-dirty"));
+		Assert.Equal("following", personal.Relationship);
+		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		await SetActionAsync(fixture, agent, deleted, action, personal);
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		var resolved = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal(action == "keep-local" ? "local" : "disabled", Assert.Single(resolved.Observed).Status);
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Empty(await new OwnedDeploymentEngine(Path.Combine(agent.Paths.StateRoot, "deployments")).ListAsync());
+		Assert.True((await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}"))!.Skill.IsDeleted);
+		if (action == "keep-local") {
+			Assert.Equal("unsubmitted local edit", await File.ReadAllTextAsync(agent.File("deleted-dirty")));
+			Assert.Equal(new byte[] { 0, 128, 255 }, await File.ReadAllBytesAsync(agent.File("deleted-dirty", "assets/blob.bin")));
+			Assert.Equal("exception", Assert.Single(resolved.LocalSkills, i => i.Location == personal.Location).Relationship);
+		} else {
+			Assert.False(Directory.Exists(agent.Directory("deleted-dirty")));
+			Assert.DoesNotContain(resolved.LocalSkills, i => i.Status == "available" && i.Location == personal.Location);
+		}
+	}
+
+	[Fact]
+	public async Task DiscardDeletedDeploymentRefusesInterveningLocalEditsAndActiveSharedSkills() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "guarded-discard", "shared original");
+		await using var agent = await Agent.CreateAsync(fixture, "Discard guards");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("guarded-discard"), "local first");
+		await agent.Coordinator.ReconcileAsync(CancellationToken.None);
+		var active = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		var first = Assert.Single(active.LocalSkills, i => i.Location == agent.Directory("guarded-discard"));
+		using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/devices/{agent.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action") {
+			Content = JsonContent.Create(new DeviceSkillActionRequest(Guid.NewGuid(), Assert.Single(active.Desired).OperationId,
+				"discard-local", shared.RevisionId!.Value, first.RevisionId, first.SkillId))
+		};
+		request.Headers.Add("X-CSRF-Token", fixture.CsrfToken);
+		using (var refused = await fixture.Client.SendAsync(request)) Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+		var deleted = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{shared.SkillId:D}/delete", new(Guid.NewGuid(), shared.RevisionId!.Value));
+		await agent.CycleAsync();
+		var personal = Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills, i => i.Location == agent.Directory("guarded-discard"));
+		await SetActionAsync(fixture, agent, deleted, "discard-local", personal);
+		await File.WriteAllTextAsync(agent.File("guarded-discard"), "intervening local edit");
+		await agent.CycleAsync();
+		Assert.Equal("intervening local edit", await File.ReadAllTextAsync(agent.File("guarded-discard")));
+		Assert.Equal("conflict", Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
+		var current = Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills, i => i.Location == personal.Location);
+		await SetActionAsync(fixture, agent, deleted, "discard-local", current);
+		await agent.CycleAsync();
+		Assert.False(Directory.Exists(agent.Directory("guarded-discard")));
+		Assert.True((await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}"))!.Skill.IsDeleted);
+	}
+
 	private static Task<LibraryMutationResponse> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture,
 		string name, string text, byte[]? binary = null) => fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 		"/api/library/skills", new(Guid.NewGuid(), name, Inputs(text, binary), null));

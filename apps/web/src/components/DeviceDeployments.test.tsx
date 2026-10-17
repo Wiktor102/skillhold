@@ -81,40 +81,50 @@ it("reports Ready after a healthy inventory without an installation checklist", 
 	expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
-it("links stopped skills that still need delivery attention and hides resolved stopped records", async () => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) =>
-			Response.json(
-				url.includes("library")
-					? {
-							skills: [
-								{ skillId: "stopped", name: "notes", isDeleted: false, isShared: false },
-								{ skillId: "retained", name: "ready-copy", isDeleted: false, isShared: false }
-							]
-						}
-					: {
-							targets: [],
-							desired: [],
-							localSkills: [],
-							lastReportedAt: new Date().toISOString(),
-							observed: [
-								{ skillId: "stopped", targetId: "agents", status: "conflict", errorCode: "versions_differ" },
-								{ skillId: "retained", targetId: "agents", status: "retained" }
-							]
-						}
+it.each([false, true])(
+	"links stopped or deleted skills needing attention and hides resolved records: %s",
+	async isDeleted => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) =>
+				Response.json(
+					url.includes("library")
+						? {
+								skills: [
+									{ skillId: "stopped", name: "notes", isDeleted, isShared: false },
+									{ skillId: "retained", name: "ready-copy", isDeleted: false, isShared: false }
+								]
+							}
+						: {
+								targets: [],
+								desired: [],
+								localSkills: [],
+								lastReportedAt: new Date().toISOString(),
+								observed: [
+									{
+										skillId: "stopped",
+										targetId: "agents",
+										status: "conflict",
+										errorCode: "versions_differ"
+									},
+									{ skillId: "retained", targetId: "agents", status: "retained" }
+								]
+							}
+				)
 			)
-		)
-	);
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter>
-				<DeviceDeployments deviceId="computer" csrfToken="csrf" revoked={false} />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	expect(await screen.findByRole("link", { name: "notes · Sharing stopped" })).toHaveAttribute("href", "/skills/stopped");
-	expect(screen.getByText(/1 skill needs attention/)).toBeInTheDocument();
-	expect(screen.queryByText(/ready-copy/)).not.toBeInTheDocument();
-	expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-});
+		);
+		render(
+			<QueryClientProvider client={new QueryClient()}>
+				<MemoryRouter>
+					<DeviceDeployments deviceId="computer" csrfToken="csrf" revoked={false} />
+				</MemoryRouter>
+			</QueryClientProvider>
+		);
+		expect(
+			await screen.findByRole("link", { name: isDeleted ? "notes · Deleted" : "notes · Sharing stopped" })
+		).toHaveAttribute("href", "/skills/stopped");
+		expect(screen.getByText(/1 skill needs attention/)).toBeInTheDocument();
+		expect(screen.queryByText(/ready-copy/)).not.toBeInTheDocument();
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+	}
+);
