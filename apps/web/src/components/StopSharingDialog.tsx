@@ -78,7 +78,6 @@ export function StopSharingDialog({
 				}}
 			>
 				<h2 id="stop-sharing-title">Stop sharing this skill?</h2>
-				<p>Choose what happens to the existing shared installations.</p>
 				<label>
 					Keep copies
 					<select value={retention} disabled={busy} onChange={event => setRetention(event.target.value)}>
@@ -119,12 +118,14 @@ export function StopSharingDialog({
 					edits need attention before any copy is removed.
 				</p>
 				{error && <p role="alert">{error}</p>}
-				<button type="button" disabled={busy} onClick={onClose}>
-					Cancel
-				</button>
-				<button disabled={busy || (retention === "keep-one" && !deviceId)}>
-					{busy ? "Stopping…" : "Stop sharing"}
-				</button>
+				<div className="dialog-actions">
+					<button type="button" disabled={busy} onClick={onClose}>
+						Cancel
+					</button>
+					<button disabled={busy || (retention === "keep-one" && !deviceId)}>
+						{busy ? "Stopping…" : "Stop sharing"}
+					</button>
+				</div>
 			</form>
 		</dialog>
 	);

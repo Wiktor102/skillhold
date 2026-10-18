@@ -221,9 +221,7 @@
 .detail dt {
 	color: var(--ink-faint);
 	font-weight: 700;
-	text-transform: uppercase;
-	font-size: 0.68rem;
-	letter-spacing: 0.06em;
+	font-size: 0.75rem;
 }
 
 .detail dd {

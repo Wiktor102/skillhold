@@ -177,3 +177,13 @@ remain reachable, and stopped local exceptions can be explicitly re-shared.
 The complete local suite passed 477 runtime, 133 web and five portable tray tests;
 real-process and browser acceptance also passed. The handoff records the precise
 transfer rules, safe deletion refusal and Windows limitations. Stage 10 was still planned at that checkpoint.
+
+## Dashboard UI polish
+
+Existing [PR #15](https://github.com/Wiktor102/skills-sync/pull/15) is rebased
+onto `main` at `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`. It extends the
+branding/control cleanup to automatic sharing, computer inventory, local skills,
+menus and retention dialogs. The [polish handoff](handoffs/09-ui-polish.md)
+records the exact branch relationship, delegation, local checks and refreshed
+desktop/mobile evidence. CI is intentionally skipped. Stage states and native
+acceptance gates are unchanged.

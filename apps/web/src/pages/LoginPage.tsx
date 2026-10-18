@@ -28,7 +28,6 @@ export function LoginPage({ onComplete }: LoginPageProps) {
 		<main className={styles.page}>
 			<header className={styles.pageHeader}>
 				<h1>Sign in to Skillhold</h1>
-				<p>Use the owner password to manage this server and approve enrolled devices.</p>
 			</header>
 
 			<section className={styles.formPanel} aria-labelledby="login-form-heading">

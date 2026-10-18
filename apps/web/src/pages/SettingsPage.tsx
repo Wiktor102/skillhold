@@ -27,7 +27,6 @@ export function SettingsPage({
 			<header className={styles.header}>
 				<div>
 					<h1>Settings</h1>
-					<p className={styles.subline}>Session, computers, and server status.</p>
 				</div>
 			</header>
 			<section className={styles.card}>
@@ -40,12 +39,10 @@ export function SettingsPage({
 				</button>
 			</section>
 			<section className={styles.card}>
-				<h2>Devices and targets</h2>
+				<h2>Computers</h2>
 				<Link className={styles.inlineLink} to="/devices">
-					Configure selections and inspect target paths
+					Manage computers and client updates
 				</Link>
-				<p>Target paths live in the owning computer's configuration.</p>
-				<p>Local skills stay on their computer until promoted.</p>
 			</section>
 			{bootstrap.isPending || watcher.isPending ? (
 				<p role="status" className={styles.notice}>
@@ -68,9 +65,6 @@ export function SettingsPage({
 					<section className={styles.card}>
 						<h2>Server</h2>
 						<p>Version {bootstrap.data.serverVersion}</p>
-						<p>
-							Manage client updates on the <Link to="/devices">Devices page</Link>.
-						</p>
 					</section>
 					<section className={styles.card}>
 						<h2>Library watcher</h2>

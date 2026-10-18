@@ -236,7 +236,6 @@ export function ConflictPage(props: Props) {
 			<header className={styles.header}>
 				<div>
 					<h1>Conflicts</h1>
-					<p className={styles.subline}>Two versions of the same skill. Pick one.</p>
 				</div>
 				<button className={styles.secondaryButton} onClick={() => void query.refetch()}>
 					Refresh

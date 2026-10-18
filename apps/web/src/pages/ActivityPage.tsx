@@ -51,7 +51,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 			<header className={styles.header}>
 				<div>
 					<h1>Activity</h1>
-					<p className={styles.subline}>Recent changes and what each computer has.</p>
 				</div>
 				<button
 					className={styles.refreshButton}
@@ -122,7 +121,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 						<h3 className={styles.deviceName}>
 							{device.name} <span className={styles.deviceState}>{device.state}</span>
 						</h3>
-						{state.desired.length === 0 ? <p className={styles.notice}>No target selections.</p> : null}
+						{state.desired.length === 0 ? <p className={styles.notice}>No delivery reported.</p> : null}
 						{state.desired.map(selection => {
 							const observed = state.observed.find(
 								item => item.skillId === selection.skillId && item.targetId === selection.targetId
@@ -132,7 +131,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 								<div key={`${selection.targetId}-${selection.skillId}`} className={styles.selection}>
 									<p className={styles.selectionTitle}>
 										{names.get(selection.skillId) ?? "Local skill"}
-										<span className={styles.kindChip}>{selection.targetId}</span>
 										<span
 											className={`${styles.statusChip} ${selection.enabled ? styles.statusOn : styles.statusOff}`}
 										>
@@ -140,18 +138,20 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 										</span>
 									</p>
 									<p className={styles.selectionStatus}>
-										Reported status:{" "}
 										<span className={styles.statusChip}>{observed?.status ?? "Awaiting report"}</span>
 										{observed?.errorCode ? ` · ${observed.errorCode}` : ""}
 									</p>
-									<small className={styles.entryMeta}>
-										Desired revision{" "}
-										{selection.scope === "shared"
-											? (skill?.revisionId ?? "Unavailable")
-											: "Owned by device"}
-										<br />
-										Applied revision {observed?.appliedRevisionId ?? "None reported"}
-									</small>
+									<details className={styles.revision}>
+										<summary>Delivery details</summary>
+										<p>Target: {selection.targetId}</p>
+										<p>
+											Desired revision{" "}
+											{selection.scope === "shared"
+												? (skill?.revisionId ?? "Unavailable")
+												: "Owned by device"}
+										</p>
+										<p>Applied revision {observed?.appliedRevisionId ?? "None reported"}</p>
+									</details>
 								</div>
 							);
 						})}

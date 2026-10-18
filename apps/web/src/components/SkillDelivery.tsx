@@ -195,29 +195,31 @@ export function SkillDelivery({
 						{state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local) && (
 							<details className="skill-actions">
 								<summary aria-label={`Skill actions for ${device.name}`}>•••</summary>
-								{!separate && (
-									<button disabled={busy || !!pending || !csrfToken} onClick={() => act("keep-local")}>
-										{attention
-											? "Keep this computer's version"
-											: "Keep a local version on this computer"}
-									</button>
-								)}
-								{(isDeleted || sharingStopped || separate || attention) && (
-									<button
-										disabled={busy || !!pending || !csrfToken}
-										onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
-									>
-										{isDeleted ? "Discard this computer's version" : "Use shared version"}
-									</button>
-								)}
-								{!sharingStopped && !isDeleted && (separate || attention) && local && (
-									<button
-										disabled={busy || !!pending || !csrfToken}
-										onClick={() => act("use-local-everywhere")}
-									>
-										Use this computer's version everywhere
-									</button>
-								)}
+								<div className="skill-action-menu">
+									{!separate && (
+										<button disabled={busy || !!pending || !csrfToken} onClick={() => act("keep-local")}>
+											{attention
+												? "Keep this computer's version"
+												: "Keep a local version on this computer"}
+										</button>
+									)}
+									{(isDeleted || sharingStopped || separate || attention) && (
+										<button
+											disabled={busy || !!pending || !csrfToken}
+											onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
+										>
+											{isDeleted ? "Discard this computer's version" : "Use shared version"}
+										</button>
+									)}
+									{!sharingStopped && !isDeleted && (separate || attention) && local && (
+										<button
+											disabled={busy || !!pending || !csrfToken}
+											onClick={() => act("use-local-everywhere")}
+										>
+											Use this computer's version everywhere
+										</button>
+									)}
+								</div>
 							</details>
 						)}
 					</div>

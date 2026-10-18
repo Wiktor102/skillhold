@@ -175,12 +175,14 @@ export function LocalSkillPage({
 			{skill && (
 				<>
 					<dl className={styles.metaGrid}>
-						<dt>Scope / state</dt>
-						<dd>
-							{following ? "Shared" : personal ? "Computer-specific" : builtinLabel(skill)} / {skill.status}
-						</dd>
-						<dt>Device</dt>
-						<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
+						<div>
+							<dt>Status</dt>
+							<dd>{skill.status}</dd>
+						</div>
+						<div>
+							<dt>Computer</dt>
+							<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
+						</div>
 					</dl>
 					{skill.location && (
 						<details>
@@ -230,26 +232,28 @@ export function LocalSkillPage({
 						{editable && (
 							<details className="skill-actions">
 								<summary aria-label="Skill actions">•••</summary>
-								{skill.sharedSkillId && !canReshare ? (
-									<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
-								) : (
+								<div className="skill-action-menu">
+									{skill.sharedSkillId && !canReshare ? (
+										<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
+									) : (
+										<button
+											type="button"
+											disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+											onClick={() => command("promote")}
+										>
+											Share across computers
+										</button>
+									)}
 									<button
 										type="button"
 										disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
-										onClick={() => command("promote")}
+										onClick={() => {
+											if (window.confirm("Delete this skill from this computer?")) command("delete");
+										}}
 									>
-										Share across computers
+										Delete from this computer
 									</button>
-								)}
-								<button
-									type="button"
-									disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
-									onClick={() => {
-										if (window.confirm("Delete this skill from this computer?")) command("delete");
-									}}
-								>
-									Delete from this computer
-								</button>
+								</div>
 							</details>
 						)}
 					</div>

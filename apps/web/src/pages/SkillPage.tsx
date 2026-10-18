@@ -317,10 +317,6 @@ function SkillEditor({
 								onChange={event => change({ name: event.target.value })}
 							/>
 						</label>
-						<span className={styles.saveState}>
-							{dirty ? "Unsaved draft" : "Saved"}
-							{detail.data?.skill.isDeleted ? " · Deleted" : ""}
-						</span>
 						<button
 							className={styles.save}
 							disabled={!isShared || !dirty || busy || !csrfToken}
@@ -348,26 +344,28 @@ function SkillEditor({
 						{isShared && (
 							<details className="skill-actions">
 								<summary aria-label="Skill actions">•••</summary>
-								<button
-									disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
-									onClick={() => setShowStopSharing(true)}
-								>
-									Stop sharing…
-								</button>
-								<button
-									className={styles.danger}
-									disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
-									onClick={() => {
-										if (
-											window.confirm(
-												"Delete this shared skill from the library and all shared installations? Computer-specific versions are preserved."
+								<div className="skill-action-menu">
+									<button
+										disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+										onClick={() => setShowStopSharing(true)}
+									>
+										Stop sharing…
+									</button>
+									<button
+										className={styles.danger}
+										disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+										onClick={() => {
+											if (
+												window.confirm(
+													"Delete this shared skill from the library and all shared installations? Computer-specific versions are preserved."
+												)
 											)
-										)
-											void mutate("delete");
-									}}
-								>
-									Delete shared skill…
-								</button>
+												void mutate("delete");
+										}}
+									>
+										Delete shared skill…
+									</button>
+								</div>
 							</details>
 						)}
 					</div>

@@ -46,7 +46,6 @@ function LoadingState() {
 	return (
 		<section className={styles.statePanel} aria-busy="true" aria-live="polite" role="status">
 			<h2>Loading devices</h2>
-			<p>Checking enrolled devices and pending pairings on the server.</p>
 		</section>
 	);
 }
@@ -254,7 +253,6 @@ function PairingsSection({
 			) : (
 				<div className={styles.emptyPanel}>
 					<h3>No pending pairings</h3>
-					<p>New pairing requests will show up here.</p>
 				</div>
 			)}
 		</section>
@@ -299,7 +297,6 @@ function DevicesSection({
 			) : (
 				<div className={styles.emptyPanel}>
 					<h3>No enrolled devices</h3>
-					<p>Approved computers will appear here.</p>
 				</div>
 			)}
 		</section>
@@ -351,7 +348,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</header>
 				<LoadingState />
 			</div>
@@ -363,7 +359,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</header>
 				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
 			</div>
@@ -378,7 +373,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			<header className={styles.pageHeader}>
 				<div>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</div>
 			</header>
 

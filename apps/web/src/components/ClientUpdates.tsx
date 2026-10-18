@@ -115,7 +115,7 @@ export function ClientUpdates({
 				<h2 id="client-updates-heading">Client updates</h2>
 			</div>
 			<div className={styles.card}>
-				<p>Choose a trusted release and computers to update. Offline computers keep their queued job.</p>
+				<p>Offline computers keep their queued update.</p>
 				{releases.isPending || updates.isPending ? <p role="status">Loading releases and update jobs…</p> : null}
 				{releases.isError || updates.isError ? (
 					<div role="alert">
@@ -132,7 +132,7 @@ export function ClientUpdates({
 					</div>
 				) : null}
 				{releases.data?.unavailableReason ? <p role="status">{releases.data.unavailableReason}</p> : null}
-				{releases.isSuccess && releases.data.releases.length === 0 ? (
+				{releases.isSuccess && releases.data.releases.length === 0 && !releases.data.unavailableReason ? (
 					<p>No trusted releases available. Configure the signed release catalog on the server.</p>
 				) : null}
 				<label className={styles.updateRelease}>

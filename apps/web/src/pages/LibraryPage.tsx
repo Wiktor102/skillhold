@@ -129,7 +129,6 @@ export function LibraryPage({
 			<header className={styles.header}>
 				<div className={styles.titleBlock}>
 					<h1>Library</h1>
-					<p className={styles.subline}>Your shared skills and the skills on each computer.</p>
 				</div>
 				<button className={styles.primary} onClick={() => setCreating(!creating)}>
 					{creating ? "Close" : "Create or import"}
@@ -148,7 +147,7 @@ export function LibraryPage({
 				</div>
 				<div className={styles.segmented}>
 					<label>
-						Location
+						<span className="visually-hidden">Location</span>
 						<select value={scope} onChange={event => setScope(event.target.value)}>
 							<option value="all">All skills</option>
 							<option value="shared">Shared</option>
@@ -162,7 +161,7 @@ export function LibraryPage({
 				</div>
 				<div className={styles.segmented}>
 					<label>
-						Show
+						<span className="visually-hidden">Show</span>
 						<select
 							value={deleted ? "deleted" : "live"}
 							onChange={event => setDeleted(event.target.value === "deleted")}
@@ -220,7 +219,9 @@ export function LibraryPage({
 			{inventory.devices.isError && (
 				<p role="alert">
 					{describeApiError(inventory.devices.error)}{" "}
-					<button onClick={() => void inventory.devices.refetch()}>Retry computers</button>
+					<button className={styles.quiet} onClick={() => void inventory.devices.refetch()}>
+						Retry computers
+					</button>
 				</p>
 			)}
 			{inventory.computers
@@ -228,7 +229,9 @@ export function LibraryPage({
 				.map(({ device, inventory }) => (
 					<p role="alert" key={device.deviceId}>
 						Could not load skills on {device.name}.{" "}
-						<button onClick={() => void inventory.refetch()}>Retry inventory</button>
+						<button className={styles.quiet} onClick={() => void inventory.refetch()}>
+							Retry inventory
+						</button>
 					</p>
 				))}
 			{!deleted &&
@@ -288,7 +291,7 @@ export function LibraryPage({
 												? `Needs attention on ${device.name}`
 												: `Only on ${device.name}`}
 									</strong>
-									<span className={styles.desc}>{device.name}</span>
+									{isBuiltin(skill) && <span className={styles.desc}>{device.name}</span>}
 									<span className={styles.status}>{skill.status}</span>
 								</Link>
 							</li>

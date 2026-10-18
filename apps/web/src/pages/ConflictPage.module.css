@@ -9,7 +9,7 @@
 
 .header {
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: 1rem;
 }
@@ -248,10 +248,6 @@
 	outline: 3px solid var(--sky);
 	outline-offset: 1px;
 	border-color: var(--brand);
-}
-
-.page button {
-	font: inherit;
 }
 
 .row {

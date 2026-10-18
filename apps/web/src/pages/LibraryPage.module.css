@@ -5,7 +5,7 @@
 
 .header {
 	display: flex;
-	align-items: flex-end;
+	align-items: center;
 	justify-content: space-between;
 	gap: 1rem;
 	margin-bottom: 1.25rem;
@@ -33,6 +33,7 @@
 }
 
 .primary {
+	min-height: 2.75rem;
 	font: inherit;
 	font-weight: 700;
 	color: var(--brand-ink);
@@ -124,6 +125,7 @@
 }
 
 .search input {
+	min-height: 3rem;
 	font: inherit;
 	font-size: 1rem;
 	color: var(--ink);
@@ -138,30 +140,25 @@
 .segmented {
 	display: flex;
 	align-items: center;
-	min-height: 3rem;
-	background: var(--paper-deep);
-	border: 1px solid var(--line);
-	border-radius: 999px;
-	padding: 0.25rem 0.5rem 0.25rem 0.9rem;
 }
 
 .segmented label {
 	display: flex;
-	gap: 0.6rem;
 	align-items: center;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
+	width: 100%;
 }
 
 .segmented select {
+	min-height: 3rem;
+	width: 100%;
 	font: inherit;
 	font-size: 0.9rem;
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 1px solid var(--ink);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
-	padding: 0.35rem 0.7rem;
+	padding: 0.7rem 1rem;
 	cursor: pointer;
 }
 
@@ -325,7 +322,7 @@
 		align-items: stretch;
 	}
 	.header {
-		align-items: flex-start;
+		align-items: stretch;
 		flex-direction: column;
 	}
 	.rows {
