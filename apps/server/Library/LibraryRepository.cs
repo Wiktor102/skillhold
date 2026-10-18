@@ -15,7 +15,8 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		await using var command = connection.CreateCommand();
 		command.CommandText = """
             SELECT s.skill_id, s.name, s.canonical_revision_id, s.is_deleted,
-                   s.updated_at, r.description, s.validation_status
+                   s.updated_at, r.description, s.validation_status,
+                   NOT EXISTS(SELECT 1 FROM skill_sharing_policy p WHERE p.skill_id=s.skill_id)
               FROM skills s
               JOIN skill_revisions r ON r.revision_id = s.canonical_revision_id
              WHERE ($includeDeleted = 1 OR s.is_deleted = 0)
@@ -41,7 +42,8 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		command.CommandText = """
             SELECT s.skill_id, s.name, s.canonical_revision_id, s.is_deleted,
                    s.updated_at, r.description, s.validation_status,
-                   r.manifest_json, r.provenance
+                   r.manifest_json, r.provenance,
+                   NOT EXISTS(SELECT 1 FROM skill_sharing_policy p WHERE p.skill_id=s.skill_id)
               FROM skills s
               JOIN skill_revisions r ON r.revision_id = s.canonical_revision_id
              WHERE s.skill_id = $skillId;
@@ -54,7 +56,7 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 
 		var files = ReadManifest(reader.GetString(7));
 		return new(
-			ReadSummary(reader),
+			ReadSummary(reader, 9),
 			files.Select(static file => new LibraryFileEntry(
 				file.RelativePath,
 				file.Sha256,
@@ -215,14 +217,14 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		return revision;
 	}
 
-	private static LibrarySkillSummary ReadSummary(SqliteDataReader reader) => new(
+	private static LibrarySkillSummary ReadSummary(SqliteDataReader reader, int sharedOrdinal = 7) => new(
 		ReadGuid(reader, 0),
 		reader.GetString(1),
 		ReadGuid(reader, 2),
 		reader.GetInt64(3) != 0,
 		ReadTimestamp(reader, 4),
 		reader.IsDBNull(5) ? null : reader.GetString(5),
-		reader.GetString(6));
+		reader.GetString(6), reader.GetInt64(sharedOrdinal) != 0);
 
 	internal static IReadOnlyList<SkillFileManifestEntry> ReadManifest(string json) {
 		using var document = JsonDocument.Parse(json);

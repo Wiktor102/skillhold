@@ -84,6 +84,38 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	"/api/library/skills/{skillId}/sharing": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get: operations["GetSkillSharing"];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	"/api/library/skills/{skillId}/stop-sharing": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations["StopSharingSkill"];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	"/api/releases": {
 		parameters: {
 			query?: never;
@@ -788,6 +820,22 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	"/api/devices/{deviceId}/deployment/skills/{skillId}/action": {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post: operations["ChangeDeviceSkillScope"];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	"/api/devices/{deviceId}/deployment/local-commands": {
 		parameters: {
 			query?: never;
@@ -1050,6 +1098,8 @@ export interface components {
 			appliedRevisionId: null | string;
 			status: string;
 			errorCode?: null | string;
+			/** Format: uuid */
+			localSkillId?: null | string;
 		};
 		DeploymentObservationsRequest: {
 			observations: components["schemas"]["DeploymentObservation"][];
@@ -1065,6 +1115,14 @@ export interface components {
 			mode: string;
 			/** Format: uuid */
 			operationId: string;
+			/** @default follow */
+			action: string;
+			/** Format: uuid */
+			expectedSharedRevisionId?: null | string;
+			/** Format: uuid */
+			expectedLocalRevisionId?: null | string;
+			/** Format: uuid */
+			localSkillId?: null | string;
 		};
 		DeploymentStateResponse: {
 			targets: components["schemas"]["TargetInventoryItem"][];
@@ -1144,6 +1202,19 @@ export interface components {
 		DeviceListResponse: {
 			devices: components["schemas"]["DeviceSummaryResponse"][];
 			pairings: components["schemas"]["PendingPairingSummaryResponse"][];
+		};
+		DeviceSkillActionRequest: {
+			/** Format: uuid */
+			operationId: string;
+			/** Format: uuid */
+			expectedOperationId: null | string;
+			action: string;
+			/** Format: uuid */
+			expectedSharedRevisionId: string;
+			/** Format: uuid */
+			expectedLocalRevisionId?: null | string;
+			/** Format: uuid */
+			localSkillId?: null | string;
 		};
 		DeviceSummaryResponse: {
 			/** Format: uuid */
@@ -1293,6 +1364,8 @@ export interface components {
 			updatedAt: string;
 			description: null | string;
 			validationStatus: string;
+			/** @default true */
+			isShared: boolean;
 		};
 		LibraryWatcherIssue: {
 			code: string;
@@ -1369,6 +1442,10 @@ export interface components {
 			/** Format: uuid */
 			sourceSkillId?: null | string;
 			targetIds?: null | string[];
+			location?: null | string;
+			/** Format: uuid */
+			sharedSkillId?: null | string;
+			relationship?: null | string;
 		};
 		LoginRequest: {
 			password: string;
@@ -1498,6 +1575,25 @@ export interface components {
 		};
 		SetupStatusResponse: {
 			isConfigured: boolean;
+		};
+		SkillSharingState: {
+			/** Format: uuid */
+			skillId: string;
+			isShared: boolean;
+			/** Format: uuid */
+			operationId?: null | string;
+			retention?: null | string;
+			/** Format: uuid */
+			keepOnDeviceId?: null | string;
+		};
+		StopSharingRequest: {
+			/** Format: uuid */
+			operationId: string;
+			/** Format: uuid */
+			expectedSharedRevisionId: string;
+			retention: string;
+			/** Format: uuid */
+			keepOnDeviceId?: null | string;
 		};
 		TargetInventoryItem: {
 			targetId: string;
@@ -1654,6 +1750,54 @@ export interface operations {
 				};
 				content: {
 					"application/json": components["schemas"]["LocalActivityListResponse"];
+				};
+			};
+		};
+	};
+	GetSkillSharing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				skillId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["SkillSharingState"];
+				};
+			};
+		};
+	};
+	StopSharingSkill: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				skillId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				"application/json": components["schemas"]["StopSharingRequest"];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["SkillSharingState"];
 				};
 			};
 		};
@@ -2679,16 +2823,39 @@ export interface operations {
 		parameters: {
 			query?: never;
 			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				"application/json": components["schemas"]["SetDeploymentRequest"];
+			};
+		};
+		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					"application/json": components["schemas"]["DeploymentSelection"];
+				};
+			};
+		};
+	};
+	ChangeDeviceSkillScope: {
+		parameters: {
+			query?: never;
+			header?: never;
 			path: {
 				deviceId: string;
-				targetId: string;
 				skillId: string;
 			};
 			cookie?: never;
 		};
 		requestBody: {
 			content: {
-				"application/json": components["schemas"]["SetDeploymentRequest"];
+				"application/json": components["schemas"]["DeviceSkillActionRequest"];
 			};
 		};
 		responses: {

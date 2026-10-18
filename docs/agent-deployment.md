@@ -1,68 +1,67 @@
-# Personal skill deployment
+# Personal discovery and automatic sharing
 
-The foreground background service now reconciles per-device selections for Codex, Claude Code, Cursor and OpenCode. Start it with the existing `skillhold-agent run` command after pairing. Signed installers provide OS lifecycle registration, including explicit root-owned Linux companion scope; see the [operations runbook](../operations/runbook.md).
+After pairing, `skillhold-agent run` discovers personal skills and applies shared skills automatically to `HOME/.agents/skills` on every paired computer. Delivery does not depend on finding a coding-agent executable. There are no per-agent enable checkboxes. Signed installers provide OS lifecycle registration; see the [operations runbook](../operations/runbook.md).
 
-The [adapter matrix](implementation/adapter-capabilities.md) records the verified personal paths and provider limits. The service probes configuration directories and executable paths without launching a coding session. It scans personal roots only. `applied` means that Skillhold verified the files or link at the discovery path. It does not mean a running coding agent has reloaded them.
+Other personal locations remain discovery sources. Skillhold lists their owning computer and location without copying or modifying their files. Explicit read and edit requests use that online computer and its original safe personal location. Sharing is an explicit action and keeps the skill's identity. A skill left local does not enter the canonical library or another computer's cache.
 
-## Configuration
+The [discovery matrix](implementation/adapter-capabilities.md) records supported roots and configuration inputs. `applied` confirms files at the shared destination. It does not confirm that a running coding-agent session reloaded them.
 
-Optional `targets.json` beside `device.json` sets explicit discovery inputs. Use absolute paths. For example, an isolated fixture can use:
+## Configuration and discovery
+
+Optional `targets.json` beside `device.json` supplies absolute discovery inputs. For isolated fixtures:
 
 ```json
 {
 	"homeDirectory": "/tmp/skillhold-fixture/home",
 	"environmentVariables": {},
-	"targetRootOverrides": {
-		"cursor": "/tmp/skillhold-fixture/home/.cursor/skills"
-	},
 	"additionalConsumedRoots": {}
 }
 ```
 
-An override does not configure the coding agent. A destination must match a documented root or an entry in `additionalConsumedRoots` that the owner has separately configured and verified for that agent. Unknown destinations report `target_root_unverified`. Nested discovery roots are refused because staging and retained content must stay outside discoverable directories. Restart the background service after changing `targets.json`.
+Without this file, discovery uses the service account's home and supported environment overrides. Linux installations record `HOME`, `PATH` and discovery overrides for service startup and later lifecycle operations, including root-owned companions. `SKILLHOLD_TARGET_HOME` replaces ambient discovery with an isolated fixture home. Restart the companion after changing discovery configuration. The generic `agents` destination cannot be overridden away from that home's `.agents/skills`.
 
-Without this file the service uses its account's home and supported environment overrides. Linux installations record `HOME`, `PATH` and discovery overrides for service startup and later lifecycle operations, including root-owned companions. `SKILLHOLD_TARGET_HOME` replaces ambient discovery with an isolated home for process fixtures. Tests always use temporary homes and never install into real personal skill folders.
+Discovery metadata may retain provider-specific paths and compatibility information. Those fields do not create additional shared deployment destinations. Extra absolute personal roots require separately verified discovery configuration; Skillhold does not recursively search projects.
 
-A valid lowercase frontmatter `name` becomes the installation folder name. Otherwise Skillhold uses its stable skill ID for providers that permit file application without a matching name. OpenCode requires valid `name` and `description` metadata; its folder must match `name`. Existing folders with the same name are refused, even if their content matches.
+Codex built-ins are scanned directly under `CODEX_HOME/skills/.system`, using `HOME/.codex` when `CODEX_HOME` is unset. They allow explicit read only. Ordinary folders under `CODEX_HOME/skills` are personal entries. System and known plugin-managed sources cannot be edited, shared or deleted. Filesystem discovery does not enumerate every native plugin, enterprise or account-synced registry.
 
-## Selection and status APIs
+## Existing folders and local exceptions
 
-Owner requests use the session cookie and `X-CSRF-Token` for mutations:
+Shared delivery compares complete folders, including scripts, references, binary assets, hidden files and executable flags. If an existing same-name folder matches, Skillhold can associate it with the shared identity without rewriting its files. Different contents produce a conflict instead of an automatic overwrite.
 
-- `GET /api/devices/{deviceId}/deployment/` returns target metadata, local inventory, desired selections, observations and last report time.
-- `POST /api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}` sets `operationId`, `expectedOperationId`, `scope`, `enabled` and `mode`. Scope is `shared` or `local-only`; mode is `auto`, `link` or `copy`. `expectedOperationId` is null for a new selection. Repeated operations replay their result; stale selections return 409.
-- `POST /api/devices/{deviceId}/deployment/local-commands` executes an explicit local `read`, `import`, `edit` or `promote` request while the owning service is online.
+A computer's skill menu offers use shared, use local everywhere, and keep local. Collision resolution checks the current shared revision and, when publishing or replacing a local variant, the current local revision. Keep local creates a durable same-name exception. It does not require a duplicate directory or a renamed copy. Exceptions survive restart, reconnect, later shared revisions, stop-sharing and shared deletion until explicitly changed.
 
-Device credentials can report only their own inventory and observations and fetch their own selections and local requests. Desired selections survive server and client restarts. Observations acknowledge the current selection operation and record the actual applied revision. New selections show pending until acknowledged; stale device reports show offline after 90 seconds. Old acknowledgements cannot replace a newer selection.
+Shared installations use owned copies at `.agents/skills`. External edits enter synchronization with their base revision, and competing changes remain conflicts. Journals and retained complete revisions support interrupted operations. Personal saves retain old and proposed snapshots locally, then replace files at their owning location. The companion recovers interrupted saves and deletions from its durable local snapshots and operation metadata on startup or the next inventory access. Intervening edits remain preserved and block ambiguous recovery. Original browser requests can replay the recovered receipt.
 
-`DeploymentChanged` is a device-scoped SignalR prompt. The periodic HTTP reconciliation remains authoritative. The service polls explicit local commands once per second between shared reconciliations. A disconnected service cannot receive queued local contents later: relay requests expire after 20 seconds and are not persisted.
+## Stop-sharing and deletion
 
-## Ownership and edits
+Stop-sharing is separate from delete. The owner explicitly chooses to keep existing copies on all computers or retain a copy on one named paired computer. The server retains that policy so offline computers apply it after reconnecting. Chosen retained installations become independent local folders. Other computers remove only clean owned shared installations. Dirty copies or unsent changes block removal and require attention, including the option to keep local. Existing local exceptions survive either choice. Keep-all does not install new copies on never-synced computers; they report "No existing copy".
 
-Skillhold records each exact owned path, source, skill, revision, operation and installation mode. `auto` and `link` prefer a verified directory link and fall back to a copy if links are unavailable; `copy` always copies. Changing a target's root or skill name still requires ownership checks at both the old and new paths.
+A chosen keeper that has never received the skill downloads the retained shared revision when it reconnects. An unequal existing folder remains a conflict until the owner chooses which version to retain. The stopped skill stays reachable from that computer's attention status. Using the shared version there creates an independent local copy and preserves the displaced original; it does not restart sharing.
 
-The engine stages complete content beside the discovery directory, records a recovery journal, then switches the owned entry. Old copies move to an owner-only sibling quarantine outside the discovery root. Startup recovers interrupted switches. Disabling removes only an owned entry and retains copied bytes, including dirty content. Unmanaged originals are never adopted or deleted automatically.
+Explicit personal deletion is version checked and retains the complete folder outside discovery, with a durable operation receipt for retries. System and plugin sources cannot be deleted. A cross-filesystem move into local retention fails safely rather than falling back to destructive erasure. Shared deletion has its own revisioned library operation; it is not another spelling of stop-sharing.
 
-Edits through links reach the managed source. Copied shared edits enter the durable shared outbox with their deployed base revision and immutable complete bytes. Competing edits produce server conflicts. A matching explicit conflict resolution can replace only the exact conflicted copy; later edits remain protected. Local-only copied edits check their local base revision, and competing local copies report conflicts without uploading either version.
+## APIs and privacy
 
-Quarantines and old local revisions have no automatic expiry. They preserve late open-handle writes but need manual review before cleanup. A source and its sibling deployment directory must support a same-filesystem directory move for copy updates; failures retain recovery information and report failure.
+Owner requests use a session cookie and `X-CSRF-Token` for mutations:
 
-## Local-only isolation
+- `GET /api/devices/{deviceId}/deployment/` returns discovery metadata, local inventory, automatic desired actions, observations and last report time.
+- `POST /api/devices/{deviceId}/deployment/skills/{skillId}/action` requests `keep-local`, `use-shared` or `use-local-everywhere`, guarded by operation and shared/local revision inputs.
+- `GET /api/library/skills/{skillId}/sharing` reads sharing state.
+- `POST /api/library/skills/{skillId}/stop-sharing` records an operation ID, expected shared revision and `keep-all` or `keep-one` retention choice. `keep-one` names a paired computer.
+- `POST /api/devices/{deviceId}/deployment/local-commands` explicitly reads, edits, shares or deletes local content while its owning companion is online. The retired manual import command is rejected.
 
-Inventory stores metadata, not file bodies. Explicit import copies an inventoried unmanaged, system or plugin entry into `local-only/content` under the device data root, leaving its original untouched. The managed copy gets a new local identity and keeps the source inventory ID. Read and edit work on this managed copy; editing checks `expectedRevisionId` and preserves the previous directory. Invalid or stale requests never replace current content.
+Device credentials report only their own inventory and observations and fetch their own desired actions and local requests. Desired actions are durable. Observations acknowledge an operation and actual applied revision; a server save is not proof of delivery. The retired per-target selection mutation returns HTTP 410.
 
-Import, edit and promotion also require an `operationId`. Retries preserve identity and results. Promotion freezes a complete snapshot, creates a new shared identity and queues it through normal shared synchronization. Its immediate response confirms local queuing; server publication and deployment are separate observations.
+`DeploymentChanged` prompts reconciliation. Periodic HTTP reconciliation remains authoritative. Private local relay requests expire after 20 seconds rather than being persisted for a disconnected computer. The relay accepts at most 6 MiB of base64 file data, 2,000 files, one active request per device and 16 requests overall. Private contents stay in the active request and owning computer's local directories until explicit sharing. They do not enter routine inventory, logs, canonical snapshots or shared backups. Keep device-local content and retained revisions out of shared-library backups.
 
-The online relay accepts at most 6 MiB of base64 file data, 2,000 files, one active request per device and 16 requests overall. Contents exist only for the active HTTP request and in the owning device's local directories. They do not enter the server database, canonical snapshots, shared outbox or another device until explicit promotion. Keep the `local-only` directory out of shared-library backups; backing up an entire device profile is a separate local backup decision.
+## Upgrade from per-agent deployment
 
-When an imported original occupies the intended native destination, Codex, Claude Code and Cursor receive a separate `skillhold-{managedSkillId}` folder. The managed copy and original keep their bytes and frontmatter. Import provenance keeps this destination stable across restart and disable/re-enable, even after the original disappears. Other targets with a different destination still use the native frontmatter name. An unrelated entry at either destination is refused rather than adopted.
+Migration v008 adds sharing-policy metadata while retaining legacy selections and observations. Upgraded companions stop using those per-target selections. Shared installations already under `.agents/skills` transfer their registry identity to the generic destination and reconcile through the existing guarded copy/rename engine. Other legacy owned installations are relinquished in place before shared cache changes. Their links materialize as independent copies; existing copies remain independent. The migration does not destructively remove skills from other personal roots.
 
-OpenCode requires the containing directory to match the frontmatter `name`, so it cannot use that alternate folder with unchanged contents. An import from its own destination reports `pending` with `imported_original_name_collision`. Move the original outside all consumed discovery roots, or explicitly edit the managed copy's frontmatter to a new, unused valid name before enabling it there. The original remains untouched. See [OpenCode's name requirements](https://opencode.ai/docs/skills/#validate-names).
+An unsafe legacy link parent or failed detachment stops the current reconciliation cycle before cache updates. Repair the path or filesystem access and let the companion retry; it must detach that link before continuing shared synchronization.
 
-An imported original may remain discoverable. Disabling the managed copy then reports `coupled` with `unmanaged_original_remains`, not a claim that the original is disabled. Similarly, compatible discovery paths can expose a Codex or Claude deployment to Cursor or OpenCode. The API lists these consumers and reports `shared_discovery_path` where independent disabling is unavailable.
-
-Native plugin, enterprise and account-synced provider inventories are not enumerated by this filesystem adapter. Personal entries remain unmanaged; known `.system` entries are classified as system-owned. The local inventory API preserves explicit plugin provenance when supplied by discovery. No native plugin registry is rewritten.
+Historical manual imports may have separate identities and provenance. Known import aliases with equal complete contents are hidden as duplicate rows while their bytes and metadata remain retained. Historical promotion provenance connects matching originals with their shared record. Differing imported copies and originals remain separate; matching names alone never justify merging them. Upgrade all paired companions together so old clients cannot continue the obsolete selection workflow alongside automatic sharing.
 
 ## Validation limits
 
-Temporary-home and filesystem tests cover all four target paths, copy and link behavior, custom configuration, conflicts, ownership, restart recovery and content isolation. These tests do not launch authenticated provider sessions. Windows CI validates portable .NET behavior; physical Windows junction privileges, provider reloads and native lifecycle registration require their own platform checks. No running-session reload or physical multi-machine claim follows from a successful filesystem test.
+Temporary-home tests cover discovery, direct personal access, built-in read-only behavior, complete-folder comparisons, ownership, copy/link migration, exceptions, policy replay, stale revisions and recovery. They do not launch authenticated provider sessions. Native Windows lifecycle and link privileges, real multi-machine behavior and provider reloads require separate platform verification. No running-session reload claim follows from successful file application.

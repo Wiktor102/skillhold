@@ -413,6 +413,10 @@ internal sealed class LibraryService(
 			throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
 		}
 
+		if (request.Resolution != LibraryConflictResolution.KeepBoth) {
+			await mutations.ValidatePublishingScopeAsync(conflict.SkillId, "conflict-resolution", request.OperationId, false, cancellationToken);
+		}
+
 		var sourceRevisionId = request.Resolution == LibraryConflictResolution.UseIncoming ||
 			request.Resolution == LibraryConflictResolution.KeepBoth
 			? conflict.IncomingRevisionId
@@ -527,6 +531,9 @@ internal sealed class LibraryService(
 		string requestHash,
 		string kind,
 		CancellationToken cancellationToken) {
+		// Refuse stopped/exception publications before staging any incoming bytes.
+		// The mutation repeats this check inside its acceptance transaction.
+		await mutations.ValidatePublishingScopeAsync(snapshot.SkillId.Value, source, operationId, false, cancellationToken);
 		var storageKey = await storage.PrepareAsync(snapshot, operationId, cancellationToken);
 		var prepared = Prepare(
 			snapshot,

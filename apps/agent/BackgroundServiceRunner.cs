@@ -39,9 +39,9 @@ internal sealed class BackgroundServiceRunner(
 		while (!cancellationToken.IsCancellationRequested) {
 			try {
 				if (updates.ShouldStop) return 0;
-				await deployments.CaptureAsync(cancellationToken);
 				await reconciler.CaptureLocalChangesAsync(cancellationToken);
 				await SendHeartbeatIfDueAsync(cancellationToken);
+				await deployments.CaptureAsync(cancellationToken);
 				var result = await reconciler.ReconcileAsync(cancellationToken);
 				await deployments.ReconcileAsync(cancellationToken);
 				await deployments.PollCommandsAsync(cancellationToken);

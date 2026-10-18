@@ -1,3 +1,4 @@
+import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -7,6 +8,7 @@ import { ApiRequestError, describeApiError } from "../api/request";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
 import styles from "./LibraryPage.module.css";
+import { useComputerInventory } from "../hooks/useComputerInventory";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 export function LibraryPage({
 	csrfToken = null,
@@ -18,6 +20,8 @@ export function LibraryPage({
 	const [search, setSearch] = useState("");
 	const deferredSearch = useDeferredValue(search);
 	const [deleted, setDeleted] = useState(false);
+	const [scope, setScope] = useState("all");
+	const inventory = useComputerInventory();
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
@@ -37,8 +41,13 @@ export function LibraryPage({
 	}, [createdId, navigate, clearUnsaved]);
 	const query = useQuery(libraryQuery(deleted));
 	useEffect(() => {
-		if (query.error instanceof ApiRequestError && query.error.status === 401) onSessionExpired?.();
-	}, [query.error, onSessionExpired]);
+		if (
+			[query.error, inventory.devices.error, ...inventory.computers.map(({ inventory }) => inventory.error)].some(
+				error => error instanceof ApiRequestError && error.status === 401
+			)
+		)
+			onSessionExpired?.();
+	}, [query.error, inventory.devices.error, inventory.computers, onSessionExpired]);
 	async function create() {
 		if (!csrfToken || busy) return;
 		setBusy(true);
@@ -76,10 +85,43 @@ export function LibraryPage({
 			setBusy(false);
 		}
 	}
+	const localRows =
+		deleted || scope === "shared"
+			? []
+			: inventory.computers.flatMap(({ device, inventory }) =>
+					(inventory.data?.localSkills ?? [])
+						.filter(
+							skill =>
+								skill.relationship !== "alias" &&
+								(!skill.sharedSkillId ||
+									skill.relationship === "exception" ||
+									(skill.relationship === "source" &&
+										query.data !== undefined &&
+										!query.data.skills.some(
+											item =>
+												item.skillId === skill.sharedSkillId &&
+												!item.isDeleted &&
+												item.isShared !== false
+										)) ||
+									skill.status === "conflict" ||
+									skill.status === "invalid" ||
+									inventory.data?.observed.some(
+										item =>
+											item.skillId === skill.sharedSkillId &&
+											(item.status === "conflict" || item.status === "failed" || !!item.errorCode)
+									)) &&
+								(scope === "all" || scope === device.deviceId) &&
+								`${skill.name} ${device.name} ${skill.kind}`
+									.toLowerCase()
+									.includes(deferredSearch.toLowerCase())
+						)
+						.map(skill => ({ skill, device }))
+				);
 	const rows =
 		query.data?.skills.filter(
 			skill =>
-				(deleted ? skill.isDeleted : !skill.isDeleted) &&
+				(deleted ? skill.isDeleted : !skill.isDeleted && skill.isShared !== false) &&
+				(scope === "all" || scope === "shared") &&
 				`${skill.name} ${skill.description ?? ""}`.toLowerCase().includes(deferredSearch.toLowerCase())
 		) ?? [];
 	return (
@@ -87,23 +129,13 @@ export function LibraryPage({
 			<header className={styles.header}>
 				<div className={styles.titleBlock}>
 					<h1>Library</h1>
-					<p className={styles.subline}>Shared skills, ready to shape and send to devices.</p>
+					<p className={styles.subline}>Your shared skills and the skills on each computer.</p>
 				</div>
 				<button className={styles.primary} onClick={() => setCreating(!creating)}>
 					{creating ? "Close" : "Create or import"}
 				</button>
 			</header>
-			<nav className={styles.scope} aria-label="Library scope">
-				<span aria-current="page" className={styles.activePill}>
-					Shared
-				</span>
-				<Link className={styles.pill} to="/devices">
-					Machine-local
-				</Link>
-				<Link className={styles.pill} to="/conflicts">
-					Conflicts
-				</Link>
-			</nav>
+
 			<div className={styles.filters}>
 				<label className={styles.search}>
 					Search skills
@@ -114,6 +146,20 @@ export function LibraryPage({
 						placeholder="Search skills…"
 					/>
 				</label>
+				<div className={styles.segmented}>
+					<label>
+						Location
+						<select value={scope} onChange={event => setScope(event.target.value)}>
+							<option value="all">All skills</option>
+							<option value="shared">Shared</option>
+							{inventory.computers.map(({ device }) => (
+								<option key={device.deviceId} value={device.deviceId}>
+									{device.name}
+								</option>
+							))}
+						</select>
+					</label>
+				</div>
 				<div className={styles.segmented}>
 					<label>
 						Show
@@ -171,6 +217,25 @@ export function LibraryPage({
 					{error} <Link to="/conflicts">Conflicts</Link>
 				</p>
 			)}
+			{inventory.devices.isError && (
+				<p role="alert">
+					{describeApiError(inventory.devices.error)}{" "}
+					<button onClick={() => void inventory.devices.refetch()}>Retry computers</button>
+				</p>
+			)}
+			{inventory.computers
+				.filter(({ inventory }) => inventory.isError)
+				.map(({ device, inventory }) => (
+					<p role="alert" key={device.deviceId}>
+						Could not load skills on {device.name}.{" "}
+						<button onClick={() => void inventory.refetch()}>Retry inventory</button>
+					</p>
+				))}
+			{!deleted &&
+				scope !== "shared" &&
+				(inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending)) && (
+					<p role="status">Loading computer skills…</p>
+				)}
 			{query.isPending && (
 				<p role="status" className={styles.statusLine}>
 					Loading skills…
@@ -185,12 +250,12 @@ export function LibraryPage({
 				</p>
 			)}
 			{query.isSuccess &&
-				(rows.length ? (
+				(rows.length || localRows.length ? (
 					<ul className={styles.rows}>
 						{rows.map(skill => (
 							<li key={skill.skillId} className={styles.card}>
 								<Link to={`/skills/${skill.skillId}`}>
-									<strong>{skill.name}</strong>
+									<strong>{skill.name} · Shared</strong>
 									<span className={styles.desc}>{skill.description ?? "No description"}</span>
 									<span className={styles.status}>
 										<span
@@ -199,6 +264,32 @@ export function LibraryPage({
 										/>
 										{skill.isDeleted ? "Deleted" : skill.validationStatus}
 									</span>
+								</Link>
+							</li>
+						))}
+						{localRows.map(({ skill, device }) => (
+							<li key={`${device.deviceId}:${skill.skillId}`} className={styles.card}>
+								<Link
+									to={
+										skill.sharedSkillId &&
+										skill.relationship !== "exception" &&
+										skill.relationship !== "source"
+											? `/skills/${skill.sharedSkillId}`
+											: `/devices/${device.deviceId}/local/${skill.skillId}`
+									}
+								>
+									<strong>
+										{skill.name} ·{" "}
+										{isBuiltin(skill)
+											? builtinLabel(skill)
+											: skill.sharedSkillId &&
+												  skill.relationship !== "exception" &&
+												  skill.relationship !== "source"
+												? `Needs attention on ${device.name}`
+												: `Only on ${device.name}`}
+									</strong>
+									<span className={styles.desc}>{device.name}</span>
+									<span className={styles.status}>{skill.status}</span>
 								</Link>
 							</li>
 						))}

@@ -28,6 +28,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	private readonly Guid? deviceId;
 	private readonly string? deviceName;
 	private readonly SemaphoreSlim gate = new(1, 1);
+	private HashSet<Guid> stoppedSkills = [];
+	public void SetDeliveryPolicies(IEnumerable<DeploymentSelection> selections) =>
+		stoppedSkills = selections.Where(s => s.Action is "stop-retain" or "stop-remove" or "reshared-local").Select(s => s.SkillId).ToHashSet();
 
 	public BackgroundServiceReconciler(
 		BackgroundServicePaths paths,
@@ -102,9 +105,45 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	public async Task<bool> IsDeploymentEditReplaceableAsync(OperationId operationId, CancellationToken ct) =>
 		(await database.GetOperationResultAsync(operationId, ct))?.Outcome is "deployment-resolved" or "published";
 
+	public async Task RetainDeploymentEditsLocallyAsync(SkillId skillId, CancellationToken ct) {
+		foreach (var entry in await database.ListOutstandingOutboxAsync(ct)) {
+			if (entry.SkillId == skillId && entry.Kind == LocalOperationKind.DeploymentPublish)
+				await database.CompleteOutboxAsync(entry.OperationId, "kept-local", cancellationToken: ct);
+		}
+	}
+
 	public async Task QueuePromotionAsync(OperationId operationId, PortableSkillSnapshot snapshot, CancellationToken ct) {
 		await database.EnqueueAsync(new LocalOutboxRequest(operationId, snapshot.SkillId,
 			null, LocalOperationKind.Create, snapshot), ct);
+	}
+
+	internal async Task<LocalSkillState> EnsureRetentionSourceAsync(SkillId skillId, RevisionId revisionId, CancellationToken ct) {
+		var state = await database.GetSkillStateAsync(skillId, ct);
+		if (state?.AppliedRevisionId == revisionId) return state;
+		var downloaded = await api.DownloadSnapshotAsync(skillId.Value, revisionId.Value, ct);
+		if (downloaded.SkillId != skillId.Value || downloaded.RevisionId != revisionId.Value || downloaded.IsTombstone)
+			throw new InvalidDataException("The retained snapshot does not match the requested revision.");
+		var snapshot = DecodeSnapshot(downloaded, skillId, revisionId);
+		await snapshots.PublishAsync(snapshot, ct);
+		var directory = state?.WorkingDirectory ?? WorkingPath(snapshot.Name, skillId);
+		// Initial synchronization may have stopped before this chosen keeper ever
+		// downloaded the skill. Use the normal journaled private cache, preserving
+		// any interrupted or externally changed tree instead of replacing it.
+		if (Directory.Exists(directory)) {
+			var current = await scanner.ScanAsync(directory, skillId, snapshot.Name, cancellationToken: ct);
+			if (!FilesEqual(current, snapshot)) {
+				if (state?.AppliedRevisionId is not { } previous || state.IsDirty || state.ConflictId is not null ||
+					!snapshots.Exists(skillId, previous) || !FilesEqual(current, await snapshots.ReadAsync(skillId, previous, ct)))
+					throw new IOException("The retained source has local changes.");
+				await materializer.ApplyAsync(snapshot, directory, ct, previous);
+			}
+		} else {
+			await materializer.ApplyAsync(snapshot, directory, ct);
+		}
+		state = new(skillId, revisionId, revisionId, revisionId, null, null, snapshot.Name, directory, false, DateTimeOffset.UtcNow);
+		await database.UpsertSkillStateAsync(state, ct);
+		materializer.Complete(skillId, revisionId);
+		return state;
 	}
 
 	private async Task RetireResolvedOutboxAsync(CancellationToken cancellationToken) {
@@ -414,7 +453,12 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 						SkillScope.Shared);
 					await snapshots.PublishAsync(serverSnapshot, cancellationToken);
 					var state = await database.GetSkillStateAsync(entry.SkillId, cancellationToken);
-					if (state is not null && entry.Kind != LocalOperationKind.DeploymentPublish) {
+					// A re-share creates a new canonical revision from independent
+					// local files. The former clean cache is its old baseline, not
+					// another edit to publish over the chosen new version.
+					var resharing = entry.Kind == LocalOperationKind.Create && state?.AppliedRevisionId is not null;
+					if (entry.Kind == LocalOperationKind.Create) stoppedSkills.Remove(entry.SkillId.Value);
+					if (state is not null && entry.Kind != LocalOperationKind.DeploymentPublish && !resharing) {
 						var hasNewerDirtySnapshot = state.IsDirty && state.LocalRevisionId != entry.Snapshot.RevisionId;
 						var nextState = hasNewerDirtySnapshot
 							? state with {
@@ -455,7 +499,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 						await database.UpsertSkillStateAsync(nextState, cancellationToken);
 					}
 
-					if (entry.Kind != LocalOperationKind.DeploymentPublish) {
+					if (entry.Kind != LocalOperationKind.DeploymentPublish && !resharing) {
 						await api.AcknowledgeAsync(new(
 							entry.OperationId.Value,
 							entry.SkillId.Value,
@@ -535,6 +579,10 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 					continue;
 				}
 
+				if (stoppedSkills.Contains(change.SkillId)) {
+					await database.RecordProcessedEventAsync(change.EventId, change.Cursor, cancellationToken: cancellationToken);
+					cursor = change.Cursor; continue;
+				}
 				if (change.Kind == "conflict-detected") {
 					await RecordLibraryNotificationAsync(change, conflict: true, cancellationToken);
 					await database.RecordProcessedEventAsync(change.EventId, change.Cursor, cancellationToken: cancellationToken);

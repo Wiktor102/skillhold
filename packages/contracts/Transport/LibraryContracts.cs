@@ -69,7 +69,7 @@ public sealed record LibrarySkillSummary(
 	bool IsDeleted,
 	DateTimeOffset UpdatedAt,
 	string? Description,
-	string ValidationStatus);
+	string ValidationStatus, bool IsShared = true);
 
 public sealed record LibrarySkillDetail(
 	LibrarySkillSummary Skill,

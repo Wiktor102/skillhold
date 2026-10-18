@@ -101,6 +101,8 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	deleted = true;
 	await client.invalidateQueries({ queryKey: ["library"] });
 	await screen.findByText(/The server has a newer revision/);
+	expect(screen.getByRole("region", { name: "Computer delivery for original-name" })).toBeInTheDocument();
+	expect(screen.getByText(/The shared skill was deleted/)).toBeInTheDocument();
 	const editor = screen.getByRole("textbox", { name: "Draft file" });
 	expect(editor).not.toHaveAttribute("readonly");
 	expect(editor).toHaveValue("draft body\n");
@@ -119,7 +121,7 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });
 
-function mountEditor() {
+function mountEditor(sharingStopped = false) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: string, init?: RequestInit) => {
@@ -141,6 +143,7 @@ function mountEditor() {
 										skillId: "skill-one",
 										revisionId: "base",
 										name: "server",
+										isShared: !sharingStopped,
 										isDeleted: false
 									},
 									files: [],
@@ -206,7 +209,7 @@ it("removes persisted drafts on discard and save without a route revisit resurre
 	await waitFor(async () => expect(await readDraft("skill-one")).toBeNull());
 	await userEvent.setup().type(editor, " saved");
 	await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
-	await screen.findByText(/Saved on server/);
+	await screen.findByText(/Changes will sync to your computers/);
 	expect(await readDraft("skill-one")).toBeNull();
 	view.unmount();
 	mountEditor();
@@ -284,4 +287,12 @@ it("keeps editing in memory when the tiny tab identity cannot be read or written
 	await screen.findByText(/Could not store your draft/);
 	expect(editor).toHaveValue("server bytes memory");
 	expect(editor).not.toHaveAttribute("readonly");
+});
+
+it("keeps stopped skill delivery available while its canonical editor remains read-only", async () => {
+	mountEditor(true);
+	expect(await screen.findByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
+	expect(screen.getByRole("region", { name: "Computer delivery for server" })).toBeInTheDocument();
+	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
+	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 });

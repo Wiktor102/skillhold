@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { newOperationId } from "../api/operationId";
 import type { components } from "@skillhold/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -113,6 +114,9 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 		<article className={styles.card}>
 			<h2 className={styles.cardTitle}>{variants.data?.canonical.name ?? "Skill conflict"}</h2>
 			<p className={styles.meta}>{new Date(conflict.createdAt).toLocaleString()}</p>
+			<p>
+				<Link to={`/skills/${conflict.skillId}`}>Review computer versions and sharing</Link>
+			</p>
 			{variants.isPending ? (
 				<p role="status" className={styles.notice}>
 					Loading both variants...
@@ -192,7 +196,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 							Use incoming
 						</button>
 						<label className={styles.nameField}>
-							New skill name
+							Name for a separate shared skill
 							<input
 								disabled={mutation.isPending || mutation.isError}
 								value={name}
@@ -204,7 +208,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 							disabled={mutation.isPending || variants.isFetching || mutation.isError || !name.trim()}
 							onClick={() => mutation.mutate(2)}
 						>
-							Keep both
+							Create a separate shared skill
 						</button>
 					</div>
 					{mutation.isPending ? (

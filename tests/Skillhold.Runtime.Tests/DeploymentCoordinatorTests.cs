@@ -16,18 +16,15 @@ public sealed class DeploymentCoordinatorTests {
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 			"/api/library/skills",
-			new(Guid.NewGuid(), "Shared fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+			new(Guid.NewGuid(), "shared-fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
 		using var api = fixture.CreateApi(enrolled.Credential);
 		await using var sync = new BackgroundServiceReconciler(paths, api);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
 		var coordinator = new DeploymentCoordinator(paths, api, sync, options);
 		await coordinator.CaptureAsync(CancellationToken.None);
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		var desired = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-			$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{created.SkillId:D}",
-			new(Guid.NewGuid(), null, "shared", true, "copy"));
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		var copyPath = Path.Combine(home, ".agents", "skills", $"skillhold-{created.SkillId:N}");
+		var copyPath = Path.Combine(home, ".agents", "skills", "shared-fixture");
 		Assert.Equal("base", await File.ReadAllTextAsync(Path.Combine(copyPath, "SKILL.md")));
 
 		await File.WriteAllTextAsync(Path.Combine(copyPath, "SKILL.md"), "external copy edit");
@@ -45,8 +42,8 @@ public sealed class DeploymentCoordinatorTests {
 		Assert.Equal("external copy edit", System.Text.Encoding.UTF8.GetString(
 			Convert.FromBase64String(Assert.Single(snapshot.Files).ContentBase64)));
 		var state = await api.GetDeploymentsAsync(CancellationToken.None);
-		var applied = Assert.Single(state.Observed, item => item.SkillId == created.SkillId && item.TargetId == "codex");
-		Assert.Equal(desired.OperationId, applied.OperationId);
+		var applied = Assert.Single(state.Observed, item => item.SkillId == created.SkillId && item.TargetId == "agents");
+		Assert.Equal(Assert.Single(state.Desired).OperationId, applied.OperationId);
 		Assert.Equal("applied", applied.Status);
 		Assert.Equal(library.RevisionId, applied.AppliedRevisionId);
 		var notices = await sync.NotificationJournal.GetDeliveryAsync(enrolled.DeviceId);
@@ -62,18 +59,15 @@ public sealed class DeploymentCoordinatorTests {
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 			"/api/library/skills",
-			new(Guid.NewGuid(), "Published copy fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+			new(Guid.NewGuid(), "published-copy-fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
 		using var api = fixture.CreateApi(enrolled.Credential);
 		await using var sync = new BackgroundServiceReconciler(paths, api);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
 		var coordinator = new DeploymentCoordinator(paths, api, sync, options);
 		await coordinator.CaptureAsync(CancellationToken.None);
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		_ = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-			$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{created.SkillId:D}",
-			new(Guid.NewGuid(), null, "shared", true, "copy"));
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		var copiedFile = Path.Combine(home, ".agents", "skills", $"skillhold-{created.SkillId:N}", "SKILL.md");
+		var copiedFile = Path.Combine(home, ".agents", "skills", "published-copy-fixture", "SKILL.md");
 		await File.WriteAllTextAsync(copiedFile, "published copy edit");
 		await coordinator.CaptureAsync(CancellationToken.None);
 		var pending = Assert.Single(await sync.ListPendingAsync(CancellationToken.None));
@@ -86,7 +80,7 @@ public sealed class DeploymentCoordinatorTests {
 				Convert.ToBase64String(f.Content.Span), f.IsExecutable)).ToArray(), "background-service"), CancellationToken.None);
 		var newer = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/revisions",
-			new(Guid.NewGuid(), published.RevisionId!.Value, "Published copy fixture",
+			new(Guid.NewGuid(), published.RevisionId!.Value, "published-copy-fixture",
 				[new("SKILL.md", Convert.ToBase64String("newer canonical bytes"u8.ToArray()))], null));
 		if (editedAgain) await File.WriteAllTextAsync(copiedFile, "further copy edit");
 		var reconciled = await sync.ReconcileAsync(CancellationToken.None);
@@ -96,7 +90,7 @@ public sealed class DeploymentCoordinatorTests {
 
 		Assert.Equal(editedAgain ? "further copy edit" : "newer canonical bytes", await File.ReadAllTextAsync(copiedFile));
 		var deployments = await api.GetDeploymentsAsync(CancellationToken.None);
-		var observed = Assert.Single(deployments.Observed, item => item.SkillId == created.SkillId && item.TargetId == "codex");
+		var observed = Assert.Single(deployments.Observed, item => item.SkillId == created.SkillId && item.TargetId == "agents");
 		Assert.Equal(editedAgain ? "conflict" : "applied", observed.Status);
 		Assert.Equal(editedAgain ? created.RevisionId : newer.RevisionId, observed.AppliedRevisionId);
 		var notification = await sync.NotificationJournal.GetDeliveryAsync(enrolled.DeviceId);
@@ -116,7 +110,7 @@ public sealed class DeploymentCoordinatorTests {
 	}
 
 	[Fact]
-	public async Task LocalImportAndEditStayOnOwnerUntilExplicitPromotion() {
+	public async Task PersonalReadAndEditStayOnOwnerUntilExplicitSharingWithSameIdentity() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var enrolled = await fixture.EnrollAsync("Local fixture device");
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
@@ -129,100 +123,83 @@ public sealed class DeploymentCoordinatorTests {
 		var coordinator = new DeploymentCoordinator(paths, api, sync, options);
 		await coordinator.CaptureAsync(CancellationToken.None);
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		var inventory = await api.GetDeploymentsAsync(CancellationToken.None);
-		var discovered = Assert.Single(inventory.LocalSkills, item => item.Name == "personal-fixture");
-		Assert.Equal("unmanaged", discovered.Kind);
-		Assert.NotNull(discovered.RevisionId);
-
-		var imported = await CommandAsync(fixture, enrolled.DeviceId, coordinator,
-			new(Guid.NewGuid(), "import", discovered.SkillId, discovered.RevisionId));
-		Assert.Equal("ok", imported.Status);
-		Assert.NotEqual(discovered.SkillId, imported.SkillId);
-		var managedId = imported.SkillId!.Value;
+		var discovered = Assert.Single((await api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		Assert.Equal("personal", discovered.Kind);
+		Assert.Equal(source, discovered.Location);
+		var read = await CommandAsync(fixture, enrolled.DeviceId, coordinator,
+			new(Guid.NewGuid(), "read", discovered.SkillId, discovered.RevisionId));
+		Assert.Equal(discovered.SkillId, read.SkillId);
+		Assert.Equal("private local bytes", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(Assert.Single(read.Files!).ContentBase64)));
 		var edited = await CommandAsync(fixture, enrolled.DeviceId, coordinator,
-			new(Guid.NewGuid(), "edit", managedId, imported.RevisionId, "Edited local fixture",
+			new(Guid.NewGuid(), "edit", discovered.SkillId, read.RevisionId, "personal-fixture",
 				[new("SKILL.md", Convert.ToBase64String("edited local bytes"u8.ToArray()))]));
 		Assert.Equal("ok", edited.Status);
-		Assert.Equal("private local bytes", await File.ReadAllTextAsync(Path.Combine(source, "SKILL.md")));
+		Assert.Equal(discovered.SkillId, edited.SkillId);
+		Assert.Equal("edited local bytes", await File.ReadAllTextAsync(Path.Combine(source, "SKILL.md")));
 		Assert.Empty(Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
-		using (var unavailable = await fixture.Client.GetAsync($"/api/library/skills/{managedId:D}"))
+		using (var unavailable = await fixture.Client.GetAsync($"/api/library/skills/{discovered.SkillId:D}"))
 			Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
-		Assert.DoesNotContain("edited local bytes", await File.ReadAllTextAsync(
-			Path.Combine(paths.DataRoot, "local-only", "inventory.json")), StringComparison.Ordinal);
+		Assert.DoesNotContain("edited local bytes", await File.ReadAllTextAsync(Path.Combine(paths.DataRoot, "local-only", "inventory.json")), StringComparison.Ordinal);
 
 		var otherDevice = await fixture.EnrollAsync("Other local fixture device");
 		var (otherPaths, otherOptions, _) = IsolatedAgent(fixture.Root);
-		using (var otherApi = fixture.CreateApi(otherDevice.Credential)) {
-			await using var otherSync = new BackgroundServiceReconciler(otherPaths, otherApi);
-			_ = await otherSync.ReconcileAsync(CancellationToken.None);
-			var otherCoordinator = new DeploymentCoordinator(otherPaths, otherApi, otherSync, otherOptions);
-			await otherCoordinator.CaptureAsync(CancellationToken.None);
-			await otherCoordinator.ReconcileAsync(CancellationToken.None);
-			Assert.Empty((await otherApi.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
-			Assert.Empty(Directory.GetFiles(otherPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
-		}
-
-		await coordinator.ReconcileAsync(CancellationToken.None);
-		var enabled = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-			$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{managedId:D}",
-			new(Guid.NewGuid(), null, "local-only", true, "copy"));
-		await coordinator.ReconcileAsync(CancellationToken.None);
-		_ = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-			$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{managedId:D}",
-			new(Guid.NewGuid(), enabled.OperationId, "local-only", false, "copy"));
-		await coordinator.ReconcileAsync(CancellationToken.None);
-		var disabled = await api.GetDeploymentsAsync(CancellationToken.None);
-		var retainedOriginal = Assert.Single(disabled.Observed,
-			item => item.SkillId == managedId && item.TargetId == "codex");
-		Assert.Equal("coupled", retainedOriginal.Status);
-		Assert.Equal("unmanaged_original_remains", retainedOriginal.ErrorCode);
-		Assert.Equal("private local bytes", await File.ReadAllTextAsync(Path.Combine(source, "SKILL.md")));
+		using var otherApi = fixture.CreateApi(otherDevice.Credential);
+		await using var otherSync = new BackgroundServiceReconciler(otherPaths, otherApi);
+		_ = await otherSync.ReconcileAsync(CancellationToken.None);
+		var otherCoordinator = new DeploymentCoordinator(otherPaths, otherApi, otherSync, otherOptions);
+		await otherCoordinator.CaptureAsync(CancellationToken.None);
+		await otherCoordinator.ReconcileAsync(CancellationToken.None);
+		Assert.Empty((await otherApi.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		Assert.Empty(Directory.GetFiles(otherPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
 
 		var promoted = await CommandAsync(fixture, enrolled.DeviceId, coordinator,
-			new(Guid.NewGuid(), "promote", managedId, edited.RevisionId));
+			new(Guid.NewGuid(), "promote", discovered.SkillId, edited.RevisionId));
 		Assert.Equal("ok", promoted.Status);
-		Assert.NotEqual(managedId, promoted.SkillId);
+		Assert.Equal(discovered.SkillId, promoted.SkillId);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
-		var shared = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
-			$"/api/library/skills/{promoted.SkillId:D}"))!.Skill;
+		var shared = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{promoted.SkillId:D}"))!.Skill;
 		var snapshot = await api.DownloadSnapshotAsync(promoted.SkillId!.Value, shared.RevisionId, CancellationToken.None);
-		Assert.Equal("edited local bytes", System.Text.Encoding.UTF8.GetString(
-			Convert.FromBase64String(Assert.Single(snapshot.Files).ContentBase64)));
+		Assert.Equal("edited local bytes", System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(Assert.Single(snapshot.Files).ContentBase64)));
+		_ = await otherSync.ReconcileAsync(CancellationToken.None);
+		await otherCoordinator.ReconcileAsync(CancellationToken.None);
+		Assert.Equal("applied", Assert.Single((await otherApi.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
 	}
 
 	[Fact]
-	public async Task CompetingCopiedEditsKeepBothCopiesAndRecordAConflict() {
+	public async Task CompetingComputerCopiesKeepBothEditsAndRecordAConflict() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
-		var enrolled = await fixture.EnrollAsync("Competing copies device");
-		var (paths, options, home) = IsolatedAgent(fixture.Root);
+		var firstDevice = await fixture.EnrollAsync("First computer");
+		var secondDevice = await fixture.EnrollAsync("Second computer");
+		var first = IsolatedAgent(fixture.Root);
+		var second = IsolatedAgent(fixture.Root);
 		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Competing fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(enrolled.Credential);
-		await using var sync = new BackgroundServiceReconciler(paths, api);
-		_ = await sync.ReconcileAsync(CancellationToken.None);
-		var coordinator = new DeploymentCoordinator(paths, api, sync, options);
-		await coordinator.CaptureAsync(CancellationToken.None);
-		await coordinator.ReconcileAsync(CancellationToken.None);
-		foreach (var target in new[] { "codex", "cursor" })
-			_ = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-				$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/{target}/skills/{created.SkillId:D}",
-				new(Guid.NewGuid(), null, "shared", true, "copy"));
-		await coordinator.ReconcileAsync(CancellationToken.None);
-		var codexCopy = Path.Combine(home, ".agents", "skills", $"skillhold-{created.SkillId:N}", "SKILL.md");
-		var cursorCopy = Path.Combine(home, ".cursor", "skills", $"skillhold-{created.SkillId:N}", "SKILL.md");
-		await File.WriteAllTextAsync(codexCopy, "codex edit");
-		await File.WriteAllTextAsync(cursorCopy, "cursor edit");
-
-		await coordinator.CaptureAsync(CancellationToken.None);
-		Assert.Equal(2, (await sync.ListPendingAsync(CancellationToken.None)).Count);
-		_ = await sync.ReconcileAsync(CancellationToken.None);
-		var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
-		Assert.Single(conflicts!.Conflicts);
-		Assert.Equal("codex edit", await File.ReadAllTextAsync(codexCopy));
-		Assert.Equal("cursor edit", await File.ReadAllTextAsync(cursorCopy));
-		Assert.Single(await sync.ListPendingAsync(CancellationToken.None),
-			item => item.Kind == LocalOperationKind.DeploymentPublish && item.State == LocalOutboxState.Conflict);
+			"/api/library/skills", new(Guid.NewGuid(), "competing-fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))]));
+		using var firstApi = fixture.CreateApi(firstDevice.Credential);
+		using var secondApi = fixture.CreateApi(secondDevice.Credential);
+		await using var firstSync = new BackgroundServiceReconciler(first.Paths, firstApi);
+		await using var secondSync = new BackgroundServiceReconciler(second.Paths, secondApi);
+		await firstSync.ReconcileAsync(CancellationToken.None);
+		await secondSync.ReconcileAsync(CancellationToken.None);
+		var firstCoordinator = new DeploymentCoordinator(first.Paths, firstApi, firstSync, first.Options);
+		var secondCoordinator = new DeploymentCoordinator(second.Paths, secondApi, secondSync, second.Options);
+		await firstCoordinator.CaptureAsync(CancellationToken.None);
+		await secondCoordinator.CaptureAsync(CancellationToken.None);
+		await firstCoordinator.ReconcileAsync(CancellationToken.None);
+		await secondCoordinator.ReconcileAsync(CancellationToken.None);
+		var firstCopy = Path.Combine(first.Home, ".agents", "skills", "competing-fixture", "SKILL.md");
+		var secondCopy = Path.Combine(second.Home, ".agents", "skills", "competing-fixture", "SKILL.md");
+		await File.WriteAllTextAsync(firstCopy, "first computer edit");
+		await File.WriteAllTextAsync(secondCopy, "second computer edit");
+		await firstCoordinator.CaptureAsync(CancellationToken.None);
+		await secondCoordinator.CaptureAsync(CancellationToken.None);
+		Assert.Single(await firstSync.ListPendingAsync(CancellationToken.None));
+		Assert.Single(await secondSync.ListPendingAsync(CancellationToken.None));
+		await firstSync.ReconcileAsync(CancellationToken.None);
+		await secondSync.ReconcileAsync(CancellationToken.None);
+		Assert.Single((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		Assert.Equal("first computer edit", await File.ReadAllTextAsync(firstCopy));
+		Assert.Equal("second computer edit", await File.ReadAllTextAsync(secondCopy));
+		Assert.Single(await secondSync.ListPendingAsync(CancellationToken.None), item => item.Kind == LocalOperationKind.DeploymentPublish && item.State == LocalOutboxState.Conflict);
 	}
 
 	[Theory]
@@ -234,22 +211,19 @@ public sealed class DeploymentCoordinatorTests {
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 			"/api/library/skills",
-			new(Guid.NewGuid(), "Copy resolution fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
+			new(Guid.NewGuid(), "copy-resolution-fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
 		using var api = fixture.CreateApi(enrolled.Credential);
 		await using var sync = new BackgroundServiceReconciler(paths, api);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
 		var coordinator = new DeploymentCoordinator(paths, api, sync, options);
 		await coordinator.CaptureAsync(CancellationToken.None);
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		_ = await fixture.SendOwnerMutationAsync<SetDeploymentRequest, DeploymentSelection>(
-			$"/api/devices/{enrolled.DeviceId:D}/deployment/targets/codex/skills/{created.SkillId:D}",
-			new(Guid.NewGuid(), null, "shared", true, "copy"));
 		await coordinator.ReconcileAsync(CancellationToken.None);
-		var copiedFile = Path.Combine(home, ".agents", "skills", $"skillhold-{created.SkillId:N}", "SKILL.md");
+		var copiedFile = Path.Combine(home, ".agents", "skills", "copy-resolution-fixture", "SKILL.md");
 		await File.WriteAllTextAsync(copiedFile, "incoming copy");
 		var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/revisions",
-			new(Guid.NewGuid(), created.RevisionId!.Value, "Copy resolution fixture",
+			new(Guid.NewGuid(), created.RevisionId!.Value, "copy-resolution-fixture",
 				[new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
 		await coordinator.CaptureAsync(CancellationToken.None);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
@@ -271,7 +245,7 @@ public sealed class DeploymentCoordinatorTests {
 		Assert.Equal(editedAgainAfterConflict ? "later copy edit" : "winner", await File.ReadAllTextAsync(copiedFile));
 		var deployment = await api.GetDeploymentsAsync(CancellationToken.None);
 		var observation = Assert.Single(deployment.Observed,
-			item => item.SkillId == created.SkillId && item.TargetId == "codex");
+			item => item.SkillId == created.SkillId && item.TargetId == "agents");
 		Assert.Equal(editedAgainAfterConflict ? "conflict" : "applied", observation.Status);
 		if (editedAgainAfterConflict) {
 			await coordinator.CaptureAsync(CancellationToken.None);

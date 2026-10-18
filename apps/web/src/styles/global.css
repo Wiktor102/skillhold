@@ -212,3 +212,80 @@ a {
 		animation-iteration-count: 1 !important;
 	}
 }
+
+.skill-actions {
+	position: relative;
+	margin-left: auto;
+}
+.skill-actions > summary {
+	cursor: pointer;
+	padding: 0.45rem 0.75rem;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	list-style: none;
+}
+.skill-actions[open] {
+	padding: 0.5rem;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--card);
+}
+.skill-actions[open] > button {
+	display: block;
+	width: 100%;
+	margin-top: 0.4rem;
+	padding: 0.55rem;
+	text-align: left;
+	font: inherit;
+	font-weight: 700;
+	color: var(--ink);
+	background: var(--card);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+.skill-actions > summary:focus-visible {
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
+}
+.draft-dialog form > label {
+	display: grid;
+	gap: 0.5rem;
+	margin: 1rem 0;
+}
+.draft-dialog select {
+	max-width: 100%;
+}
+
+.sharing-dialog select,
+.sharing-dialog button {
+	font: inherit;
+	color: var(--ink);
+	background: var(--card);
+	border: 2px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.6rem 0.8rem;
+}
+.sharing-dialog button {
+	font-weight: 700;
+	cursor: pointer;
+	margin: 0.25rem 0.4rem 0 0;
+}
+.sharing-dialog select {
+	width: 100%;
+	min-width: 0;
+}
+.sharing-dialog label {
+	min-width: 0;
+}
+.sharing-dialog button:last-child {
+	background: var(--brand);
+	color: var(--brand-ink);
+	border-color: var(--ink);
+	box-shadow: var(--shadow-pop);
+}
+.sharing-dialog button:disabled,
+.skill-actions button:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}

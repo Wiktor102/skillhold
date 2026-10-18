@@ -14,95 +14,81 @@ public sealed class DeploymentApiIntegrationTests {
 	private const string OwnerPassword = "fixture-deployment-owner-password";
 
 	[Fact]
-	public async Task OnlyOwnerCanSelectAndStaleReplaysCannotReplaceNewerState() {
+	public async Task OnlyOwnerCanChangeScopeAndStaleActionsCannotReplaceNewerState() {
 		await using var fixture = await Fixture.CreateAsync();
 		var first = await fixture.EnrollAsync("Fixture device one");
 		var second = await fixture.EnrollAsync("Fixture device two");
-		var localSkillId = Guid.NewGuid();
-		var inventory = new DeploymentInventoryRequest(
-			[new TargetInventoryItem("codex", "available", "/fixture/home/.agents/skills",
-				["/fixture/home/.agents/skills"], ["cursor", "opencode"], "Shared discovery path")],
-			[new LocalSkillInventoryItem(localSkillId, "Synthetic local skill", Guid.NewGuid(), "managed", "available")]);
-		using (var report = Fixture.DeviceRequest(first.Credential, HttpMethod.Post,
-			"/api/devices/me/deployment/inventory", JsonContent.Create(inventory)))
-		using (var reported = await fixture.DeviceClient.SendAsync(report))
-			Assert.Equal(HttpStatusCode.NoContent, reported.StatusCode);
-
+		var shared = await fixture.CreateSharedAsync();
+		var localId = Guid.NewGuid();
+		var localRevision = Guid.NewGuid();
+		await fixture.ReportAsync(first.Credential, new(
+			[new("agents", "available", "/fixture/home/.agents/skills", ["/fixture/home/.agents/skills"], [], null)],
+			[new(localId, "synthetic-shared", localRevision, "personal", "available", Location: "/fixture/home/.agents/skills/synthetic-shared")]));
+		await fixture.ReportAsync(second.Credential, new([], []));
 		var firstState = await fixture.OwnerStateAsync(first.DeviceId);
-		var secondState = await fixture.OwnerStateAsync(second.DeviceId);
 		Assert.Single(firstState.LocalSkills);
-		Assert.Empty(secondState.LocalSkills);
-		Assert.Equal(["cursor", "opencode"], firstState.Targets.Single().CoupledTargetIds);
-
-		var path = $"/api/devices/{first.DeviceId:D}/deployment/targets/codex/skills/{localSkillId:D}";
-		var initial = new SetDeploymentRequest(Guid.NewGuid(), null, "local-only", true);
-		using (var deviceAttempt = Fixture.DeviceRequest(first.Credential, HttpMethod.Post,
-			path, JsonContent.Create(initial)))
-		using (var denied = await fixture.DeviceClient.SendAsync(deviceAttempt))
-			Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
-		using (var noCsrf = await fixture.Client.PostAsJsonAsync(path, initial))
-			Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
-
-		var enabled = await fixture.SelectAsync(path, initial);
-		Assert.True(enabled.Enabled);
-		var newer = new SetDeploymentRequest(Guid.NewGuid(), enabled.OperationId, "local-only", false);
-		var disabled = await fixture.SelectAsync(path, newer);
-		Assert.False(disabled.Enabled);
-
-		using (var stale = await fixture.OwnerPostAsync(path,
-			new SetDeploymentRequest(Guid.NewGuid(), null, "local-only", true))) {
+		Assert.Empty((await fixture.OwnerStateAsync(second.DeviceId)).LocalSkills);
+		var automatic = Assert.Single(firstState.Desired);
+		Assert.Equal("agents", automatic.TargetId);
+		Assert.Equal("follow", automatic.Action);
+		var path = $"/api/devices/{first.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action";
+		var initial = new DeviceSkillActionRequest(Guid.NewGuid(), automatic.OperationId, "keep-local", shared.RevisionId!.Value, localRevision, localId);
+		using (var deviceAttempt = Fixture.DeviceRequest(first.Credential, HttpMethod.Post, path, JsonContent.Create(initial)))
+		using (var denied = await fixture.DeviceClient.SendAsync(deviceAttempt)) Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+		using (var noCsrf = await fixture.Client.PostAsJsonAsync(path, initial)) Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
+		using (var retired = await fixture.OwnerPostAsync($"/api/devices/{first.DeviceId:D}/deployment/targets/codex/skills/{shared.SkillId:D}",
+			new SetDeploymentRequest(Guid.NewGuid(), null, "shared", true))) Assert.Equal(HttpStatusCode.Gone, retired.StatusCode);
+		var separate = await fixture.ActionAsync(path, initial);
+		Assert.Equal("keep-local", separate.Action);
+		var newer = initial with { OperationId = Guid.NewGuid(), ExpectedOperationId = separate.OperationId, Action = "use-shared" };
+		var following = await fixture.ActionAsync(path, newer);
+		Assert.Equal("use-shared", following.Action);
+		using (var stale = await fixture.OwnerPostAsync(path, initial with { OperationId = Guid.NewGuid() })) {
 			Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 			Assert.Contains("selection_changed", await stale.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 		}
-		var replay = await fixture.SelectAsync(path, initial);
-		Assert.Equal(enabled, replay);
-		Assert.Equal(disabled, (await fixture.OwnerStateAsync(first.DeviceId)).Desired.Single());
-
-		var staleObservation = new DeploymentObservation("codex", localSkillId,
-			enabled.OperationId, null, null, "applied");
+		using (var staleRevision = await fixture.OwnerPostAsync(path, newer with { OperationId = Guid.NewGuid(), ExpectedOperationId = following.OperationId, ExpectedSharedRevisionId = Guid.NewGuid() })) {
+			Assert.Equal(HttpStatusCode.Conflict, staleRevision.StatusCode);
+			Assert.Contains("shared_revision_changed", await staleRevision.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+		}
+		Assert.Equal(separate, await fixture.ActionAsync(path, initial));
+		Assert.Equal(following, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Desired));
+		var staleObservation = new DeploymentObservation("agents", shared.SkillId, separate.OperationId, shared.RevisionId, shared.RevisionId, "applied");
 		await fixture.ObserveAsync(first.Credential, staleObservation);
-		var pending = new DeploymentObservation("codex", localSkillId,
-			disabled.OperationId, null, null, "pending");
-		Assert.Equal(pending, (await fixture.OwnerStateAsync(first.DeviceId)).Observed.Single());
-
-		var currentObservation = staleObservation with { OperationId = disabled.OperationId, Status = "disabled" };
+		var pending = new DeploymentObservation("agents", shared.SkillId, following.OperationId, null, null, "pending");
+		Assert.Equal(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
+		var currentObservation = staleObservation with { OperationId = following.OperationId };
 		await fixture.ObserveAsync(second.Credential, currentObservation);
-		Assert.Equal(pending, (await fixture.OwnerStateAsync(first.DeviceId)).Observed.Single());
+		Assert.Equal(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
 		await fixture.ObserveAsync(first.Credential, currentObservation);
 		await fixture.ObserveAsync(first.Credential, staleObservation);
-		Assert.Equal(currentObservation, (await fixture.OwnerStateAsync(first.DeviceId)).Observed.Single());
-		Assert.Empty((await fixture.OwnerStateAsync(second.DeviceId)).Observed);
+		Assert.Equal(currentObservation, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
+		Assert.Equal("pending", Assert.Single((await fixture.OwnerStateAsync(second.DeviceId)).Observed).Status);
 	}
 
 	[Fact]
-	public async Task DelayedObservationForSameSelectionCannotRevertAppliedRevision() {
+	public async Task DelayedObservationForSameAutomaticSelectionCannotRevertAppliedRevision() {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Fixture delayed reporter");
-		var skillId = Guid.NewGuid();
-		var inventory = new DeploymentInventoryRequest([], [new LocalSkillInventoryItem(
-			skillId, "Synthetic local skill", Guid.NewGuid(), "managed", "available")]);
-		using (var report = Fixture.DeviceRequest(device.Credential, HttpMethod.Post,
-			"/api/devices/me/deployment/inventory", JsonContent.Create(inventory)))
-		using (var reported = await fixture.DeviceClient.SendAsync(report))
-			Assert.Equal(HttpStatusCode.NoContent, reported.StatusCode);
-
-		var path = $"/api/devices/{device.DeviceId:D}/deployment/targets/codex/skills/{skillId:D}";
-		var selection = await fixture.SelectAsync(path,
-			new SetDeploymentRequest(Guid.NewGuid(), null, "local-only", true));
-		var newer = new DeploymentObservation("codex", skillId, selection.OperationId,
-			Guid.NewGuid(), Guid.NewGuid(), "applied");
-		var older = newer with { LocalRevisionId = Guid.NewGuid(), AppliedRevisionId = Guid.NewGuid() };
-
+		var shared = await fixture.CreateSharedAsync();
+		await fixture.ReportAsync(device.Credential, new([], []));
+		var selection = Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Desired);
+		using var published = await fixture.OwnerPostAsync($"/api/library/skills/{shared.SkillId:D}/revisions",
+			new PublishSkillRevisionRequest(Guid.NewGuid(), shared.RevisionId!.Value, "synthetic-shared", [new("SKILL.md", Convert.ToBase64String("newer"u8.ToArray()))]));
+		published.EnsureSuccessStatusCode();
+		var update = (await published.Content.ReadFromJsonAsync<LibraryMutationResponse>())!;
+		Assert.Equal(selection, Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Desired));
+		var newer = new DeploymentObservation("agents", shared.SkillId, selection.OperationId, update.RevisionId, update.RevisionId, "applied");
+		var older = newer with { LocalRevisionId = shared.RevisionId, AppliedRevisionId = shared.RevisionId };
 		await fixture.ObserveAsync(device.Credential, newer, sequence: 20);
 		var state = await fixture.OwnerStateAsync(device.DeviceId);
 		Assert.Equal(20L, state.ObservationSequence);
-		Assert.Equal(newer, state.Observed.Single());
-
+		Assert.Equal(newer, Assert.Single(state.Observed));
 		await fixture.ObserveAsync(device.Credential, older, sequence: 19);
 		await fixture.ObserveAsync(device.Credential, older, sequence: 20);
 		state = await fixture.OwnerStateAsync(device.DeviceId);
 		Assert.Equal(20L, state.ObservationSequence);
-		Assert.Equal(newer, state.Observed.Single());
+		Assert.Equal(newer, Assert.Single(state.Observed));
 	}
 
 	[Fact]
@@ -151,17 +137,17 @@ public sealed class DeploymentApiIntegrationTests {
 		Assert.True(relay.Complete(deviceId, nextCommand.RequestId, readResponse));
 		await next;
 
-		var import = new LocalSkillCommandRequest(Guid.NewGuid(), "import", Guid.NewGuid(), Guid.NewGuid());
-		var importing = relay.RequestAsync(deviceId, import, CancellationToken.None);
-		var importCommand = Assert.Single(relay.Poll(deviceId).Commands);
-		var importResponse = new LocalSkillCommandResponse("ok", Guid.NewGuid(), Guid.NewGuid(),
-			"Imported local skill");
+		var share = new LocalSkillCommandRequest(Guid.NewGuid(), "promote", Guid.NewGuid(), Guid.NewGuid());
+		var sharing = relay.RequestAsync(deviceId, share, CancellationToken.None);
+		var shareCommand = Assert.Single(relay.Poll(deviceId).Commands);
+		var shareResponse = new LocalSkillCommandResponse("ok", share.SkillId, Guid.NewGuid(),
+			"Shared personal skill");
 		var unexpectedFiles = Assert.Throws<LibraryException>(() => relay.Complete(deviceId,
-			importCommand.RequestId, importResponse with { Files = readResponse.Files }));
+			shareCommand.RequestId, shareResponse with { Files = readResponse.Files }));
 		Assert.Equal("invalid_local_response", unexpectedFiles.Code);
-		Assert.False(importing.IsCompleted);
-		Assert.True(relay.Complete(deviceId, importCommand.RequestId, importResponse));
-		Assert.Equal(importResponse, await importing);
+		Assert.False(sharing.IsCompleted);
+		Assert.True(relay.Complete(deviceId, shareCommand.RequestId, shareResponse));
+		Assert.Equal(shareResponse, await sharing);
 	}
 
 	[Fact]
@@ -281,10 +267,22 @@ public sealed class DeploymentApiIntegrationTests {
 			(await Client.GetFromJsonAsync<DeploymentStateResponse>(
 				$"/api/devices/{deviceId:D}/deployment/"))!;
 
-		public async Task<DeploymentSelection> SelectAsync(string path, SetDeploymentRequest request) {
+		public async Task<DeploymentSelection> ActionAsync(string path, DeviceSkillActionRequest request) {
 			using var response = await OwnerPostAsync(path, request);
 			response.EnsureSuccessStatusCode();
 			return (await response.Content.ReadFromJsonAsync<DeploymentSelection>())!;
+		}
+
+		public async Task<LibraryMutationResponse> CreateSharedAsync() {
+			using var response = await OwnerPostAsync("/api/library/skills", new CreateSkillRequest(Guid.NewGuid(), "synthetic-shared", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))]));
+			response.EnsureSuccessStatusCode();
+			return (await response.Content.ReadFromJsonAsync<LibraryMutationResponse>())!;
+		}
+
+		public async Task ReportAsync(string credential, DeploymentInventoryRequest inventory) {
+			using var request = DeviceRequest(credential, HttpMethod.Post, "/api/devices/me/deployment/inventory", JsonContent.Create(inventory));
+			using var response = await DeviceClient.SendAsync(request);
+			Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 		}
 
 		public HttpRequestMessage OwnerRequest<T>(string path, T body) {

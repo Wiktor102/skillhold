@@ -1,6 +1,7 @@
 # Implementation progress
 
-Updated 2026-10-14. Stage 09 is merged at `17e450a3a34d762c088aa2070bc2b6fe0833ccda`.
+Updated 2026-10-17. Stage 09 and subsequent maintenance are merged through
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`, the merge of PR #21.
 Stage 10 is the next planned implementation stage.
 
 | Stage | Current state                                                  | Historical evidence                                             |
@@ -62,3 +63,30 @@ development guards, all 16 updater tests, lint, formatting, API drift and
 shell/diff checks. Independent review found no remaining correctness findings.
 CI is intentionally skipped for this maintenance PR at the owner's request;
 local tests do not close native Linux or Windows acceptance gates.
+
+## Automatic skill library improvement
+
+Implemented in open [PR #22](https://github.com/Wiktor102/skills-sync/pull/22)
+on `feat/automatic-skill-sharing`, directly from
+`1614d878decacaa1a98ea15fe59ad9beef75fe9b`, with no pending parent or stack.
+The [dedicated handoff](handoffs/09-skill-library.md) records automatic personal
+registration, one shared destination, durable local exceptions, explicit global
+retention, migration, delegation and validation. This is a separate product
+improvement. Windows Stage 10 remains planned and unstarted.
+
+PR #22's six reviewed reliability fixes are implemented in `6c91512` and
+validated locally. The follow-up started at exact reviewed head
+`056a10933c72eb5cfc7f9f1d23039311276ffdd3` on the same base. They cover exclusive folder ownership and local privacy, reachable dirty
+copies after deletion, structural personal edits, valid long filenames,
+automatic process acceptance and portable recovery assertions. The dedicated
+handoff records the final checks and unchanged platform gates.
+
+Four additional PR #22 findings are fixed in `f708248` from exact reviewed head
+`9cfe7846aaf79b9378e26ba44750f71d4bf5c8f4`, on the same implementation base.
+Stopped canonical revisions remain stable during conflict resolution, untouched
+sources stay usable after failed cross-filesystem deletion, surviving originals
+remain reachable, and stopped local exceptions can be explicitly re-shared.
+The complete local suite passed 477 runtime, 133 web and five portable tray tests;
+real-process and browser acceptance also passed. The handoff records the precise
+transfer rules, safe deletion refusal and Windows limitations. Stage 10 remains
+planned and unstarted.

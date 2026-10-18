@@ -29,6 +29,22 @@ internal sealed class LibraryMutationStore(
 			return replay;
 		}
 
+		var previous = await ReadCurrentAsync(connection, transaction, revision.SkillId, cancellationToken);
+		await RejoinPromotedLocalExceptionsAsync(connection, transaction, revision, cancellationToken);
+		if (previous is not null) {
+			await using var stopped = connection.CreateCommand(); stopped.Transaction = transaction;
+			stopped.CommandText = "DELETE FROM skill_sharing_policy WHERE skill_id=$s";
+			stopped.Parameters.AddWithValue("$s", revision.SkillId.ToString("D"));
+			if (previous.Value.IsDeleted || await stopped.ExecuteNonQueryAsync(cancellationToken) != 1)
+				throw new LibraryException(409, "skill_already_shared", "This identity already belongs to a shared skill. Use its sharing actions.");
+			await InsertRevisionAsync(connection, transaction, revision, previous.Value.RevisionId, cancellationToken);
+			await ExecuteAsync(connection, transaction, "UPDATE skills SET name=$n,canonical_revision_id=$r,is_deleted=0,updated_at=$t WHERE skill_id=$s", cancellationToken,
+				("$n", revision.Name), ("$r", revision.RevisionId.ToString("D")), ("$t", Format(timeProvider.GetUtcNow())), ("$s", revision.SkillId.ToString("D")));
+			var reshared = new LibraryMutationResponse(revision.OperationId, revision.SkillId, revision.RevisionId, "published");
+			await InsertCommittedRecordsAsync(connection, transaction, revision, requestHash, "create", "revision-published", reshared, cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+			return reshared;
+		}
 		var now = Format(timeProvider.GetUtcNow());
 		await ExecuteAsync(connection, transaction, """
             INSERT INTO skills (
@@ -66,6 +82,59 @@ internal sealed class LibraryMutationStore(
 		return result;
 	}
 
+	private static async Task RejoinPromotedLocalExceptionsAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		PreparedLibraryRevision revision,
+		CancellationToken cancellationToken) {
+		if (!revision.Source.StartsWith("device:", StringComparison.Ordinal) ||
+			!Guid.TryParse(revision.Source[7..], out var deviceId)) return;
+
+		var replacements = new List<DeploymentSelection>();
+		await using (var candidates = connection.CreateCommand()) {
+			candidates.Transaction = transaction;
+			candidates.CommandText = """
+                SELECT s.selection_json, o.observation_json
+                  FROM device_deployment_selections s
+                  JOIN skill_sharing_policy p ON p.skill_id=s.skill_id
+                  JOIN device_deployment_observations o
+                    ON o.device_id=s.device_id AND o.target_id=s.target_id AND o.skill_id=s.skill_id
+                 WHERE s.device_id=$d AND s.target_id='agents';
+                """;
+			candidates.Parameters.AddWithValue("$d", deviceId.ToString("D"));
+			await using var reader = await candidates.ExecuteReaderAsync(cancellationToken);
+			while (await reader.ReadAsync(cancellationToken)) {
+				var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), JsonOptions);
+				var observation = JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), JsonOptions);
+				if (selection?.Action != "keep-local" || observation?.Status != "local" ||
+					observation.OperationId != selection.OperationId || observation.LocalSkillId != revision.SkillId) continue;
+
+				// Explicit promotion retires only this computer's completed exception for this identity.
+				// A same-identity promotion rejoins only after complete-folder equality is checked.
+				var sameIdentity = selection.SkillId == revision.SkillId;
+				replacements.Add(selection with {
+					Enabled = sameIdentity,
+					OperationId = revision.OperationId,
+					Action = sameIdentity ? "reshare" : "reshared-local",
+					ExpectedSharedRevisionId = sameIdentity ? revision.RevisionId : selection.ExpectedSharedRevisionId,
+					ExpectedLocalRevisionId = observation.LocalRevisionId,
+					LocalSkillId = revision.SkillId,
+				});
+			}
+		}
+		foreach (var selection in replacements) {
+			await ExecuteAsync(connection, transaction, """
+                UPDATE device_deployment_selections
+                   SET selection_json=$j, operation_id=$o
+                 WHERE device_id=$d AND target_id='agents' AND skill_id=$s;
+                """, cancellationToken,
+				("$j", JsonSerializer.Serialize(selection, JsonOptions)),
+				("$o", revision.OperationId.ToString("D")),
+				("$d", deviceId.ToString("D")),
+				("$s", selection.SkillId.ToString("D")));
+		}
+	}
+
 	public async Task<LibraryMutationResponse> PublishAsync(
 		PreparedLibraryRevision revision,
 		Guid expectedBaseRevisionId,
@@ -80,6 +149,7 @@ internal sealed class LibraryMutationStore(
 			return replay;
 		}
 
+		await ValidateScopeAsync(connection, transaction, revision.SkillId, revision.Source, revision.OperationId, revision.IsTombstone, cancellationToken);
 		var current = await ReadCurrentAsync(connection, transaction, revision.SkillId, cancellationToken);
 		if (current is null) {
 			throw new LibraryException(404, "skill_not_found", "The skill was not found.");
@@ -164,6 +234,41 @@ internal sealed class LibraryMutationStore(
 
 		await transaction.CommitAsync(cancellationToken);
 		return result;
+	}
+
+	public async Task ValidatePublishingScopeAsync(Guid skillId, string source, Guid operationId, bool isTombstone, CancellationToken cancellationToken) {
+		await using var connection = await database.OpenConnectionAsync(cancellationToken);
+		await ValidateScopeAsync(connection, null, skillId, source, operationId, isTombstone, cancellationToken);
+	}
+
+	private static async Task ValidateScopeAsync(SqliteConnection connection, SqliteTransaction? transaction, Guid skillId,
+		string source, Guid operationId, bool isTombstone, CancellationToken cancellationToken) {
+		await using (var sharing = connection.CreateCommand()) {
+			sharing.Transaction = transaction;
+			sharing.CommandText = "SELECT 1 FROM skill_sharing_policy WHERE skill_id=$s";
+			sharing.Parameters.AddWithValue("$s", skillId.ToString("D"));
+			if (await sharing.ExecuteScalarAsync(cancellationToken) is not null && !isTombstone)
+				throw new LibraryException(409, "sharing_stopped", "Sharing has stopped. The pending edit remains on its computer.");
+		}
+		if (source.StartsWith("device:", StringComparison.Ordinal)) {
+			await using var following = connection.CreateCommand(); following.Transaction = transaction;
+			following.CommandText = "SELECT selection_json FROM device_deployment_selections WHERE device_id=$d AND target_id='agents' AND skill_id=$s";
+			following.Parameters.AddWithValue("$d", source[7..]); following.Parameters.AddWithValue("$s", skillId.ToString("D"));
+			if (await following.ExecuteScalarAsync(cancellationToken) is string selected) {
+				var policy = JsonSerializer.Deserialize<DeploymentSelection>(selected, JsonOptions);
+				if (policy?.Action == "keep-local")
+					throw new LibraryException(409, "computer_specific", "This computer keeps its own version. Its edit remains local.");
+				if (policy?.Action is "use-shared" or "use-local-everywhere" && policy.OperationId != operationId) {
+					await using var applied = connection.CreateCommand(); applied.Transaction = transaction;
+					applied.CommandText = "SELECT observation_json FROM device_deployment_observations WHERE device_id=$d AND target_id='agents' AND skill_id=$s";
+					applied.Parameters.AddWithValue("$d", source[7..]); applied.Parameters.AddWithValue("$s", skillId.ToString("D"));
+					var observed = await applied.ExecuteScalarAsync(cancellationToken) as string;
+					var observation = observed is null ? null : JsonSerializer.Deserialize<DeploymentObservation>(observed, JsonOptions);
+					if (observation?.OperationId != policy.OperationId || observation.Status != "applied")
+						throw new LibraryException(409, "scope_change_pending", "This computer must finish its scope change before publishing another edit.");
+				}
+			}
+		}
 	}
 
 	public async Task<CurrentSkill?> GetCurrentAsync(
@@ -252,6 +357,12 @@ internal sealed class LibraryMutationStore(
 			if (!string.Equals(status, "open", StringComparison.Ordinal)) {
 				throw new LibraryException(409, "conflict_resolved", "The conflict was already resolved.");
 			}
+		}
+
+		// Retention refers to the exact canonical revision selected when sharing stopped.
+		// Even keeping canonical would replace that revision and strand pending keepers.
+		if (resolution != LibraryConflictResolution.KeepBoth) {
+			await ValidateScopeAsync(connection, transaction, originalSkillId, "conflict-resolution", revision.OperationId, false, cancellationToken);
 		}
 
 		if (resolution == LibraryConflictResolution.KeepBoth) {

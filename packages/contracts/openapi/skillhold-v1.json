@@ -163,6 +163,78 @@
         }
       }
     },
+    "/api/library/skills/{skillId}/sharing": {
+      "get": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "GetSkillSharing",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSharingState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/skills/{skillId}/stop-sharing": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "StopSharingSkill",
+        "parameters": [
+          {
+            "name": "skillId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopSharingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSharingState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/releases": {
       "get": {
         "tags": [
@@ -1556,6 +1628,36 @@
           "Skillhold.Server"
         ],
         "operationId": "SetDeviceDeployment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDeploymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentSelection"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/{deviceId}/deployment/skills/{skillId}/action": {
+      "post": {
+        "tags": [
+          "Skillhold.Server"
+        ],
+        "operationId": "ChangeDeviceSkillScope",
         "parameters": [
           {
             "name": "deviceId",
@@ -1564,14 +1666,6 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
-          },
-          {
-            "name": "targetId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
             }
           },
           {
@@ -1588,7 +1682,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetDeploymentRequest"
+                "$ref": "#/components/schemas/DeviceSkillActionRequest"
               }
             }
           },
@@ -2253,6 +2347,13 @@
               "null",
               "string"
             ]
+          },
+          "localSkillId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2308,6 +2409,31 @@
           },
           "operationId": {
             "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "default": "follow"
+          },
+          "expectedSharedRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expectedLocalRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "localSkillId": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           }
         }
@@ -2623,6 +2749,49 @@
             "items": {
               "$ref": "#/components/schemas/PendingPairingSummaryResponse"
             }
+          }
+        }
+      },
+      "DeviceSkillActionRequest": {
+        "required": [
+          "operationId",
+          "expectedOperationId",
+          "action",
+          "expectedSharedRevisionId"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedOperationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string"
+          },
+          "expectedSharedRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedLocalRevisionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "localSkillId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -3155,6 +3324,10 @@
           },
           "validationStatus": {
             "type": "string"
+          },
+          "isShared": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -3451,6 +3624,25 @@
             "items": {
               "type": "string"
             }
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sharedSkillId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "relationship": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3931,6 +4123,70 @@
         "properties": {
           "isConfigured": {
             "type": "boolean"
+          }
+        }
+      },
+      "SkillSharingState": {
+        "required": [
+          "skillId",
+          "isShared"
+        ],
+        "type": "object",
+        "properties": {
+          "skillId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isShared": {
+            "type": "boolean"
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "retention": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "keepOnDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StopSharingRequest": {
+        "required": [
+          "operationId",
+          "expectedSharedRevisionId",
+          "retention"
+        ],
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedSharedRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "retention": {
+            "type": "string"
+          },
+          "keepOnDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

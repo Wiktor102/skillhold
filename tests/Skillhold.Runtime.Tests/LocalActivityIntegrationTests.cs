@@ -110,7 +110,7 @@ public sealed class LocalActivityIntegrationTests {
 	[InlineData("edit", "failed")]
 	[InlineData("edit", "conflict")]
 	[InlineData("read", "ok")]
-	[InlineData("import", "ok")]
+	[InlineData("delete", "ok")]
 	public async Task OtherOutcomesDoNotCreateLocalActivity(string action, string status) {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Fixture local outcome");
