@@ -4,7 +4,7 @@ namespace Skillhold.Updater;
 
 public static class Program {
 	public static async Task<int> Main(string[] args) {
-		if (args.Length != 2 || args[0] != "--config-root") return 2;
+		if (args.Length is not (2 or 4) || args[0] != "--config-root" || args.Length == 4 && args[2] != "--task-name") return 2;
 		try {
 			var installation = UpdateInstallation.Load(args[1]) ?? throw new InvalidDataException("Update installation is missing.");
 			var request = Path.Combine(installation.StateRoot, "update-request.json");
@@ -16,6 +16,10 @@ public static class Program {
 		} catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
 			Console.Error.WriteLine("Update helper could not complete. Durable recovery state was retained.");
 			return 3;
+		} finally {
+			if (args.Length == 4 && OperatingSystem.IsWindows()) {
+				try { MsixDeployment.DeleteTask(args[3]); } catch (Exception exception) when (exception is IOException or InvalidDataException or System.ComponentModel.Win32Exception) { }
+			}
 		}
 	}
 }

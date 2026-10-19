@@ -16,6 +16,19 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class DevelopmentPackageTests {
 	[Fact]
+	public async Task NativeWindowsDownloadsUseTheSignedMsixWithoutRequiringALegacyScript() {
+		using var fixture = new PackageFixture(nativeWindows: true);
+		var status = await fixture.Service.GetStatusAsync(default);
+		var platform = Assert.Single(status.Platforms);
+		Assert.Equal("windows", platform.Platform);
+		Assert.Equal(fixture.ArtifactName, platform.InstallerFileName);
+		Assert.Equal(fixture.ArtifactName, platform.ArtifactFileName);
+		await using var download = await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default);
+		Assert.NotNull(download);
+		Assert.Equal(fixture.ArtifactBytes, await ReadAsync(download));
+		Assert.Null(await fixture.Service.OpenDownloadAsync("install.ps1", default));
+	}
+	[Fact]
 	public async Task ValidatedDownloadsAreBoundedAndDirtyEditsRemainStale() {
 		using var fixture = new PackageFixture();
 		var status = await fixture.Service.GetStatusAsync(default);
@@ -142,7 +155,8 @@ public sealed class DevelopmentPackageTests {
 		public DevelopmentPackageCatalog Service { get; }
 		private readonly List<object> installers = [];
 
-		public PackageFixture() {
+		public PackageFixture(bool nativeWindows = false) {
+			if (nativeWindows) ArtifactName = "skillhold-client-synthetic-windows-x64.msix";
 			Directory.CreateDirectory(Assets);
 			using var key = RSA.Create(3072);
 			File.WriteAllText(KeyPath, key.ExportSubjectPublicKeyInfoPem());
@@ -150,11 +164,11 @@ public sealed class DevelopmentPackageTests {
 			File.WriteAllBytes(Path.Combine(Assets, ArtifactName), ArtifactBytes);
 			File.WriteAllText(Path.Combine(Assets, "install.sh"), "#!/bin/sh\nexit 0\n");
 			var manifest = new ReleaseManifest(1, "0.7.0-dev.fixture", DateTimeOffset.UtcNow, new(1, 1),
-				[new("client", "linux", "x64", ArtifactName, Hash(ArtifactBytes), ArtifactBytes.Length)], "development");
+				[new("client", nativeWindows ? "windows" : "linux", "x64", ArtifactName, Hash(ArtifactBytes), ArtifactBytes.Length)], "development");
 			var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest, ReleaseVerifier.JsonOptions);
 			File.WriteAllBytes(Path.Combine(Assets, "release.json"), bytes);
 			File.WriteAllText(Path.Combine(Assets, "release.sig"), Convert.ToBase64String(key.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pss)));
-			foreach (var path in new[] { Path.Combine(Assets, "install.sh") }) installers.Add(new { fileName = Path.GetFileName(path), sha256 = Hash(File.ReadAllBytes(path)), sizeBytes = new FileInfo(path).Length });
+			if (!nativeWindows) foreach (var path in new[] { Path.Combine(Assets, "install.sh") }) installers.Add(new { fileName = Path.GetFileName(path), sha256 = Hash(File.ReadAllBytes(path)), sizeBytes = new FileInfo(path).Length });
 			WriteCatalog();
 			SetCurrent(new string('a', 64));
 			Service = new(new() { Root = PackageRoot, PublicKeyPath = KeyPath, CurrentBuildPath = CurrentPath }, new FixtureEnvironment(Root));

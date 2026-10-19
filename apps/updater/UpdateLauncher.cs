@@ -3,9 +3,13 @@ using System.Diagnostics;
 namespace Skillhold.Updater;
 
 public static class UpdateLauncher {
-	public static Process? Start(UpdateInstallation installation) => SystemdLifecycle.IsSystemd(installation)
-		? SystemdLifecycle.Start(installation, "start", updater: true)
-		: Process.Start(CreateStartInfo(installation));
+	public static Process? Start(UpdateInstallation installation) {
+		if (installation.Lifecycle == "msix") {
+			if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("MSIX updates require Windows.");
+			return MsixDeployment.Launch(installation);
+		}
+		return SystemdLifecycle.IsSystemd(installation) ? SystemdLifecycle.Start(installation, "start", updater: true) : Process.Start(CreateStartInfo(installation));
+	}
 
 	internal static ProcessStartInfo CreateStartInfo(UpdateInstallation installation) {
 		installation.Validate();

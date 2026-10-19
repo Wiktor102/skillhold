@@ -9,7 +9,7 @@ Sequential stages, each runnable by a fresh coordinating agent. Stages 09 throug
 3. Review and merge its PR. Start a fresh agent with the next stage message. The committed brief and handoffs provide context.
 4. Continue through stage 12. Each coordinator delegates substantive coding to `gpt-6.1-sol-low` and owns integration, review and acceptance. Use `gpt-6-luna-xhigh` only for simple, bounded tasks.
 
-Stage 09 is merged. Stage 10 is next. Read [PROGRESS.md](PROGRESS.md) and [handoffs/09.md](handoffs/09.md), verify the actual base and intervening fixes, then use the Stage 10 launch message. Stages 10 through 12 each get a separate sequential PR. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
+Stage 09 is merged. Stage 10 is implemented locally with review and native acceptance gates open. Read [PROGRESS.md](PROGRESS.md) and [handoffs/10.md](handoffs/10.md) before continuing. Stage 11 follows the reviewed Stage 10 merge; stages 10 through 12 each get a separate sequential PR. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
 
 If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather than silently substituting another model.
 

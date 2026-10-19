@@ -33,6 +33,24 @@ avoid collisions between development, release-candidate and stable packages,
 and demonstrate upgrade ordering. Do not assume that a SemVer string can be
 used directly as an MSIX or MSI package version.
 
+Stage 10 uses MSIX and `WindowsPackageVersion.ToNumeric` as the sole mapping.
+The four numeric components are `MAJOR+1.MINOR.PATCH.REVISION`. The offset keeps
+pre-1.0 product versions valid because MSIX requires a nonzero first component.
+Product major is bounded at 65534; minor and patch are bounded at 65535.
+Development revisions use an explicit increasing build sequence from 1 to 9999,
+RC `N` maps to `10000+N` for `1..49999`, and stable maps to 65535. Thus dev,
+RC and stable sort in order within one core version, and the next patch sorts
+after all builds of the previous patch. Unsupported prerelease forms fail.
+The full SemVer/source identity remains in assembly display and `version.json`.
+Development packages have the separate `Skillhold.Development` identity and a
+Development certificate; production packages use `Skillhold`. Sequences must
+increase even when successive dirty builds have the same display version. Do not
+reuse a numeric identity for changed package bytes. The development launcher
+reserves each fresh build number in an ignored publisher/core-version ledger
+under the package lock, including failed builds; it rejects repeated/lower
+reservations. Preserve that ledger and coordinate sequences across build hosts. Automatic updates reject dev
+source versions; local dev replacement is an explicit MSIX installation.
+
 Stage 09 also records a source/input fingerprint for package freshness. A short
 SHA plus `.dirty` cannot distinguish successive edits to the same dirty checkout.
 Display version identity and stale-download status separately.

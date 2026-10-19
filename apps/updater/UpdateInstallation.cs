@@ -5,7 +5,8 @@ namespace Skillhold.Updater;
 
 public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, string DataRoot, string StateRoot,
 	string ReleaseOrigin, string PublicKeyPath, string HelperPath, string CurrentVersion, string Lifecycle,
-	string? UnitPath = null, bool FixtureMode = false, int HealthTimeoutSeconds = 60, string? FixturePauseState = null, string? AccountHome = null) {
+	string? UnitPath = null, bool FixtureMode = false, int HealthTimeoutSeconds = 60, string? FixturePauseState = null, string? AccountHome = null,
+	string? PackageName = null, string? PackagePublisher = null, bool DevelopmentPackage = false) {
 	public static UpdateInstallation? Load(string configRoot) {
 		var path = Path.Combine(configRoot, "update-config.json");
 		if (!File.Exists(path)) return null;
@@ -16,7 +17,7 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 	}
 
 	public void Validate() {
-		if (Lifecycle is not ("systemd-user" or "systemd-system" or "task-scheduler") && !(FixtureMode && Lifecycle == "process"))
+		if (Lifecycle is not ("systemd-user" or "systemd-system" or "task-scheduler" or "msix") && !(FixtureMode && Lifecycle == "process"))
 			throw new InvalidDataException("Unsupported update lifecycle.");
 		if (FixturePauseState is not null && !FixtureMode) throw new InvalidDataException("Fixture hooks require fixture mode.");
 		if (HealthTimeoutSeconds is < 1 or > 300) throw new InvalidDataException("Invalid health deadline.");
@@ -38,12 +39,17 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 		if (!string.IsNullOrEmpty(origin.UserInfo) || !string.IsNullOrEmpty(origin.Query) || !string.IsNullOrEmpty(origin.Fragment))
 			throw new InvalidDataException("Release origin must not contain credentials or query strings.");
 		if (SystemdLifecycle.IsSystemd(this)) SystemdLifecycle.Validate(this);
+		if (Lifecycle == "msix" && (PackageName != (DevelopmentPackage ? "Skillhold.Development" : "Skillhold") ||
+			string.IsNullOrWhiteSpace(PackagePublisher) || PackagePublisher.Any(char.IsControl) ||
+			!File.Exists(Path.Combine(Path.GetDirectoryName(HelperPath)!, "MsixDeployment.ps1"))))
+			throw new InvalidDataException("Native package identity or deployment helper is missing.");
 	}
 }
 
 public sealed record LocalUpdateHealth(Guid JobId, string Version, int ProcessId, string Nonce);
 public sealed record UpdateJournal(Guid JobId, string OldVersion, string Version, string State, long Checkpoint,
-	Skillhold.Contracts.Transport.UpdateCommandResponse Command, string? ErrorCode = null, string? HealthNonce = null, int RollbackAttempts = 0);
+	Skillhold.Contracts.Transport.UpdateCommandResponse Command, string? ErrorCode = null, string? HealthNonce = null, int RollbackAttempts = 0,
+	string? ObservedVersion = null);
 
 public static class UpdateFiles {
 	public static void Write<T>(string path, T value) {

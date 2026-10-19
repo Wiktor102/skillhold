@@ -21,7 +21,7 @@ public static class DevelopmentPackageVerifier {
 			?? throw new InvalidDataException("Development build metadata is missing.");
 		if (build.SchemaVersion != 2 || build.SourceCommit is null || build.SourceCommit.Length != 40 ||
 			build.SourceCommit.Any(character => !char.IsAsciiHexDigitLower(character)) ||
-			!ReleaseVerifier.IsSha256(build.InputFingerprint) || build.Installers is null || build.Installers.Count is < 1 or > 2)
+			!ReleaseVerifier.IsSha256(build.InputFingerprint) || build.Installers is null || build.Installers.Count > 2)
 			throw new InvalidDataException("Development build metadata is invalid.");
 		var assets = new List<DevelopmentPackageAsset>();
 		byte[] ReadAsset(string name, int maximum) {
@@ -39,7 +39,8 @@ public static class DevelopmentPackageVerifier {
 		var servedKey = Encoding.UTF8.GetString(ReadAsset("release-public-key.pem", 16 * 1024));
 		if (ReleaseVerifier.KeyId(servedKey) != ReleaseVerifier.KeyId(pinnedKey))
 			throw new InvalidDataException("Development public key differs from local trust.");
-		var expectedInstallers = manifest.Artifacts.Select(artifact => artifact.Platform == "linux" ? "install.sh" : "install.ps1")
+		var expectedInstallers = manifest.Artifacts.Where(artifact => !artifact.FileName.EndsWith(".msix", StringComparison.Ordinal))
+			.Select(artifact => artifact.Platform == "linux" ? "install.sh" : "install.ps1")
 			.ToHashSet(StringComparer.Ordinal);
 		foreach (var installer in build.Installers) {
 			if (installer is null || !expectedInstallers.Remove(installer.FileName) || !ReleaseVerifier.IsSha256(installer.Sha256) ||

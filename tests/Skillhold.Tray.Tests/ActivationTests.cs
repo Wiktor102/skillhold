@@ -31,4 +31,26 @@ public sealed class ActivationTests {
 			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
 		}
 	}
+
+	[Fact]
+	public void PackageActivationSurvivesVersionedExecutableChangeWithoutSharingOtherPackageSettings() {
+		var root = Path.Combine(Path.GetTempPath(), $"skillhold-package-activation-{Guid.NewGuid():N}");
+		try {
+			var paths = TrayPaths.Resolve(Path.Combine(root, "config"), Path.Combine(root, "data"));
+			new TrayActivationStore(root, Path.Combine(root, "v1", "Skillhold.Tray.exe"), "fixture-family").Save(paths, null);
+			var restored = new TrayActivationStore(root, Path.Combine(root, "v2", "Skillhold.Tray.exe"), "fixture-family").Restore();
+			Assert.Equal(paths.ConfigRoot, restored.ConfigRoot);
+			Assert.Equal(paths.DataRoot, restored.DataRoot);
+			Assert.Throws<InvalidOperationException>(() => new TrayActivationStore(root, Path.Combine(root, "v2", "Skillhold.Tray.exe"), "different-family").Restore());
+		} finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+	}
+
+	[Fact]
+	public void StartupMarkerCoexistsWithExplicitIsolationAndDoesNotAcceptUnknownFlags() {
+		var parsed = TrayArguments.Parse(["--startup", "--config-root", "/fixture/config", "--data-root", "/fixture/data"]);
+		Assert.Null(parsed.Error);
+		Assert.True(parsed.Startup);
+		Assert.Equal("/fixture/config", parsed.ConfigRoot);
+		Assert.NotNull(TrayArguments.Parse(["--native-unknown"]).Error);
+	}
 }

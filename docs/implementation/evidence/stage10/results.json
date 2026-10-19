@@ -1,0 +1,9 @@
+{
+	"fixture": "Synthetic signed .msix download bytes only; no native Windows installation tested.",
+	"checks": [
+		"Development native download hash, graphical pairing and certificate guidance, stale and missing Windows, invalid address, keyboard focus, desktop/narrow no overflow",
+		"Development: zero browser page errors",
+		"Production signed catalog selection, safe origin, exact native link, Linux command retained, DEV absent/routes unavailable, desktop/narrow and focus",
+		"Production: zero browser page errors"
+	]
+}

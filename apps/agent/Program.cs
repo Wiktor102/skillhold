@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Skillhold.Contracts.Transport;
 using Skillhold.SyncCore;
+using Skillhold.Updater;
 
 namespace Skillhold.Agent;
 
@@ -139,6 +140,7 @@ public static class Program {
 
 		EnsureConfiguredProtocol(config);
 		EnsureAuthenticatedTransport(config);
+		NativePackageInstallation.Register(AppContext.BaseDirectory, paths.ConfigRoot, paths.DataRoot, AgentVersion.Value);
 
 		using var stopping = CreateConsoleCancellation();
 		using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);

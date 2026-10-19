@@ -6,7 +6,13 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { packageIdentityMatches, sourceIdentity, supportedPlatform, validatePackages } from "../dev-packages.mjs";
+import {
+	packageIdentityMatches,
+	sourceIdentity,
+	supportedPlatform,
+	validatePackages,
+	windowsPackageArguments
+} from "../dev-packages.mjs";
 
 test("successive dirty source edits change fingerprint; ignored output and web do not", async () => {
 	const root = await mkdtemp(join(tmpdir(), "skillhold-dev-inputs-"));
@@ -205,4 +211,21 @@ test("development ports validate explicit overrides", () => {
 	});
 	for (const value of ["0", "65536", "12;false", "-1"])
 		assert.throws(() => developmentPorts({ SKILLHOLD_DEV_API_PORT: value }));
+});
+
+test("Windows native builds require explicit signing and development identity inputs", () => {
+	assert.throws(() => windowsPackageArguments({}), /SKILLHOLD_WINDOWS_PUBLISHER/);
+	const env = {
+		SKILLHOLD_WINDOWS_PUBLISHER: "CN=Synthetic Development",
+		SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT: "a".repeat(40),
+		SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE: "2"
+	};
+	assert.deepEqual(windowsPackageArguments(env), [
+		"--windows-publisher",
+		env.SKILLHOLD_WINDOWS_PUBLISHER,
+		"--windows-certificate-thumbprint",
+		env.SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT,
+		"--windows-development-sequence",
+		"2"
+	]);
 });

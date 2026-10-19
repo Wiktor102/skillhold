@@ -3,6 +3,10 @@ using System.Text.Json;
 using Skillhold.ReleaseTrust;
 
 try {
+	if (args.Length is 2 or 3 && args[0] == "windows-version") {
+		Console.WriteLine(WindowsPackageVersion.ToNumeric(args[1], args.Length == 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : null));
+		return 0;
+	}
 	if (args.Length == 5 && args[0] == "apphost") {
 		Microsoft.NET.HostModel.AppHost.HostWriter.CreateAppHost(args[1], args[2], args[3],
 			windowsGraphicalUserInterface: args[2].EndsWith(".exe", StringComparison.OrdinalIgnoreCase),
@@ -39,7 +43,7 @@ try {
 	}
 	Console.Error.WriteLine("Usage: release-tool sign <manifest> <private-key-file> <signature-output> | verify <manifest> <signature> <pinned-public-key> [--development] | verify-development <directory> <pinned-public-key> | apphost <template> <output> <relative-assembly> <resource-assembly-or-dash>");
 	return 2;
-} catch (Exception exception) when (exception is IOException or InvalidDataException or CryptographicException or JsonException or ArgumentException) {
+} catch (Exception exception) when (exception is IOException or InvalidDataException or CryptographicException or JsonException or ArgumentException or FormatException or OverflowException) {
 	Console.Error.WriteLine("Release validation or signing failed. Check the manifest and key files.");
 	return 3;
 }

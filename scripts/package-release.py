@@ -2,6 +2,7 @@
 """Build local self-contained packages. This command never uploads a release."""
 import argparse
 import hashlib
+import importlib.util
 import json
 import platform as host_platform
 import re
@@ -65,8 +66,8 @@ def tray_entry_point(folder):
         "tray/Skillhold.Tray.dll", str(folder / "bin/tray/Skillhold.Tray.dll"))
 
 
-def write_installers(output, platforms, public_key):
-    for filename in (["install.sh"] if "linux" in platforms else []) + (["install.ps1"] if "windows" in platforms else []):
+def write_installers(output, platforms, public_key, advanced_windows=False):
+    for filename in (["install.sh"] if "linux" in platforms else []) + (["install.ps1"] if "windows" in platforms and advanced_windows else []):
         source = ROOT / "install" / filename
         if source.exists():
             script = source.read_text()
@@ -95,6 +96,10 @@ def main():
     parser.add_argument("--installers-only", action="store_true", help="Render installers without building native companions")
     parser.add_argument("--version", help="Override the authoritative VERSION for development identification")
     parser.add_argument("--client-only", action="store_true", help="Build companion packages only")
+    parser.add_argument("--windows-release-origin", help="Pinned HTTPS release origin for native updates")
+    parser.add_argument("--windows-publisher", help="Exact subject of the Windows signing certificate")
+    parser.add_argument("--windows-certificate-thumbprint", help="External CurrentUser/My certificate SHA-1 thumbprint")
+    parser.add_argument("--windows-development-sequence", type=int, help="Explicit monotonically increasing development revision, 1..9999")
     parser.add_argument("--source-commit", help="Development source commit embedded in client metadata")
     parser.add_argument("--input-fingerprint", help="Development source input hash embedded in client metadata")
     args = parser.parse_args()
@@ -119,8 +124,19 @@ def main():
         parser.error("Use an RSA SubjectPublicKeyInfo PEM public key")
     platforms = list(dict.fromkeys(args.platform))
     if args.installers_only:
-        write_installers(output, platforms, public_key)
+        write_installers(output, platforms, public_key, advanced_windows=True)
         return
+    windows_package = None
+    if "windows" in platforms:
+        spec = importlib.util.spec_from_file_location("windows_package", ROOT / "scripts/windows-package.py")
+        windows_package = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(windows_package)
+        try:
+            windows_package.numeric_version(version, args.development, args.windows_development_sequence)
+            if not args.windows_publisher or not args.windows_certificate_thumbprint:
+                raise ValueError("Windows packages require --windows-publisher and --windows-certificate-thumbprint")
+        except ValueError as error:
+            parser.error(str(error))
     artifacts = []
     if "linux" in platforms and not args.client_only:
         run("pnpm", "build:web")
@@ -150,8 +166,13 @@ def main():
             if args.source_commit:
                 metadata.update(sourceCommit=args.source_commit, inputFingerprint=args.input_fingerprint, buildHost=host_platform.system().lower())
             (folder / "version.json").write_text(json.dumps(metadata) + "\n")
-            name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".zip")
-            archive_tree(folder, output / name, platform)
+            name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".msix")
+            if platform == "windows":
+                windows_package.build(folder, output / name, version, args.windows_publisher,
+                                      args.windows_certificate_thumbprint, args.development,
+                                      args.windows_development_sequence, args.windows_release_origin)
+            else:
+                archive_tree(folder, output / name, platform)
             artifact_bytes = (output / name).read_bytes()
             artifacts.append({"component": component, "platform": platform, "architecture": "x64",
                               "fileName": name, "sha256": hashlib.sha256(artifact_bytes).hexdigest(), "sizeBytes": len(artifact_bytes)})

@@ -9,10 +9,12 @@ namespace Skillhold.Tray;
 internal sealed class TrayActivationStore {
 	private readonly string _executable;
 	private readonly string _path;
+	private readonly string? _packageFamily;
 
-	public TrayActivationStore(string directory, string executable) {
+	public TrayActivationStore(string directory, string executable, string? packageFamily = null) {
+		_packageFamily = packageFamily;
 		_executable = Path.GetFullPath(executable);
-		var identity = OperatingSystem.IsWindows() ? _executable.ToUpperInvariant() : _executable;
+		var identity = packageFamily ?? (OperatingSystem.IsWindows() ? _executable.ToUpperInvariant() : _executable);
 		var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
 		_path = Path.Combine(Path.GetFullPath(directory), $"{key}.json");
 	}
@@ -23,7 +25,7 @@ internal sealed class TrayActivationStore {
 		}
 		var settings = JsonSerializer.Deserialize<ActivationSettings>(File.ReadAllText(_path));
 		var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-		if (settings is null || !string.Equals(settings.Executable, _executable, comparison) ||
+		if (settings is null || (_packageFamily is null && !string.Equals(settings.Executable, _executable, comparison)) ||
 			!IsAbsolute(settings.ConfigRoot) || !IsAbsolute(settings.DataRoot) ||
 			settings.AgentPath is not null && !IsAbsolute(settings.AgentPath)) {
 			throw new InvalidOperationException("Activation settings do not identify this installation.");

@@ -40,16 +40,15 @@ complete commands for available packages. Download the installer and public
 verification key, run the command as the enrolled user, then approve its
 short-lived code in Devices. Downloads and URLs contain no device credentials.
 
-The downloaded Linux installer stays POSIX shell. The Windows installer is one
-standalone script with its lifecycle helpers embedded; it currently requires
-PowerShell 7.4 or later. Stage 10 replaces this temporary Windows flow with
-native installation. Download buttons appear only for built and verified
-platforms; Linux does not manufacture a Windows tray.
+The downloaded Linux installer stays POSIX shell. Windows uses a signed native
+MSIX and graphical first-run setup, with no PowerShell 7 prerequisite. Configure
+the external development certificate and increasing build sequence as described
+in [Windows installation](../install/windows/README.md). Download buttons appear
+only for built and verified platforms; Linux does not build Windows packages.
 
 Development HTTP requires both development trust and an explicit transport
 choice. Linux uses `--development --public-key ./release-public-key.pem
---allow-http`; Windows uses `-AllowDevelopment -PublicKeyPath
-./release-public-key.pem -AllowHttp`. Pairing still needs owner approval. Before
+--allow-http`; Windows uses the explicit Development HTTP checkbox in graphical setup. Pairing still needs owner approval. Before
 sending enrollment or device credentials over HTTP, the companion checks that
 the unauthenticated bootstrap identifies a Development server. It refuses HTTP
 without that choice or against a production bootstrap. Redirects are rejected.
@@ -104,7 +103,8 @@ original versions. This stage assigns no public release or update channel.
 ## Supply Windows-built packages to a Linux host
 
 Use the same committed checkout and matching package inputs on a Windows x64
-build host with the pinned SDK and the native Windows App SDK build prerequisites:
+build host with the pinned SDK, Windows SDK and the external certificate/build
+parameters from [Windows installation](../install/windows/README.md):
 
 ```sh
 pnpm restore
@@ -121,9 +121,12 @@ pnpm dev:packages --import-windows /absolute/transfer/packages
 
 The explicit import trusts the supplied directory's development public key,
 verifies its signature and hashes, requires matching version, full source commit
-and input fingerprint, and checks the native tray layout. It repins the bundled
-public key and standalone installer to this server's local development key and
-signs the combined manifest locally. It does not build Windows binaries on Linux
+and input fingerprint, and checks the complete native payload. Signed MSIX bytes cannot be repinned.
+Provision the same RSA development release key securely on both build hosts
+before building their packages, separately from the Windows signing certificate.
+Keep its private key outside transferred packages and source control. A mismatched
+embedded release key causes import to fail. Import preserves the MSIX signature
+and signs the combined manifest locally. It does not build Windows binaries on Linux
 or prove native behavior; Windows CI and interactive desktop acceptance still
 matter. Differences in checkout bytes or dirty edits must be reconciled first.
 An ordinary refresh returns to the host's local platform; repeat the import when
@@ -139,7 +142,10 @@ sh install.sh repair
 sh install.sh uninstall
 ```
 
-For Windows, run these from PowerShell 7.4+:
+For native Windows, use Windows Settings to uninstall or reinstall the signed
+MSIX to repair binaries. State and skill folders are retained; revoke enrollment
+separately. The following commands apply only to an existing legacy script
+installation using PowerShell 7.4+:
 
 ```powershell
 pwsh -File ./install.ps1 -Operation Stop

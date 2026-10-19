@@ -37,20 +37,26 @@ internal static class Program {
 				?? throw new InvalidOperationException("The tray executable path is unavailable.");
 			var activationStore = new TrayActivationStore(
 				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skillhold", "tray", "activations"),
-				executable);
+				executable, NativePackageLifecycle.FamilyName);
 			if (args.Any(TrayArguments.IsActivationMarker)) {
 				parsed = activationStore.Restore();
+			}
+			if (NativePackageLifecycle.FamilyName is not null) {
+				parsed = parsed with {
+					AgentPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Skillhold.Agent.exe"),
+					Startup = parsed.Startup || Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs().Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask
+				};
 			}
 			paths = TrayPaths.Resolve(parsed.ConfigRoot, parsed.DataRoot);
 			// App SDK cold activation launches this executable without scheduled
 			// task arguments. Save its installation context before registration.
 			activationStore.Save(paths, parsed.AgentPath);
-		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException) {
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException or System.Runtime.InteropServices.COMException) {
 			MessageBox.Show($"The tray installation context could not be restored or saved. Start the tray from its installed task to repair it.\n\n{exception.Message}",
 				"Skillhold Tray", MessageBoxButtons.OK, MessageBoxIcon.Error);
 			return;
 		}
-		using var context = new TrayApplicationContext(paths, parsed.AgentPath);
+		using var context = new TrayApplicationContext(paths, parsed.AgentPath, parsed.Startup);
 		Application.Run(context);
 	}
 }

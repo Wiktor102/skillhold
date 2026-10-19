@@ -1,9 +1,105 @@
-# Temporary Windows companion installer
+# Windows companion installation
+
+The primary Windows x64 installer is a signed MSIX. Download a listed native
+package in Devices, double-click it, then open Skillhold from Start. Enter the
+server address and approve the displayed pairing code in Devices. Approval may
+happen on another computer. Installation does not require PowerShell 7, an owner
+password in a download, administrator sync privileges or LocalSystem.
+
+Windows 10 build 19041 or later, x64 and the Windows App Installer component are
+required. Other architectures are unsupported. No production packages have been
+published by Stage 10. Download links appear only for catalog-listed MSIX files.
+The [package decision](../../docs/implementation/adr/0011-windows-native-package.md)
+records documentation evidence and the native tests still needed.
+
+Sync and tray run separately as the signed-in user. Quitting the tray leaves the
+agent running. Use the tray's Start at sign-in action to request startup. Windows
+Settings controls a startup task disabled by the user or policy. With startup
+disabled, pairing can explicitly start sync for the current session. Fully
+logged-out Windows sync is unsupported.
+
+Enrollment uses CurrentUser DPAPI. The retained `%LOCALAPPDATA%\Skillhold` tree
+contains config, outbox, private state, notification preferences and recovery
+journals. MSIX disables filesystem write virtualization so these files remain
+after uninstall. Uninstall through Windows Settings; shared skill folders and
+unmanaged files stay in place. Revoke the computer separately in Devices.
+Repair by reinstalling the trusted package through Windows. Do not delete retained
+state to repair binaries. These preservation rules require the native acceptance
+checks listed in the ADR before deployment to real computers.
+
+## Development signing and builds
+
+Provision an external code-signing certificate in CurrentUser/My. Its subject
+must contain `Development`, and it must differ from production signing material.
+Export only its public `.cer` for installation on disposable development accounts.
+Compare subject and thumbprint through a trusted channel before importing that
+public certificate into CurrentUser/TrustedPeople. Do not put private certificate
+material in the repository, downloads or command history. Build tools refer to the
+certificate by its public thumbprint. Production uses a trusted certificate whose
+subject excludes `Development`, with the separate `Skillhold` package identity.
+Development uses `Skillhold.Development`.
+
+On the Windows build host, set these non-secret build parameters:
+
+```powershell
+$env:SKILLHOLD_WINDOWS_PUBLISHER = 'CN=Skillhold Development'
+$env:SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT = '<public certificate thumbprint>'
+$env:SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE = '1'
+pnpm restore
+pnpm dev:packages
+```
+
+Use the pinned toolchain plus the Windows SDK MakeAppx/SignTool tools. Increase
+the sequence for every replacement build of the same product version. The
+launcher reserves it in ignored `.dev/windows-development-sequences.json`; failed
+builds consume their number. Keep the ledger when refreshing or repairing build
+outputs, and coordinate numbers across build hosts. Validated cache reuse keeps
+its existing number. The numeric
+mapping and limits are in [versioning](../../docs/implementation/versioning.md).
+The build fails if platform signing or trust verification fails. It never creates
+or trusts a certificate itself. Windows SDK pack/sign/resource checks cannot run
+on Linux. The separate Windows workflow is defined but was not triggered here.
+
+Select the explicit Development HTTP checkbox in first-run setup only on a trusted
+network. Anonymous bootstrap must identify a Development server before the app
+sends pairing or enrollment secrets. Production pairing requires HTTPS. A public
+certificate and the pinned RSA release key serve different purposes. Windows
+validates the MSIX signer at initial installation. Dashboard updates also verify
+the signed RSA release manifest, artifact hash, package identity, numeric version,
+protocol and readable state schema before asking Windows to replace a package.
+No certificate trust decision silently changes the installed RSA update key.
+
+For remote updates, build with `--windows-release-origin` set to the trusted HTTPS
+release origin, or set `SKILLHOLD_WINDOWS_RELEASE_ORIGIN` for `pnpm dev:packages`.
+Without that origin, the native companion pairs and syncs but does not advertise
+remote-update support. Development packages also omit remote-update support;
+refresh them through an explicit native reinstall with a larger sequence.
+Automatic production updates accept newer RC/stable versions. The helper is copied with its runtime outside the
+package, launched by an on-demand current-user interactive Task Scheduler task,
+and refuses deployment if it still has package identity. It uses inbox Windows
+PowerShell's fixed `Add-AppxPackage` operation. No PowerShell installation is needed.
+Durable checkpoints resume interrupted work. Windows may retain the old package
+if deployment fails; a failed new-agent health check reports `msix-repair-required`.
+There is no automatic MSIX downgrade promise. Repair can require manual reinstall.
+An interrupted helper can leave an inert `Skillhold.NativeUpdate.<guid>` task;
+normal helper completion deletes it. These tasks have no trigger or stored password.
+
+## Migrate a script installation
+
+Native startup refuses a retained `task-scheduler` update configuration. First use
+the old installer to uninstall its owned binaries and tasks while retaining data.
+Confirm its tasks are removed, then remove only `config/update-config.json` from
+the retained Skillhold directory. Keep `device.json`, the data tree and all skill
+folders. Open the native package to reuse enrollment and pending edits. Custom
+legacy roots need explicit advanced arguments and separate verification; the
+ordinary native install uses the current user's default roots.
+
+## Advanced legacy script operations
 
 Use PowerShell 7.4 or later (`pwsh`), x64 Windows and the enrolled user's
 account. Stage 09 downloads contain a standalone `install.ps1` with its
 lifecycle helper embedded; a source checkout uses `WindowsLifecycle.ps1`
-beside the installer. Native installation remains a Stage 10 prerequisite.
+beside the installer. The ordinary installation path is the native MSIX described above.
 Only use Windows packages built and validated on Windows.
 
 For a Development server, download `install.ps1` and

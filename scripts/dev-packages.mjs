@@ -4,6 +4,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFi
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { reserveWindowsDevelopmentSequence } from "./windows-development-sequence.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 const excluded = new Set([
@@ -40,6 +41,22 @@ export function supportedPlatform(platform = process.platform, architecture = pr
 	if (architecture !== "x64" || !["linux", "win32"].includes(platform))
 		throw new Error("Development companions support Linux x64 and Windows x64 hosts only.");
 	return platform === "win32" ? "windows" : "linux";
+}
+
+export function windowsPackageArguments(environment = process.env) {
+	const inputs = [
+		["SKILLHOLD_WINDOWS_PUBLISHER", "--windows-publisher"],
+		["SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT", "--windows-certificate-thumbprint"],
+		["SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE", "--windows-development-sequence"]
+	];
+	const args = [];
+	for (const [name, flag] of inputs) {
+		if (!environment[name]) throw new Error(`Native Windows packaging requires ${name}. See install/windows/README.md.`);
+		args.push(flag, environment[name]);
+	}
+	if (environment.SKILLHOLD_WINDOWS_RELEASE_ORIGIN)
+		args.push("--windows-release-origin", environment.SKILLHOLD_WINDOWS_RELEASE_ORIGIN);
+	return args;
 }
 export async function sourceIdentity(sourceRoot = root) {
 	const inputs = [];
@@ -78,6 +95,12 @@ export async function sourceIdentity(sourceRoot = root) {
 			["global.json", "NuGet.Config", "nuget.config", "pnpm-lock.yaml"].includes(entry)
 		)
 			inputs.push(join(sourceRoot, entry));
+	try {
+		const icon = join(sourceRoot, "apps/web/public/apple-touch-icon.png");
+		if ((await stat(icon)).isFile()) inputs.push(icon);
+	} catch (error) {
+		if (error.code !== "ENOENT") throw error;
+	}
 	const fingerprint = createHash("sha256");
 	const relativeInput = path => relative(sourceRoot, path).replaceAll("\\", "/");
 	for (const path of inputs.sort((left, right) =>
@@ -199,6 +222,15 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 				console.log("Preparing missing or invalid development companions.");
 			}
 		}
+		if (platform === "windows") {
+			windowsPackageArguments();
+			await reserveWindowsDevelopmentSequence({
+				directory: dev,
+				publisher: process.env.SKILLHOLD_WINDOWS_PUBLISHER,
+				version: identity.version,
+				sequence: process.env.SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE
+			});
+		}
 		await mkdir(join(stage, "assets"), { recursive: true });
 		command(
 			process.platform === "win32" ? "python" : "python3",
@@ -219,11 +251,12 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 				"--source-commit",
 				identity.sourceCommit,
 				"--input-fingerprint",
-				identity.inputFingerprint
+				identity.inputFingerprint,
+				...(platform === "windows" ? windowsPackageArguments() : [])
 			],
 			sourceRoot
 		);
-		const installerFiles = [platform === "linux" ? "install.sh" : "install.ps1"];
+		const installerFiles = platform === "linux" ? ["install.sh"] : [];
 		if (importWindows) {
 			if (platform !== "linux") throw new Error("Import Windows packages on the Linux development host.");
 			const importedKey = await readFile(join(importWindows, "assets/release-public-key.pem"), "utf8");
@@ -240,24 +273,9 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 			const archive = join(stage, "assets", windows.fileName);
 			await cp(join(importWindows, "assets", windows.fileName), archive);
 			validateWindowsBundle(archive, identity, keys.publicPath, sourceRoot);
-			command(
-				process.platform === "win32" ? "python" : "python3",
-				[
-					"scripts/package-release.py",
-					"--installers-only",
-					"--platform",
-					"windows",
-					"--output",
-					join(stage, "assets"),
-					"--public-key",
-					keys.publicPath
-				],
-				sourceRoot
-			);
 			const bytes = await readFile(archive);
 			const manifest = JSON.parse(await readFile(join(stage, "assets/release.json"), "utf8"));
 			manifest.artifacts.push({ ...windows, sha256: hash(bytes), sizeBytes: bytes.length });
-			installerFiles.push("install.ps1");
 			await writeFile(join(stage, "assets/release.json"), JSON.stringify(manifest, null, 2) + "\n");
 			releaseTool(
 				["sign", join(stage, "assets/release.json"), keys.privatePath, join(stage, "assets/release.sig")],

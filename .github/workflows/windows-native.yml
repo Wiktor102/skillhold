@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
     windows-native:
-        name: Windows App SDK, tray and Task Scheduler
+        name: Windows App SDK, signed MSIX and lifecycle
         runs-on: windows-latest
         timeout-minutes: 35
         steps:
@@ -57,39 +57,25 @@ jobs:
                     finally {
                       $rsa.Dispose()
                     }
-                    python scripts/package-release.py --platform windows --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development
-                    $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.zip' | Select-Object -First 1
-                    if ($null -eq $archive) {
-                      throw 'The Windows package was not produced.'
-                    }
-                    Expand-Archive -LiteralPath $archive.FullName -DestinationPath $extract -Force
-                    foreach ($path in @(
-                        (Join-Path $extract 'bin/Skillhold.Agent.exe'),
-                        (Join-Path $extract 'bin/Skillhold.Tray.exe'),
-                        (Join-Path $extract 'bin/tray/Skillhold.Tray.dll'),
-                        (Join-Path $extract 'bin/tray/Skillhold.Tray.deps.json'),
-                        (Join-Path $extract 'bin/tray/Skillhold.Tray.runtimeconfig.json'),
-                        (Join-Path $extract 'version.json'))
-                    ) {
-                      if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-                        throw "The self-contained package is missing $path."
-                      }
-                    }
-                    $trayHost = Join-Path $extract 'bin/Skillhold.Tray.exe'
-                    $trayHostBytes = [IO.File]::ReadAllBytes($trayHost)
-                    if ($trayHostBytes.Length -lt 2 -or $trayHostBytes[0] -ne 0x4d -or $trayHostBytes[1] -ne 0x5a) {
-                      throw 'The flat tray entry point is not a Windows PE executable.'
-                    }
-                    $trayHostText = [Text.Encoding]::ASCII.GetString($trayHostBytes)
-                    if (-not $trayHostText.Contains('tray/Skillhold.Tray.dll')) {
-                      throw 'The flat tray apphost does not embed the required relative managed DLL path.'
-                    }
-                    $packagedInstaller = Get-Content -Raw (Join-Path $packageRoot 'install.ps1')
-                    if ($packagedInstaller.Contains('__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__')) {
-                      throw 'The packaged installer still contains the release key placeholder.'
-                    }
+                    $publisher = 'CN=Skillhold Development CI'
+                    $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Disposable Skillhold MSIX CI' -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
+                    $cer = Join-Path $trustRoot 'public.cer'
+                    Export-Certificate -Cert $certificate -FilePath $cer | Out-Null
+                    Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+                    python tests/install/test-windows-package.py
+                    if ($LASTEXITCODE -ne 0) { throw 'Portable MSIX policy tests failed.' }
+                    python scripts/package-release.py --platform windows --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development --windows-publisher $publisher --windows-certificate-thumbprint $certificate.Thumbprint --windows-development-sequence 1
+                    if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
+                    $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.msix' | Select-Object -First 1
+                    if ($null -eq $archive) { throw 'Signed native MSIX was not produced.' }
+                    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File install/windows/msix/test-native.ps1 -PackagePath $archive.FullName
+                    if ($LASTEXITCODE -ne 0) { throw 'Native MSIX acceptance failed.' }
                   }
                   finally {
+                    if ($certificate) {
+                      Remove-Item -LiteralPath ('Cert:\CurrentUser\TrustedPeople\' + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+                      Remove-Item -LiteralPath ('Cert:\CurrentUser\My\' + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+                    }
                     Remove-Item -LiteralPath $trustRoot, $packageRoot, $extract -Recurse -Force -ErrorAction SilentlyContinue
                   }
 
