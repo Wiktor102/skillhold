@@ -2,7 +2,8 @@
 
 Updated 2026-10-19. Stage 09 and subsequent maintenance are merged through
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, the merge of PR #22.
-Stage 10 is implemented locally with review and acceptance in progress.
+Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23).
+Local acceptance and independent review passed; native acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
 | ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -18,7 +19,7 @@ Stage 10 is implemented locally with review and acceptance in progress.
 | 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                   |
 | 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
 | 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
-| 10    | Implemented locally; review and native gates remain            | [Handoff](handoffs/10.md)                                   |
+| 10    | Implemented, PR #23; review passed; native gates remain        | [Handoff](handoffs/10.md)                                   |
 | 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
 | 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
 
@@ -47,6 +48,10 @@ Devices provides native downloads while Linux retains shell onboarding.
 The [stage handoff](handoffs/10.md) records the exact base, delegated ownership,
 version/trust decisions and local checks. CI is intentionally skipped. Real
 Windows SDK, installation, desktop, lifecycle and update checks remain open.
+Three independent GPT-6.1-Sol xhigh review rounds resolved six accepted P2
+findings. The final reviewed source head is
+`d4647174b23fb0dfa356814ca027e408a3eb65a8`; the handoff links each report and
+records focused checks after the fixes. PR #23 targets merged `main` directly.
 
 ## Maintenance after Stage 09
 

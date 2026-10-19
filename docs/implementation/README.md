@@ -9,7 +9,7 @@ Sequential stages, each runnable by a fresh coordinating agent. Stages 09 throug
 3. Review and merge its PR. Start a fresh agent with the next stage message. The committed brief and handoffs provide context.
 4. Continue through stage 12. Each coordinator delegates substantive coding to `gpt-6.1-sol-low` and owns integration, review and acceptance. Use `gpt-6-luna-xhigh` only for simple, bounded tasks.
 
-Stage 09 is merged. Stage 10 is implemented locally with review and native acceptance gates open. Read [PROGRESS.md](PROGRESS.md) and [handoffs/10.md](handoffs/10.md) before continuing. Stage 11 follows the reviewed Stage 10 merge; stages 10 through 12 each get a separate sequential PR. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
+Stage 09 is merged. Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23), with local acceptance and independent review passed. Native acceptance gates remain open. Read [PROGRESS.md](PROGRESS.md) and [handoffs/10.md](handoffs/10.md) before continuing. Stage 11 follows the Stage 10 merge; stages 10 through 12 each get a separate sequential PR. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
 
 If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather than silently substituting another model.
 
@@ -62,7 +62,7 @@ Opening a stage PR is part of its task. Merging, publishing releases, deploying 
 
 ## Defaults to validate
 
-The current Windows script uses an enrolled-user background agent supervised by Task Scheduler, independent of the tray. Stage 10 adapts lifecycle and updates to the chosen native installer while preserving the per-user identity and separate agent/tray processes. Linux uses a user systemd service with lingering where authorized. A normal Windows user enrollment need not promise operation after logout or before first login. Stage 06 must document and test actual task lifecycle. Do not store a Windows account password or switch to LocalSystem for convenience. If fully logged-out Windows operation becomes required, record a separate service-identity decision.
+Native Windows uses an enrolled-user StartupTask for the tray, which starts a separate background agent. Native updates use an on-demand current-user Task Scheduler helper; advanced legacy script installations retain their Task Scheduler lifecycle. Linux uses a user systemd service with lingering where authorized. A normal Windows user enrollment does not promise operation after logout or before first login. Native lifecycle evidence remains required. Do not store a Windows account password or switch to LocalSystem for convenience. If fully logged-out Windows operation becomes required, record a separate service-identity decision.
 
 The current native server runs as a systemd service. The Linux bootstrap supports an explicit server-install mode as well as client installation. Stage 11 adds a non-root Docker/Compose deployment for the API and built dashboard, with persistent storage and controlled bootstrap. TLS/domain and storage configuration still need real deployment inputs. Companions run natively outside the server container, including on the server host if it manages personal skills.
 
