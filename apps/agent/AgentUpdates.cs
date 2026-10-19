@@ -11,18 +11,18 @@ internal sealed class AgentUpdates {
 	private readonly string journalPath;
 	private Process? helper;
 	private DateTimeOffset nextNativeLaunch;
-	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api) {
+	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api, string? binaryRoot = null) {
 		this.paths = paths;
 		this.api = api;
 		journalPath = Path.Combine(paths.StateRoot, "update-journal.json");
 		try {
 			var configured = UpdateInstallation.Load(paths.ConfigRoot);
 			var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-			if (configured is not null &&
+			if (configured is not null && NativePackageInstallation.MatchesActivePackage(binaryRoot ?? AppContext.BaseDirectory, configured) &&
 				string.Equals(configured.ConfigRoot, paths.ConfigRoot, comparison) &&
 				string.Equals(configured.DataRoot, paths.DataRoot, comparison) &&
 				string.Equals(configured.StateRoot, paths.StateRoot, comparison)) installation = configured;
-		} catch (Exception exception) when (exception is IOException or InvalidDataException or System.Security.Cryptography.CryptographicException) { }
+		} catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException) { }
 	}
 	public HeartbeatRequest Heartbeat => installation is null ? Program.OnlineHeartbeat :
 		Program.OnlineHeartbeat with {

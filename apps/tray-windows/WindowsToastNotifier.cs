@@ -11,6 +11,8 @@ internal sealed class WindowsToastNotifier : IDisposable {
 
 	public bool IsSupported { get; private set; }
 
+	public bool IsRegistered => _registered;
+
 	public string Status { get; private set; } = "Native notifications are unavailable until the Windows App SDK runtime is installed.";
 
 	public void Register(Action<string>? activationHandler = null) {

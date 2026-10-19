@@ -75,6 +75,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 
 		_dashboard = new TrayDashboardForm(OpenDashboard, RefreshStatus, HideDashboard);
 		_dashboard.FormClosing += OnDashboardClosing;
+		_ = _dashboard.Handle;
 		_toastNotifier.Register(argument => {
 			if (argument.Split('&', StringSplitOptions.RemoveEmptyEntries)
 				.Any(part => part.Equals("action=dashboard", StringComparison.OrdinalIgnoreCase))) {
@@ -88,12 +89,16 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		_statusTimer.Start();
 		RefreshStatus();
 		ConnectNotifications();
-		_ = _dashboard.Handle;
 		_dashboard.BeginInvoke(async () => await InitializeAsync(startup));
 	}
 
 	private async Task InitializeAsync(bool startup) {
 		try {
+			// App SDK requires the notification handler and COM registration before
+			// retrieving activation arguments, including cold notification launches.
+			if (_lifecycle.IsPackaged && _toastNotifier.IsRegistered) {
+				startup |= Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs().Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask;
+			}
 			var pairedNow = false;
 			if (!File.Exists(_paths.ConfigPath)) {
 				using var setup = new TrayPairingForm(_paths);
@@ -105,7 +110,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 			_dashboard.SetLifecycleStatus(_lifecycle.Status);
 			if (_lifecycle.IsPackaged && !startup) ShowDashboard();
 			RefreshStatus();
-		} catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
+		} catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
 			_dashboard.SetLifecycleStatus($"Background startup needs attention: {exception.Message}");
 			ShowDashboard();
 		}
@@ -120,7 +125,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 			await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath, pairedNow: true);
 			_dashboard.SetLifecycleStatus($"{_lifecycle.Status} Sync was requested for this session. Closing the tray leaves sync running.");
 			RefreshStatus();
-		} catch (Exception exception) when (exception is IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
+		} catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
 			_dashboard.SetLifecycleStatus($"Sync could not be started: {exception.Message}");
 		}
 		ShowDashboard();
@@ -131,7 +136,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 			await _lifecycle.RequestEnableAsync();
 			_dashboard.SetLifecycleStatus(_lifecycle.Status);
 			await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath);
-		} catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or IOException or System.Text.Json.JsonException) {
+		} catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or InvalidDataException or IOException or System.Text.Json.JsonException) {
 			_dashboard.SetLifecycleStatus($"Startup could not be changed: {exception.Message}");
 		}
 		ShowDashboard();

@@ -84,6 +84,31 @@ public sealed class WindowsPackageTests {
 		fixture.AssertPreserved();
 	}
 
+	[Theory]
+	[InlineData("inspect", "win32")]
+	[InlineData("start", "win32")]
+	[InlineData("inspect", "access")]
+	[InlineData("start", "access")]
+	[InlineData("inspect", "json")]
+	public async Task RecoveryProcessFailuresPersistFailureAndReleaseStopMarker(string operation, string failure) {
+		using var fixture = new Fixture();
+		fixture.Platform.Reject = true;
+		fixture.Platform.RecoveryFailureOperation = operation;
+		fixture.Platform.RecoveryFailure = failure switch {
+			"win32" => new System.ComponentModel.Win32Exception(2, "synthetic missing deployment executable"),
+			"access" => new UnauthorizedAccessException("synthetic access rejection"),
+			_ => new JsonException("synthetic malformed inspection result")
+		};
+		var result = await fixture.Engine.RunAsync(fixture.Command, default);
+		Assert.Equal("failed", result.State);
+		Assert.Equal("msix-repair-required", result.ErrorCode);
+		var persisted = UpdateFiles.Read<UpdateJournal>(Path.Combine(fixture.Installation.StateRoot, "update-journal.json"));
+		Assert.Equal(result, persisted);
+		Assert.False(File.Exists(Path.Combine(fixture.Installation.StateRoot, "update-stop.json")));
+		Assert.Equal(result, await fixture.Engine.RunAsync(null, default));
+		fixture.AssertPreserved();
+	}
+
 	[Fact]
 	public async Task FailedNewAgentHealthRetainsNewPackageAndRequestsRepair() {
 		using var fixture = new Fixture();
@@ -171,9 +196,14 @@ public sealed class WindowsPackageTests {
 		public string Version { get; set; } = "0.7.0";
 		public bool Reject { get; set; }
 		public bool Healthy { get; set; }
+		public string? RecoveryFailureOperation { get; set; }
+		public Exception? RecoveryFailure { get; set; }
 		public int Deploys { get; private set; }
 		public int Starts { get; private set; }
-		public Task<MsixPackageState> InspectAsync(CancellationToken token) => Task.FromResult(new MsixPackageState(Version, "synthetic", "1.8.0.65535"));
+		public Task<MsixPackageState> InspectAsync(CancellationToken token) {
+			if (Deploys > 0 && RecoveryFailureOperation == "inspect") throw RecoveryFailure!;
+			return Task.FromResult(new MsixPackageState(Version, "synthetic", "1.8.0.65535"));
+		}
 		public Task DeployAsync(string archive, CancellationToken token) {
 			Deploys++;
 			if (Reject) throw new IOException("synthetic Windows rejection");
@@ -182,6 +212,7 @@ public sealed class WindowsPackageTests {
 		}
 		public Task StartAsync(CancellationToken token) {
 			Starts++;
+			if (RecoveryFailureOperation == "start") throw RecoveryFailure!;
 			if (Healthy) {
 				var journal = UpdateFiles.Read<UpdateJournal>(Path.Combine(state, "update-journal.json"));
 				UpdateFiles.Write(Path.Combine(state, "update-health.json"), new LocalUpdateHealth(journal.JobId, Version, Environment.ProcessId, journal.HealthNonce!));

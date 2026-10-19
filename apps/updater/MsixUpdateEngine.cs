@@ -90,8 +90,7 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 			await platform.StartAsync(token);
 			if (!await WaitHealthyAsync(token)) throw new IOException("The new native background agent did not confirm health.");
 			Save("healthy");
-		} catch (Exception exception) when (exception is IOException or InvalidDataException or HttpRequestException or FormatException or
-			JsonException or System.Xml.XmlException or KeyNotFoundException or ArgumentException or CryptographicException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
+		} catch (Exception exception) when (IsOperationalFailure(exception)) {
 			journal = journal with { ObservedVersion = null };
 			if (quiesced) {
 				// Windows may retain the old package on deployment rejection. Restart
@@ -101,7 +100,7 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 					journal = journal with { ObservedVersion = installed.Version };
 					File.Delete(StopPath);
 					await platform.StartAsync(token);
-				} catch (Exception recoveryError) when (recoveryError is IOException or InvalidDataException or InvalidOperationException) { }
+				} catch (Exception recoveryError) when (IsOperationalFailure(recoveryError)) { }
 			}
 			Save("failed", quiesced ? "msix-repair-required" : "native-release-verification-failed");
 		} finally {
@@ -109,6 +108,10 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 		}
 		return journal;
 	}
+
+	private static bool IsOperationalFailure(Exception exception) => exception is IOException or InvalidDataException or
+		HttpRequestException or FormatException or JsonException or System.Xml.XmlException or KeyNotFoundException or
+		ArgumentException or CryptographicException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
 
 	private UpdateJournal NewJournal(UpdateCommandResponse? command) => command is null ? throw new InvalidDataException("No pending native update.") :
 		new(command.Job.JobId, installation.CurrentVersion, command.Job.Version, "downloading", command.Job.Checkpoint, command);

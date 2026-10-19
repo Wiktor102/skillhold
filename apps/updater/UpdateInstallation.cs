@@ -7,16 +7,22 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 	string ReleaseOrigin, string PublicKeyPath, string HelperPath, string CurrentVersion, string Lifecycle,
 	string? UnitPath = null, bool FixtureMode = false, int HealthTimeoutSeconds = 60, string? FixturePauseState = null, string? AccountHome = null,
 	string? PackageName = null, string? PackagePublisher = null, bool DevelopmentPackage = false) {
-	public static UpdateInstallation? Load(string configRoot) {
+	public static UpdateInstallation? Load(string configRoot) => Load(configRoot, allowNativeHelperRepair: false);
+
+	internal static UpdateInstallation? LoadForNativeRegistration(string configRoot) => Load(configRoot, allowNativeHelperRepair: true);
+
+	private static UpdateInstallation? Load(string configRoot, bool allowNativeHelperRepair) {
 		var path = Path.Combine(configRoot, "update-config.json");
 		if (!File.Exists(path)) return null;
 		var result = JsonSerializer.Deserialize<UpdateInstallation>(File.ReadAllText(path), ReleaseVerifier.JsonOptions)
 			?? throw new InvalidDataException("Missing update installation.");
-		result.Validate();
+		result.Validate(allowNativeHelperRepair);
 		return result;
 	}
 
-	public void Validate() {
+	public void Validate() => Validate(allowNativeHelperRepair: false);
+
+	private void Validate(bool allowNativeHelperRepair) {
 		if (Lifecycle is not ("systemd-user" or "systemd-system" or "task-scheduler" or "msix") && !(FixtureMode && Lifecycle == "process"))
 			throw new InvalidDataException("Unsupported update lifecycle.");
 		if (FixturePauseState is not null && !FixtureMode) throw new InvalidDataException("Fixture hooks require fixture mode.");
@@ -28,7 +34,8 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 					File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
 					throw new InvalidDataException("Installation paths cannot contain links.");
 		}
-		if (!File.Exists(PublicKeyPath) || !File.Exists(HelperPath)) throw new InvalidDataException("Update trust or helper is missing.");
+		var repairingNativeHelper = allowNativeHelperRepair && Lifecycle == "msix";
+		if (!File.Exists(PublicKeyPath) || (!repairingNativeHelper && !File.Exists(HelperPath))) throw new InvalidDataException("Update trust or helper is missing.");
 		using var rsa = System.Security.Cryptography.RSA.Create();
 		rsa.ImportFromPem(File.ReadAllText(PublicKeyPath));
 		if (rsa.KeySize < 3072) throw new InvalidDataException("Release key is too small.");
@@ -41,7 +48,7 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 		if (SystemdLifecycle.IsSystemd(this)) SystemdLifecycle.Validate(this);
 		if (Lifecycle == "msix" && (PackageName != (DevelopmentPackage ? "Skillhold.Development" : "Skillhold") ||
 			string.IsNullOrWhiteSpace(PackagePublisher) || PackagePublisher.Any(char.IsControl) ||
-			!File.Exists(Path.Combine(Path.GetDirectoryName(HelperPath)!, "MsixDeployment.ps1"))))
+			(!repairingNativeHelper && !File.Exists(Path.Combine(Path.GetDirectoryName(HelperPath)!, "MsixDeployment.ps1")))))
 			throw new InvalidDataException("Native package identity or deployment helper is missing.");
 	}
 }

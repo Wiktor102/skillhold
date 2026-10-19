@@ -74,6 +74,10 @@ release origin, or set `SKILLHOLD_WINDOWS_RELEASE_ORIGIN` for `pnpm dev:packages
 Without that origin, the native companion pairs and syncs but does not advertise
 remote-update support. Development packages also omit remote-update support;
 refresh them through an explicit native reinstall with a larger sequence.
+A Development or no-origin package refuses retained remote-update configuration
+from another installation. Use separate configuration/data roots for side-by-side
+testing, or resolve the retained installation explicitly before switching. Startup
+does not erase or replace pinned update trust.
 Automatic production updates accept newer RC/stable versions. The helper is copied with its runtime outside the
 package, launched by an on-demand current-user interactive Task Scheduler task,
 and refuses deployment if it still has package identity. It uses inbox Windows

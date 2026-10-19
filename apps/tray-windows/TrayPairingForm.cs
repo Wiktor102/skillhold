@@ -35,47 +35,41 @@ internal sealed class TrayPairingForm : Form {
 		FormClosing += (_, _) => _stopping.Cancel();
 	}
 
-	private async Task PairAsync(TrayPaths paths) {
-		_pair.Enabled = false;
-		_server.Enabled = false;
-		_http.Enabled = false;
-		try {
-			var server = TrayEnrollmentSafety.ValidateServer(_server.Text, _http.Checked);
-			if (File.Exists(paths.ConfigPath)) throw new InvalidDataException("This computer already has enrollment. Existing settings were preserved.");
-			using var publicClient = new BackgroundServiceApiClient(server);
-			var token = _stopping.Token;
-			var bootstrap = await publicClient.GetBootstrapAsync(token);
-			if (!bootstrap.Protocol.Supports(1)) throw new InvalidDataException("This server requires a different companion version.");
-			if (server.Scheme == "http" && !bootstrap.IsDevelopment) throw new InvalidDataException("HTTP is allowed only for a server running in Development mode.");
-			var started = await publicClient.BeginPairingAsync(new BeginPairingRequest(Environment.MachineName, "win-x64", AgentVersion.Value, new ProtocolRange(1, 1, 1), ["shared-library-sync-v1", "durable-outbox-v1"]), token);
-			_dashboard = server;
-			_open.Enabled = true;
-			_status.Text = $"Approval code: {started.DisplayCode}\nSign in to the dashboard and approve this computer. You can approve on another device. Waiting for approval…";
-			using var pending = new BackgroundServiceApiClient(server, started.PendingSecret);
-			while (true) {
-				if (DateTimeOffset.UtcNow >= started.ExpiresAt) throw new InvalidDataException("Pairing expired. Start again to request a new code.");
-				var status = await pending.GetPairingStatusAsync(started.PairingId, token);
-				if (status.State == "approved") break;
-				if (status.State is "rejected" or "expired" or "claimed") throw new InvalidDataException($"Pairing {status.State}. Start again to request a new code.");
-				await Task.Delay(1000, token);
-			}
-			var claimed = await pending.ClaimPairingAsync(started.PairingId, token);
-			// Stage protected credentials separately, then create the enrollment without
-			// replacement. A concurrent CLI pairing must never lose its identity.
-			Directory.CreateDirectory(paths.ConfigRoot);
-			var staging = Path.Combine(paths.ConfigRoot, $".pair-{Guid.NewGuid():N}");
-			try {
-				var stagedPaths = BackgroundServicePaths.Resolve(staging, paths.DataRoot);
-				await BackgroundServiceConfigStore.SaveAsync(stagedPaths, new BackgroundServiceConfig(server, claimed.DeviceId, Environment.MachineName, claimed.Credential, claimed.CredentialExpiresAt, claimed.NegotiatedProtocol, _http.Checked), token);
-				File.Move(stagedPaths.ConfigPath, paths.ConfigPath, overwrite: false);
-			} finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
-			Paired = true;
-			Close();
-		} catch (OperationCanceledException) when (_stopping.IsCancellationRequested) {
-		} catch (Exception exception) when (exception is IOException or HttpRequestException or BackgroundServiceApiException or UnauthorizedAccessException or InvalidOperationException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException) {
-			_status.Text = exception.Message;
-		} finally {
-			if (!IsDisposed) { _pair.Enabled = true; _server.Enabled = true; _http.Enabled = true; }
+	private Task PairAsync(TrayPaths paths) => TrayPairingOperation.RunAsync(async () => {
+		var server = TrayEnrollmentSafety.ValidateServer(_server.Text, _http.Checked);
+		if (File.Exists(paths.ConfigPath)) throw new InvalidDataException("This computer already has enrollment. Existing settings were preserved.");
+		using var publicClient = new BackgroundServiceApiClient(server);
+		var token = _stopping.Token;
+		var bootstrap = await publicClient.GetBootstrapAsync(token);
+		if (!bootstrap.Protocol.Supports(1)) throw new InvalidDataException("This server requires a different companion version.");
+		if (server.Scheme == "http" && !bootstrap.IsDevelopment) throw new InvalidDataException("HTTP is allowed only for a server running in Development mode.");
+		var started = await publicClient.BeginPairingAsync(new BeginPairingRequest(Environment.MachineName, "win-x64", AgentVersion.Value, new ProtocolRange(1, 1, 1), ["shared-library-sync-v1", "durable-outbox-v1"]), token);
+		_dashboard = server;
+		_open.Enabled = true;
+		_status.Text = $"Approval code: {started.DisplayCode}\nSign in to the dashboard and approve this computer. You can approve on another device. Waiting for approval…";
+		using var pending = new BackgroundServiceApiClient(server, started.PendingSecret);
+		while (true) {
+			if (DateTimeOffset.UtcNow >= started.ExpiresAt) throw new InvalidDataException("Pairing expired. Start again to request a new code.");
+			var status = await pending.GetPairingStatusAsync(started.PairingId, token);
+			if (status.State == "approved") break;
+			if (status.State is "rejected" or "expired" or "claimed") throw new InvalidDataException($"Pairing {status.State}. Start again to request a new code.");
+			await Task.Delay(1000, token);
 		}
-	}
+		var claimed = await pending.ClaimPairingAsync(started.PairingId, token);
+		// Stage protected credentials separately, then create the enrollment without
+		// replacement. A concurrent CLI pairing must never lose its identity.
+		Directory.CreateDirectory(paths.ConfigRoot);
+		var staging = Path.Combine(paths.ConfigRoot, $".pair-{Guid.NewGuid():N}");
+		try {
+			var stagedPaths = BackgroundServicePaths.Resolve(staging, paths.DataRoot);
+			await BackgroundServiceConfigStore.SaveAsync(stagedPaths, new BackgroundServiceConfig(server, claimed.DeviceId, Environment.MachineName, claimed.Credential, claimed.CredentialExpiresAt, claimed.NegotiatedProtocol, _http.Checked), token);
+			File.Move(stagedPaths.ConfigPath, paths.ConfigPath, overwrite: false);
+		} finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+		Paired = true;
+		Close();
+	}, busy => {
+		if (!IsDisposed) { _pair.Enabled = !busy; _server.Enabled = !busy; _http.Enabled = !busy; }
+	}, message => {
+		if (!IsDisposed) _status.Text = message;
+	}, exception => exception is BackgroundServiceApiException, _stopping.Token);
 }

@@ -43,8 +43,7 @@ internal static class Program {
 			}
 			if (NativePackageLifecycle.FamilyName is not null) {
 				parsed = parsed with {
-					AgentPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Skillhold.Agent.exe"),
-					Startup = parsed.Startup || Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs().Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask
+					AgentPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Skillhold.Agent.exe")
 				};
 			}
 			paths = TrayPaths.Resolve(parsed.ConfigRoot, parsed.DataRoot);
