@@ -38,9 +38,7 @@ internal static class Program {
 			var activationStore = new TrayActivationStore(
 				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skillhold", "tray", "activations"),
 				executable, NativePackageLifecycle.FamilyName);
-			if (args.Any(TrayArguments.IsActivationMarker)) {
-				parsed = activationStore.Restore();
-			}
+			parsed = activationStore.ResolveLaunchArguments(parsed, args.Any(TrayArguments.IsActivationMarker));
 			if (NativePackageLifecycle.FamilyName is not null) {
 				parsed = parsed with {
 					AgentPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Skillhold.Agent.exe")

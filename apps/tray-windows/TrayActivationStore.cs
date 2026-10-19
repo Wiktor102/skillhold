@@ -19,6 +19,22 @@ internal sealed class TrayActivationStore {
 		_path = Path.Combine(Path.GetFullPath(directory), $"{key}.json");
 	}
 
+	public TrayArguments ResolveLaunchArguments(TrayArguments arguments, bool notificationActivation) {
+		// An explicit root selects a new context. Never mix its other root with
+		// an earlier installation; ordinary path resolution supplies the default.
+		if (arguments.ConfigRoot is not null || arguments.DataRoot is not null) return arguments;
+		// Notification activation requires a saved installation. Ordinary packaged
+		// launches restore one if present, including after a package path changes.
+		var restored = notificationActivation || _packageFamily is not null && File.Exists(_path)
+			? Restore() : null;
+		if (restored is null) return arguments;
+		return arguments with {
+			ConfigRoot = restored.ConfigRoot,
+			DataRoot = restored.DataRoot,
+			AgentPath = arguments.AgentPath ?? restored.AgentPath
+		};
+	}
+
 	public TrayArguments Restore() {
 		if (!File.Exists(_path) || new FileInfo(_path).Length > 64 * 1024) {
 			throw new InvalidOperationException("No valid activation settings exist for this tray executable.");
