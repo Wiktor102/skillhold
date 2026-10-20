@@ -55,11 +55,20 @@ records the WinUI migration, direct Win32 tray decision, accurate sync status,
 delegation and reviews. Local acceptance passed 534 runtime, 136 web and 70 tray
 tests, build, lint, formatting, API/event checks and 41 packaging/development
 fixtures. PR #24 targets the planning commit
-`0341fd18515c1397ced2ed4832a246532844c37d` on `main` directly. Implementation head
-is `22be3642f99f68638db4f24d6439d280e948603e`. GitHub Actions refused all jobs
+`0341fd18515c1397ced2ed4832a246532844c37d` on `main` directly. Initial implementation
+head was `22be3642f99f68638db4f24d6439d280e948603e`. GitHub Actions refused all jobs
 before execution because account payments or spending limits require attention.
 The PR stays draft until Windows XAML/publish/package/process checks run. Native
 desktop and production acceptance gates remain open.
+
+A subsequent full independent review inspected all 54 changed files at
+`cac67e93256d3add32504902d41a0e4a3847ff58`. Its tray GUID/path, help-startup and
+sign-in acceptance findings are fixed in
+`fd8e116b3dda31c6d66c50d891030c0f0db5f00a`. Two low-reasoning workers used disjoint
+ownership; a fresh review confirmed the fixes. Coordinator acceptance passed
+76 portable tray tests, 11 actual PowerShell checkpoint tests, script parsing,
+formatting and diff checks. The handoff records exact scope and remaining native
+tests. Windows acceptance remains unverified and is planned separately by the user.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
