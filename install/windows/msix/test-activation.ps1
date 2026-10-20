@@ -11,6 +11,7 @@ $defaultState = Join-Path $env:LOCALAPPDATA 'Skillhold'
 if (Test-Path -LiteralPath $defaultState) { throw 'Refusing to run against existing Skillhold state.' }
 if (Get-Process -Name Skillhold.Tray, Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Refusing to run beside existing product processes.' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
+& (Join-Path $PSScriptRoot 'test-help.ps1') -Executable $Executable -DisposableRoot (Join-Path $env:TEMP ('skillhold-help-' + [guid]::NewGuid().ToString('N'))) -DisposableAccount
 $root = Join-Path $env:TEMP ('skillhold-activation-' + [guid]::NewGuid().ToString('N'))
 $config = Join-Path $root 'config'
 $data = Join-Path $root 'data'

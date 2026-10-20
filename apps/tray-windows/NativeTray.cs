@@ -18,7 +18,7 @@ internal sealed class NativeTray : IDisposable {
 	private readonly string _iconPath;
 
 	public NativeTray(Action<uint> command, Action<string> record, string identity) {
-		_guid = new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16));
+		_guid = TrayIconIdentity.Create(identity, Environment.ProcessPath ?? throw new InvalidOperationException("The tray executable is unavailable."));
 		_iconPath = Path.Combine(Path.GetTempPath(), "skillhold-icon-" + Guid.NewGuid().ToString("N") + ".ico");
 		using (var source = typeof(NativeTray).Assembly.GetManifestResourceStream("Skillhold.Tray.Assets.skillhold.ico") ?? throw new InvalidOperationException("Application icon unavailable."))
 		using (var destination = File.Create(_iconPath)) source.CopyTo(destination);

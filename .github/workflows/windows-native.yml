@@ -41,6 +41,12 @@ jobs:
               shell: pwsh
               run: dotnet build apps/tray-windows/Skillhold.Tray.csproj --configuration Release --no-restore -r win-x64 --self-contained true --nologo -bl:"${{ runner.temp }}/skillhold-winui.binlog"
 
+            - name: Check sign-in evidence with Windows PowerShell 5.1
+              shell: pwsh
+              env:
+                  POWERSHELL_EXE: powershell.exe
+              run: python -m unittest discover -s scripts/tests -p test_windows_desktop_acceptance.py
+
             - name: Compile and publish the isolated WinUI lifetime probe
               shell: pwsh
               run: |

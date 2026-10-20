@@ -39,6 +39,17 @@ third-party license. Its cost is maintaining interop correctness and desktop
 regression evidence. [Microsoft's notification-area contract](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
 describes the callback HWND, icon identity and resolution requirements.
 
+The tray GUID also includes the normalized actual executable path. The
+AppInstance key remains stable across package versions, but unsigned root
+apphosts installed under different MSIX version paths get different tray GUIDs.
+Signing the MSIX does not Authenticode-sign the apphost. Microsoft's
+[NOTIFYICONDATA troubleshooting](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-notifyicondataw#troubleshooting)
+ties a GUID to its executable path unless the executables qualify for its signing
+exception. This choice can reset notification-area placement preferences after
+an upgrade; it preserves the stable UI owner, enrollment and notification identity.
+Native acceptance must launch version A, quit, upgrade to B and verify one working
+tray icon and callbacks from B's different executable path.
+
 The single library alternative considered is maintained
 [H.NotifyIcon](https://github.com/HavenDV/H.NotifyIcon). Its
 [MIT license](https://github.com/HavenDV/H.NotifyIcon/blob/master/LICENSE.md)

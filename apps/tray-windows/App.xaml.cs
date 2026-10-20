@@ -3,9 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using Windows.ApplicationModel.Activation;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Security.Principal;
-using System.Text;
 
 namespace Skillhold.Tray;
 
@@ -31,8 +29,7 @@ public partial class App : Application {
 			var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The tray executable is unavailable.");
 			var family = NativePackageLifecycle.FamilyName;
 			var sid = WindowsIdentity.GetCurrent().User?.Value ?? throw new InvalidOperationException("The current user identity is unavailable.");
-			var identity = sid + "|" + (family ?? Path.GetFullPath(executable).ToUpperInvariant());
-			var key = "Skillhold.Tray." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+			var key = TrayIconIdentity.OwnerKey(sid, family, executable);
 			var activationDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skillhold", "tray", "activations");
 			_gatePath = Path.Combine(activationDirectory, key + ".lock");
 			TrayArguments parsed;
@@ -74,7 +71,6 @@ public partial class App : Application {
 			_ready = true;
 			while (_pending.TryDequeue(out var pending)) Route(pending);
 			if (_toastPending) _owner.ShowStatus();
-			if (parsed.ShowHelp) _owner.ShowMessage("The tray runs independently of background sync. Use --config-root, --data-root and --agent-path only for an isolated advanced installation.");
 		} catch (Exception exception) {
 			// Native error dialog works even if XAML initialization/context restoration failed.
 			MessageBox(0, "Skillhold could not start. Saved enrollment was preserved. Repair or relaunch the installed tray.\n\n" + exception.Message, "Skillhold", 0x10);
