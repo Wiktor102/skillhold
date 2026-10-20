@@ -1,9 +1,10 @@
 # Implementation progress
 
-Updated 2026-10-19. Stage 09 and subsequent maintenance are merged through
+Updated 2026-10-20. Stage 09 and subsequent maintenance are merged through
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, the merge of PR #22.
 Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23).
-Local acceptance and independent review passed; native acceptance gates remain open.
+Local acceptance passed. Final-review packaging fixes are recorded below;
+native acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
 | ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -52,6 +53,16 @@ Three independent GPT-6.1-Sol xhigh review rounds resolved six accepted P2
 findings. The final reviewed source head is
 `d4647174b23fb0dfa356814ca027e408a3eb65a8`; the handoff links each report and
 records focused checks after the fixes. PR #23 targets merged `main` directly.
+
+Two later final-review P2 packaging regressions are fixed in
+`d7f8170ee371c57a54ebb7ff785988584b64f3fd`, from exact reviewed PR head
+`63b52a8aa9155663d41cd145121228ca47498b5e`. Full MSIX Development trust uses
+`LocalMachine/TrustedPeople` with elevation and public-only certificate import.
+Release preparation supplies native signing inputs and an explicit fixture
+sequence; protected Production uses an external certificate. The handoff records
+delegated ownership, 36 passing portable packaging/import/sequence tests,
+workflow lint, PowerShell parsing/prerequisite probes, lint and formatting.
+Native signing, installation and all existing platform gates remain unverified.
 
 ## Maintenance after Stage 09
 
