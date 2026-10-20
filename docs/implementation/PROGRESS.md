@@ -3,8 +3,8 @@
 Updated 2026-10-20. Stage 09 and subsequent maintenance are merged through
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, the merge of PR #22.
 Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23).
-Local acceptance passed. Final-review packaging fixes are recorded below;
-native acceptance gates remain open.
+Local acceptance passed. Final-review packaging fixes and the visible pairing
+startup preference are recorded below; native acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
 | ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -63,6 +63,17 @@ sequence; protected Production uses an external certificate. The handoff records
 delegated ownership, 36 passing portable packaging/import/sequence tests,
 workflow lint, PowerShell parsing/prerequisite probes, lint and formatting.
 Native signing, installation and all existing platform gates remain unverified.
+
+A focused pairing UX follow-up starts from
+`02edcd05f2c3e307999abfb7a1615a8f3ea015e5` on the same PR and exact `main` base.
+It adds a visible Start at sign-in choice to graphical first-run setup while
+keeping successful pairing's current-session agent launch independent of startup
+preference and Windows startup failures. Existing user and administrator startup
+restrictions remain authoritative. Source commit
+`7118ccee9c7364be6c6d86a06a1f66d6223bb681` passed all 47 portable tray tests,
+the Windows cross-build with zero warnings/errors, lint and formatting. The
+handoff records delegated ownership and native limitations; broader WinForms
+redesign is separate. CI remains intentionally skipped.
 
 ## Maintenance after Stage 09
 
