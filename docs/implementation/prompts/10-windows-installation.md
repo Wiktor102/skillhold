@@ -52,3 +52,6 @@ base/parent relationship, chosen format/ADR, lifecycle and update behavior,
 version mapping, signing prerequisites and real Windows evidence. Do not publish
 packages, trust certificates on real user systems or enroll real devices without
 explicit authorization.
+
+Stage 10A follows with the bounded pairing and status/preferences UI migration
+in [10a-windows-ui.md](10a-windows-ui.md), before Stage 11 Docker hosting.

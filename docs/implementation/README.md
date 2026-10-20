@@ -1,6 +1,6 @@
 # Skillhold implementation pack
 
-Sequential stages, each runnable by a fresh coordinating agent. Stages 09 through 12 extend the original implementation pack with development onboarding, native Windows installation, Docker hosting and public release tooling. Saving these plans does not implement or publish them.
+Sequential stages, each runnable by a fresh coordinating agent. Stages 09 through 12, including Stage 10A, extend the original implementation pack with development onboarding, native Windows installation, a modern companion UI, Docker hosting and public release tooling. Saving these plans does not implement or publish them.
 
 ## Start here
 
@@ -9,7 +9,7 @@ Sequential stages, each runnable by a fresh coordinating agent. Stages 09 throug
 3. Review and merge its PR. Start a fresh agent with the next stage message. The committed brief and handoffs provide context.
 4. Continue through stage 12. Each coordinator delegates substantive coding to `gpt-6.1-sol-low` and owns integration, review and acceptance. Use `gpt-6-luna-xhigh` only for simple, bounded tasks.
 
-Stage 09 is merged. Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23), with local acceptance and independent review passed. Native acceptance gates remain open. Read [PROGRESS.md](PROGRESS.md) and [handoffs/10.md](handoffs/10.md) before continuing. Stage 11 follows the Stage 10 merge; stages 10 through 12 each get a separate sequential PR. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
+Stage 10 is merged in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23), with local acceptance and final independent review passed. [Stage 10A companion UI](prompts/10a-windows-ui.md) is next, planned and not implemented, followed by Stage 11 Docker hosting and Stage 12 release publishing. Each implementation stage gets a separate sequential PR. Read [PROGRESS.md](PROGRESS.md) and [handoffs/10.md](handoffs/10.md), verify the actual base and intervening fixes, then use the matching launch message. Native acceptance gates remain open until evidence closes them. Current procedures live in the [development guide](../development.md) and [operations runbook](../../operations/runbook.md).
 
 If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather than silently substituting another model.
 
@@ -29,7 +29,8 @@ If `gpt-6.1-sol-low` is unavailable for substantive work, report that rather tha
 | 08                                       | Cross-platform acceptance, recovery, documentation and release candidate | 07         |
 | [09](prompts/09-local-development.md)    | Local development startup, downloads, onboarding and DEV identity        | 08         |
 | [10](prompts/10-windows-installation.md) | Native Windows installation, first-run pairing and update integration    | 09         |
-| [11](prompts/11-docker-hosting.md)       | Docker/Compose API and dashboard self-hosting with recovery              | 10         |
+| [10A](prompts/10a-windows-ui.md)         | Modern native Windows pairing and status/preferences UI                  | 10         |
+| [11](prompts/11-docker-hosting.md)       | Docker/Compose API and dashboard self-hosting with recovery              | 10A        |
 | [12](prompts/12-release-publishing.md)   | Single-command cross-platform GitHub/GHCR release workflow               | 11         |
 
 Stage 00 establishes a restrained UI shell. Stage 02B gives it a small Skillhold mark; Stage 05 completes the dashboard against real APIs, preserving its visual system.
@@ -50,6 +51,7 @@ Opening a stage PR is part of its task. Merging, publishing releases, deploying 
 - React, TypeScript, Vite, React Router, TanStack Query, custom CSS/CSS Modules.
 - CodeMirror 6 editing; react-markdown, remark-gfm and Shiki preview.
 - C#/.NET 10 LTS for server, agent, shared libraries, Windows tray and updater.
+- Stage 10A migrates the two WinForms companion windows toward WinUI 3, with a bounded tray/lifetime decision. Keep the separate background agent, Windows 10 minimum and web-owned skill management.
 - ASP.NET Core, SQLite, ordinary files, immutable snapshots, HTTP and SignalR.
 - Linux server through existing VPN/LAN, HTTPS and authentication; Docker/Compose becomes the easy self-hosting path in Stage 11.
 - Personal/global skills only; machine-local skills supported; project skills excluded.

@@ -1,10 +1,11 @@
 # Implementation progress
 
-Updated 2026-10-20. Stage 09 and subsequent maintenance are merged through
-`08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, the merge of PR #22.
-Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23).
-Local acceptance passed. Final-review packaging fixes and the visible pairing
-startup preference are recorded below; native acceptance gates remain open.
+Updated 2026-10-20. Stage 10 is merged in
+[PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
+`f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
+independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
+Stage 10A is the next planned implementation stage. Native and production
+acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
 | ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -20,7 +21,8 @@ startup preference are recorded below; native acceptance gates remain open.
 | 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                   |
 | 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
 | 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
-| 10    | Implemented, PR #23; review passed; native gates remain        | [Handoff](handoffs/10.md)                                   |
+| 10    | Merged, PR #23; native gates remain                            | [Handoff](handoffs/10.md)                                   |
+| 10A   | Planned; not implemented                                       | [Windows companion UI plan](prompts/10a-windows-ui.md)      |
 | 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
 | 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
 
@@ -28,6 +30,25 @@ Current development commands and onboarding belong to the [development guide](..
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)
 and [release checklist](../../operations/release-checklist.md).
 Handoffs retain the decisions, base relationships, checks and limitations recorded at each stage.
+
+## Stage 10A modern Windows companion UI
+
+[Stage 10A](prompts/10a-windows-ui.md) is planned after Stage 10 native
+installation and before Stage 11 Docker hosting. Stages 11 and 12 keep their
+numbers. It migrates the two WinForms pairing and status/preferences windows
+toward WinUI 3, preserving the separate sync agent, visible pairing startup
+choice, current Windows 10 minimum, notifications and native update/trust rules.
+The web dashboard retains skill management. This planning update implements no
+UI and closes no native or production acceptance gate.
+
+The specification was drafted on `main` at
+`08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
+`a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`, then reconciled directly on merged
+`main` at `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. There is no pending
+parent PR or stack. Full `pnpm format:check`, local Markdown links and
+stage/dependency consistency passed. Microsoft sources are dated in the prompt.
+No Windows execution or product validation was performed for this documentation
+task. The Stage 10 handoff retains that stage's final review and merge evidence.
 
 ## Open acceptance gates
 
@@ -50,9 +71,9 @@ The [stage handoff](handoffs/10.md) records the exact base, delegated ownership,
 version/trust decisions and local checks. CI is intentionally skipped. Real
 Windows SDK, installation, desktop, lifecycle and update checks remain open.
 Three independent GPT-6.1-Sol xhigh review rounds resolved six accepted P2
-findings. The final reviewed source head is
+findings. Those rounds finished at source head
 `d4647174b23fb0dfa356814ca027e408a3eb65a8`; the handoff links each report and
-records focused checks after the fixes. PR #23 targets merged `main` directly.
+records focused checks after the fixes. PR #23 targeted `main` directly.
 
 Two later final-review P2 packaging regressions are fixed in
 `d7f8170ee371c57a54ebb7ff785988584b64f3fd`, from exact reviewed PR head
@@ -74,6 +95,13 @@ restrictions remain authoritative. Source commit
 the Windows cross-build with zero warnings/errors, lint and formatting. The
 handoff records delegated ownership and native limitations; broader WinForms
 redesign is separate. CI remains intentionally skipped.
+
+The [final independent review](https://github.com/Wiktor102/skills-sync/pull/23#pullrequestreview-5584048978)
+passed on exact head `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`, with complete
+runtime, tray, web and packaging checks recorded in the handoff. PR #23 merged
+at `f351bf5d8bbf2584ac3a4328f8aa114a994dc111` on 2026-10-20 at 10:53:31 UTC.
+CI was intentionally skipped, including the merge commit. No native, release or
+production gate was closed. Stage 10A follows before Stage 11 Docker hosting.
 
 ## Maintenance after Stage 09
 

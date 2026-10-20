@@ -4,6 +4,11 @@ Skillhold is a single-user, self-hosted service for keeping personal coding-agen
 
 Stage 10 adds native Windows MSIX packaging, graphical pairing and user-controlled startup. Development onboarding includes local signed companion downloads and LAN access. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
 
+Planned [Stage 10A](docs/implementation/prompts/10a-windows-ui.md) modernizes the
+small Windows pairing and status/preferences UI after native installation and
+before Stage 11 Docker hosting. It preserves the separate background agent;
+skill management remains in the web dashboard. This UI migration is not implemented.
+
 ## Prerequisites
 
 - Node 24.18.0

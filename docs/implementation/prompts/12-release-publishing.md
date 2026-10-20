@@ -1,8 +1,9 @@
 # Stage 12: public release publishing
 
 Read ../SHARED-BRIEF.md, ../PROGRESS.md, ../versioning.md, ../REVIEW-CHECKLIST.md
-and ../handoffs/11.md, plus ../handoffs/09.md and ../handoffs/10.md. Recheck the
-remaining gates in ../handoffs/08.md and the operations release checklist.
+and ../handoffs/11.md, plus ../handoffs/09.md, ../handoffs/10.md and
+../handoffs/10a.md. Include the Stage 10A companion UI in Windows acceptance.
+Recheck the remaining gates in ../handoffs/08.md and the operations release checklist.
 Verify dependency commits and selected source/version before building.
 
 ## Outcome
@@ -15,7 +16,7 @@ Skillhold server remains the sole live sync authority.
 ## Work
 
 - Add one documented pnpm release command that validates a clean source commit and product version, then initiates cross-platform CI. It must not require Windows and Linux build/signing toolchains on the caller's machine. Provide a useful dry-run/validation mode.
-- Build/test/sign Linux shell-distributed companions and the Stage 10 native Windows installer/packages, and build the Stage 11 server image. Derive versions, protocol metadata and image labels from the authoritative source.
+- Build/test/sign Linux shell-distributed companions and the Stage 10 native Windows installer/packages with the Stage 10A UI, and build the Stage 11 server image. Derive versions, protocol metadata and image labels from the authoritative source.
 - Publish a versioned GitHub release with complete standalone installers, companion packages, manifest, signature and operator-facing release notes. Publish the matching versioned server image to GHCR and provide Compose deployment guidance.
 - Use protected CI secrets for release-manifest keys and Windows signing credentials. Document minimum permissions, required signing/trust setup and key rotation. Never commit secrets or publish fixture keys as production trust.
 - Adapt install and update catalog/download handling to GitHub release asset URLs. Resolve an explicit immutable release for updates, constrain trusted download origins and retain signature/hash/protocol/platform verification. Latest installation links must resolve a coherent version before fetching its files.

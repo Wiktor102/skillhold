@@ -1,7 +1,8 @@
 # Stage 11: Docker self-hosting
 
 Read ../SHARED-BRIEF.md, ../PROGRESS.md, ../versioning.md, ../REVIEW-CHECKLIST.md
-and ../handoffs/10.md. Read ../handoffs/08.md and the existing operations runbook
+and ../handoffs/10.md plus ../handoffs/10a.md. Stage 10A precedes this stage.
+Read ../handoffs/08.md and the existing operations runbook
 for backup, historical restore and authority recovery. Verify dependency commits.
 
 ## Outcome
