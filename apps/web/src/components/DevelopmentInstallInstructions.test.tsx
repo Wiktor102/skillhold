@@ -69,7 +69,7 @@ it("offers only built platforms and shows stale identity with loopback guidance"
 	expect(screen.queryByRole("link")).toBeNull();
 });
 
-it("offers a complete local Windows script flow only when a package exists", () => {
+it("offers graphical Windows setup only when a native package exists", () => {
 	render(
 		<DevelopmentInstallInstructions
 			serverOrigin="http://192.0.2.10:5173"
@@ -80,8 +80,8 @@ it("offers a complete local Windows script flow only when a package exists", () 
 					{
 						platform: "windows",
 						architecture: "x64",
-						installerFileName: "install.ps1",
-						artifactFileName: "skillhold-windows-x64.zip"
+						installerFileName: "skillhold-windows-x64.msix",
+						artifactFileName: "skillhold-windows-x64.msix"
 					}
 				]
 			}}
@@ -90,8 +90,36 @@ it("offers a complete local Windows script flow only when a package exists", () 
 	);
 	fireEvent.click(screen.getByText("Install on a computer"));
 	expect(screen.getByRole("link", { name: "Download Windows installer" })).toBeInTheDocument();
-	expect(screen.getByText(/Invoke-WebRequest/).textContent).toContain(
-		"-AllowDevelopment -PublicKeyPath ./release-public-key.pem -AllowHttp -Server 'http://192.0.2.10:5173'"
+	expect(screen.getByRole("link", { name: "Download Windows installer" })).toHaveAttribute(
+		"href",
+		"http://192.0.2.10:5173/api/development/downloads/skillhold-windows-x64.msix"
 	);
-	expect(screen.getByText(/Windows x64/)).toHaveTextContent("PowerShell 7.4+");
+	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
+	expect(screen.getByText(/Allow HTTP for a Development server/)).toBeInTheDocument();
+	expect(screen.getByText(/Compare its fingerprint and publisher identity/)).toBeInTheDocument();
+	expect(screen.getByText(/No separate PowerShell/)).toBeInTheDocument();
+});
+
+it("does not offer a legacy Windows ZIP as an ordinary installer", () => {
+	render(
+		<DevelopmentInstallInstructions
+			serverOrigin="http://192.0.2.10:5173"
+			error={false}
+			packages={{
+				...packages,
+				windowsPrerequisite: "",
+				platforms: [
+					{
+						platform: "windows",
+						architecture: "x64",
+						installerFileName: "install.ps1",
+						artifactFileName: "skillhold-windows-x64.zip"
+					}
+				]
+			}}
+		/>
+	);
+	expect(screen.queryByRole("link", { name: "Download Windows installer" })).toBeNull();
+	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
+	expect(screen.getByText(/legacy ZIP packages are not native installers/)).toBeInTheDocument();
 });

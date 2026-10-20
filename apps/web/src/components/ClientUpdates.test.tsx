@@ -185,3 +185,13 @@ it("matches Windows runtime identifiers and semantic version precedence", () => 
 		updateEligibility({ ...windows, agentVersion: "0.7.0" }, { ...windowsRelease, version: "0.7.0-rc.10" }, [])
 	).toMatch(/newer/);
 });
+
+it("explains native Windows manual repair without promising automatic rollback", async () => {
+	mount(
+		[device],
+		() => new Response(JSON.stringify({ jobs: [{ ...job, state: "failed", errorCode: "msix-repair-required" }] }))
+	);
+	expect(await screen.findByText(/Windows package repair is required/)).toHaveTextContent(
+		"Automatic rollback is not guaranteed"
+	);
+});

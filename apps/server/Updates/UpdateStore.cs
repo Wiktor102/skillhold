@@ -15,8 +15,8 @@ public sealed class UpdateStore(AuthDatabase database, UpdateCatalog catalog, Ti
 		["verifying"] = ["staged", "failed"],
 		["staged"] = ["quiescing", "failed"],
 		["quiescing"] = ["switching", "restarting", "rolling-back", "failed"],
-		["switching"] = ["restarting", "rolling-back"],
-		["restarting"] = ["healthy", "rolling-back"],
+		["switching"] = ["restarting", "rolling-back", "failed"],
+		["restarting"] = ["healthy", "rolling-back", "failed"],
 		["rolling-back"] = ["rolled-back", "failed"],
 	};
 	private static LibraryException Error(string code, string message, int status = 409) => new(status, code, message);
@@ -66,7 +66,8 @@ public sealed class UpdateStore(AuthDatabase database, UpdateCatalog catalog, Ti
 			var platform = reader.GetString(0); var version = reader.GetString(1); var protocol = reader.GetInt32(2); var capabilities = Parse<string[]>(reader.GetString(3));
 			if (platform is not ("linux-x64" or "windows-x64" or "win-x64") || !capabilities.Contains("remote-updates-v1", StringComparer.Ordinal)) throw Error("device_incompatible", "The device does not support trusted remote updates.");
 			try {
-				ReleaseVerifier.SelectArtifact(release.Manifest, "client", platform == "win-x64" ? "windows" : platform.Split('-')[0], "x64", protocol, catalog.AllowDevelopment);
+				var artifact = ReleaseVerifier.SelectArtifact(release.Manifest, "client", platform == "win-x64" ? "windows" : platform.Split('-')[0], "x64", protocol, catalog.AllowDevelopment);
+				EnsurePackageModel(artifact, capabilities);
 				if (!ReleaseVersion.IsUpgrade(version, release.Manifest.Version)) throw new InvalidDataException();
 			} catch (InvalidDataException) { throw Error("release_incompatible", "Choose a newer release compatible with every selected device."); }
 		}
@@ -95,7 +96,8 @@ public sealed class UpdateStore(AuthDatabase database, UpdateCatalog catalog, Ti
 			if (platform is not ("linux-x64" or "windows-x64" or "win-x64") || !Parse<string[]>(reader.GetString(2)).Contains("remote-updates-v1", StringComparer.Ordinal)) throw Error("device_incompatible", "The device no longer supports remote updates.");
 			try {
 				var manifest = ReleaseVerifier.Verify(Convert.FromBase64String(envelope.ManifestBase64), envelope.SignatureBase64, catalog.PublicKey, catalog.AllowDevelopment);
-				ReleaseVerifier.SelectArtifact(manifest, "client", platform == "win-x64" ? "windows" : platform.Split('-')[0], "x64", reader.GetInt32(1), catalog.AllowDevelopment);
+				var artifact = ReleaseVerifier.SelectArtifact(manifest, "client", platform == "win-x64" ? "windows" : platform.Split('-')[0], "x64", reader.GetInt32(1), catalog.AllowDevelopment);
+				EnsurePackageModel(artifact, Parse<string[]>(reader.GetString(2)));
 				if (job.State == "queued" && !ReleaseVersion.IsUpgrade(installedVersion, manifest.Version)) throw new InvalidDataException();
 			} catch (InvalidDataException) { throw Error("release_incompatible", "The queued release is incompatible with the device."); }
 		}
@@ -135,5 +137,9 @@ public sealed class UpdateStore(AuthDatabase database, UpdateCatalog catalog, Ti
 	}
 	private static async Task Save(SqliteConnection connection, SqliteTransaction transaction, UpdateJobResponse job, string? checkpoint, CancellationToken ct) {
 		await using var command = Command(connection, transaction, "UPDATE client_update_jobs SET state=$s,job_json=$v,checkpoint_json=COALESCE($c,checkpoint_json) WHERE job_id=$j", ("$s", job.State), ("$v", Serialize(job)), ("$c", checkpoint), ("$j", job.JobId.ToString("D"))); await command.ExecuteNonQueryAsync(ct);
+	}
+	private static void EnsurePackageModel(Skillhold.Contracts.ReleaseArtifact artifact, string[] capabilities) {
+		if (artifact.Platform == "windows" && artifact.FileName.EndsWith(".msix", StringComparison.Ordinal) != capabilities.Contains("native-msix-updates-v1", StringComparer.Ordinal))
+			throw new InvalidDataException("Windows release format differs from installed package model.");
 	}
 }

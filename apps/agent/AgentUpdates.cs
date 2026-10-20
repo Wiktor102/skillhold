@@ -10,21 +10,26 @@ internal sealed class AgentUpdates {
 	private readonly UpdateInstallation? installation;
 	private readonly string journalPath;
 	private Process? helper;
-	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api) {
+	private DateTimeOffset nextNativeLaunch;
+	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api, string? binaryRoot = null) {
 		this.paths = paths;
 		this.api = api;
 		journalPath = Path.Combine(paths.StateRoot, "update-journal.json");
 		try {
 			var configured = UpdateInstallation.Load(paths.ConfigRoot);
 			var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-			if (configured is not null &&
+			if (configured is not null && NativePackageInstallation.MatchesActivePackage(binaryRoot ?? AppContext.BaseDirectory, configured) &&
 				string.Equals(configured.ConfigRoot, paths.ConfigRoot, comparison) &&
 				string.Equals(configured.DataRoot, paths.DataRoot, comparison) &&
 				string.Equals(configured.StateRoot, paths.StateRoot, comparison)) installation = configured;
-		} catch (Exception exception) when (exception is IOException or InvalidDataException or System.Security.Cryptography.CryptographicException) { }
+		} catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException) { }
 	}
 	public HeartbeatRequest Heartbeat => installation is null ? Program.OnlineHeartbeat :
-		Program.OnlineHeartbeat with { Capabilities = ["shared-library-sync-v1", "durable-outbox-v1", "remote-updates-v1"] };
+		Program.OnlineHeartbeat with {
+			Capabilities = installation.Lifecycle == "msix"
+			? ["shared-library-sync-v1", "durable-outbox-v1", "remote-updates-v1", "native-msix-updates-v1"]
+			: ["shared-library-sync-v1", "durable-outbox-v1", "remote-updates-v1"]
+		};
 	public void RecoverPending() {
 		if (installation is null || !File.Exists(journalPath)) return;
 		var journal = UpdateFiles.Read<UpdateJournal>(journalPath);
@@ -53,7 +58,7 @@ internal sealed class AgentUpdates {
 					var checkpoint = UpdateFiles.Read<UpdateJournal>(file);
 					if (checkpoint.Checkpoint <= acknowledged) continue;
 					await api.ReportUpdateAsync(checkpoint.JobId, new(checkpoint.Checkpoint, checkpoint.State, checkpoint.ErrorCode,
-						checkpoint.State == "rolled-back" ? checkpoint.OldVersion : checkpoint.Version,
+						installation.Lifecycle == "msix" ? checkpoint.ObservedVersion : checkpoint.State == "rolled-back" ? checkpoint.OldVersion : checkpoint.Version,
 						checkpoint.State is "healthy" or "rolled-back"), token);
 					UpdateFiles.Write(acknowledgementPath, checkpoint.Checkpoint);
 				}
@@ -68,7 +73,9 @@ internal sealed class AgentUpdates {
 	}
 	private void StartHelper() {
 		if (helper is not null && !helper.HasExited) return;
+		if (installation!.Lifecycle == "msix" && DateTimeOffset.UtcNow < nextNativeLaunch) return;
 		helper?.Dispose();
 		helper = UpdateLauncher.Start(installation!);
+		if (installation.Lifecycle == "msix") nextNativeLaunch = DateTimeOffset.UtcNow.AddSeconds(30);
 	}
 }

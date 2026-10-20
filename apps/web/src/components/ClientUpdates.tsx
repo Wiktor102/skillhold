@@ -220,6 +220,13 @@ export function ClientUpdates({
 							{job.localHealthy && !terminalStates.has(job.state) ? (
 								<p>Client is locally healthy. Waiting for server acknowledgement.</p>
 							) : null}
+							{job.errorCode === "msix-repair-required" ? (
+								<p className={styles.actionError}>
+									Windows package repair is required on this computer. Reinstall the trusted signed MSIX
+									and reopen Skillhold. Keep enrollment and pending edits. Automatic rollback is not
+									guaranteed for Windows packages.
+								</p>
+							) : null}
 							{job.errorCode ? (
 								<p className={styles.actionError}>
 									Update error: {job.errorCode}. Check the client diagnostics before retrying.

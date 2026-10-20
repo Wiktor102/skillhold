@@ -16,7 +16,13 @@ export function DevelopmentInstallInstructions({
 	const [address, setAddress] = useState(serverOrigin);
 	const server = developmentOrigin(address);
 	const origin = server ? `${server}/api/development/downloads` : null;
-	const platforms = packages?.platforms ?? [];
+	const platforms = (packages?.platforms ?? []).filter(
+		platform =>
+			platform.platform !== "windows" ||
+			(platform.architecture === "x64" &&
+				platform.artifactFileName.endsWith(".msix") &&
+				platform.installerFileName === platform.artifactFileName)
+	);
 	const windowsAvailable = platforms.some(platform => platform.platform === "windows");
 	return (
 		<details className={styles.panel}>
@@ -62,22 +68,44 @@ export function DevelopmentInstallInstructions({
 				</p>
 			) : null}
 			<p>
-				Only use these commands on a trusted development network. Pin this server's public verification key and
+				Only use these downloads on a trusted development network. Pin this server's public verification key and
 				approve the displayed pairing code in Devices. Downloads contain no enrollment credentials.
 			</p>
 			{server && origin
 				? platforms.map(platform => {
 						const windows = platform.platform === "windows";
 						const installer = `${origin}/${encodeURIComponent(platform.installerFileName)}`;
+						if (windows)
+							return (
+								<section key={`${platform.platform}-${platform.architecture}`}>
+									<h3>Windows {platform.architecture}</h3>
+									<div className={styles.downloads}>
+										<a href={installer} download>
+											Download Windows installer
+										</a>
+									</div>
+									<p>
+										Double-click the MSIX installer, then open Skillhold and enter <code>{server}</code>.
+										For HTTP, explicitly select "Allow HTTP for a Development server" in setup.
+									</p>
+									<p>
+										Approve its displayed code in Devices. You can approve on another device. No separate
+										PowerShell installation is required.
+									</p>
+									<p>
+										Before installing, obtain the development signing certificate .cer file from your
+										operator through a trusted channel. Compare its fingerprint and publisher identity
+										with the operator, then follow the operator's Windows certificate trust instructions.
+										The release verification key is separate from the Windows signing certificate.
+									</p>
+								</section>
+							);
 						return (
 							<section key={`${platform.platform}-${platform.architecture}`}>
-								<h3>
-									{windows ? "Windows" : "Linux"} {platform.architecture}
-									{windows ? " · PowerShell 7.4+" : ""}
-								</h3>
+								<h3>Linux {platform.architecture}</h3>
 								<div className={styles.downloads}>
 									<a href={installer} download>
-										Download {windows ? "Windows" : "Linux"} installer
+										Download Linux installer
 									</a>
 									<a href={`${origin}/${encodeURIComponent(platform.artifactFileName)}`} download>
 										Download {platform.architecture} package
@@ -88,9 +116,7 @@ export function DevelopmentInstallInstructions({
 								</div>
 								<pre>
 									<code>
-										{windows
-											? `Invoke-WebRequest '${installer}' -OutFile install.ps1\nInvoke-WebRequest '${origin}/release-public-key.pem' -OutFile release-public-key.pem\npwsh -File ./install.ps1 -Origin '${origin}' -AllowDevelopment -PublicKeyPath ./release-public-key.pem${server.startsWith("http:") ? " -AllowHttp" : ""} -Server '${server}'`
-											: `curl -fsSL '${installer}' -o install.sh\ncurl -fsSL '${origin}/release-public-key.pem' -o release-public-key.pem\nsh install.sh --origin '${origin}' --development --public-key ./release-public-key.pem${server.startsWith("http:") ? " --allow-http" : ""} --pair --server '${server}'`}
+										{`curl -fsSL '${installer}' -o install.sh\ncurl -fsSL '${origin}/release-public-key.pem' -o release-public-key.pem\nsh install.sh --origin '${origin}' --development --public-key ./release-public-key.pem${server.startsWith("http:") ? " --allow-http" : ""} --pair --server '${server}'`}
 									</code>
 								</pre>
 							</section>
@@ -105,7 +131,7 @@ export function DevelopmentInstallInstructions({
 			{packages && !windowsAvailable ? (
 				<p>
 					{packages.windowsPrerequisite ||
-						"Windows downloads require a matching package built and validated on a Windows host. A Linux build cannot produce the native Windows tray."}
+						"No native Windows installer is available. Build and sign a matching MSIX on a Windows host; legacy ZIP packages are not native installers."}
 				</p>
 			) : null}
 			<details>

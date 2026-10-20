@@ -20,10 +20,13 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 	private NotificationBrokerClient? _broker;
 	private System.Windows.Forms.Timer? _statusTimer;
 	private AgentStatusSnapshot _lastStatus = AgentStatusSnapshot.Error(DateTimeOffset.UtcNow, "Status has not been checked yet.");
+	private readonly NativePackageLifecycle _lifecycle = new();
+	private readonly string? _agentPath;
 	private bool _closing;
 	private bool _statusCheckPending;
 
-	public TrayApplicationContext(TrayPaths paths, string? agentPath) {
+	public TrayApplicationContext(TrayPaths paths, string? agentPath, bool startup = false) {
+		_agentPath = agentPath;
 		_paths = paths;
 		_deviceDiscovery = new TrayDeviceDiscovery(paths.ConfigPath);
 		_preferencesStore = new TrayPreferencesStore(paths.PreferencesPath);
@@ -42,6 +45,10 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		openDashboardItem.Click += (_, _) => OpenDashboard();
 		var openStatusItem = new ToolStripMenuItem("Status and preferences…");
 		openStatusItem.Click += (_, _) => ShowDashboard();
+		var sessionItem = new ToolStripMenuItem("Start sync for this session");
+		sessionItem.Click += async (_, _) => await StartSessionAsync();
+		var startupItem = new ToolStripMenuItem("Start at sign-in…");
+		startupItem.Click += async (_, _) => await ConfigureStartupAsync();
 		var quitItem = new ToolStripMenuItem("Quit tray");
 		quitItem.Click += (_, _) => QuitTray();
 
@@ -51,6 +58,10 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		menu.Items.Add(openDashboardItem);
 		menu.Items.Add(openStatusItem);
 		menu.Items.Add(_notificationsItem);
+		if (_lifecycle.IsPackaged) {
+			menu.Items.Add(sessionItem);
+			menu.Items.Add(startupItem);
+		}
 		menu.Items.Add(new ToolStripSeparator());
 		menu.Items.Add(quitItem);
 
@@ -64,6 +75,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 
 		_dashboard = new TrayDashboardForm(OpenDashboard, RefreshStatus, HideDashboard);
 		_dashboard.FormClosing += OnDashboardClosing;
+		_ = _dashboard.Handle;
 		_toastNotifier.Register(argument => {
 			if (argument.Split('&', StringSplitOptions.RemoveEmptyEntries)
 				.Any(part => part.Equals("action=dashboard", StringComparison.OrdinalIgnoreCase))) {
@@ -77,6 +89,63 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		_statusTimer.Start();
 		RefreshStatus();
 		ConnectNotifications();
+		_dashboard.BeginInvoke(async () => await InitializeAsync(startup));
+	}
+
+	private async Task InitializeAsync(bool startup) {
+		try {
+			// App SDK requires the notification handler and COM registration before
+			// retrieving activation arguments, including cold notification launches.
+			if (_lifecycle.IsPackaged && _toastNotifier.IsRegistered) {
+				startup |= Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs().Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask;
+			}
+			var pairedNow = false;
+			var startAtSignIn = false;
+			if (!File.Exists(_paths.ConfigPath)) {
+				using var setup = new TrayPairingForm(_paths, _lifecycle);
+				setup.ShowDialog();
+				pairedNow = setup.Paired;
+				startAtSignIn = setup.StartAtSignIn;
+			}
+			if (pairedNow) {
+				_dashboard.SetLifecycleStatus(await _lifecycle.CompletePairingAsync(_paths, _agentPath, startAtSignIn));
+			} else {
+				await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath);
+				await _lifecycle.RefreshAsync();
+				_dashboard.SetLifecycleStatus(_lifecycle.Status);
+			}
+			if (_lifecycle.IsPackaged && !startup) ShowDashboard();
+			RefreshStatus();
+		} catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
+			_dashboard.SetLifecycleStatus($"Background startup needs attention: {exception.Message}");
+			ShowDashboard();
+		}
+	}
+
+	private async Task StartSessionAsync() {
+		if (!File.Exists(_paths.ConfigPath)) {
+			await InitializeAsync(false);
+			return;
+		}
+		try {
+			await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath, pairedNow: true);
+			_dashboard.SetLifecycleStatus($"{_lifecycle.Status} Sync was requested for this session. Closing the tray leaves sync running.");
+			RefreshStatus();
+		} catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
+			_dashboard.SetLifecycleStatus($"Sync could not be started: {exception.Message}");
+		}
+		ShowDashboard();
+	}
+
+	private async Task ConfigureStartupAsync() {
+		try {
+			await _lifecycle.RequestEnableAsync();
+			_dashboard.SetLifecycleStatus(_lifecycle.Status);
+			await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath);
+		} catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or InvalidDataException or IOException or System.Text.Json.JsonException) {
+			_dashboard.SetLifecycleStatus($"Startup could not be changed: {exception.Message}");
+		}
+		ShowDashboard();
 	}
 
 	protected override void Dispose(bool disposing) {
@@ -225,12 +294,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 		_ = Task.Run(async () => {
 			var device = _device ?? await TrayDeviceInfo.ReadAsync(_paths.ConfigPath);
 			if (device is null) {
-				UpdateUi(() => MessageBox.Show(
-					_dashboard,
-					"Pair this computer before opening the Skillhold dashboard.",
-					"Skillhold",
-					MessageBoxButtons.OK,
-					MessageBoxIcon.Information));
+				UpdateUi(async () => await InitializeAsync(false));
 				return;
 			}
 
@@ -239,7 +303,7 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 					FileName = device.ServerUri.ToString(),
 					UseShellExecute = true,
 				});
-			} catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) {
+			} catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
 				UpdateUi(() => MessageBox.Show(
 					_dashboard,
 					$"The dashboard could not be opened: {exception.Message}",

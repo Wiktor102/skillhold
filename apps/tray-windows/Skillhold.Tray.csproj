@@ -29,5 +29,6 @@
     <EmbeddedResource Include="Assets/skillhold.ico" LogicalName="Skillhold.Tray.Assets.skillhold.ico" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <ProjectReference Include="../../packages/notifications/Skillhold.Notifications.csproj" />
+    <ProjectReference Include="../agent/Skillhold.Agent.csproj" />
   </ItemGroup>
 </Project>

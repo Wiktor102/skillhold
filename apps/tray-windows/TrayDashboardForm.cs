@@ -1,6 +1,7 @@
 namespace Skillhold.Tray;
 
 internal sealed class TrayDashboardForm : Form {
+	private readonly Label _lifecycleLabel = new();
 	private readonly Label _stateLabel = new();
 	private readonly Label _detailsLabel = new();
 	private readonly Label _notificationLabel = new();
@@ -18,8 +19,8 @@ internal sealed class TrayDashboardForm : Form {
 		Text = "Skillhold";
 		StartPosition = FormStartPosition.CenterScreen;
 		MinimumSize = new Size(420, 240);
-		MaximumSize = new Size(720, 420);
-		ClientSize = new Size(520, 300);
+		MaximumSize = new Size(720, 470);
+		ClientSize = new Size(520, 420);
 		FormBorderStyle = FormBorderStyle.FixedDialog;
 		MaximizeBox = false;
 		ShowInTaskbar = true;
@@ -28,7 +29,7 @@ internal sealed class TrayDashboardForm : Form {
 			AutoSize = true,
 			Font = new Font(Font, FontStyle.Bold),
 			Location = new Point(24, 22),
-			Text = "Skillhold",
+			Text = $"Skillhold {typeof(TrayDashboardForm).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion}",
 		};
 		_stateLabel.AutoSize = true;
 		_stateLabel.Font = new Font(Font, FontStyle.Bold);
@@ -46,22 +47,25 @@ internal sealed class TrayDashboardForm : Form {
 		_notificationLabel.ForeColor = SystemColors.GrayText;
 
 		_openDashboardButton.AutoSize = true;
-		_openDashboardButton.Location = new Point(24, 232);
+		_lifecycleLabel.Location = new Point(24, 220);
+		_lifecycleLabel.Size = new Size(460, 100);
+		_openDashboardButton.Location = new Point(24, 340);
 		_openDashboardButton.Text = "Open dashboard";
 		_openDashboardButton.Click += (_, _) => _openDashboard();
 
 		_refreshButton.AutoSize = true;
-		_refreshButton.Location = new Point(166, 232);
+		_refreshButton.Location = new Point(166, 340);
 		_refreshButton.Text = "Refresh";
 		_refreshButton.Click += (_, _) => _refresh();
 
 		_closeButton.AutoSize = true;
-		_closeButton.Location = new Point(260, 232);
+		_closeButton.Location = new Point(260, 340);
 		_closeButton.Text = "Close window";
 		_closeButton.Click += (_, _) => _close();
 
 		Controls.AddRange([
 			heading,
+			_lifecycleLabel,
 			_stateLabel,
 			_detailsLabel,
 			_notificationLabel,
@@ -72,6 +76,8 @@ internal sealed class TrayDashboardForm : Form {
 		AcceptButton = _openDashboardButton;
 		CancelButton = _closeButton;
 	}
+
+	public void SetLifecycleStatus(string status) { if (!IsDisposed) _lifecycleLabel.Text = status; }
 
 	public void SetAgentStatus(AgentStatusSnapshot snapshot) {
 		if (IsDisposed) {

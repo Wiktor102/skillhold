@@ -37,7 +37,8 @@ it("generates pairing commands with no credentials from explicit HTTPS origins",
 		target: { value: "https://releases.example.invalid/skillhold" }
 	});
 	expect(screen.getByText(/curl -fsSL/).textContent).toContain("--pair --server 'https://dashboard.example.invalid'");
-	expect(screen.getByText(/Invoke-WebRequest/).textContent).toContain("-Server 'https://dashboard.example.invalid'");
+	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
+	expect(screen.getByText(/No separate PowerShell/)).toBeInTheDocument();
 });
 
 it("keeps insecure dashboards from generating authenticated install commands", () => {
@@ -51,4 +52,50 @@ it("keeps insecure dashboards from generating authenticated install commands", (
 	});
 	expect(screen.getByRole("status")).toHaveTextContent("Open your dashboard over HTTPS");
 	expect(screen.queryByText(/curl -fsSL/)).toBeNull();
+});
+
+it("downloads only a selected native artifact from the trusted catalog and retains Linux commands", () => {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	client.setQueryData(["releases"], {
+		releases: [
+			{
+				releaseId: "native-fixture",
+				version: "0.8.0-rc.1",
+				artifacts: [
+					{ component: "client", platform: "windows", architecture: "x64", fileName: "skillhold-windows-x64.msix" }
+				]
+			},
+			{
+				releaseId: "legacy-fixture",
+				version: "0.7.0",
+				artifacts: [
+					{ component: "client", platform: "windows", architecture: "x64", fileName: "skillhold-windows-x64.zip" }
+				]
+			},
+			{
+				releaseId: "unsafe-fixture",
+				version: "0.8.1",
+				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "../unsafe.msix" }]
+			}
+		],
+		unavailableReason: null
+	});
+	render(
+		<QueryClientProvider client={client}>
+			<InstallInstructions serverOrigin="https://dashboard.example.invalid" />
+		</QueryClientProvider>
+	);
+	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
+		target: { value: "https://releases.example.invalid/skillhold" }
+	});
+	expect(screen.queryByRole("link", { name: "Download Windows installer" })).toBeNull();
+	fireEvent.change(screen.getByLabelText("Windows release"), { target: { value: "native-fixture" } });
+	expect(screen.getByRole("link", { name: "Download Windows installer" })).toHaveAttribute(
+		"href",
+		"https://releases.example.invalid/skillhold/0.8.0-rc.1/skillhold-windows-x64.msix"
+	);
+	expect(screen.queryByRole("option", { name: "0.7.0" })).toBeNull();
+	expect(screen.queryByRole("option", { name: "0.8.1" })).toBeNull();
+	expect(screen.getByText(/curl -fsSL/)).toBeInTheDocument();
+	expect(screen.getByText(/You can approve on another device/)).toBeInTheDocument();
 });

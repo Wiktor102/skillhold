@@ -14,6 +14,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 	private UpdateJournal journal = null!;
 
 	public async Task<UpdateJournal> RunAsync(UpdateCommandResponse? command, CancellationToken token) {
+		if (installation.Lifecycle == "msix") return await new MsixUpdateEngine(installation).RunAsync(command, token);
 		installation.Validate();
 		Directory.CreateDirectory(installation.StateRoot);
 		using var jobLock = new FileStream(Path.Combine(installation.StateRoot, "updater.lock"), FileMode.OpenOrCreate,

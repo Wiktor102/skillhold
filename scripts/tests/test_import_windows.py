@@ -9,6 +9,9 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("import_windows", Path(__file__).parents[1] / "import-windows.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+package_spec = importlib.util.spec_from_file_location("windows_package", Path(__file__).parents[1] / "windows-package.py")
+package_module = importlib.util.module_from_spec(package_spec)
+package_spec.loader.exec_module(package_module)
 
 
 class WindowsImportTests(unittest.TestCase):
@@ -50,6 +53,81 @@ class WindowsImportTests(unittest.TestCase):
 
     def inspect(self, key=None):
         module.inspect_archive(self.archive, self.version, self.commit, self.fingerprint, key)
+
+    def native_bundle(self, missing=None, replacements=None, version="1.7.0.1"):
+        self.archive = self.root / "synthetic.msix"
+        self.bundle()
+        with zipfile.ZipFile(self.archive) as archive:
+            files = {(name[4:] if name.startswith("bin/") else name): archive.read(name)
+                     for name in archive.namelist()}
+        files["AppxManifest.xml"] = package_module.manifest(version, "CN=Skillhold Development", True).encode()
+        # Synthetic marker deliberately does not assert Windows signature validity.
+        files["AppxSignature.p7x"] = b"synthetic signature presence only"
+        files["native-package.json"] = json.dumps({"schemaVersion": 1, "packageName": "Skillhold.Development",
+                                                   "publisher": "CN=Skillhold Development", "development": True}).encode()
+        files["updater/MsixDeployment.ps1"] = b"synthetic fixed deployment helper"
+        files.update(replacements or {})
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            for name, content in files.items():
+                if name != missing:
+                    archive.writestr(name, content)
+
+    def test_native_import_with_matching_key_preserves_every_signed_byte(self):
+        self.native_bundle(replacements={"release-public-key.pem": b"synthetic\r\npublic key\r\n"})
+        key = self.root / "public.pem"
+        key.write_bytes(b"synthetic\npublic key\n")
+        before = self.archive.read_bytes()
+        self.inspect(key)
+        self.assertEqual(self.archive.read_bytes(), before)
+        self.inspect()
+        self.assertEqual(self.archive.read_bytes(), before)
+
+    def test_native_import_cannot_repin_release_key(self):
+        self.native_bundle()
+        key = self.root / "public.pem"
+        key.write_bytes(b"different key")
+        before = self.archive.read_bytes()
+        with self.assertRaisesRegex(ValueError, "cannot be repinned.*same release trust"):
+            self.inspect(key)
+        self.assertEqual(self.archive.read_bytes(), before)
+
+    def test_native_import_requires_signature_and_complete_self_contained_payload(self):
+        for path in ["AppxSignature.p7x", "AppxManifest.xml", "native-package.json", "Skillhold.Agent.exe",
+                     "Skillhold.Agent.dll", "coreclr.dll", "tray/hostfxr.dll", "Skillhold.Tray.exe",
+                     "updater/MsixDeployment.ps1", "updater/Skillhold.Updater.runtimeconfig.json",
+                     "updater/Synthetic.Dependency.dll", "version.json", "release-public-key.pem"]:
+            with self.subTest(path=path):
+                self.native_bundle(missing=path)
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    self.inspect()
+
+    def test_native_import_rejects_identity_version_startup_and_virtualization_changes(self):
+        good = package_module.manifest("1.7.0.1", "CN=Skillhold Development", True)
+        for old, new in [("Skillhold.Development", "Skillhold"), ("CN=Skillhold Development", "CN=Skillhold"),
+                         ('ProcessorArchitecture="x64"', 'ProcessorArchitecture="arm64"'),
+                         ('Version="1.7.0.1"', 'Version="0.7.0.1"'),
+                         ('Version="1.7.0.1"', 'Version="1.7.0.10000"'),
+                         ('Version="1.7.0.1"', 'Version="1.7.0.0"'),
+                         ('Version="1.7.0.1"', 'Version="1.7.0.65536"'),
+                         ('TaskId="SkillholdStartup"', 'TaskId="OtherTask"'),
+                         ('Enabled="false"', 'Enabled="true"'),
+                         ('>disabled<', '>enabled<'), ('Name="runFullTrust"', 'Name="other"'),
+                         ('Name="unvirtualizedResources"', 'Name="other"')]:
+            with self.subTest(change=old):
+                self.native_bundle(replacements={"AppxManifest.xml": good.replace(old, new).encode()})
+                with self.assertRaisesRegex(ValueError, "identity|version|startup|virtualization"):
+                    self.inspect()
+
+    def test_native_import_rejects_source_or_runtime_mismatch(self):
+        for path, content in [
+                ("version.json", json.dumps({"version": self.version, "sourceCommit": "2" * 40}).encode()),
+                ("Skillhold.Agent.runtimeconfig.json", b'{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App"}}}'),
+                ("tray/Skillhold.Tray.deps.json", b'{"runtimeTarget":{"name":"net10/linux-x64"}}'),
+                ("native-package.json", b'{"schemaVersion":1,"packageName":"Skillhold","development":true}')]:
+            with self.subTest(path=path):
+                self.native_bundle(replacements={path: content})
+                with self.assertRaisesRegex(ValueError, "identity|self-contained|win-x64"):
+                    self.inspect()
 
     def test_matching_identity_repins_only_public_key(self):
         self.bundle()

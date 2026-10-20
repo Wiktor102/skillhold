@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop desktop6 com rescap">
+  <Identity Name="Skillhold.MsixPrototype" Publisher="CN=Skillhold development" Version="1.7.0.1" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Skillhold MSIX prototype</DisplayName>
+    <PublisherDisplayName>Skillhold development</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources><Resource Language="en-US" /></Resources>
+  <Applications>
+    <Application Id="Tray" Executable="Skillhold.Tray.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Skillhold MSIX prototype" Description="Disposable packaged agent and tray feasibility check" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="Skillhold.Tray.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="SkillholdPrototypeTray" Enabled="true" DisplayName="Skillhold prototype tray" />
+        </desktop:Extension>
+        <desktop:Extension Category="windows.startupTask" Executable="Prototype.AgentLauncher.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="SkillholdPrototypeAgent" Enabled="true" DisplayName="Skillhold prototype agent" />
+        </desktop:Extension>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="9C9E85EB-05E2-4E16-8C18-26041B4AFBDE" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="Skillhold.Tray.exe" Arguments="----AppNotificationActivated:" DisplayName="Skillhold prototype tray">
+              <com:Class Id="9C9E85EB-05E2-4E16-8C18-26041B4AFBDE" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+</Package>

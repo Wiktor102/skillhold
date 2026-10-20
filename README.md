@@ -2,7 +2,7 @@
 
 Skillhold is a single-user, self-hosted service for keeping personal coding-agent skills consistent across Windows and Linux devices. The dashboard manages shared skills, machine-local skills, complete-folder editing, conflicts, device selections and signed client updates. Background clients synchronize and deploy personal skills to Codex, Claude Code, Cursor and OpenCode.
 
-Stage 09 adds local signed companion downloads and LAN development onboarding. Stage 08 prepared the release candidate. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
+Stage 10 adds native Windows MSIX packaging, graphical pairing and user-controlled startup. Development onboarding includes local signed companion downloads and LAN access. Production signing, HTTPS hosting and native lifecycle acceptance remain rollout gates. See the [operations runbook](operations/runbook.md), [release checklist](operations/release-checklist.md) and [implementation progress](docs/implementation/PROGRESS.md) for current evidence and limits.
 
 ## Prerequisites
 

@@ -44,6 +44,13 @@ export function updateEligibility(
 		!release.artifacts.some(a => a.component === "client" && a.platform === platform && a.architecture === "x64")
 	)
 		return "No matching x64 package";
+	if (platform === "windows") {
+		const artifact = release.artifacts.find(
+			a => a.component === "client" && a.platform === "windows" && a.architecture === "x64"
+		);
+		if (artifact?.fileName.endsWith(".msix") !== device.capabilities.includes("native-msix-updates-v1"))
+			return "Install the matching Windows package model first";
+	}
 	if (device.negotiatedProtocol < release.protocolMinimum || device.negotiatedProtocol > release.protocolMaximum)
 		return "Protocol incompatible";
 	if (!newer(release.version, device.agentVersion)) return "Release must be newer than the current version";

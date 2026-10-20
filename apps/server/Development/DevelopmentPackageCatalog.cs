@@ -16,7 +16,7 @@ public sealed class DevelopmentPackageCatalog(DevelopmentPackageSettings setting
 	private readonly SemaphoreSlim validationGate = new(1, 1);
 	private VerifiedDevelopmentPackage? verifiedPackage;
 	private string? verifiedStamp;
-	private const string WindowsPrerequisite = "Windows x64 packages require a Windows build host with .NET 10 and the Windows App SDK. Run pnpm dev:packages there, then supply matching Windows-built packages. Installation currently requires PowerShell 7.4 or later.";
+	private const string WindowsPrerequisite = "Windows x64 MSIX packages require a Windows build host, Windows SDK and an external Development signing certificate. Configure its publisher, certificate thumbprint and increasing development sequence before pnpm dev:packages. Trust the public certificate only on disposable development accounts. PowerShell 7 is not required to install.";
 	private string Resolve(string path) => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(environment.ContentRootPath, path));
 
 	public async Task<DevelopmentPackagesResponse> GetStatusAsync(CancellationToken cancellationToken) {
@@ -29,7 +29,7 @@ public sealed class DevelopmentPackageCatalog(DevelopmentPackageSettings setting
 				manifest.PublishedAt, current is null || current.InputFingerprint != build.InputFingerprint ||
 					current.Version != manifest.Version || current.SourceCommit != build.SourceCommit || current.Dirty != build.Dirty,
 				manifest.Artifacts.Select(artifact => new DevelopmentPlatformDownload(artifact.Platform, artifact.Architecture,
-					artifact.Platform == "linux" ? "install.sh" : "install.ps1", artifact.FileName)).ToArray(), WindowsPrerequisite);
+					artifact.Platform == "linux" ? "install.sh" : artifact.FileName.EndsWith(".msix", StringComparison.Ordinal) ? artifact.FileName : "install.ps1", artifact.FileName)).ToArray(), WindowsPrerequisite);
 		} catch (Exception exception) when (IsUnavailable(exception)) {
 			return new(current?.Version ?? ProductVersion.Value, current?.SourceCommit ?? "unknown",
 				current?.Dirty ?? false, current?.InputFingerprint ?? "", null, true, [], WindowsPrerequisite);

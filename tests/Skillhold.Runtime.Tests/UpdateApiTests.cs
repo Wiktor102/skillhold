@@ -9,6 +9,28 @@ namespace Skillhold.Runtime.Tests;
 public sealed class UpdateApiTests {
 	private const string BootstrapSecret = "fixture-updates-bootstrap-secret";
 	private const string OwnerPassword = "fixture-updates-owner-password";
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task WindowsNativeJobsRejectLegacyClientsAndReportFailedHealthHonestly(bool nativeClient) {
+		await using var fixture = await Fixture.CreateAsync(windows: true);
+		var device = await fixture.EnrollAsync("Synthetic Windows", "win-x64", nativeClient);
+		var release = Assert.Single((await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!.Releases);
+		using var created = await fixture.OwnerPostAsync("/api/updates", new CreateUpdateJobsRequest(Guid.NewGuid(), release.ReleaseId, [device.DeviceId]));
+		if (!nativeClient) { Assert.Equal(HttpStatusCode.Conflict, created.StatusCode); return; }
+		created.EnsureSuccessStatusCode();
+		var job = Assert.Single((await created.Content.ReadFromJsonAsync<UpdateJobListResponse>())!.Jobs);
+		using (var claim = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, $"/api/devices/me/updates/{job.JobId}/claim"))
+		using (var claimed = await fixture.DeviceClient.SendAsync(claim)) claimed.EnsureSuccessStatusCode();
+		long checkpoint = 0;
+		foreach (var state in new[] { "verifying", "staged", "quiescing", "switching", "restarting", "failed" }) {
+			using var request = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, $"/api/devices/me/updates/{job.JobId}/checkpoint",
+				JsonContent.Create(new ReportUpdateCheckpointRequest(++checkpoint, state, state == "failed" ? "msix-repair-required" : null, state == "failed" ? "0.7.0" : null, false)));
+			using var response = await fixture.DeviceClient.SendAsync(request);
+			response.EnsureSuccessStatusCode();
+			if (state == "failed") { var failed = await response.Content.ReadFromJsonAsync<UpdateJobResponse>(); Assert.False(failed!.LocalHealthy); Assert.Equal("msix-repair-required", failed.ErrorCode); }
+		}
+	}
 	[Fact]
 	public async Task DurableJobsEnforceOwnerDeviceReplayCancellationAndHealthyEvidence() {
 		await using var fixture = await Fixture.CreateAsync();
@@ -173,13 +195,13 @@ public sealed class UpdateApiTests {
 		public HttpClient DeviceClient { get; }
 		public string CsrfToken { get; }
 
-		public static async Task<Fixture> CreateAsync() {
+		public static async Task<Fixture> CreateAsync(bool windows = false) {
 			var root = Path.Combine(Path.GetTempPath(), "skillhold-updates-" + Guid.NewGuid().ToString("N"));
 			Directory.CreateDirectory(root);
 			using var key = System.Security.Cryptography.RSA.Create(3072);
 			Directory.CreateDirectory(Path.Combine(root, "releases", "0.7.0"));
 			File.WriteAllText(Path.Combine(root, "key.pem"), key.ExportSubjectPublicKeyInfoPem());
-			var manifest = new Skillhold.Contracts.ReleaseManifest(1, "0.7.0", DateTimeOffset.UtcNow, new(1, 1), [new("client", "linux", "x64", "fixture.tar.gz", new string('a', 64), 12)], "production");
+			var manifest = new Skillhold.Contracts.ReleaseManifest(1, "0.7.0", DateTimeOffset.UtcNow, new(1, 1), [new("client", windows ? "windows" : "linux", "x64", windows ? "fixture.msix" : "fixture.tar.gz", new string('a', 64), 12)], "production");
 			var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(manifest, Skillhold.ReleaseTrust.ReleaseVerifier.JsonOptions);
 			File.WriteAllBytes(Path.Combine(root, "releases", "0.7.0", "release.json"), bytes);
 			File.WriteAllText(Path.Combine(root, "releases", "0.7.0", "release.sig"), Convert.ToBase64String(key.SignData(bytes, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pss)));
@@ -198,10 +220,10 @@ public sealed class UpdateApiTests {
 			return new(root, factory, client, deviceClient, session!.CsrfToken!);
 		}
 
-		public async Task<ClaimPairingResponse> EnrollAsync(string name, string platform = "linux-x64") {
+		public async Task<ClaimPairingResponse> EnrollAsync(string name, string platform = "linux-x64", bool native = false) {
 			using var begin = await Client.PostAsJsonAsync("/api/pairings",
 				new BeginPairingRequest(name, platform, "0.6.0",
-					new ProtocolRange(1, 1, 1), ["remote-updates-v1"]));
+					new ProtocolRange(1, 1, 1), native ? ["remote-updates-v1", "native-msix-updates-v1"] : ["remote-updates-v1"]));
 			begin.EnsureSuccessStatusCode();
 			var pairing = (await begin.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
 			using (var approve = new HttpRequestMessage(HttpMethod.Post,

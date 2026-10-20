@@ -67,7 +67,8 @@ public static partial class ReleaseVerifier {
 				artifact.Platform is not ("linux" or "windows") || artifact.Architecture != "x64" ||
 				artifact.Component == "server" && artifact.Platform != "linux" ||
 				!IsSafeFileName(artifact.FileName) ||
-				!artifact.FileName.EndsWith(artifact.Platform == "linux" ? ".tar.gz" : ".zip", StringComparison.Ordinal) ||
+				!(artifact.Platform == "linux" ? artifact.FileName.EndsWith(".tar.gz", StringComparison.Ordinal) :
+					artifact.FileName.EndsWith(".zip", StringComparison.Ordinal) || artifact.FileName.EndsWith(".msix", StringComparison.Ordinal)) ||
 				!IsSha256(artifact.Sha256) ||
 				artifact.SizeBytes is <= 0 or > MaximumArtifactBytes ||
 				!identities.Add($"{artifact.Component}/{artifact.Platform}/{artifact.Architecture}") || !files.Add(artifact.FileName))

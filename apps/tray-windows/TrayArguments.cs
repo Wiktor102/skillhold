@@ -6,6 +6,8 @@ internal sealed record TrayArguments(
 	string? AgentPath,
 	bool ShowHelp,
 	string? Error) {
+	public bool Startup { get; init; }
+
 	public static bool IsActivationMarker(string value) =>
 		value.StartsWith("----AppNotificationActivated:", StringComparison.Ordinal);
 
@@ -13,8 +15,12 @@ internal sealed record TrayArguments(
 		string? configRoot = null;
 		string? dataRoot = null;
 		string? agentPath = null;
+		var startup = false;
 		for (var index = 0; index < args.Count; index++) {
 			switch (args[index]) {
+				case "--startup":
+					startup = true;
+					break;
 				case "--help":
 				case "-h":
 					return new(null, null, null, true, null);
@@ -42,6 +48,6 @@ internal sealed record TrayArguments(
 			}
 		}
 
-		return new(configRoot, dataRoot, agentPath, false, null);
+		return new(configRoot, dataRoot, agentPath, false, null) { Startup = startup };
 	}
 }

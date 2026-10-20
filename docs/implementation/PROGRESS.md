@@ -1,26 +1,28 @@
 # Implementation progress
 
-Updated 2026-10-17. Stage 09 and subsequent maintenance are merged through
-`1614d878decacaa1a98ea15fe59ad9beef75fe9b`, the merge of PR #21.
-Stage 10 is the next planned implementation stage.
+Updated 2026-10-20. Stage 09 and subsequent maintenance are merged through
+`08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, the merge of PR #22.
+Stage 10 is implemented in [PR #23](https://github.com/Wiktor102/skills-sync/pull/23).
+Local acceptance passed. Final-review packaging fixes and the visible pairing
+startup preference are recorded below; native acceptance gates remain open.
 
-| Stage | Current state                                                  | Historical evidence                                             |
-| ----- | -------------------------------------------------------------- | --------------------------------------------------------------- |
-| 00    | Complete locally                                               | [Handoff](handoffs/00.md)                                       |
-| 01    | Complete locally                                               | [Handoff](handoffs/01.md)                                       |
-| 02    | Merged, PR #1                                                  | [Handoff](handoffs/02.md)                                       |
-| 02B   | Merged, PR #2                                                  | [Handoff](handoffs/02b.md)                                      |
-| 03    | Merged, PR #3                                                  | [Handoff](handoffs/03.md)                                       |
-| 04    | Merged, PR #5                                                  | [Handoff](handoffs/04.md)                                       |
-| 05    | Merged, PR #6                                                  | [Handoff](handoffs/05.md)                                       |
-| 05B   | Merged, PR #7                                                  | [Handoff](handoffs/05B.md)                                      |
-| 06    | Merged, PR #8; native gates remain                             | [Handoff](handoffs/06.md)                                       |
-| 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                       |
-| 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                       |
-| 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                       |
-| 10    | Planned; not started                                           | [Windows installation plan](prompts/10-windows-installation.md) |
-| 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)             |
-| 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md)     |
+| Stage | Current state                                                  | Historical evidence                                         |
+| ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
+| 00    | Complete locally                                               | [Handoff](handoffs/00.md)                                   |
+| 01    | Complete locally                                               | [Handoff](handoffs/01.md)                                   |
+| 02    | Merged, PR #1                                                  | [Handoff](handoffs/02.md)                                   |
+| 02B   | Merged, PR #2                                                  | [Handoff](handoffs/02b.md)                                  |
+| 03    | Merged, PR #3                                                  | [Handoff](handoffs/03.md)                                   |
+| 04    | Merged, PR #5                                                  | [Handoff](handoffs/04.md)                                   |
+| 05    | Merged, PR #6                                                  | [Handoff](handoffs/05.md)                                   |
+| 05B   | Merged, PR #7                                                  | [Handoff](handoffs/05B.md)                                  |
+| 06    | Merged, PR #8; native gates remain                             | [Handoff](handoffs/06.md)                                   |
+| 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                   |
+| 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
+| 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
+| 10    | Implemented, PR #23; review passed; native gates remain        | [Handoff](handoffs/10.md)                                   |
+| 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
+| 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)
@@ -36,6 +38,43 @@ HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.
 Portable checks and historical CI results do not close native acceptance.
 No production readiness, public release or real-device deployment is claimed.
 
+## Stage 10 native Windows installation
+
+The native Windows path uses per-user full-trust MSIX, graphical first-run
+pairing, user-controlled startup and a separate background agent. Production
+updates use Windows package deployment with pinned release-manifest verification,
+durable checkpoints and explicit manual-repair reporting when health fails.
+Development packages use separate signing and an increasing numeric sequence.
+Devices provides native downloads while Linux retains shell onboarding.
+The [stage handoff](handoffs/10.md) records the exact base, delegated ownership,
+version/trust decisions and local checks. CI is intentionally skipped. Real
+Windows SDK, installation, desktop, lifecycle and update checks remain open.
+Three independent GPT-6.1-Sol xhigh review rounds resolved six accepted P2
+findings. The final reviewed source head is
+`d4647174b23fb0dfa356814ca027e408a3eb65a8`; the handoff links each report and
+records focused checks after the fixes. PR #23 targets merged `main` directly.
+
+Two later final-review P2 packaging regressions are fixed in
+`d7f8170ee371c57a54ebb7ff785988584b64f3fd`, from exact reviewed PR head
+`63b52a8aa9155663d41cd145121228ca47498b5e`. Full MSIX Development trust uses
+`LocalMachine/TrustedPeople` with elevation and public-only certificate import.
+Release preparation supplies native signing inputs and an explicit fixture
+sequence; protected Production uses an external certificate. The handoff records
+delegated ownership, 36 passing portable packaging/import/sequence tests,
+workflow lint, PowerShell parsing/prerequisite probes, lint and formatting.
+Native signing, installation and all existing platform gates remain unverified.
+
+A focused pairing UX follow-up starts from
+`02edcd05f2c3e307999abfb7a1615a8f3ea015e5` on the same PR and exact `main` base.
+It adds a visible Start at sign-in choice to graphical first-run setup while
+keeping successful pairing's current-session agent launch independent of startup
+preference and Windows startup failures. Existing user and administrator startup
+restrictions remain authoritative. Source commit
+`7118ccee9c7364be6c6d86a06a1f66d6223bb681` passed all 47 portable tray tests,
+the Windows cross-build with zero warnings/errors, lint and formatting. The
+handoff records delegated ownership and native limitations; broader WinForms
+redesign is separate. CI remains intentionally skipped.
+
 ## Maintenance after Stage 09
 
 Cleanup PR #18 is merged into `main` at
@@ -48,7 +87,7 @@ Root-owned Linux companion maintenance is implemented on
 `maintenance/root-companion`, directly from that exact `main` head, in
 [PR #21](https://github.com/Wiktor102/skills-sync/pull/21) with no pending parent. The [maintenance handoff](handoffs/09-root-companion.md)
 records explicit root opt-in, persisted lifecycle context, scoped update
-recovery and local acceptance. Stage 10 remains planned and unstarted.
+recovery and local acceptance. Stage 10 was still planned at that checkpoint.
 The earlier 2026-10-14 follow-up addressed six review findings in separate issue
 commits, with 394 portable .NET tests and the complete installer suite passing.
 Two additional partial-install findings are fixed in `7bb922a` and `75bed64`,
@@ -66,13 +105,13 @@ local tests do not close native Linux or Windows acceptance gates.
 
 ## Automatic skill library improvement
 
-Implemented in open [PR #22](https://github.com/Wiktor102/skills-sync/pull/22)
+Merged in [PR #22](https://github.com/Wiktor102/skills-sync/pull/22)
 on `feat/automatic-skill-sharing`, directly from
 `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, with no pending parent or stack.
 The [dedicated handoff](handoffs/09-skill-library.md) records automatic personal
 registration, one shared destination, durable local exceptions, explicit global
 retention, migration, delegation and validation. This is a separate product
-improvement. Windows Stage 10 remains planned and unstarted.
+improvement. Windows Stage 10 was still planned at that checkpoint.
 
 PR #22's six reviewed reliability fixes are implemented in `6c91512` and
 validated locally. The follow-up started at exact reviewed head
@@ -88,5 +127,4 @@ sources stay usable after failed cross-filesystem deletion, surviving originals
 remain reachable, and stopped local exceptions can be explicitly re-shared.
 The complete local suite passed 477 runtime, 133 web and five portable tray tests;
 real-process and browser acceptance also passed. The handoff records the precise
-transfer rules, safe deletion refusal and Windows limitations. Stage 10 remains
-planned and unstarted.
+transfer rules, safe deletion refusal and Windows limitations. Stage 10 was still planned at that checkpoint.
