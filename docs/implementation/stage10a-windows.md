@@ -50,8 +50,10 @@ powershell.exe -NoProfile -File install/windows/msix/test-native.ps1 -PackagePat
 
 This requires a disposable Windows account without Skillhold state or running
 product processes. It retains signature-tamper rejection, install/reinstall and
-external sentinel preservation checks. Installed root-apphost process acceptance
-loads a real first-run window, closes/reopens it and checks one owner after
+external sentinel preservation checks. Installed root-apphost acceptance first
+checks that `--help` and `-h` show help and exit without creating application state
+or starting a resident owner or agent. It then loads a real first-run window,
+closes/reopens it and checks one owner after
 argumentless, explicit-root, `--startup` and toast-marker duplicates. It uses
 isolated temporary roots and never pairs, changes startup or accesses skills.
 It cleans its own new state. The external sentinel alone does not establish
@@ -59,20 +61,63 @@ preservation of real enrolled state. A startup flag or toast marker does not
 establish real StartupTask/COM activation. CI desktop availability can fail;
 that failure must remain visible, not become a skipped success.
 
-For an already paired disposable setup with synthetic skills, run:
+For an already paired disposable setup with synthetic skills, use a report in
+this user's local disposable evidence directory. Start a new report per startup
+state trial. Existing reports are never reset by `Session`.
 
 ```powershell
 $tray = Join-Path (Get-AppxPackage -Name Skillhold.Development).InstallLocation Skillhold.Tray.exe
-powershell.exe -NoProfile -File install/windows/msix/test-desktop.ps1 -Executable $tray -ConfigRoot C:\test\config -DataRoot C:\test\data -AgentProcessId 1234 -EvidencePath C:\test\acceptance.json -DisposableAccount
+$report = Join-Path $env:LOCALAPPDATA 'Skillhold.DesktopAcceptance\enabled-trial.json'
+powershell.exe -NoProfile -File install/windows/msix/test-desktop.ps1 -Phase Session -Executable $tray -ConfigRoot C:\test\config -DataRoot C:\test\data -AgentProcessId 1234 -EvidencePath $report -DisposableAccount
 ```
 
-This guided run checks duplicate process ownership and the separate agent PID,
-and requires observations for real close/reopen/Quit, warm/cold toast activation,
-continuing sync, startup, accessibility and Explorer behavior. Enter UNVERIFIED
-for unavailable observations. The report records operator evidence, not automated
-proof of its correctness. Keep screenshots and server/device revision/hash evidence
-beside the report. Use only disposable accounts, signing inputs and synthetic
-skills; never enroll a real computer for these tests.
+Replace 1234 with the separately running disposable agent PID. The session phase
+records close/reopen, activation and Quit observations. Only the same-session
+Quit test asserts survival of that original agent. It then relaunches preferences
+so you can choose and re-read the startup state. Record the expected behavior,
+package/startup identity and restrictions. Do not sign out while it is prompting.
+The script saves `awaiting-signin` and exits before manual logout.
+
+Sign out/in. Observe what Windows actually started before manually opening the
+tray or starting sync. Record absence as well as presence. For a disabled-startup
+trial, record that absence first, then start session sync manually to obtain a
+new agent PID. Recompute `$tray` and `$report` in the new shell, then resume with
+the same executable/config/data paths and the current new agent PID:
+
+```powershell
+powershell.exe -NoProfile -File install/windows/msix/test-desktop.ps1 -Phase ResumeSignIn -Executable $tray -ConfigRoot C:\test\config -DataRoot C:\test\data -AgentProcessId 5678 -EvidencePath $report -DisposableAccount
+```
+
+Resume records actual startup behavior and identity before launching the tray,
+then continues accessibility and Explorer checks. It binds the checkpoint to
+executable, config/data roots, user SID and phase, and requires an installation
+agent started after the checkpoint. A new PID alone does not prove sign-in or
+correct roots. The operator must record the actual startup state, package identity,
+roots and synthetic sync evidence. No script or agent survival across logout is
+promised. Fully logged-out sync remains unsupported.
+
+Reports contain bounded JSON observations, never credentials or skill contents.
+Use only filenames for screenshots, plus synthetic revision/hash evidence.
+Enter `UNVERIFIED` for unavailable checks. `complete` means the guided phases
+ended, not that every check passed. Malformed/mismatched reports are rejected
+without rewriting them. Preserve incomplete reports for inspection; after an
+interrupted run, use a fresh report and repeat the trial rather than editing or
+resetting evidence. Repeat enabled/disabled and user/policy/failure cases separately.
+
+The portable checkpoint regression suite executes the actual reader extracted
+with the PowerShell parser AST, including JSON serialization/readback, binding,
+phase, type, size and unchanged-file rejection cases:
+
+```sh
+POWERSHELL_EXE=/path/to/pwsh python3 -m unittest discover -s scripts/tests -p test_windows_desktop_acceptance.py
+```
+
+PowerShell 7 parsing and checkpoint tests do not validate Windows PowerShell 5.1
+runtime or Windows APIs. On disposable Windows, run both phases using the shown
+`powershell.exe` commands. Check invalid JSON, wrong paths/user/phase and oversized
+reports reject without changing file hashes; confirm observations survive logout
+and new-agent resume. Verify actual StartupTask behavior, including disabled
+startup and restrictions, and mark unavailable native checks `UNVERIFIED`.
 
 ## Outstanding acceptance
 
@@ -110,7 +155,7 @@ workflow definition is not a successful run.
 - `python3 tests/install/test-windows-package.py` passed 8 tests; the 5 directly affected resource/staging/signing/workflow tests passed again after the final native-file checks.
 - `node --test scripts/tests/dev-packages.test.mjs` passed 6 tests. Signature rejection diagnostics in its negative fixtures are expected.
 - Release preparation passed 4 tests; installer/package policy passed 3 tests. Python compilation, project XML, workflow YAML and scoped Prettier checks passed.
-- PowerShell is unavailable on this Linux host. Native scripts are parsed in Windows CI; no local PowerShell parse or execution is claimed.
+- The original implementation had no PowerShell runtime. Review-fix validation used a temporary official PowerShell 7.6.7 binary to parse the changed acceptance scripts and execute 11 checkpoint tests, including JSON readers without DateKind support and DateTime normalization. The Windows workflow also defines these tests under Windows PowerShell 5.1. That runtime, Windows APIs and actual logout/resume remain unrun. Native CI remains blocked by billing; no remote jobs were retried.
 
 All unresolved Stage 06 through Stage 10 and production publication gates remain
 open. Coordinator records combined validation and handoff; no release was published.
