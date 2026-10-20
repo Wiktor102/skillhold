@@ -35,10 +35,21 @@ Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 are pinned. Keep the installed p
 On Windows, prepare all supported artifacts in one signed manifest:
 
 ```powershell
-python scripts/package-release.py --platform windows --platform linux --output C:\release-staging\skillhold --public-key C:\secure\public.pem --private-key C:\secure\private.pem
+python scripts/package-release.py --platform windows --platform linux --output C:\release-staging\skillhold --public-key C:\secure\public.pem --private-key C:\secure\private.pem --windows-publisher $env:SKILLHOLD_WINDOWS_PUBLISHER --windows-certificate-thumbprint $env:SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT --windows-release-origin $env:SKILLHOLD_WINDOWS_RELEASE_ORIGIN
 ```
 
-The manual `Prepare signed release artifacts` workflow also prepares packages without publishing. Its production option uses the protected `release-signing` environment. Configure secret `SKILLHOLD_RELEASE_PRIVATE_KEY_PEM` and variable `SKILLHOLD_RELEASE_PUBLIC_KEY_PEM`. Development mode signs with a disposable fixture key and produces test artifacts only. Do not place development artifacts on a production trust channel.
+Provision the external Windows signing certificate with its private key in
+`CurrentUser/My`, then set the exact publisher subject, public thumbprint and
+approved HTTPS release origin above. The [Windows build guide](../install/windows/README.md)
+documents native SDK and separate Development trust/sequence requirements.
+
+The manual `Prepare signed release artifacts` workflow also prepares packages
+without publishing. Production uses the protected `release-signing` environment
+with separate RSA manifest keys and an external Windows code-signing PFX. The
+[release checklist](release-checklist.md) lists the required secrets, variables,
+trust chain and cleanup. Fixture mode uses temporary Development keys and an
+explicit MSIX sequence for disposable tests. Do not place fixture artifacts on
+a production trust channel.
 
 Store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
 

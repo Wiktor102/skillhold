@@ -31,11 +31,29 @@ checks listed in the ADR before deployment to real computers.
 
 Provision an external code-signing certificate in CurrentUser/My. Its subject
 must contain `Development`, and it must differ from production signing material.
-Export only its public `.cer` for installation on disposable development accounts.
+Export only its public `.cer` for disposable Windows build and installation VMs.
 Compare subject and thumbprint through a trusted channel before importing that
-public certificate into CurrentUser/TrustedPeople. Do not put private certificate
-material in the repository, downloads or command history. Build tools refer to the
-certificate by its public thumbprint. Production uses a trusted certificate whose
+public certificate into **Local Computer > Trusted People** on each VM, including
+the build VM for SignTool verification. Use the certificate import wizard with Local Machine
+selected, or run this in administrator PowerShell:
+
+```powershell
+Import-Certificate -FilePath .\public.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+```
+
+This one-time trust setup requires elevation and applies to every user on that
+VM. The signing private key stays in the build user's CurrentUser/My store;
+only the public `.cer` goes to the installation VM. Then install and launch the
+per-user MSIX as the intended signed-in user. Remove the test certificate from
+Local Computer > Trusted People after testing, or discard the VM.
+
+Microsoft's [MSIX troubleshooting guide](https://learn.microsoft.com/en-us/windows/msix/msix-troubleshooting-guide#certificate-not-trusted-0x800b0109)
+and [package-signing certificate guide](https://learn.microsoft.com/en-us/windows/msix/package/create-certificate-package-signing)
+specify machine trust for full MSIX deployment and App Installer. Current-user
+trust guidance for sparse packages does not apply to these full packages.
+Do not put private certificate material in the repository, downloads or command
+history. Build tools refer to the certificate by its public thumbprint.
+Production uses a trusted certificate whose
 subject excludes `Development`, with the separate `Skillhold` package identity.
 Development uses `Skillhold.Development`.
 

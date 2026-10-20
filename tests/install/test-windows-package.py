@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Portable policy tests. These do not establish native Windows acceptance."""
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,22 @@ spec.loader.exec_module(package)
 
 
 class WindowsPackageTests(unittest.TestCase):
+    def test_native_workflow_trusts_only_public_certificate_in_machine_trusted_people(self):
+        workflow = (ROOT / '.github/workflows/windows-native.yml').read_text()
+        stores = re.findall(r'-CertStoreLocation (Cert:\\[^\s]+)', workflow)
+        self.assertEqual(stores, [r'Cert:\CurrentUser\My', r'Cert:\LocalMachine\TrustedPeople'])
+        self.assertRegex(workflow, r'Export-Certificate -Cert \$certificate -FilePath \$cer')
+        self.assertRegex(workflow, r'Import-Certificate -FilePath \$cer -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople -ErrorAction Stop')
+        self.assertNotIn('Export-PfxCertificate', workflow)
+        self.assertNotRegex(workflow, r'Cert:\\(?:CurrentUser|LocalMachine)\\Root')
+        elevated = workflow.index('IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)')
+        self.assertLess(elevated, workflow.index('New-SelfSignedCertificate'))
+        self.assertIn("throw 'An elevated disposable Windows runner is required", workflow)
+        cleanup = workflow[workflow.index('if ($certificate) {'):]
+        self.assertIn("('Cert:\\LocalMachine\\TrustedPeople\\' + $certificate.Thumbprint)", cleanup)
+        self.assertIn("('Cert:\\CurrentUser\\My\\' + $certificate.Thumbprint) -DeleteKey", cleanup)
+        self.assertNotIn(r'Cert:\CurrentUser\TrustedPeople', workflow)
+
     def test_version_upgrade_order_and_identity_bounds(self):
         versions = [package.numeric_version('0.8.0-dev.abcdefabcdef', True, 1),
                     package.numeric_version('0.8.0-dev.abcdefabcdef.dirty', True, 9999),

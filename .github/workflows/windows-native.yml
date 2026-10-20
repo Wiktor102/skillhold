@@ -44,6 +44,11 @@ jobs:
             - name: Package a signed self-contained Windows client
               shell: pwsh
               run: |
+                  # Full MSIX trust is machine-wide. Run only on a disposable, elevated runner.
+                  $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+                  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+                    throw 'An elevated disposable Windows runner is required for LocalMachine/TrustedPeople Development trust.'
+                  }
                   $trustRoot = Join-Path $env:RUNNER_TEMP 'skillhold-windows-trust'
                   $packageRoot = Join-Path $env:RUNNER_TEMP 'skillhold-windows-package'
                   $extract = Join-Path $env:RUNNER_TEMP 'skillhold-windows-package-check'
@@ -61,7 +66,7 @@ jobs:
                     $certificate = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Disposable Skillhold MSIX CI' -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')
                     $cer = Join-Path $trustRoot 'public.cer'
                     Export-Certificate -Cert $certificate -FilePath $cer | Out-Null
-                    Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
+                    Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -ErrorAction Stop | Out-Null
                     python tests/install/test-windows-package.py
                     if ($LASTEXITCODE -ne 0) { throw 'Portable MSIX policy tests failed.' }
                     python scripts/package-release.py --platform windows --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development --windows-publisher $publisher --windows-certificate-thumbprint $certificate.Thumbprint --windows-development-sequence 1
@@ -73,8 +78,8 @@ jobs:
                   }
                   finally {
                     if ($certificate) {
-                      Remove-Item -LiteralPath ('Cert:\CurrentUser\TrustedPeople\' + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
-                      Remove-Item -LiteralPath ('Cert:\CurrentUser\My\' + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+                      Remove-Item -LiteralPath ('Cert:\LocalMachine\TrustedPeople\' + $certificate.Thumbprint) -Force -ErrorAction SilentlyContinue
+                      Remove-Item -LiteralPath ('Cert:\CurrentUser\My\' + $certificate.Thumbprint) -DeleteKey -Force -ErrorAction SilentlyContinue
                     }
                     Remove-Item -LiteralPath $trustRoot, $packageRoot, $extract -Recurse -Force -ErrorAction SilentlyContinue
                   }

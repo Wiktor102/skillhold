@@ -19,3 +19,34 @@ Record the candidate commit, platform, command and evidence for each gate. Check
 - [ ] Complete a synthetic two-device pilot, record actual desired/stored/applied revisions, then approve publication and enrollment separately.
 
 Preparation workflows create artifacts only. Publishing a release, production deployment, merging the PR and enrolling personal devices require explicit authorization.
+
+The manual `prepare-release.yml` workflow uses an elevated disposable Windows
+runner and uploads only `skillhold-prepared`. Fixture mode creates a temporary
+Development MSIX certificate in `CurrentUser/My`, exports only its public `.cer`
+and trusts it in `LocalMachine/TrustedPeople` for SignTool verification. It removes
+the trust entry, certificate/private key and temporary signing directory on exit.
+It does not install a package. Choose an explicit fixture development sequence in
+`1..9999`; increase it when comparing upgrade builds of the same product version.
+Fixture certificates change between runs, so those artifacts are disposable and
+are not a shared development distribution channel.
+
+Production preparation requires approval of the protected `release-signing`
+environment and these configured values:
+
+- `SKILLHOLD_RELEASE_PRIVATE_KEY_PEM` secret and matching
+  `SKILLHOLD_RELEASE_PUBLIC_KEY_PEM` variable for the RSA release manifest.
+- `SKILLHOLD_WINDOWS_SIGNING_PFX_BASE64` and
+  `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD` secrets for an externally issued,
+  password-protected code-signing PFX containing exactly one private signing key.
+  Its certificate chain must already validate on the Windows runner; the workflow
+  does not create a production certificate or add production trust roots.
+- `SKILLHOLD_WINDOWS_PUBLISHER` variable with the certificate's exact subject,
+  starting with `CN=` and excluding `Development`, and
+  `SKILLHOLD_WINDOWS_RELEASE_ORIGIN` with the approved HTTPS native-update origin.
+
+The PFX imports into `CurrentUser/My` without requesting exportable keys. Native
+MSIX signing and RSA manifest signing are separate requirements. Private material
+stays outside the artifact directory and is removed in `finally`; do not enable
+PowerShell tracing or print signing environment variables. Configure environment
+reviewers and restrict eligible branches before enabling Production preparation.
+Preparation never publishes assets or grants release-write permissions.
