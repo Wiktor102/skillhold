@@ -4,7 +4,8 @@ Updated 2026-10-20. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
-Stage 10A implementation is in progress. Native and production
+Stage 10A is implemented in draft [PR #24](https://github.com/Wiktor102/skills-sync/pull/24),
+with Windows compilation blocked by GitHub Actions billing/spending limits. Native and production
 acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
@@ -22,7 +23,7 @@ acceptance gates remain open.
 | 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
 | 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
 | 10    | Merged, PR #23; native gates remain                            | [Handoff](handoffs/10.md)                                   |
-| 10A   | In progress; native acceptance pending                         | [Handoff](handoffs/10a.md)                                  |
+| 10A   | Implemented in draft PR #24; Windows build blocked             | [Handoff](handoffs/10a.md)                                  |
 | 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
 | 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
 
@@ -44,14 +45,21 @@ changes no implementation stage state or native/production acceptance gate.
 
 ## Stage 10A modern Windows companion UI
 
-[Stage 10A](prompts/10a-windows-ui.md) is in progress after Stage 10 native
+[Stage 10A](prompts/10a-windows-ui.md) is implemented after Stage 10 native
 installation and before Stage 11 Docker hosting. Stages 11 and 12 keep their
 numbers. It migrates the two WinForms pairing and status/preferences windows
 toward WinUI 3, preserving the separate sync agent, visible pairing startup
 choice, current Windows 10 minimum, notifications and native update/trust rules.
 The web dashboard retains skill management. The [stage handoff](handoffs/10a.md)
-records implementation and validation as they finish. Native and production
-acceptance gates remain open.
+records the WinUI migration, direct Win32 tray decision, accurate sync status,
+delegation and reviews. Local acceptance passed 534 runtime, 136 web and 70 tray
+tests, build, lint, formatting, API/event checks and 41 packaging/development
+fixtures. PR #24 targets the planning commit
+`0341fd18515c1397ced2ed4832a246532844c37d` on `main` directly. Implementation head
+is `22be3642f99f68638db4f24d6439d280e948603e`. GitHub Actions refused all jobs
+before execution because account payments or spending limits require attention.
+The PR stays draft until Windows XAML/publish/package/process checks run. Native
+desktop and production acceptance gates remain open.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
