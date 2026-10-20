@@ -18,6 +18,8 @@
     <Compile Include="../../apps/tray-windows/TrayDeviceDiscovery.cs" Link="TrayDeviceDiscovery.cs" />
     <Compile Include="../../apps/tray-windows/TrayActivationStore.cs" Link="TrayActivationStore.cs" />
     <Compile Include="../../apps/tray-windows/TrayArguments.cs" Link="TrayArguments.cs" />
+    <Compile Include="../../apps/tray-windows/TrayUiContext.cs" Link="TrayUiContext.cs" />
+    <Compile Include="../../apps/tray-windows/TrayInstanceGate.cs" Link="TrayInstanceGate.cs" />
     <Compile Include="../../apps/tray-windows/TrayStartupPreference.cs" Link="TrayStartupPreference.cs" />
     <Compile Include="../../apps/tray-windows/TrayPairingOperation.cs" Link="TrayPairingOperation.cs" />
     <Compile Include="../../apps/tray-windows/TrayEnrollmentSafety.cs" Link="TrayEnrollmentSafety.cs" />

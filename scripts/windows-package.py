@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -77,6 +78,78 @@ def native_windows():
     return os.name == "nt"
 
 
+# These native files are not reliably enumerated by managed .deps.json. Keep
+# the entire publish tree; this minimum detects framework-dependent/partial UI.
+WINUI_FILES = ('Microsoft.UI.Xaml.dll', 'Microsoft.UI.Xaml.Controls.dll',
+               'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.pri',
+               'Microsoft.ui.xaml.resources.common.dll', 'Microsoft.ui.xaml.resources.19h1.dll',
+               'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll')
+
+
+def validate_winui_files(root):
+    for name in WINUI_FILES:
+        path = root / name
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'WinUI self-contained payload is incomplete: {name}')
+    indexes = [path for path in root.glob('*.pri') if path.stat().st_size]
+    if not any(path.name.lower() in ('resources.pri', 'skillhold.tray.pri') for path in indexes):
+        raise ValueError('WinUI compiled PRI payload is incomplete')
+    return indexes
+
+
+def validate_pri_dump(dump, expected):
+    """Accept embedded XBF candidates as well as loose XBF. Never accept XAML source."""
+    resources = set()
+    for element in ET.parse(dump).iter():
+        if element.tag.rsplit('}', 1)[-1] == 'NamedResource':
+            for value in (element.get('name', ''), element.get('uri', '')):
+                resources.add(value.replace('\\', '/').lower())
+    missing = [name for name in expected if not any(
+        value == name.lower() or value.endswith('/' + name.lower()) for value in resources)]
+    if missing:
+        raise ValueError('Compiled XAML resources missing from PRI: ' + ', '.join(missing))
+
+
+def stage_winui_resources(tray, root):
+    """Root apphost/package resource lookup must see the compiler's resource tree.
+
+    Managed and native runtimes remain isolated. Mirror resource files only,
+    preserving relative paths and refusing collisions with the agent payload.
+    """
+    validate_winui_files(tray)
+    for source in tray.rglob('*'):
+        if not source.is_file() or source.suffix.lower() not in ('.pri', '.xbf', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.resw'):
+            continue
+        target = root / source.relative_to(tray)
+        if target.exists() and target.read_bytes() != source.read_bytes():
+            raise ValueError(f'WinUI resource collides with package payload: {target.name}')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
+def validate_compiled_resources(tray):
+    import tempfile
+    indexes = validate_winui_files(tray)
+    source = Path(__file__).resolve().parents[1] / 'apps/tray-windows'
+    expected = [path.relative_to(source).with_suffix('.xbf').as_posix()
+                for path in source.rglob('*.xaml') if not {'obj', 'bin'}.intersection(path.relative_to(source).parts)]
+    if not expected:
+        raise ValueError('No product XAML sources were found for native verification')
+    with tempfile.TemporaryDirectory(prefix='skillhold-pri-') as temporary:
+        # SDK output may use resources.pri or an assembly-named PRI. Aggregate
+        # NamedResource entries across indexes rather than guessing its filename.
+        combined = ET.Element('Resources')
+        for index, pri in enumerate(indexes):
+            dump = Path(temporary) / f'{index}.xml'
+            subprocess.run([sdk_tool('makepri.exe'), 'dump', '/if', str(pri),
+                            '/of', str(dump), '/dt', 'detailed', '/o'], check=True)
+            combined.extend(element for element in ET.parse(dump).getroot().iter()
+                            if element.tag.rsplit('}', 1)[-1] == 'NamedResource')
+        dump = Path(temporary) / 'combined.xml'
+        ET.ElementTree(combined).write(dump)
+        validate_pri_dump(dump, expected)
+
+
 def build(payload, output, version, publisher, thumbprint, development=False, sequence=None, release_origin=None):
     # Only the certificate store reference is accepted, so private material cannot enter payload/output.
     if not re.fullmatch(r'[a-fA-F0-9]{40}', thumbprint or ''):
@@ -96,10 +169,12 @@ def build(payload, output, version, publisher, thumbprint, development=False, se
     for path in payload.rglob('*'):
         if path.is_symlink() or path.suffix.lower() in ('.pfx', '.p12', '.key'):
             raise ValueError('Private material and links are forbidden in MSIX payloads')
+    validate_compiled_resources(payload / 'bin/tray')
     import tempfile
     with tempfile.TemporaryDirectory(prefix='skillhold-msix-') as temporary:
         staging = Path(temporary)
         shutil.copytree(payload / 'bin', staging, dirs_exist_ok=True)
+        stage_winui_resources(staging / 'tray', staging)
         for name in ('version.json', 'release-public-key.pem'):
             shutil.copy2(payload / name, staging / name)
         for path in staging.rglob('*'):
@@ -110,7 +185,7 @@ def build(payload, output, version, publisher, thumbprint, development=False, se
             'schemaVersion': 1, 'packageName': 'Skillhold.Development' if development else 'Skillhold',
             'publisher': publisher, 'releaseOrigin': release_origin, 'development': development}) + '\n')
         assets = staging / 'Assets'
-        assets.mkdir()
+        assets.mkdir(exist_ok=True)
         render_assets(assets)
         makeappx, signtool = sdk_tool('makeappx.exe'), sdk_tool('signtool.exe')
         try:

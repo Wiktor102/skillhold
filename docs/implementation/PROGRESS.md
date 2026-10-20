@@ -4,7 +4,7 @@ Updated 2026-10-20. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
-Stage 10A is the next planned implementation stage. Native and production
+Stage 10A implementation is in progress. Native and production
 acceptance gates remain open.
 
 | Stage | Current state                                                  | Historical evidence                                         |
@@ -22,7 +22,7 @@ acceptance gates remain open.
 | 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
 | 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
 | 10    | Merged, PR #23; native gates remain                            | [Handoff](handoffs/10.md)                                   |
-| 10A   | Planned; not implemented                                       | [Windows companion UI plan](prompts/10a-windows-ui.md)      |
+| 10A   | In progress; native acceptance pending                         | [Handoff](handoffs/10a.md)                                  |
 | 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
 | 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
 
@@ -44,13 +44,14 @@ changes no implementation stage state or native/production acceptance gate.
 
 ## Stage 10A modern Windows companion UI
 
-[Stage 10A](prompts/10a-windows-ui.md) is planned after Stage 10 native
+[Stage 10A](prompts/10a-windows-ui.md) is in progress after Stage 10 native
 installation and before Stage 11 Docker hosting. Stages 11 and 12 keep their
 numbers. It migrates the two WinForms pairing and status/preferences windows
 toward WinUI 3, preserving the separate sync agent, visible pairing startup
 choice, current Windows 10 minimum, notifications and native update/trust rules.
-The web dashboard retains skill management. This planning update implements no
-UI and closes no native or production acceptance gate.
+The web dashboard retains skill management. The [stage handoff](handoffs/10a.md)
+records implementation and validation as they finish. Native and production
+acceptance gates remain open.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at

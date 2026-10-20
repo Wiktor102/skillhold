@@ -38,6 +38,31 @@ def validate_components(source, names, native=False):
         required.extend(path(directory, name) for name in RUNTIME_FILES)
     if any(name not in names or source.getinfo(name).file_size == 0 for name in required):
         raise ValueError("Windows native companion bundle is incomplete")
+    if native:
+        # Structural import checks complement Windows MakePri/process acceptance.
+        # XBF can be embedded in PRI; loose *.xbf files are not mandatory.
+        windows_names = {name.casefold(): name for name in names}
+        for name in ('Microsoft.UI.Xaml.dll', 'Microsoft.UI.Xaml.Controls.dll',
+                     'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.pri',
+                     'Microsoft.ui.xaml.resources.common.dll', 'Microsoft.ui.xaml.resources.19h1.dll',
+                     'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll'):
+            # The pinned SDK ships Microsoft.ui.xaml.dll with lowercase ui/xaml.
+            asset = windows_names.get(('tray/' + name).casefold())
+            if asset is None or not source.getinfo(asset).file_size:
+                raise ValueError('Windows WinUI native runtime payload is incomplete')
+        indexes = [name for name in names if name.startswith('tray/')
+                   and '/' not in name[5:] and name.lower().endswith('.pri')
+                   and source.getinfo(name).file_size]
+        if not any(name.casefold() in ('tray/resources.pri', 'tray/skillhold.tray.pri') for name in indexes):
+            raise ValueError('Windows WinUI compiled PRI payload is incomplete')
+        for index in indexes:
+            root_index = index[5:]
+            if root_index not in names or source.read(root_index) != source.read(index):
+                raise ValueError('Windows root apphost PRI payload is incomplete or differs from tray')
+        for asset in names:
+            if asset.startswith('tray/') and asset.lower().endswith('.xbf'):
+                if asset[5:] not in names or source.read(asset[5:]) != source.read(asset):
+                    raise ValueError('Windows root apphost XBF payload is incomplete')
     for directory, assembly in components:
         runtime = read_json(source, path(directory, f"{assembly}.runtimeconfig.json"))
         options = runtime.get("runtimeOptions", {})
@@ -73,7 +98,8 @@ def validate_native(source, version):
     ns = {"f": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
           "d": "http://schemas.microsoft.com/appx/manifest/desktop/windows10",
           "d6": "http://schemas.microsoft.com/appx/manifest/desktop/windows10/6",
-          "r": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"}
+          "r": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities",
+          "com": "http://schemas.microsoft.com/appx/manifest/com/windows10"}
     if root.tag != "{" + ns["f"] + "}Package":
         raise ValueError("Windows native package manifest root is invalid")
     identity = root.find("f:Identity", ns)
@@ -103,6 +129,17 @@ def validate_native(source, version):
             or application is None or application.get("Executable") != "Skillhold.Tray.exe"
             or application.get("EntryPoint") != "Windows.FullTrustApplication"):
         raise ValueError("Windows native full-trust application or filesystem virtualization policy is invalid")
+    family = root.find('f:Dependencies/f:TargetDeviceFamily', ns)
+    toast = application.find("f:Extensions/d:Extension[@Category='windows.toastNotificationActivation']/d:ToastNotificationActivation", ns)
+    server = application.find("f:Extensions/com:Extension/com:ComServer/com:ExeServer", ns)
+    clsid = '8e6154a1-9b42-4cf4-9c26-91f72d711c48'
+    com_class = server.find('com:Class', ns) if server is not None else None
+    if (family is None or family.get('Name') != 'Windows.Desktop' or family.get('MinVersion') != '10.0.19041.0'
+            or toast is None or toast.get('ToastActivatorCLSID') != clsid
+            or server is None or server.get('Executable') != 'Skillhold.Tray.exe'
+            or server.get('Arguments') != '----AppNotificationActivated:'
+            or com_class is None or com_class.get('Id') != clsid):
+        raise ValueError('Windows native minimum platform or toast activation identity is invalid')
     startup = application.find("f:Extensions/d:Extension[@Category='windows.startupTask']", ns)
     task = startup.find("d:StartupTask", ns) if startup is not None else None
     if (startup is None or startup.get("Executable") != "Skillhold.Tray.exe"

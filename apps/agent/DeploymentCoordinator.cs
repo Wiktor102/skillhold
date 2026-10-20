@@ -20,6 +20,7 @@ public sealed class DeploymentCoordinator {
 	private readonly TargetDiscoveryOptions options;
 	private readonly string sequencePath;
 	private IReadOnlyList<TargetDiscoveryResult> targets = [];
+	internal IReadOnlyList<DeploymentObservation> LastObservations { get; private set; } = [];
 
 
 	public DeploymentCoordinator(BackgroundServicePaths paths, BackgroundServiceApiClient api,
@@ -381,6 +382,7 @@ public sealed class DeploymentCoordinator {
 		}
 		foreach (var report in reports) await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
+		LastObservations = reports.ToArray();
 		await ReportInventoryAsync(ct);
 	}
 

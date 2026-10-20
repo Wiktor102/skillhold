@@ -1,0 +1,16 @@
+<Window x:Class="Skillhold.Tray.TrayPairingForm" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <StackPanel Padding="24" Spacing="16">
+   <TextBlock Text="Set up Skillhold" Style="{ThemeResource TitleTextBlockStyle}" />
+   <TextBlock Text="Connect this computer to your server, then approve it from the dashboard on any device." TextWrapping="Wrap" />
+   <TextBox x:Name="Server" Header="Server address" PlaceholderText="https://skills.example.com" AccessKey="A" InputScope="Url" />
+   <CheckBox x:Name="Http" Content="Allow HTTP for a Development server" AccessKey="H" />
+   <CheckBox x:Name="Startup" Content="Start at sign-in" AccessKey="S" IsChecked="True" IsEnabled="False" />
+   <TextBlock x:Name="StartupGuidance" Text="Checking Windows startup settings…" TextWrapping="Wrap" />
+   <Button x:Name="Pair" Content="Pair this computer" AccessKey="P" IsEnabled="False" Click="Pair_Click" />
+   <Button x:Name="Open" Content="Open dashboard" AccessKey="D" IsEnabled="False" Click="Open_Click" />
+   <TextBlock x:Name="Status" TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite" />
+   <Button x:Name="Cancel" Content="Cancel and close" AccessKey="C" Click="Cancel_Click" />
+  </StackPanel>
+ </ScrollViewer>
+</Window>

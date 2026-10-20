@@ -66,6 +66,12 @@ class WindowsImportTests(unittest.TestCase):
         files["native-package.json"] = json.dumps({"schemaVersion": 1, "packageName": "Skillhold.Development",
                                                    "publisher": "CN=Skillhold Development", "development": True}).encode()
         files["updater/MsixDeployment.ps1"] = b"synthetic fixed deployment helper"
+        for name in package_module.WINUI_FILES:
+            files['tray/' + name] = b'synthetic native runtime'
+            if name.endswith('.pri'):
+                files[name] = files['tray/' + name]
+        files['tray/Skillhold.Tray.pri'] = b'synthetic embedded XBF index, not a native PRI claim'
+        files['Skillhold.Tray.pri'] = files['tray/Skillhold.Tray.pri']
         files.update(replacements or {})
         with zipfile.ZipFile(self.archive, "w") as archive:
             for name, content in files.items():
@@ -82,6 +88,20 @@ class WindowsImportTests(unittest.TestCase):
         self.inspect()
         self.assertEqual(self.archive.read_bytes(), before)
 
+    def test_native_import_accepts_embedded_xbf_but_rejects_divergent_root_resources(self):
+        self.native_bundle()
+        self.inspect()  # No loose XBF is required for an embedded index.
+        self.native_bundle(replacements={'Skillhold.Tray.pri': b'different index'})
+        with self.assertRaisesRegex(ValueError, 'root apphost PRI'):
+            self.inspect()
+        self.native_bundle(replacements={'tray/PairingWindow.xbf': b'synthetic compiled XAML'})
+        with self.assertRaisesRegex(ValueError, 'root apphost XBF'):
+            self.inspect()
+
+    def test_native_import_accepts_sdk_native_filename_casing(self):
+        self.native_bundle(replacements={'tray/Microsoft.ui.xaml.dll': b'synthetic native'}, missing='tray/Microsoft.UI.Xaml.dll')
+        self.inspect()
+
     def test_native_import_cannot_repin_release_key(self):
         self.native_bundle()
         key = self.root / "public.pem"
@@ -95,7 +115,11 @@ class WindowsImportTests(unittest.TestCase):
         for path in ["AppxSignature.p7x", "AppxManifest.xml", "native-package.json", "Skillhold.Agent.exe",
                      "Skillhold.Agent.dll", "coreclr.dll", "tray/hostfxr.dll", "Skillhold.Tray.exe",
                      "updater/MsixDeployment.ps1", "updater/Skillhold.Updater.runtimeconfig.json",
-                     "updater/Synthetic.Dependency.dll", "version.json", "release-public-key.pem"]:
+                     "updater/Synthetic.Dependency.dll", "version.json", "release-public-key.pem",
+                     "tray/Microsoft.UI.Xaml.dll", "tray/Microsoft.UI.Xaml.Controls.pri",
+                     "tray/Microsoft.UI.Xaml.Controls.dll", "tray/Microsoft.UI.Xaml.Internal.dll",
+                     "tray/Microsoft.ui.xaml.resources.common.dll", "tray/Microsoft.WindowsAppRuntime.dll",
+                     "tray/Microsoft.Windows.ApplicationModel.Resources.dll", "tray/Skillhold.Tray.pri", "Skillhold.Tray.pri"]:
             with self.subTest(path=path):
                 self.native_bundle(missing=path)
                 with self.assertRaisesRegex(ValueError, "incomplete"):
@@ -111,6 +135,8 @@ class WindowsImportTests(unittest.TestCase):
                          ('Version="1.7.0.1"', 'Version="1.7.0.65536"'),
                          ('TaskId="SkillholdStartup"', 'TaskId="OtherTask"'),
                          ('Enabled="false"', 'Enabled="true"'),
+                         ('MinVersion="10.0.19041.0"', 'MinVersion="10.0.22000.0"'),
+                         ('Arguments="----AppNotificationActivated:"', 'Arguments="other"'),
                          ('>disabled<', '>enabled<'), ('Name="runFullTrust"', 'Name="other"'),
                          ('Name="unvirtualizedResources"', 'Name="other"')]:
             with self.subTest(change=old):
