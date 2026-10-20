@@ -7,27 +7,61 @@ namespace Skillhold.Tray;
 internal sealed class TrayPairingForm : Form {
 	private readonly TextBox _server = new() { Width = 400, PlaceholderText = "https://skills.example.com" };
 	private readonly CheckBox _http = new() { Text = "Allow HTTP for a Development server", AutoSize = true };
-	private readonly Button _pair = new() { Text = "Pair this computer", AutoSize = true };
+	private readonly CheckBox _startup = new() { Text = "Start at &sign-in", AutoSize = true, Checked = true, Enabled = false };
+	private readonly Label _startupGuidance = new() { AutoSize = true, MaximumSize = new Size(410, 0), Text = "Checking Windows startup settings…" };
+	private bool _startupCanChange;
+	public bool StartAtSignIn => _startup.Checked;
+	private readonly Button _pair = new() { Text = "Pair this computer", AutoSize = true, Enabled = false };
 	private readonly Button _open = new() { Text = "Open dashboard", AutoSize = true, Enabled = false };
 	private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(410, 0) };
 	private readonly CancellationTokenSource _stopping = new();
 	private Uri? _dashboard;
 	public bool Paired { get; private set; }
 
-	public TrayPairingForm(TrayPaths paths) {
+	public TrayPairingForm(TrayPaths paths, NativePackageLifecycle lifecycle) {
 		Text = "Set up Skillhold";
 		StartPosition = FormStartPosition.CenterScreen;
-		ClientSize = new Size(470, 330);
-		MinimumSize = new Size(470, 330);
+		ClientSize = new Size(470, 420);
+		MinimumSize = new Size(470, 420);
 		var layout = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24), FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
 		layout.Controls.Add(new Label { Text = "Server address", AutoSize = true });
 		layout.Controls.Add(_server);
 		layout.Controls.Add(_http);
+		layout.Controls.Add(_startup);
+		layout.Controls.Add(_startupGuidance);
 		layout.Controls.Add(_pair);
 		layout.Controls.Add(_open);
 		layout.Controls.Add(_status);
 		Controls.Add(layout);
 		AcceptButton = _pair;
+		_server.TabIndex = 0;
+		_http.TabIndex = 1;
+		_startup.TabIndex = 2;
+		_pair.TabIndex = 3;
+		_open.TabIndex = 4;
+		Shown += async (_, _) => {
+			try {
+				var choice = TrayStartupChoice.From(await lifecycle.ReadStartupAsync());
+				if (IsDisposed) return;
+				_startup.Checked = choice.Checked;
+				_startupCanChange = choice.CanChange;
+				_startupGuidance.Text = choice.Guidance;
+				_startup.Enabled = _startupCanChange && _pair.Enabled;
+			} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) {
+				if (!IsDisposed) {
+					_startupCanChange = lifecycle.IsPackaged;
+					_startup.Enabled = _startupCanChange;
+					_startupGuidance.Text = lifecycle.IsPackaged
+						? "Windows startup settings could not be read. Your choice will be applied after pairing if Windows allows it."
+						: "Startup is managed by the advanced installation.";
+				}
+			} finally {
+				if (!IsDisposed && !_stopping.IsCancellationRequested) {
+					_pair.Enabled = true;
+					_startup.Enabled = _startupCanChange;
+				}
+			}
+		};
 		_pair.Click += async (_, _) => await PairAsync(paths);
 		_open.Click += (_, _) => {
 			try { if (_dashboard is not null) Process.Start(new ProcessStartInfo(_dashboard.AbsoluteUri) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { _status.Text = "Open your server address in a browser and approve this computer in Devices."; }
@@ -68,7 +102,7 @@ internal sealed class TrayPairingForm : Form {
 		Paired = true;
 		Close();
 	}, busy => {
-		if (!IsDisposed) { _pair.Enabled = !busy; _server.Enabled = !busy; _http.Enabled = !busy; }
+		if (!IsDisposed) { _pair.Enabled = !busy; _server.Enabled = !busy; _http.Enabled = !busy; _startup.Enabled = !busy && _startupCanChange; }
 	}, message => {
 		if (!IsDisposed) _status.Text = message;
 	}, exception => exception is BackgroundServiceApiException, _stopping.Token);

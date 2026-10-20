@@ -13,10 +13,13 @@ The [package decision](../../docs/implementation/adr/0011-windows-native-package
 records documentation evidence and the native tests still needed.
 
 Sync and tray run separately as the signed-in user. Quitting the tray leaves the
-agent running. Use the tray's Start at sign-in action to request startup. Windows
-Settings controls a startup task disabled by the user or policy. With startup
-disabled, pairing can explicitly start sync for the current session. Fully
-logged-out Windows sync is unsupported.
+agent running. First-run pairing shows a Start at sign-in checkbox, checked by
+default for a fresh native installation. Clear it to sync only for this session.
+Pairing starts the agent for the current session even if startup is disabled or
+cannot be changed. The tray's Start at sign-in action remains available later.
+User-disabled startup must be changed in Windows Settings > Apps > Startup;
+administrator policy takes precedence over the checkbox. Fully logged-out Windows
+sync is unsupported. Advanced installations keep their existing startup controls.
 
 Enrollment uses CurrentUser DPAPI. The retained `%LOCALAPPDATA%\Skillhold` tree
 contains config, outbox, private state, notification preferences and recovery

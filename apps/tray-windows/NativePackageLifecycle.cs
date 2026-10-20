@@ -11,19 +11,35 @@ internal sealed class NativePackageLifecycle {
 	}
 
 	public bool IsPackaged { get; } = FamilyName is not null;
-	public string Status { get; private set; } = "Startup is managed by the advanced installation.";
+	public string Status { get; private set; } = "Startup settings have not been checked.";
 	private StartupTask? _task;
 
-	public async Task RefreshAsync() {
-		if (!IsPackaged) return;
+	public async Task<TrayStartupState> ReadStartupAsync() {
+		if (!IsPackaged) { Status = TrayStartupChoice.From(TrayStartupState.Unpackaged).Guidance; return TrayStartupState.Unpackaged; }
 		_task = await StartupTask.GetAsync("SkillholdStartup");
-		Status = _task.State switch {
-			StartupTaskState.Enabled => "Start at sign-in is enabled.",
-			StartupTaskState.DisabledByUser => "Start at sign-in is disabled in Windows Settings.",
-			StartupTaskState.DisabledByPolicy => "Start at sign-in is disabled by your administrator.",
-			StartupTaskState.EnabledByPolicy => "Start at sign-in is enabled by your administrator.",
-			_ => "Start at sign-in is disabled. Enable it to start background sync at sign-in.",
+		var state = _task.State switch {
+			StartupTaskState.Enabled => TrayStartupState.Enabled,
+			StartupTaskState.DisabledByUser => TrayStartupState.DisabledByUser,
+			StartupTaskState.DisabledByPolicy => TrayStartupState.DisabledByPolicy,
+			StartupTaskState.EnabledByPolicy => TrayStartupState.EnabledByPolicy,
+			_ => TrayStartupState.Disabled,
 		};
+		Status = state == TrayStartupState.Disabled
+			? "Start at sign-in is disabled. Enable it from the tray menu."
+			: TrayStartupChoice.From(state).Guidance;
+		return state;
+	}
+
+	public Task<string> CompletePairingAsync(TrayPaths paths, string? agentPath, bool selected) {
+		// Keep the existing migration guard ahead of any native startup changes.
+		if (IsPackaged) TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(paths);
+		return TrayStartupPreference.CompletePairingAsync(selected, ReadStartupAsync,
+			async () => { if (_task is not null) await _task.RequestEnableAsync(); },
+			() => _task?.Disable(), () => StartEnrolledAgentAsync(paths, agentPath, pairedNow: true));
+	}
+
+	public async Task RefreshAsync() {
+		await ReadStartupAsync();
 	}
 
 	public async Task RequestEnableAsync() {
@@ -39,7 +55,7 @@ internal sealed class NativePackageLifecycle {
 	public async Task StartEnrolledAgentAsync(TrayPaths paths, string? agentPath, bool pairedNow = false) {
 		if (!File.Exists(paths.ConfigPath) || (!IsPackaged && !pairedNow)) return;
 		if (IsPackaged) TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(paths);
-		await RefreshAsync();
+		if (!pairedNow) await RefreshAsync();
 		if (!pairedNow && _task?.State is not (StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy)) return;
 		var start = new ProcessStartInfo(agentPath ?? Path.Combine(AppContext.BaseDirectory, "Skillhold.Agent.exe")) {
 			UseShellExecute = false,

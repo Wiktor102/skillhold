@@ -100,14 +100,20 @@ internal sealed class TrayApplicationContext : ApplicationContext {
 				startup |= Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs().Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.StartupTask;
 			}
 			var pairedNow = false;
+			var startAtSignIn = false;
 			if (!File.Exists(_paths.ConfigPath)) {
-				using var setup = new TrayPairingForm(_paths);
+				using var setup = new TrayPairingForm(_paths, _lifecycle);
 				setup.ShowDialog();
 				pairedNow = setup.Paired;
+				startAtSignIn = setup.StartAtSignIn;
 			}
-			await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath, pairedNow);
-			await _lifecycle.RefreshAsync();
-			_dashboard.SetLifecycleStatus(_lifecycle.Status);
+			if (pairedNow) {
+				_dashboard.SetLifecycleStatus(await _lifecycle.CompletePairingAsync(_paths, _agentPath, startAtSignIn));
+			} else {
+				await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath);
+				await _lifecycle.RefreshAsync();
+				_dashboard.SetLifecycleStatus(_lifecycle.Status);
+			}
 			if (_lifecycle.IsPackaged && !startup) ShowDashboard();
 			RefreshStatus();
 		} catch (Exception exception) when (exception is InvalidDataException or IOException or InvalidOperationException or System.Runtime.InteropServices.COMException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException) {
