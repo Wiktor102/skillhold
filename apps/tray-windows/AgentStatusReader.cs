@@ -13,6 +13,7 @@ internal sealed record AgentStatusSnapshot(
 }
 
 internal sealed class AgentStatusReader {
+	private static readonly string[] CountPrefixes = ["Pending operations:", "Conflicts:", "Failed operations:"];
 	private readonly TrayPaths _paths;
 	private readonly string _agentPath;
 
@@ -84,22 +85,7 @@ internal sealed class AgentStatusReader {
 				text = $"Background agent status exited with code {process.ExitCode}.";
 			}
 
-			var state = FindStatus(text, "State:") ?? "offline";
-			var serviceRunning = string.Equals(
-				FindStatus(text, "Background service:"),
-				"running",
-				StringComparison.OrdinalIgnoreCase);
-			if (state == "connected" && !serviceRunning) {
-				state = "stopped";
-			}
-			var detail = state switch {
-				"connected" => "Background synchronization is connected.",
-				"stopped" => "The server is reachable, but background synchronization is not running.",
-				"offline" => "Background synchronization is offline; local work remains queued.",
-				"unpaired" => "Pair this computer from the Skillhold dashboard.",
-				_ => string.IsNullOrWhiteSpace(text) ? "The background agent returned no status." : text,
-			};
-			return new(state, detail, now, serviceRunning);
+			return ParseStatus(text, process.ExitCode, now);
 		} catch (OperationCanceledException) {
 			try {
 				if (!process.HasExited) {
@@ -110,9 +96,37 @@ internal sealed class AgentStatusReader {
 			}
 
 			return AgentStatusSnapshot.Error(now, "The background agent status check timed out.");
-		} catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException) {
+		} catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
 			return AgentStatusSnapshot.Error(now, $"The background agent status check failed: {exception.Message}");
 		}
+	}
+
+	internal static AgentStatusSnapshot ParseStatus(string text, int exitCode, DateTimeOffset now) {
+		if (exitCode != 0) return new("failed", "The background agent status check failed. Retry or repair this installation.", now, false);
+		var connection = FindStatus(text, "State:");
+		if (connection == "unpaired") return AgentStatusSnapshot.Unpaired(now);
+		if (connection is not ("connected" or "offline")) return AgentStatusSnapshot.Error(now, "The background agent returned no valid connection status. Refresh or repair this installation.");
+		var running = FindStatus(text, "Background service:") == "running";
+		var reported = FindStatus(text, "Sync state:");
+		var state = connection == "offline" ? "offline" : !running ? "stopped" : reported switch {
+			"pending" or "syncing" or "applied" or "conflict" or "failed" or "offline" => reported,
+			_ => "unknown"
+		};
+		var detail = state switch {
+			"applied" => "The last synchronization completed. Watching for changes.",
+			"syncing" => "Synchronization is in progress. Delivery has not finished yet.",
+			"pending" => "Changes are waiting to synchronize. Open the dashboard for delivery details.",
+			"conflict" => "Versions need a decision. Open Conflicts in the dashboard.",
+			"failed" => "Synchronization needs attention. Open the dashboard for delivery errors and retry guidance.",
+			"stopped" => "The server is reachable, but background sync is stopped. Start sync for this session.",
+			"offline" => "The server is unavailable. Local work remains queued. Check the connection and refresh.",
+			_ => "The agent is running, but recent sync progress is unavailable. Refresh or open the dashboard."
+		};
+		var counts = CountPrefixes
+			.Select(prefix => (Prefix: prefix, Value: FindStatus(text, prefix)))
+			.Where(item => int.TryParse(item.Value, out var count) && count >= 0)
+			.Select(item => $"{item.Prefix} {item.Value}");
+		return new(state, string.Join(" ", new[] { detail }.Concat(counts)), now, running);
 	}
 
 	private static string? FindStatus(string text, string prefix) => text

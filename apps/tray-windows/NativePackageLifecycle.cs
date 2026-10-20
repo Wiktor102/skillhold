@@ -30,15 +30,22 @@ internal sealed class NativePackageLifecycle {
 		return state;
 	}
 
-	public Task<string> CompletePairingAsync(TrayPaths paths, string? agentPath, bool selected) {
+	public Task<string> CompletePairingAsync(TrayPaths paths, string? agentPath, bool selected, Func<Task>? startSession = null) {
 		// Keep the existing migration guard ahead of any native startup changes.
 		if (IsPackaged) TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(paths);
 		return TrayStartupPreference.CompletePairingAsync(selected, ReadStartupAsync,
 			async () => { if (_task is not null) await _task.RequestEnableAsync(); },
-			() => _task?.Disable(), () => StartEnrolledAgentAsync(paths, agentPath, pairedNow: true));
+			() => _task?.Disable(), startSession ?? (() => StartEnrolledAgentAsync(paths, agentPath, pairedNow: true)));
 	}
 
 	public async Task RefreshAsync() {
+		await ReadStartupAsync();
+	}
+
+	public async Task SetStartupAsync(bool enabled) {
+		var state = await ReadStartupAsync();
+		if (enabled && state == TrayStartupState.Disabled && _task is not null) await _task.RequestEnableAsync();
+		else if (!enabled && state == TrayStartupState.Enabled) _task?.Disable();
 		await ReadStartupAsync();
 	}
 

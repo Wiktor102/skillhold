@@ -20,9 +20,11 @@ internal sealed class BackgroundServiceRunner(
 	private FileSystemWatcher? watcher;
 	private BackgroundServiceInstanceLock? instanceLock;
 	private NotificationPipeServer? notificationPipe;
+	private readonly BackgroundServiceStatusStore status = new(paths, config.DeviceId);
 
 	public async Task<int> RunAsync(bool once, CancellationToken cancellationToken) {
 		instanceLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
+		status.Publish("syncing");
 		await reconciler.InitializeAsync(cancellationToken);
 		updates.EmitHealth();
 		updates.RecoverPending();
@@ -39,6 +41,7 @@ internal sealed class BackgroundServiceRunner(
 		while (!cancellationToken.IsCancellationRequested) {
 			try {
 				if (updates.ShouldStop) return 0;
+				status.Publish("syncing");
 				await reconciler.CaptureLocalChangesAsync(cancellationToken);
 				await SendHeartbeatIfDueAsync(cancellationToken);
 				await deployments.CaptureAsync(cancellationToken);
@@ -46,6 +49,7 @@ internal sealed class BackgroundServiceRunner(
 				await deployments.ReconcileAsync(cancellationToken);
 				await deployments.PollCommandsAsync(cancellationToken);
 				await updates.PollAsync(cancellationToken);
+				status.Publish("completed", result, deployments.LastObservations);
 				Console.WriteLine(
 					$"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
 					$"{result.Conflicts} conflicts, {result.FailedOperations} failed, " +
@@ -58,18 +62,22 @@ internal sealed class BackgroundServiceRunner(
 				await WaitForPromptAsync(cancellationToken);
 			} catch (BackgroundServiceApiException exception) when (
 				  exception.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) {
+				status.Publish("offline");
 				Console.Error.WriteLine($"Sync offline ({exception.Code}). Retrying in {retry.TotalSeconds:0} seconds.");
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (HttpRequestException) {
+				status.Publish("offline");
 				Console.Error.WriteLine($"Sync offline. Retrying in {retry.TotalSeconds:0} seconds.");
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
+				status.Publish("offline");
 				Console.Error.WriteLine($"Sync timed out. Retrying in {retry.TotalSeconds:0} seconds.");
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (InvalidDataException exception) {
+				status.Publish("failed");
 				Console.Error.WriteLine($"Sync data is invalid: {exception.Message}");
 				if (once) {
 					return 6;
@@ -78,6 +86,7 @@ internal sealed class BackgroundServiceRunner(
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+				status.Publish("failed");
 				Console.Error.WriteLine($"Working tree is not stable: {exception.Message}. Retrying in {retry.TotalSeconds:0} seconds.");
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));

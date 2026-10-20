@@ -162,9 +162,10 @@ public static class Program {
 		EnsureAuthenticatedTransport(config);
 
 		var connectionState = "offline";
+		using var statusTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 		try {
 			using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-			_ = await api.GetDeploymentsAsync(CancellationToken.None);
+			_ = await api.GetDeploymentsAsync(statusTimeout.Token);
 			connectionState = "connected";
 		} catch (Exception exception) when (exception is HttpRequestException or BackgroundServiceApiException or TaskCanceledException or InvalidDataException) {
 			connectionState = "offline";
@@ -183,7 +184,14 @@ public static class Program {
 				statusLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
 			} catch (IOException) {
 				Console.WriteLine("Background service: running");
-				Console.WriteLine("Local queue details are locked by the running process.");
+				var display = BackgroundServiceStatusStore.Read(paths, config.DeviceId, DateTimeOffset.UtcNow);
+				Console.WriteLine($"Sync state: {display?.State ?? "unknown"}");
+				if (display is not null) {
+					Console.WriteLine($"Pending operations: {display.Pending}");
+					Console.WriteLine($"Conflicts: {display.Conflicts}");
+					Console.WriteLine($"Failed operations: {display.Failed}");
+					Console.WriteLine($"Sync checked: {display.UpdatedAt:O}");
+				}
 				return 0;
 			}
 

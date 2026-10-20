@@ -43,7 +43,7 @@ Editor: CodeMirror 6. Preview: react-markdown, remark-gfm and lazy-loaded Shiki.
 
 Server: ASP.NET Core/.NET 10 LTS, SQLite migrations, ordinary canonical files and immutable revision snapshots. Choose a small consistent data-access approach and document it.
 
-Clients: .NET Worker/console executable with shared C# sync logic and OS lifecycle adapters. Separate Windows tray/UI process with Windows App SDK local notifications. WinForms owns the current pairing and status/preferences windows; planned [Stage 10A](prompts/10a-windows-ui.md) migrates them toward WinUI 3 with a bounded tray/lifetime decision. The tray does not own syncing. The web dashboard retains skill management.
+Clients: .NET Worker/console executable with shared C# sync logic and OS lifecycle adapters. Separate Windows tray/UI process with Windows App SDK local notifications. [Stage 10A](prompts/10a-windows-ui.md) uses WinUI 3 for pairing and status/preferences, with one dispatcher and a direct Win32 tray bridge as recorded in [ADR-0012](adr/0012-windows-ui-lifetime.md). Native acceptance remains a separate Windows gate. The tray does not own syncing. The web dashboard retains skill management.
 
 Transport: versioned HTTP API for operations/transfers, SignalR for timely events. Durable correctness never relies on receipt of a SignalR message. C# contracts generate TypeScript HTTP client/types through OpenAPI. Define and validate event schemas too.
 

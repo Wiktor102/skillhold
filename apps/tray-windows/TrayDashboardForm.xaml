@@ -1,0 +1,20 @@
+<Window x:Class="Skillhold.Tray.TrayDashboardForm" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+  <StackPanel Padding="24" Spacing="16">
+   <TextBlock Text="Skillhold" Style="{ThemeResource TitleTextBlockStyle}" />
+   <TextBlock x:Name="StateLabel" Text="Checking background sync…" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+   <TextBlock x:Name="DetailsLabel" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+   <CheckBox x:Name="Notifications" Content="Shared change notifications" AccessKey="N" Click="Notifications_Click" />
+   <TextBlock x:Name="NotificationLabel" TextWrapping="Wrap" />
+   <TextBlock Text="Conflicts and failures still alert. Windows notification settings and quiet hours apply." TextWrapping="Wrap" />
+   <CheckBox x:Name="Startup" Content="Start at sign-in" AccessKey="S" IsEnabled="False" Click="Startup_Click" />
+   <TextBlock x:Name="StartupGuidance" Text="Checking Windows startup settings…" TextWrapping="Wrap" />
+   <TextBlock x:Name="LifecycleLabel" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+   <Button x:Name="OpenButton" Content="Open dashboard" AccessKey="D" Click="Open_Click" />
+   <Button Content="Refresh" AccessKey="R" Click="Refresh_Click" />
+   <Button Content="Start sync for this session" AccessKey="Y" Click="Session_Click" />
+   <TextBlock Text="Closing this window or quitting the tray leaves background sync running." TextWrapping="Wrap" />
+   <Button Content="Close window" AccessKey="C" Click="Close_Click" />
+  </StackPanel>
+ </ScrollViewer>
+</Window>

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
     windows-native:
-        name: Windows App SDK, signed MSIX and lifecycle
+        name: WinUI XAML, signed MSIX and native activation
         runs-on: windows-latest
         timeout-minutes: 35
         steps:
@@ -39,7 +39,13 @@ jobs:
 
             - name: Build the real Windows tray
               shell: pwsh
-              run: dotnet build apps/tray-windows/Skillhold.Tray.csproj --configuration Release --no-restore -r win-x64 --self-contained true --nologo
+              run: dotnet build apps/tray-windows/Skillhold.Tray.csproj --configuration Release --no-restore -r win-x64 --self-contained true --nologo -bl:"${{ runner.temp }}/skillhold-winui.binlog"
+
+            - name: Compile and publish the isolated WinUI lifetime probe
+              shell: pwsh
+              run: |
+                  & tests/native-windows/winui-probe/run.ps1 -BuildOnly
+                  if ($LASTEXITCODE -ne 0) { throw 'Real probe XAML publish/resource verification failed.' }
 
             - name: Package a signed self-contained Windows client
               shell: pwsh
@@ -73,7 +79,7 @@ jobs:
                     if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
                     $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.msix' | Select-Object -First 1
                     if ($null -eq $archive) { throw 'Signed native MSIX was not produced.' }
-                    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File install/windows/msix/test-native.ps1 -PackagePath $archive.FullName
+                    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File install/windows/msix/test-native.ps1 -PackagePath $archive.FullName -DisposableAccount
                     if ($LASTEXITCODE -ne 0) { throw 'Native MSIX acceptance failed.' }
                   }
                   finally {
@@ -102,6 +108,10 @@ jobs:
                     [ref]$errors) | Out-Null
                   if ($errors.Count -ne 0) {
                     throw ($errors | ForEach-Object Message | Out-String)
+                  }
+                  Get-ChildItem install/windows/msix -Filter '*.ps1' | ForEach-Object {
+                    [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+                    if ($errors.Count) { throw ($errors | ForEach-Object Message | Out-String) }
                   }
                   $installer = Get-Content -Raw install/install.ps1
                   $marker = '__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
@@ -161,3 +171,13 @@ jobs:
                     }
                     Remove-Item -LiteralPath $installRoot, $dataRoot -Recurse -Force -ErrorAction SilentlyContinue
                   }
+
+            - name: Retain native XAML build diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: windows-winui-build-diagnostics
+                  if-no-files-found: ignore
+                  path: |
+                      ${{ runner.temp }}/skillhold-winui.binlog
+                      tests/native-windows/winui-probe/artifacts/build.binlog
