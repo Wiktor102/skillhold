@@ -7,7 +7,7 @@ using System.Security.Principal;
 
 namespace Skillhold.Tray;
 
-public partial class App : Application {
+public sealed partial class App : Application, IAsyncDisposable {
 	private readonly WindowsToastNotifier _notifier = new();
 	private readonly Queue<AppActivationArguments> _pending = new();
 	private DispatcherQueue _queue = null!;
@@ -73,7 +73,7 @@ public partial class App : Application {
 			if (_toastPending) _owner.ShowStatus();
 		} catch (Exception exception) {
 			// Native error dialog works even if XAML initialization/context restoration failed.
-			MessageBox(0, "Skillhold could not start. Saved enrollment was preserved. Repair or relaunch the installed tray.\n\n" + exception.Message, "Skillhold", 0x10);
+			_ = MessageBox(0, "Skillhold could not start. Saved enrollment was preserved. Repair or relaunch the installed tray.\n\n" + exception.Message, "Skillhold", 0x10);
 			await QuitAsync();
 		}
 	}
@@ -97,6 +97,10 @@ public partial class App : Application {
 		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception) || exception is ArgumentException) { _owner.ShowMessage(exception.Message); }
 	}
 	private void Dispatch(Action action) { if (!_quitting) _queue.TryEnqueue(() => { if (!_quitting) action(); }); }
+	public async ValueTask DisposeAsync() {
+		await QuitAsync();
+		GC.SuppressFinalize(this);
+	}
 	private Task QuitAsync() => _quitTask ??= QuitCoreAsync();
 	private async Task QuitCoreAsync() {
 		if (_quitting) return;
@@ -105,11 +109,16 @@ public partial class App : Application {
 		using var gate = _gatePath is null ? null : await TrayInstanceGate.AcquireAsync(_gatePath);
 		_quitting = true;
 		AppInstance.GetCurrent().Activated -= Activated;
-		if (_owner is not null) await _owner.DisposeAsync();
-		if (_instance?.IsCurrent == true) _notifier.Dispose();
-		else _notifier.DetachActivationHandler();
-		if (_instance?.IsCurrent == true) _instance.UnregisterKey();
-		Exit();
+		try {
+			if (_owner is not null) await _owner.DisposeAsync();
+		} finally {
+			try {
+				if (_instance?.IsCurrent == true) _notifier.Dispose();
+				else _notifier.DetachActivationHandler();
+			} finally {
+				try { if (_instance?.IsCurrent == true) _instance.UnregisterKey(); } finally { Exit(); }
+			}
+		}
 	}
 	private static string[] SplitArguments(string value) {
 		if (string.IsNullOrWhiteSpace(value)) return [];

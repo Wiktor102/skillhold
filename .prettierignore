@@ -7,6 +7,7 @@ node_modules/
 **/coverage/
 playwright-report/
 test-results/
+tests/native-windows/winui-probe/artifacts/
 apps/server/data/
 .dev/
 docs/skills-sync-implementation/

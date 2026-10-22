@@ -203,11 +203,30 @@ class WindowsImportTests(unittest.TestCase):
                     self.inspect()
 
     def test_unsafe_archive_paths_are_rejected(self):
-        for path in ["../escaped", "/absolute", "bin/../escaped", "bin\\escaped", "bin/drive:stream"]:
+        for path in ["../escaped", "/absolute", "bin/../escaped", "bin/drive:stream"]:
             with self.subTest(path=path):
                 self.bundle(extra=path)
                 with self.assertRaisesRegex(ValueError, "unsafe|absolute"):
                     self.inspect()
+
+    def test_raw_archive_names_are_rejected_before_rewriting(self):
+        for path in ["bin\\escaped", "bin/escaped\0hidden"]:
+            with self.subTest(path=path):
+                # zipfile sanitizes names when writing on some platforms. Patch
+                # both equal-length filename headers to retain the unsafe bytes.
+                placeholder = "x" * len(path)
+                self.bundle(extra=placeholder)
+                raw = self.archive.read_bytes()
+                self.assertEqual(raw.count(placeholder.encode()), 2)
+                raw = raw.replace(placeholder.encode(), path.encode())
+                self.archive.write_bytes(raw)
+                with zipfile.ZipFile(self.archive) as archive:
+                    self.assertEqual(archive.infolist()[-1].orig_filename, path)
+                key = self.root / "public.pem"
+                key.write_text("synthetic replacement key")
+                with self.assertRaisesRegex(ValueError, "unsafe|non-portable"):
+                    self.inspect(key)
+                self.assertEqual(self.archive.read_bytes(), raw)
 
     def test_archive_payload_tampering_fails_crc(self):
         self.bundle()

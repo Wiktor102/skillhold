@@ -5,12 +5,13 @@ using Microsoft.UI.Xaml;
 
 namespace Skillhold.Tray;
 
-public sealed partial class TrayPairingForm : Window {
+public sealed partial class TrayPairingForm : Window, IAsyncDisposable {
 	private readonly TrayPaths _paths;
 	private readonly NativePackageLifecycle _lifecycle;
 	private readonly TrayApplicationContext _owner;
 	private CancellationTokenSource? _attempt;
 	private bool _busy;
+	private bool _disposed;
 	private Task? _pairingTask;
 	internal Task WaitForIdleAsync() => _pairingTask ?? Task.CompletedTask;
 	private bool _startupCanChange;
@@ -35,10 +36,22 @@ public sealed partial class TrayPairingForm : Window {
 		} finally { Pair.IsEnabled = true; Startup.IsEnabled = _startupCanChange; }
 	}
 	private async void Pair_Click(object sender, RoutedEventArgs e) {
-		if (_busy || Paired) return;
+		if (_disposed || _busy || Paired) return;
 		_busy = true;
-		_attempt?.Dispose(); _attempt = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-		try { _pairingTask = RunPairingAsync(_paths); await _pairingTask; } finally { _busy = false; if (!Paired && _attempt.IsCancellationRequested) Status.Text = "Pairing cancelled or timed out. Select Pair this computer to try again."; }
+		var attempt = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+		_attempt = attempt;
+		try { _pairingTask = RunPairingAsync(_paths); await _pairingTask; } finally {
+			_busy = false;
+			if (!Paired && attempt.IsCancellationRequested) Status.Text = "Pairing cancelled or timed out. Select Pair this computer to try again.";
+			_attempt = null;
+			attempt.Dispose();
+		}
+	}
+	public async ValueTask DisposeAsync() {
+		_disposed = true;
+		CancelAttempt();
+		try { await WaitForIdleAsync(); } finally { _attempt?.Dispose(); _attempt = null; }
+		GC.SuppressFinalize(this);
 	}
 	private void Cancel_Click(object sender, RoutedEventArgs e) { CancelAttempt(); RetainedWindow.Hide(this); }
 	private void Open_Click(object sender, RoutedEventArgs e) {

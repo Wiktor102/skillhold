@@ -167,7 +167,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 		if (Closing) return;
 		Closing = true; _stopping.Cancel(); _pairing.CancelAttempt();
 		_timer.Stop(); _timer.Tick -= TimerTick; _tray.Dispose(); _discovery.Stop();
-		await _pairing.WaitForIdleAsync();
+		await _pairing.DisposeAsync();
 		if (_refresh is not null) await _refresh;
 		if (_broker is not null) { _broker.AvailabilityChanged -= BrokerAvailability; await _broker.DisposeAsync(); }
 		_pairing.Close(); _status.Close(); _stopping.Dispose();

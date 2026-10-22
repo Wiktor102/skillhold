@@ -158,17 +158,20 @@ def inspect_archive(archive, version, source_commit, input_fingerprint, public_k
             raise ValueError("Windows archive contains duplicate paths")
         normalized = set()
         for entry in entries:
-            portable = unicodedata.normalize("NFC", entry.filename.rstrip("/")).casefold()
+            # ZipInfo.filename can normalize backslashes on Windows and truncate
+            # at NUL. Validate the original header name before using that view.
+            original_name = entry.orig_filename
+            portable = unicodedata.normalize("NFC", original_name.rstrip("/")).casefold()
             if portable in normalized:
                 raise ValueError("Windows archive contains duplicate paths after case or Unicode normalization")
             normalized.add(portable)
-            parts = entry.filename.rstrip("/").split("/")
+            parts = original_name.rstrip("/").split("/")
             if any(not part or part in (".", "..") or "\\" in part or ":" in part for part in parts):
                 raise ValueError("Windows archive contains an unsafe path")
             if any(part.endswith((".", " ")) or any(ord(char) < 32 or char in '<>"|?*' for char in part)
                    or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", part, re.I) for part in parts):
                 raise ValueError("Windows archive contains a non-portable path")
-            if entry.filename.startswith("/") or stat.S_ISLNK(entry.external_attr >> 16):
+            if original_name.startswith("/") or stat.S_ISLNK(entry.external_attr >> 16):
                 raise ValueError("Windows archive contains a link or absolute path")
         native = Path(archive).suffix.lower() == ".msix" or "AppxSignature.p7x" in names or "AppxManifest.xml" in names
         validate_components(source, names, native)

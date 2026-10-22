@@ -1,31 +1,31 @@
 # Implementation progress
 
-Updated 2026-10-20. Stage 10 is merged in
+Updated 2026-10-21. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
 Stage 10A is implemented in draft [PR #24](https://github.com/Wiktor102/skills-sync/pull/24),
-with Windows compilation blocked by GitHub Actions billing/spending limits. Native and production
+with local Windows build, publish and compiled-resource checks now passing. Native desktop and production
 acceptance gates remain open.
 
-| Stage | Current state                                                  | Historical evidence                                         |
-| ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
-| 00    | Complete locally                                               | [Handoff](handoffs/00.md)                                   |
-| 01    | Complete locally                                               | [Handoff](handoffs/01.md)                                   |
-| 02    | Merged, PR #1                                                  | [Handoff](handoffs/02.md)                                   |
-| 02B   | Merged, PR #2                                                  | [Handoff](handoffs/02b.md)                                  |
-| 03    | Merged, PR #3                                                  | [Handoff](handoffs/03.md)                                   |
-| 04    | Merged, PR #5                                                  | [Handoff](handoffs/04.md)                                   |
-| 05    | Merged, PR #6                                                  | [Handoff](handoffs/05.md)                                   |
-| 05B   | Merged, PR #7                                                  | [Handoff](handoffs/05B.md)                                  |
-| 06    | Merged, PR #8; native gates remain                             | [Handoff](handoffs/06.md)                                   |
-| 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                   |
-| 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
-| 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
-| 10    | Merged, PR #23; native gates remain                            | [Handoff](handoffs/10.md)                                   |
-| 10A   | Implemented in draft PR #24; Windows build blocked             | [Handoff](handoffs/10a.md)                                  |
-| 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
-| 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
+| Stage | Current state                                                      | Historical evidence                                         |
+| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| 00    | Complete locally                                                   | [Handoff](handoffs/00.md)                                   |
+| 01    | Complete locally                                                   | [Handoff](handoffs/01.md)                                   |
+| 02    | Merged, PR #1                                                      | [Handoff](handoffs/02.md)                                   |
+| 02B   | Merged, PR #2                                                      | [Handoff](handoffs/02b.md)                                  |
+| 03    | Merged, PR #3                                                      | [Handoff](handoffs/03.md)                                   |
+| 04    | Merged, PR #5                                                      | [Handoff](handoffs/04.md)                                   |
+| 05    | Merged, PR #6                                                      | [Handoff](handoffs/05.md)                                   |
+| 05B   | Merged, PR #7                                                      | [Handoff](handoffs/05B.md)                                  |
+| 06    | Merged, PR #8; native gates remain                                 | [Handoff](handoffs/06.md)                                   |
+| 07    | Merged, PR #9; native gates remain                                 | [Handoff](handoffs/07.md)                                   |
+| 08    | Release candidate prepared; native and production gates remain     | [Handoff](handoffs/08.md)                                   |
+| 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
+| 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
+| 10A   | Draft PR #24; local Windows build/publish pass; desktop gates open | [Handoff](handoffs/10a.md)                                  |
+| 11    | Planned; not started                                               | [Docker hosting plan](prompts/11-docker-hosting.md)         |
+| 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)
@@ -68,7 +68,20 @@ sign-in acceptance findings are fixed in
 ownership; a fresh review confirmed the fixes. Coordinator acceptance passed
 76 portable tray tests, 11 actual PowerShell checkpoint tests, script parsing,
 formatting and diff checks. The handoff records exact scope and remaining native
-tests. Windows acceptance remains unverified and is planned separately by the user.
+tests. Windows acceptance remained unverified at that checkpoint.
+
+The 2026-10-21 Windows evidence follow-up fixes product/probe analyzer failures,
+the timezone-sensitive checkpoint assertion and raw ZIP-name validation. Native
+publishing then exposed an omitted application PRI; both projects now publish
+the generated index without weakening resource validation. Coordinator checks
+on Windows 11 passed product Release build/publish, probe BuildOnly with MakePri,
+all three product compiled XAML resources and package-root resource mirroring,
+76 tray tests, 16 import tests, 11 actual Windows PowerShell 5.1 checkpoint tests
+and eight package-policy tests. Lint, formatting and diff checks passed.
+Substantive fixes and separate reviews used low-reasoning workers. The
+[handoff](handoffs/10a.md#windows-evidence-fixes-2026-10-21) records the exact
+starting head, commands and limits. Signed MSIX installation and real desktop
+behavior remain unverified; the PR stays draft.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at

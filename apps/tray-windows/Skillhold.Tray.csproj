@@ -32,4 +32,15 @@
   <Target Name="RequireNativeWindows" BeforeTargets="PrepareForBuild" Condition="'$(OS)' != 'Windows_NT'">
     <Error Text="Skillhold.Tray requires native Windows WinUI XAML/PRI compilation. Build the portable solution on Linux; use the Windows native job for this project." />
   </Target>
+  <!-- The unpackaged MrtCore build generates the application PRI in bin but
+       does not include it in .NET publish output. Keep the real compiled index. -->
+  <Target Name="PublishCompiledXamlResources" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="_GenerateProjectPriFile">
+    <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="The compiled application PRI resource index is missing." />
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ProjectPriFullPath)">
+        <RelativePath>$(ProjectPriFileName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
