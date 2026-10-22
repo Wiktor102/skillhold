@@ -14,6 +14,7 @@
     <SelfContained>true</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Skillhold.WinUiProbe</AssemblyName>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
     <!-- Probe stays outside the portable solution. Never skip XAML/PRI tools. -->
   </PropertyGroup>
   <ItemGroup>
@@ -21,5 +22,16 @@
   </ItemGroup>
   <Target Name="RequireWindows" BeforeTargets="Restore;PrepareForBuild" Condition="'$(OS)' != 'Windows_NT'">
     <Error Text="This probe requires native Windows XAML compilation. Run run.ps1 on Windows x64." />
+  </Target>
+  <!-- The unpackaged MrtCore build generates the application PRI in bin but
+       does not include it in .NET publish output. Keep the real compiled index. -->
+  <Target Name="PublishCompiledXamlResources" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="_GenerateProjectPriFile">
+    <Error Condition="!Exists('$(ProjectPriFullPath)')" Text="The compiled application PRI resource index is missing." />
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(ProjectPriFullPath)">
+        <RelativePath>$(ProjectPriFileName)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
   </Target>
 </Project>

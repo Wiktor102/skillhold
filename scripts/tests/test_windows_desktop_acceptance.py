@@ -27,10 +27,12 @@ if ($errors.Count) { throw ($errors | Out-String) }
 $timeFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Convert-CheckpointTime' }, $true)
 . ([scriptblock]::Create($timeFunction.Extent.Text))
 if ($TimestampFallback) {
+    $expectedUtc = [datetime]::SpecifyKind([datetime]::new(2026, 1, 2), [DateTimeKind]::Utc)
     $date = ('{"date":"2026-01-02T00:00:00.0000000Z"}' | ConvertFrom-Json).date
-    if ((Convert-CheckpointTime $date).UtcDateTime -ne [datetime]'2026-01-02T00:00:00Z') { throw 'Wrong normalized time.' }
-    $typedDate = [datetime]::SpecifyKind([datetime]::new(2026, 1, 2), [DateTimeKind]::Utc)
-    if ((Convert-CheckpointTime $typedDate).UtcDateTime -ne $typedDate) { throw 'Wrong DateTime fallback normalization.' }
+    foreach ($value in @($date, $expectedUtc, $expectedUtc.ToLocalTime(), [DateTimeOffset]::new(2026, 1, 2, 2, 0, 0, [TimeSpan]::FromHours(2)))) {
+        $actual = Convert-CheckpointTime $value
+        if ($actual.Offset -ne [TimeSpan]::Zero -or $actual.UtcDateTime.Kind -ne [DateTimeKind]::Utc -or $actual.UtcDateTime.Ticks -ne $expectedUtc.Ticks) { throw 'Wrong normalized time.' }
+    }
     foreach ($invalid in @(1234, $true, $null, [datetime]::new(2026, 1, 2))) {
         $rejected = $false
         try { $null = Convert-CheckpointTime $invalid } catch { $rejected = $true }

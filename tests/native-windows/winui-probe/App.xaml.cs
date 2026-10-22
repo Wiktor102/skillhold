@@ -9,13 +9,14 @@ using System.Text;
 
 namespace Skillhold.WinUiProbe;
 
-public partial class App : Application {
+public sealed partial class App : Application, IAsyncDisposable {
 	private DispatcherQueue _queue = null!;
 	private AppInstance? _instance;
 	private ProbeWindow? _pairing;
 	private ProbeWindow? _status;
 	private NativeTray? _tray;
 	private bool _registered;
+	private Task? _quitTask;
 	private ProbeBroker? _broker;
 	private readonly List<string> _events = [];
 	private readonly Queue<string> _pending = new();
@@ -101,10 +102,14 @@ public partial class App : Application {
 			Record($"notification ID={notification.Id}; setting={AppNotificationManager.Default.Setting}");
 		} catch (Exception exception) { Record("notification failed: " + exception.GetType().Name); }
 	}
-	public async void Quit() {
-		if (Quitting) return;
+	public async void Quit() => await DisposeAsync();
+	public async ValueTask DisposeAsync() {
+		await (_quitTask ??= QuitCoreAsync());
+		GC.SuppressFinalize(this);
+	}
+	private async Task QuitCoreAsync() {
 		Quitting = true;
-		_tray?.Dispose();
+		try { _tray?.Dispose(); } catch (Exception exception) { Record("tray cleanup failed: " + exception.GetType().Name); }
 		try {
 			if (_broker is not null) await _broker.DisposeAsync();
 		} catch (Exception exception) { Record("broker cleanup failed: " + exception.GetType().Name); }

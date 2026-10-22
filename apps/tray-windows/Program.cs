@@ -8,7 +8,7 @@ namespace Skillhold.Tray;
 internal static class Program {
 	[STAThread]
 	private static void Main(string[] args) => TrayLaunchMode.Run(args,
-		() => MessageBox(0, TrayLaunchMode.HelpText, "Skillhold help", 0x40), StartApplication);
+		() => { _ = MessageBox(0, TrayLaunchMode.HelpText, "Skillhold help", 0x40); }, StartApplication);
 
 	// Keep WinUI initialization outside the help entry path, including JIT resolution.
 	[MethodImpl(MethodImplOptions.NoInlining)]

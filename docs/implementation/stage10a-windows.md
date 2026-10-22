@@ -38,6 +38,13 @@ resource copies and the existing declared managed/native dependencies. It never
 rewrites signed MSIX bytes. Portable synthetic tests verify structural rejection,
 not genuine PRI parsing or Windows signatures.
 
+Both WinUI projects explicitly include the generated application PRI in .NET
+publish output. Native build output alone is insufficient: the unpackaged
+MrtCore tooling can generate the index without copying it during publish.
+The 2026-10-21 [Windows follow-up](handoffs/10a.md#windows-evidence-fixes-2026-10-21)
+passed local native build/publish and real MakePri checks. Installed desktop
+acceptance remains a separate gate.
+
 ## Runnable Windows checks
 
 The isolated Windows jobs compile/publish product XAML and the bounded WinUI
