@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-21. Stage 10 is merged in
+Updated 2026-10-23. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
@@ -105,6 +105,20 @@ desktop/production gates stay unverified. Temporary machine trust was removed.
 Automatic execution review blocked private signer/key cleanup; exact retained items
 and manual cleanup commands remain in the local evidence folder. No blocked deletion
 was retried. The handoff and PR comments record detailed results and limits.
+
+The new top-level continuation from exact head `355c615` fixes all five remaining
+Windows test failures in `21c203c`. Their fixture supplied a Unix-only fragment
+path and failed ownership validation before reaching the escaping parser. Product
+code is unchanged; the portable value-only test now checks both agent/updater
+paths and additional malformed-escape rejection. Substantive implementation and
+independent review used low-reasoning workers. Coordinator full `pnpm test` now
+passes 500 runtime tests with 29 existing Windows skips, 103 tray tests and 136 web
+tests. Restore/build/lint/format/API checks, package/import and actual PS5.1 helper
+suites, fresh real WinUI publish and MakePri resource validation pass. The
+[handoff](handoffs/10a.md#remaining-windows-test-correction-2026-10-23) records the
+exact base, new evidence and scope. Installed GUI retesting requires new explicit
+public-trust approval; no further desktop gate is closed. The old private signing
+cleanup policy block remains unresolved and was not retried. PR #24 stays draft.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
