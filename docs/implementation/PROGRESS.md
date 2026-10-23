@@ -92,8 +92,19 @@ without PATH changes or diagnostic hooks. Pinned workspace build, lint, formatti
 API checks and all 85 tray tests pass. Five unchanged Windows systemd-test failures
 also reproduce from the pristine starting source. The
 [handoff](handoffs/10a.md#native-root-startup-fix-2026-10-23) records delegation,
-native evidence and the still-pending signed installed-MSIX acceptance. PR #24
-remains draft and existing desktop/production gates remain open.
+native evidence and the signed installed-MSIX acceptance below. PR #24 remains
+draft and existing desktop/production gates remain open.
+
+Signed Windows 11 retesting from `937dd421848d557f91f00a312e823dc4b9b10358`
+passed actual installed root WinUI/resources, ordinary/concurrent routing, genuine
+warm/cold COM callbacks, synthetic installed-agent sync, manual Quit with continued
+sync by the original agent, and version 7-to-8 retained-state replacement/uninstall.
+The native COM trial also exposed and fixed Windows' `-Embedding` argument handling;
+all 103 tray tests pass. Windows 10, genuine sign-in/notification clicks and remaining
+desktop/production gates stay unverified. Temporary machine trust was removed.
+Automatic execution review blocked private signer/key cleanup; exact retained items
+and manual cleanup commands remain in the local evidence folder. No blocked deletion
+was retried. The handoff and PR comments record detailed results and limits.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
@@ -106,7 +117,7 @@ task. The Stage 10 handoff retains that stage's final review and merge evidence.
 
 ## Open acceptance gates
 
-Native Windows installation, Task Scheduler, tray notifications, session/logout and
+Clean-VM Windows installation, remaining Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
 user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
 HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.

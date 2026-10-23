@@ -1,6 +1,6 @@
 # ADR-0012: Windows UI and tray lifetime
 
-- Status: Accepted for implementation by the coordinator; native experiments unrun
+- Status: Accepted; Windows 11 package/root/process checks passed, remaining desktop gates open
 - Date: 2026-10-20
 - Exact investigation base: `0341fd18515c1397ced2ed4832a246532844c37d`
 - Branch: `t3/implement-stage-10a`, shared checkout, no parent implementation stack
