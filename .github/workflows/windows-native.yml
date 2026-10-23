@@ -45,7 +45,11 @@ jobs:
               shell: pwsh
               env:
                   POWERSHELL_EXE: powershell.exe
-              run: python -m unittest discover -s scripts/tests -p test_windows_desktop_acceptance.py
+              run: |
+                  python -m unittest discover -s scripts/tests -p test_windows_desktop_acceptance.py
+                  if ($LASTEXITCODE -ne 0) { throw 'Desktop checkpoint regression tests failed.' }
+                  python -m unittest discover -s scripts/tests -p test_windows_native_harness.py
+                  if ($LASTEXITCODE -ne 0) { throw 'Native harness compatibility regression tests failed.' }
 
             - name: Compile and publish the isolated WinUI lifetime probe
               shell: pwsh

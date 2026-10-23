@@ -15,7 +15,7 @@ try {
     # A changed signed payload must never install, even when its publisher is trusted.
     $tampered = Join-Path $env:TEMP ('skillhold-corrupt-' + [guid]::NewGuid().ToString('N') + '.msix')
     Copy-Item -LiteralPath $PackagePath -Destination $tampered
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($tampered, [IO.Compression.ZipArchiveMode]::Update)
     try {
         $entry = $archive.GetEntry('version.json')

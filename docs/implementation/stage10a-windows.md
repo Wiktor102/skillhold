@@ -26,6 +26,16 @@ resource lookup. It refuses conflicting resource bytes. It does not merge UI
 runtime DLLs into the agent runtime. Clean-VM process loading is still required
 to establish native DLL and resource resolution with this layout.
 
+The root apphost's embedded activation manifest must also reflect that layout.
+After creating the apphost, packaging uses Windows SDK `mt.exe` to relocate its
+private DLL bindings under `tray/`, validates and re-extracts the manifest, and
+checks that the nested executable is unchanged. Before entering WinUI, the UI
+process restricts native DLL search to application/System32/registered directories,
+registers its actual managed payload directory, and explicitly loads that
+directory's MrtCore resource library with `DLL_LOAD_DIR | DEFAULT_DIRS`. The
+directory registration and module remain until process exit for delayed loads.
+Help returns before this setup. No PATH or current-directory change is required.
+
 [Microsoft's MakePri reference](https://learn.microsoft.com/en-us/windows/uwp/app-resources/makepri-exe-command-options)
 documents native PRI dumps. Packaging runs `makepri dump /dt detailed` and
 requires a compiled `.xbf` NamedResource for each product XAML source. PRI may

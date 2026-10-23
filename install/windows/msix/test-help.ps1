@@ -20,14 +20,6 @@ New-Item -ItemType Directory -Path $DisposableRoot | Out-Null
 $config = Join-Path $DisposableRoot 'config'
 $data = Join-Path $DisposableRoot 'data'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class SkillholdHelpDialog {
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
-}
-'@
 function Assert-NoStartup {
     if ((Test-Path -LiteralPath $defaultState) -or (Test-Path -LiteralPath $config) -or (Test-Path -LiteralPath $data)) {
         throw 'Help created application state or retained activation ownership.'
@@ -51,14 +43,16 @@ try {
             Start-Sleep -Milliseconds 100
         } while ([DateTime]::UtcNow -lt $deadline)
         if ($null -eq $dialog -or $dialog.Current.Name -ne 'Skillhold help') { throw 'Expected the help dialog, not a startup error or XAML window.' }
-        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-        $texts = @($dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition) | ForEach-Object { $_.Current.Name })
+        # Native MessageBox providers can expose body/OK as Pane rather than Text.
+        # Keep the exact title and required body check, independent of control type.
+        $texts = @($dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
         if (-not (($texts -join "`n").Contains('The tray runs independently of background sync.'))) { throw 'Help content was not displayed.' }
-        # WM_COMMAND/IDOK targets only this process's verified dialog. Bound the send
-        # so a broken or hung application cannot leave the regression waiting forever.
-        [UIntPtr]$result = [UIntPtr]::Zero
-        $sent = [SkillholdHelpDialog]::SendMessageTimeout([IntPtr]$dialog.Current.NativeWindowHandle, 0x111, [UIntPtr]1, [IntPtr]::Zero, 2, 2000, [ref]$result)
-        if ($sent -eq [IntPtr]::Zero) { throw 'Help dialog did not accept bounded dismissal.' }
+        # Close only the process main window matching the verified help dialog.
+        # WM_COMMAND/IDOK can report success without dismissing a native MessageBox.
+        $process.Refresh()
+        $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
+        if ($dialogHandle -eq [IntPtr]::Zero -or $process.MainWindowHandle -ne $dialogHandle) { throw 'Help dialog is not the process main window.' }
+        if (-not $process.CloseMainWindow()) { throw 'Help dialog did not accept dismissal.' }
         if (-not $process.WaitForExit(10000)) { throw 'Help retained a resident process after dismissal.' }
         if ($process.ExitCode -ne 0) { throw 'Help returned a failure exit code.' }
         Assert-NoStartup

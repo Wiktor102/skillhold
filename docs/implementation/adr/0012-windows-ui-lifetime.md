@@ -138,6 +138,20 @@ points after the coordinator accepts this ADR. The UI worker owns app startup,
 windows, dispatcher, tray and activation sequencing. They must not concurrently
 edit startup or manifests.
 
+The 2026-10-23 root-apphost investigation showed that physical isolation also
+requires matching activation bindings and native dependency/resource loading.
+Packaging relocates only the root executable's private activation-manifest DLL
+bindings into `tray/` using SDK `mt.exe`; the nested manifest stays intact.
+Before WinUI startup, `SetDefaultDllDirectories(DEFAULT_DIRS)` and
+`AddDllDirectory` register the actual UI payload directory. An absolute-path
+`LoadLibraryExW` preload of its MrtCore library uses `DLL_LOAD_DIR | DEFAULT_DIRS`.
+Both OS handles remain for the UI process lifetime. This follows Microsoft's
+[DLL search policy](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories)
+and [dependency-load flags](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw).
+PATH, current directory and machine search settings stay unchanged. The
+[handoff](../handoffs/10a.md#native-root-startup-fix-2026-10-23) records the
+controlled failures and executed acceptance separately from this decision.
+
 ## Preserved behavior
 
 Reuse TrayPairingOperation, TrayStartupPreference, NativePackageLifecycle,

@@ -83,6 +83,18 @@ Substantive fixes and separate reviews used low-reasoning workers. The
 starting head, commands and limits. Signed MSIX installation and real desktop
 behavior remain unverified; the PR stays draft.
 
+The 2026-10-23 native startup follow-up begins at exact PR head `d3b9581`, with
+current base and merge-base `e89d8a4`. A controlled root launch reproduces the
+activation failure. The fix aligns the root embedded manifest with the isolated
+UI payload and configures native dependency/MrtCore loading before WinUI. The
+complete unpackaged candidate reaches the actual pairing heading and Edit control
+without PATH changes or diagnostic hooks. Pinned workspace build, lint, formatting,
+API checks and all 85 tray tests pass. Five unchanged Windows systemd-test failures
+also reproduce from the pristine starting source. The
+[handoff](handoffs/10a.md#native-root-startup-fix-2026-10-23) records delegation,
+native evidence and the still-pending signed installed-MSIX acceptance. PR #24
+remains draft and existing desktop/production gates remain open.
+
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
 `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`, then reconciled directly on merged

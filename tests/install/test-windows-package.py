@@ -12,9 +12,87 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('windows_package', ROOT / 'scripts/windows-package.py')
 package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
+release_spec = importlib.util.spec_from_file_location('package_release', ROOT / 'scripts/package-release.py')
+release = importlib.util.module_from_spec(release_spec)
+release_spec.loader.exec_module(release)
+
+ACTIVATION_MANIFEST = b'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" xmlns:v3="urn:schemas-microsoft-com:asm.v3" xmlns:w="urn:schemas-microsoft-com:winrt.v1" manifestVersion="1.0">
+<assemblyIdentity name="Synthetic.Tray" version="1.0.0.0"/>
+<v3:file name="Microsoft.UI.Xaml.dll"><w:activatableClass name="Microsoft.UI.Xaml.Application" threadingModel="both"/></v3:file>
+<v3:file name="CoreMessagingXP.dll"><w:activatableClass name="Microsoft.UI.Dispatching.DispatcherQueue" threadingModel="both"/><w:activatableClass name="Microsoft.UI.Dispatching.DispatcherQueueController" threadingModel="both"/></v3:file>
+<v3:file name="Other.dll"><v3:comClass clsid="synthetic-clsid"/></v3:file>
+<v3:trustInfo><v3:security><v3:requestedPrivileges><v3:requestedExecutionLevel level="asInvoker" uiAccess="false"/></v3:requestedPrivileges></v3:security></v3:trustInfo>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+</assembly>'''
 
 
 class WindowsPackageTests(unittest.TestCase):
+    def activation_payload(self, root):
+        (root / 'tray').mkdir()
+        for name in ('Microsoft.UI.Xaml.dll', 'CoreMessagingXP.dll', 'Other.dll', 'Skillhold.Tray.exe'):
+            (root / 'tray' / name).write_bytes(b'synthetic nested payload')
+
+    def test_root_activation_relocates_all_files_and_preserves_other_manifest_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.activation_payload(root)
+            actual = release.root_tray_manifest(ACTIVATION_MANIFEST, root)
+            tree = ET.fromstring(actual)
+            files = [node for node in tree if node.tag.endswith('file')]
+            self.assertEqual([node.get('name') for node in files],
+                             ['tray\\Microsoft.UI.Xaml.dll', 'tray\\CoreMessagingXP.dll', 'tray\\Other.dll'])
+            for node in files:
+                node.set('name', node.get('name').removeprefix('tray\\'))
+            self.assertEqual(release.manifest_structure(ET.tostring(tree)),
+                             release.manifest_structure(ACTIVATION_MANIFEST))
+            self.assertFalse((root / 'Microsoft.UI.Xaml.dll').exists())
+
+    def test_root_activation_refuses_missing_wrong_duplicate_and_unsafe_bindings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.activation_payload(root)
+            for old, new in [(b'Microsoft.UI.Xaml.Application', b'Synthetic.Other'),
+                             (b'Other.dll', b'../Other.dll'),
+                             (b'Other.dll', b'Microsoft.UI.Xaml.dll'),
+                             (b'Other.dll', b'Missing.dll'),
+                             (b'CoreMessagingXP.dll', b'tray/CoreMessagingXP.dll')]:
+                with self.subTest(new=new), self.assertRaises(ValueError):
+                    release.root_tray_manifest(ACTIVATION_MANIFEST.replace(old, new), root)
+
+    def test_mt_patch_verifies_embedded_result_and_does_not_touch_nested_executable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.activation_payload(root)
+            nested = (root / 'tray/Skillhold.Tray.exe').read_bytes()
+            commands = []
+            embedded = None
+            def execute(*command):
+                nonlocal embedded
+                commands.append(command)
+                output = next((arg[5:] for arg in command if arg.startswith('-out:')), None)
+                if output:
+                    Path(output).write_bytes(embedded or ACTIVATION_MANIFEST)
+                if any(arg.startswith('-outputresource:') for arg in command):
+                    embedded = Path(command[command.index('-manifest') + 1]).read_bytes()
+            with patch.object(release, 'run', side_effect=execute):
+                # SDK discovery is independent of the synthetic mt.exe interaction.
+                with patch('shutil.which', return_value='mt.exe'):
+                    release.patch_tray_activation_manifest(root)
+                    self.assertEqual((root / 'tray/Skillhold.Tray.exe').read_bytes(), nested)
+                    self.assertEqual(len(commands), 4)
+                    self.assertEqual(commands[0][2], f'-inputresource:{root / "Skillhold.Tray.exe"};#1')
+                    self.assertEqual(commands[2][-1], f'-outputresource:{root / "Skillhold.Tray.exe"};#1')
+                    with self.assertRaisesRegex(ValueError, 'verification failed'):
+                        # Simulate an SDK write that silently leaves an incorrect resource.
+                        def corrupt(*command):
+                            nonlocal embedded
+                            execute(*command)
+                            if any(arg.startswith('-outputresource:') for arg in command):
+                                embedded = b'<assembly/>'
+                        embedded = None
+                        with patch.object(release, 'run', side_effect=corrupt):
+                            release.patch_tray_activation_manifest(root)
+
     def test_native_workflow_trusts_only_public_certificate_in_machine_trusted_people(self):
         workflow = (ROOT / '.github/workflows/windows-native.yml').read_text()
         stores = re.findall(r'-CertStoreLocation (Cert:\\[^\s]+)', workflow)
