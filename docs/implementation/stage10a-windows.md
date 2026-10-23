@@ -71,7 +71,13 @@ external sentinel preservation checks. Installed root-apphost acceptance first
 checks that `--help` and `-h` show help and exit without creating application state
 or starting a resident owner or agent. It then loads a real first-run window,
 closes/reopens it and checks one owner after
-argumentless, explicit-root, `--startup` and toast-marker duplicates. It uses
+argumentless, explicit-root and `--startup` duplicates. The separate
+`tests/native-windows/notification-activation-client` fixture invokes the fixed
+registered COM class and its native activation callback. The Windows workflow
+passes that client to warm/cold process checks, which require actual pairing
+controls and retained roots. A bare notification marker has no callback payload
+and is not a valid notification test. The fixture does not deliver a toast or
+click a genuine notification. It uses
 isolated temporary roots and never pairs, changes startup or accesses skills.
 It cleans its own new state. The external sentinel alone does not establish
 preservation of real enrolled state. A startup flag or toast marker does not

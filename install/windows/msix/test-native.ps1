@@ -1,7 +1,8 @@
 # Disposable Windows CI account only. No PowerShell 7 requirement for installation.
 param(
     [Parameter(Mandatory = $true)][string]$PackagePath,
-    [Parameter(Mandatory = $true)][switch]$DisposableAccount
+    [Parameter(Mandatory = $true)][switch]$DisposableAccount,
+    [string]$NotificationActivationClient
 )
 if (-not $DisposableAccount) { throw 'A disposable Windows account is required.' }
 $ErrorActionPreference = 'Stop'
@@ -34,7 +35,7 @@ try {
     foreach ($relative in @('Skillhold.Agent.exe', 'Skillhold.Tray.exe', 'version.json', 'native-package.json', 'release-public-key.pem', 'updater/Skillhold.Updater.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $installed.InstallLocation $relative))) { throw "Missing installed $relative" }
     }
-    & (Join-Path $PSScriptRoot 'test-activation.ps1') -Executable (Join-Path $installed.InstallLocation 'Skillhold.Tray.exe') -DisposableAccount
+    & (Join-Path $PSScriptRoot 'test-activation.ps1') -Executable (Join-Path $installed.InstallLocation 'Skillhold.Tray.exe') -DisposableAccount -NotificationActivationClient $NotificationActivationClient
     # Same-version reinstall must be idempotent and preserve external state.
     Add-AppxPackage -Path $PackagePath
     Remove-AppxPackage -Package $installed.PackageFullName
