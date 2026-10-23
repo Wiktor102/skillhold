@@ -3,5 +3,9 @@ packages:
     - packages/api-client
     - packages/contracts
 
+engineStrict: true
+saveExact: true
+sharedWorkspaceLockfile: true
+
 allowBuilds:
     esbuild: true

@@ -30,7 +30,7 @@ python3 tests/end-to-end/stage08-process-check.py
 python3 tests/end-to-end/stage08-restore-check.py
 ```
 
-Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 are pinned. Keep the installed pre-commit formatter enabled. Source, portable tests and API generation use `Skillhold.sln`; Windows native tray tooling runs separately. [Formatting rules](../docs/formatting.md) explain generated files and staged formatting.
+Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.112 are pinned. Keep the installed pre-commit formatter enabled. Source, portable tests and API generation use `Skillhold.sln`; Windows native tray tooling runs separately. [Formatting rules](../docs/formatting.md) explain generated files and staged formatting.
 
 On Windows, prepare all supported artifacts in one signed manifest:
 

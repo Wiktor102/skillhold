@@ -1,9 +1,10 @@
 # Local development and companion downloads
 
-Install Node 24.18.0, pnpm 11.9.0, .NET SDK 10.0.112 and Python 3. Linux
+Install Node 26.12.1, pnpm 11.9.0, .NET SDK 10.0.112 and Python 3. Linux
 installation also uses curl, OpenSSL and Python 3. Restore once, then start:
 
 ```sh
+npm install --global pnpm@11.9.0
 pnpm restore
 pnpm dev
 ```

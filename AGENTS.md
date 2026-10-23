@@ -15,7 +15,9 @@ Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the prev
 - `pnpm api:refresh` refreshes OpenAPI from the server and regenerates TypeScript.
 - `pnpm api:check` checks the committed generated API types for drift.
 
-Use Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112 as selected by `global.json`.
+Use Node 26.12.1 and pnpm 11.9.0 as pinned in `.node-version` and `package.json`,
+and .NET SDK 10.0.112 as selected by `global.json`. `pnpm-workspace.yaml` enables
+strict engine checks.
 
 `pnpm install` and `pnpm restore` install the obligatory Husky pre-commit hook.
 Every commit formats staged web/repository files with Prettier and staged C#

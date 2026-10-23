@@ -31,6 +31,17 @@ Backup, restore, trust and release procedures belong to the [operations runbook]
 and [release checklist](../../operations/release-checklist.md).
 Handoffs retain the decisions, base relationships, checks and limitations recorded at each stage.
 
+## Node security maintenance
+
+On 2026-10-23, maintenance from exact `main` base
+`0341fd18515c1397ced2ed4832a246532844c37d` updates Node 24.18.0 to 26.12.1,
+the newest official release at verification time, including the October 21
+security fixes. pnpm remains 11.9.0. Release workflows use `.node-version`, and
+pnpm settings move to the pnpm 11 workspace configuration so strict engine
+checks take effect. The [maintenance handoff](handoffs/10-node-security.md)
+records sources, delegation, validation and limits. This separate maintenance
+changes no implementation stage state or native/production acceptance gate.
+
 ## Stage 10A modern Windows companion UI
 
 [Stage 10A](prompts/10a-windows-ui.md) is planned after Stage 10 native
