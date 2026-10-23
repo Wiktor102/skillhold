@@ -120,6 +120,18 @@ exact base, new evidence and scope. Installed GUI retesting requires new explici
 public-trust approval; no further desktop gate is closed. The old private signing
 cleanup policy block remains unresolved and was not retried. PR #24 stays draft.
 
+After exact new public-trust approval, installed Development `1.7.0.8` passed
+unpaired address/HTTP validation, connection-error/retry handling, actual source
+Production HTTP rejection, visible keyboard Tab/access-key checks and retained
+single-owner relaunch. No enrollment or agent was run. The bounded guardians
+uninstalled the package and removed machine trust before the 20-minute deadline;
+Toolchains metadata is unchanged. These observations close only the stated
+unpaired GUI checks. Full accessibility and remaining native/production gates
+stay open. Automatic review blocked cleanup of two new nonsecret activation
+files; they remain with guarded manual steps, in addition to the older private
+signing cleanup limit. The handoff and new local GUI report retain exact results,
+harness failures, cleanup recovery and restrictions. PR #24 remains draft.
+
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
 `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`, then reconciled directly on merged
