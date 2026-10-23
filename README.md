@@ -11,13 +11,14 @@ skill management remains in the web dashboard. This UI migration is not implemen
 
 ## Prerequisites
 
-- Node 24.18.0
-- pnpm 11.9.0 through Corepack
+- Node 26.12.1
+- pnpm 11.9.0
 - .NET SDK 10.0.112 or a later patch in the same feature band selected by `global.json`
 
 ## Start here
 
 ```sh
+npm install --global pnpm@11.9.0
 pnpm restore
 pnpm dev
 ```
