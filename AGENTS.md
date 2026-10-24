@@ -42,6 +42,11 @@ Do not log credentials, skill contents or local-only contents. Fixtures use synt
 
 ## Agent execution
 
+For the local Windows acceptance VM, use the project
+[windows-acceptance skill](.agents/skills/windows-acceptance/SKILL.md) for launch,
+smoke, resume, evidence and reset instructions. Its synthetic smoke does not
+establish product acceptance or authorize a full suite.
+
 Implementation stages require substantive delegation to `gpt-6.1-sol-low`. Use `gpt-6-luna-xhigh` only for simple, bounded tasks. Give workers disjoint ownership or separate worktrees. The coordinating agent owns migrations and shared contracts unless it explicitly assigns them, reviews the combined diff, and runs the acceptance checks itself.
 
 Workers must not rewrite another worker's branch, edit generated output by hand or run migrations concurrently. Record decisions, checks, limits and the exact base relationship in `docs/implementation/handoffs/NN.md`. Update `docs/implementation/PROGRESS.md` when a stage changes state.

@@ -94,6 +94,24 @@ task. The Stage 10 handoff retains that stage's final review and merge evidence.
 
 ## Open acceptance gates
 
+The 2026-10-24 [Windows environment setup](windows-acceptance-environment.md)
+is validated. The persistent Hyper-V guest has both `clean-windows` and
+`automation-ready-product-absent` checkpoints. Actual smoke
+`0ca9eaef-2a92-414f-8f5d-f186aacbbc23` passed through the host queue and
+Interactive guest UIA worker, reading the exact synthetic text from its owned
+native control. Both absence inventories passed; no developer SDK/dotnet or
+Skillhold was installed. Preinstalled Windows App Runtime packages remain
+recorded, so a dependency-absent image is still needed. Hyper-V independently
+confirmed both snapshot identities and off state after a final-wrapper reporting
+failure. Safe runner fixtures passed under Windows PowerShell 5.1. The
+[handoff](handoffs/10a.md#reusable-windows-acceptance-environment-2026-10-24)
+records base, delegation and limits. This completes environment setup only;
+Stage 10A and all product acceptance gates remain open.
+
+Agents use the project [windows-acceptance skill](../../.agents/skills/windows-acceptance/SKILL.md)
+for concise operating instructions; historical machine details are an optional
+skill reference.
+
 Native Windows installation, Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
 user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
