@@ -77,3 +77,44 @@ CI is intentionally skipped at the owner's request. Existing native Windows,
 physical-machine and production deployment gates remain open. Stage 10 has not
 started. No merge, release, real-device enrollment or personal skill-folder
 change is part of this work.
+
+## PR #15 rebase, 2026-10-25
+
+The existing `t3/ui-header-library-cleanup` branch was rebased from exact remote
+head `6b1a034927dcd59dffd65fba84ee194913a8da0a` onto fetched `main` at
+`e89d8a4ad8ec74965abbba508457e0248b614f1d`, including Stage 10 native Windows
+installation and the Node security update. PR #15 still targets `main` directly,
+with no pending parent or stack. Local backup
+`backup/ui-polish-before-20261025` retains the original head. The five replayed
+commits end at `ee331a4`; this documentation follow-up records acceptance.
+
+Only `PROGRESS.md` conflicted. Resolution preserves main's merged Stage 10,
+planned Stage 10A, Node maintenance and existing acceptance gates, plus this
+branch's dashboard polish entry. The first four replayed commits are unchanged
+in `git range-diff`; the fifth differs only in the progress-document resolution.
+No additional product changes were needed. Main's native MSIX downloads,
+graphical pairing/trust guidance, package-model update eligibility and manual
+repair/rollback guidance remain alongside the UI polish and Linux onboarding.
+
+An independent read-only `codex` / `gpt-6.1-sol` review with
+`reasoningEffort=low` compared the original PR, newer main web changes and merged
+source at `ee331a4`. It found no actionable issues or lost Windows behavior.
+The coordinator resolved the documentation conflict, inspected the combined diff
+and range-diff, and ran acceptance. No worker edited files.
+
+Coordinator validation passed on Linux x64 using Node 26.12.1, pnpm 11.9.0 and
+.NET SDK 10.0.112:
+
+- `pnpm restore`, retaining the enabled Husky hook.
+- `pnpm build`, including API generation, TypeScript/Vite and the portable .NET
+  solution. The .NET build reported zero warnings and errors.
+- `pnpm test:web`: all 136 tests across 26 files.
+- `pnpm lint`, `pnpm format:check`, `pnpm api:check` and `git diff --check`.
+- Generated API/OpenAPI files and lockfiles remain unchanged.
+
+Vite retains its existing SignalR annotation and large-chunk advisories. No new
+browser capture, .NET test run or native Windows acceptance is claimed for this
+rebase. The screenshots above retain their original capture date. Stage states
+and native/production gates remain unchanged. Unrelated untracked `install.sh`
+and `release-public-key.pem` were left untouched. The push uses an explicit
+force-with-lease against the original remote head above.
