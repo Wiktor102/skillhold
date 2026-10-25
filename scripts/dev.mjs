@@ -1,4 +1,5 @@
 import { developmentPorts } from "./dev-ports.mjs";
+import { developmentStateRoot } from "./dev-state.mjs";
 import { preparePackages, writeCurrentIdentity } from "./dev-packages.mjs";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -8,15 +9,13 @@ import concurrently from "concurrently";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const devRoot = join(root, ".dev");
-const dataRoot = join(devRoot, "data");
-const secretPath = join(devRoot, "bootstrap-secret");
 
 async function privateDirectory(path) {
 	await mkdir(path, { recursive: true, mode: 0o700 });
 	if (process.platform !== "win32") await chmod(path, 0o700);
 }
 
-async function bootstrapSecret() {
+async function bootstrapSecret(secretPath) {
 	if (process.env.Authority__BootstrapSecret !== undefined) {
 		return process.env.Authority__BootstrapSecret;
 	}
@@ -34,17 +33,21 @@ async function bootstrapSecret() {
 
 async function main() {
 	const ports = developmentPorts();
+	const stateRoot = developmentStateRoot(root);
+	const dataRoot = join(stateRoot, "data");
+	const secretPath = join(stateRoot, "bootstrap-secret");
 	await privateDirectory(devRoot);
+	await privateDirectory(stateRoot);
 	await privateDirectory(dataRoot);
 	const identity = await preparePackages();
 	const identityTimer = setInterval(() => {
 		writeCurrentIdentity().catch(() => console.error("Could not refresh development package source identity."));
 	}, 3000);
 	identityTimer.unref();
-	const secret = await bootstrapSecret();
+	const secret = await bootstrapSecret(secretPath);
 	if (!secret.trim() || Buffer.byteLength(secret, "utf8") < 32) {
 		console.error(
-			"Bootstrap secret must contain at least 32 UTF-8 bytes. Update Authority__BootstrapSecret or .dev/bootstrap-secret."
+			`Bootstrap secret must contain at least 32 UTF-8 bytes. Update Authority__BootstrapSecret or ${secretPath}.`
 		);
 		process.exitCode = 1;
 		return;
@@ -58,13 +61,14 @@ async function main() {
 		Library__StoreRoot: process.env.Library__StoreRoot ?? join(dataRoot, "store"),
 		Library__CanonicalRoot: process.env.Library__CanonicalRoot ?? join(dataRoot, "canonical"),
 		DevelopmentPackages__Root: join(devRoot, "packages"),
-		DevelopmentPackages__PublicKeyPath: join(devRoot, "trust/release-public-key.pem"),
+		DevelopmentPackages__PublicKeyPath: join(stateRoot, "trust/release-public-key.pem"),
 		DevelopmentPackages__CurrentBuildPath: join(devRoot, "current-build.json"),
 		SkillholdBuildVersion: identity.version,
 		VITE_API_PROXY_TARGET: `http://127.0.0.1:${ports.api}`
 	};
 	console.log(`Dashboard: http://127.0.0.1:${ports.web} (LAN: http://<server-ip>:${ports.web})`);
 	console.log(`API: http://127.0.0.1:${ports.api}`);
+	console.log(`Shared development state: ${stateRoot}`);
 	console.log(
 		process.env.Authority__BootstrapSecret === undefined
 			? `Setup secret file: ${secretPath}`
@@ -102,6 +106,8 @@ async function main() {
 
 main().catch(error => {
 	console.error(error.message);
-	console.error("Could not prepare the development launcher. Check .dev permissions and run pnpm restore first.");
+	console.error(
+		"Could not prepare the development launcher. Check development directory permissions and run pnpm restore first."
+	);
 	process.exitCode = 1;
 });

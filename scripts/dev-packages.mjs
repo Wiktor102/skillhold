@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { reserveWindowsDevelopmentSequence } from "./windows-development-sequence.mjs";
+import { developmentStateRoot } from "./dev-state.mjs";
 
 export const root = fileURLToPath(new URL("../", import.meta.url));
 const excluded = new Set([
@@ -168,7 +169,10 @@ export function validateWindowsBundle(archive, identity, publicKeyPath, sourceRo
 	);
 }
 async function trust(sourceRoot) {
-	const directory = join(sourceRoot, ".dev/trust");
+	const stateRoot = developmentStateRoot(sourceRoot);
+	await mkdir(stateRoot, { recursive: true, mode: 0o700 });
+	if (process.platform !== "win32") await chmod(stateRoot, 0o700);
+	const directory = join(stateRoot, "trust");
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	if (process.platform !== "win32") await chmod(directory, 0o700);
 	const privatePath = join(directory, "release-private-key.pem"),
