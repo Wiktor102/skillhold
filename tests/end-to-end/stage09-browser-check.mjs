@@ -1,6 +1,7 @@
 // Real isolated Development and Production servers with the built dashboard.
 // PLAYWRIGHT_MODULE points to an independently installed Playwright module.
 import assert from "node:assert/strict";
+import { developmentStateRoot } from "../../scripts/dev-state.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -89,7 +90,8 @@ try {
 					Library__CanonicalRoot: join(dataRoot, "canonical"),
 					DevelopmentPackages__Root: resolve(process.env.DEV_PACKAGES_ROOT ?? ".dev/packages"),
 					DevelopmentPackages__PublicKeyPath: resolve(
-						process.env.DEV_PUBLIC_KEY ?? ".dev/trust/release-public-key.pem"
+						process.env.DEV_PUBLIC_KEY ??
+							join(developmentStateRoot(process.cwd()), "trust/release-public-key.pem")
 					),
 					DevelopmentPackages__CurrentBuildPath: resolve(
 						process.env.DEV_CURRENT_BUILD ?? ".dev/current-build.json"

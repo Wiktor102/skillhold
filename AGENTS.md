@@ -11,7 +11,7 @@ Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the prev
 - `pnpm format` applies the shared Prettier and C# EditorConfig rules throughout the repository.
 - `pnpm format:check` checks TypeScript, CSS, JSON and C# formatting.
 - `pnpm test:format-hook` verifies actual commits, staged formatting and preservation of unstaged edits in disposable Git repositories.
-- `pnpm dev` runs the Vite web app on all interfaces and proxies API/hub requests to the loopback ASP.NET server in Development mode, with persistent isolated data and a private bootstrap-secret file under ignored `.dev/`.
+- `pnpm dev` runs the Vite web app on all interfaces and proxies API/hub requests to the loopback ASP.NET server in Development mode, with persistent data and private bootstrap/signing material shared across worktrees under the Git common directory's `skillhold-dev/`. Build outputs remain in ignored `.dev/`.
 - `pnpm api:refresh` refreshes OpenAPI from the server and regenerates TypeScript.
 - `pnpm api:check` checks the committed generated API types for drift.
 

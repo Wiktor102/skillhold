@@ -44,7 +44,9 @@ def wait(action, label, timeout=100):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--packages', type=Path, default=ROOT / '.dev/packages')
-    parser.add_argument('--public-key', type=Path, default=ROOT / '.dev/trust/release-public-key.pem')
+    common_git = Path(subprocess.check_output(
+        ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=ROOT, text=True).strip())
+    parser.add_argument('--public-key', type=Path, default=common_git / 'skillhold-dev/trust/release-public-key.pem')
     parser.add_argument('--current-build', type=Path, default=ROOT / '.dev/current-build.json')
     parser.add_argument('--refresh-packages', action='store_true', help='Rebuild development downloads before reinstalling the queued client')
     args = parser.parse_args()

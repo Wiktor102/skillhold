@@ -15,14 +15,33 @@ the Windows companion and native tray. Other hosts fail with an explicit
 unsupported-platform message. No public release host or signing-key arguments
 are needed. Packages are built locally and never published.
 
-Open `http://localhost:5173`. For initial owner setup, read the private local
-`.dev/bootstrap-secret` file and enter its value in the setup form. The launcher
-prints only the file path. The account, canonical library and revisions remain
-in `.dev/data` across restarts. Development packages and private RSA-3072 signing
-material stay in ignored `.dev/packages` and `.dev/trust`, respectively. Never
-share `.dev/trust/release-private-key.pem`, the bootstrap secret or `.dev/data`.
-Protect `.dev` with the current user's ACL on Windows. Unix launcher directories
-and signing-key files have owner-only permissions.
+Open `http://localhost:5173`. The launcher prints the shared development state
+path and the private bootstrap-secret file path. Read that file for initial
+owner setup. The account, paired devices, library and signing keys persist across
+worktrees in `skillhold-dev/` under `git rev-parse --path-format=absolute
+--git-common-dir`. The main checkout and its linked worktrees use the same state;
+independent clones remain separate. Stop one dev server before starting another
+worktree, keeping the same dashboard address and ports. No re-pairing is needed.
+
+Within that shared directory, `data/` holds the database and library,
+`bootstrap-secret` holds the setup secret, and `trust/` holds the RSA-3072 signing
+material. Never share the private key, bootstrap secret or server data. Protect
+the directory with the current user's ACL on Windows. Unix state directories
+and private-key files have owner-only permissions. Packages and source identity
+remain in each checkout's ignored `.dev/`, so downloads follow that checkout.
+
+### Retain existing development pairing
+
+Before the first startup with this change, stop all development servers. Choose
+the worktree with the pairing and library you want to retain. From that worktree,
+copy its `.dev/data`, `.dev/bootstrap-secret` and `.dev/trust` together into the
+Git common directory's `skillhold-dev/`, preserving private permissions. Do this
+only when the destination does not already exist. Keep the original state as a
+backup; databases from separate worktrees are not merged automatically. Old
+packages signed with a different key rebuild on the next startup.
+
+Branches that migrate the shared database may prevent an older branch from
+running. Back up the complete shared state before testing such branches.
 
 Vite listens on all host interfaces at port 5173 and proxies `/api` and `/hubs`
 to the API on loopback port 5050. Allow inbound TCP 5173 only from your trusted
@@ -55,7 +74,7 @@ the unauthenticated bootstrap identifies a Development server. It refuses HTTP
 without that choice or against a production bootstrap. Redirects are rejected.
 
 Pin the development public key through a trusted channel and compare it with
-`.dev/trust/release-public-key.pem` on the host. Downloading a new public key over
+`trust/release-public-key.pem` in the printed shared state directory on the host. Downloading a new public key over
 HTTP does not authenticate the network by itself. This flow is for a trusted
 local development network. Production retains HTTPS, embedded production trust
 and rejection of development manifests and versions. Development routes are
