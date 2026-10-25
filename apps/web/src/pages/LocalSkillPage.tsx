@@ -9,6 +9,7 @@ import type { LibraryFileInput } from "../api/library";
 import { describeApiError, ApiRequestError } from "../api/request";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./LocalSkillPage.module.css";
+import { LocalSkillMenu } from "./LocalSkillMenu";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
@@ -122,7 +123,33 @@ export function LocalSkillPage({
 				Library
 			</Link>
 			<header className={styles.header}>
-				<h1>{skill?.name ?? "Machine-local skill"}</h1>
+				<div className={styles.titleRow}>
+					<h1>{skill?.name ?? "Machine-local skill"}</h1>
+					{skill && editable && (
+						<LocalSkillMenu>
+							{skill.sharedSkillId && !canReshare ? (
+								<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
+							) : (
+								<button
+									type="button"
+									disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+									onClick={() => command("promote")}
+								>
+									Share across computers
+								</button>
+							)}
+							<button
+								type="button"
+								disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+								onClick={() => {
+									if (window.confirm("Delete this skill from this computer?")) command("delete");
+								}}
+							>
+								Delete from this computer
+							</button>
+						</LocalSkillMenu>
+					)}
+				</div>
 				<p className={styles.subline}>
 					{following
 						? "Shared delivery on this computer"
@@ -229,33 +256,6 @@ export function LocalSkillPage({
 						>
 							Read from computer
 						</button>
-						{editable && (
-							<details className="skill-actions">
-								<summary aria-label="Skill actions">•••</summary>
-								<div className="skill-action-menu">
-									{skill.sharedSkillId && !canReshare ? (
-										<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
-									) : (
-										<button
-											type="button"
-											disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
-											onClick={() => command("promote")}
-										>
-											Share across computers
-										</button>
-									)}
-									<button
-										type="button"
-										disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
-										onClick={() => {
-											if (window.confirm("Delete this skill from this computer?")) command("delete");
-										}}
-									>
-										Delete from this computer
-									</button>
-								</div>
-							</details>
-						)}
 					</div>
 				</>
 			)}

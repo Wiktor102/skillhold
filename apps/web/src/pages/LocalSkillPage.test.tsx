@@ -219,6 +219,27 @@ it("links an associated local version to sharing without offering duplicate prom
 	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveAttribute("href", "/skills/shared");
 	expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Delete from this computer" })).toBeEnabled();
+	const user = userEvent.setup();
+	const trigger = screen.getByRole("button", { name: "Skill actions" });
+	expect(trigger).toHaveAttribute("aria-expanded", "true");
+	trigger.focus();
+	await user.tab();
+	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveFocus();
+	await user.tab();
+	expect(screen.getByRole("button", { name: "Delete from this computer" })).toHaveFocus();
+	await user.keyboard("{Escape}");
+	expect(trigger).toHaveFocus();
+	expect(trigger).toHaveAttribute("aria-expanded", "false");
+	expect(screen.queryByRole("link", { name: "Manage sharing" })).not.toBeInTheDocument();
+	await user.keyboard("{Enter}");
+	expect(trigger).toHaveAttribute("aria-expanded", "true");
+	await user.click(screen.getByRole("heading", { name: "local-name" }));
+	expect(trigger).toHaveAttribute("aria-expanded", "false");
+	await user.click(trigger);
+	await user.tab();
+	await user.tab();
+	await user.tab();
+	expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
 it("waits for publication before opening the shared identity returned by sharing", async () => {
