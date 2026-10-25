@@ -271,3 +271,50 @@ Executable checkbox after the preceding editor change moved it into File options
 All 15 local-page tests passed. The build retains the existing SignalR annotation
 and chunk-size advisories. Browser workflows were updated and syntax checked,
 but were not executed; no new browser or native acceptance is claimed.
+
+## Consistent skill detail layout, 2026-10-25
+
+This follow-up starts at exact local head
+`d1b9806e2fc1d8b789313ce5a2c710f5194fcc01` on
+`t3/ui-header-library-cleanup`, the branch for
+[PR #15](https://github.com/Wiktor102/skills-sync/pull/15). It targets `main`
+directly with no pending parent or stack. The local `origin/main` and merge base
+at implementation time are both `c5f5e5c57a18a0131d0ae64cda14f9d868b0eca0`.
+The user requested implementation and a local commit; this follow-up is not pushed.
+
+Local skill details now use the shared page's existing CSS through CSS Modules
+composition. Both use the same width, breadcrumb, boxed header, saved/draft pill
+and name/save row above the file editor. Read/reload belongs to the header.
+Computer status and source location are collapsed below the editor, alongside
+the existing accessible sharing/deletion menu. Ownership stays visible under
+the title. The saved pill appears only after a successful read. Success and
+waiting feedback also use the shared page's styles.
+
+The existing automatic reads, local relay endpoints, retry operation IDs,
+offline/revoked/session guards, read-only skills, draft/discard behavior and
+sharing rules remain. Shared details keep their existing appearance. No
+contracts, generated output, migrations or synchronization code changed.
+
+A delegated Codex `gpt-6.1-sol` worker with `reasoningEffort=low` owned the local
+page, stylesheet and existing behavior tests in the shared checkout. The
+coordinator reviewed the combined diff, adjusted feedback and footer wrapping,
+and ran acceptance. An existing upload test still assumed that Executable and
+Remove file were always visible; its interactions now open and close File
+options while retaining the overlapping-upload preservation assertions.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0. All 147 web tests
+across 27 files passed, together with the production web build, workspace lint,
+changed-file Prettier and `git diff --check`. Vite retains its existing SignalR
+annotation and large-chunk advisories. No .NET tests were needed for this UI change.
+
+Standalone Playwright exercised the real server and two disposable foreground
+companions through `stage05-fixture.py`, using synthetic content only. It checked
+matching shared/local header geometry and input height, Save above the editor,
+draft status, disabled dirty reload, confirmed discard and explicit reread,
+and a supporting-file save that changed only the owning computer. At 1440 and
+390 CSS pixels, menus stayed inside the viewport, Escape returned focus and
+light/dark pages had no horizontal overflow or page errors. Desktop, mobile and
+menu screenshots were visually inspected under
+`/tmp/local-skill-layout-evidence`. Existing inventory-revision feedback remains
+visible when the reported inventory revision differs from the loaded revision.
+These checks do not establish native or production acceptance. No stage state changed.

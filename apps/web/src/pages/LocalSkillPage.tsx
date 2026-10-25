@@ -154,47 +154,40 @@ function LocalSkillSession({
 	return (
 		<div className={styles.page}>
 			<Link className={styles.backLink} to="/">
-				Library
+				← Library
 			</Link>
 			<header className={styles.header}>
-				<div className={styles.titleRow}>
-					<h1>{skill?.name ?? "Machine-local skill"}</h1>
-					{skill && editable && (
-						<LocalSkillMenu>
-							{skill.sharedSkillId && !canReshare ? (
-								<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
-							) : (
-								<button
-									type="button"
-									disabled={
-										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
-									}
-									onClick={() => command("promote")}
-								>
-									Share across computers
-								</button>
-							)}
-							<button
-								type="button"
-								disabled={!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null}
-								onClick={() => {
-									if (window.confirm("Delete this skill from this computer?")) command("delete");
-								}}
-							>
-								Delete from this computer
-							</button>
-						</LocalSkillMenu>
-					)}
+				<div className={styles.heading}>
+					<div className={styles.titleBlock}>
+						<h1>{skill?.name ?? "Machine-local skill"}</h1>
+						{files && revision && (
+							<span className={`${styles.statusPill} ${dirty ? styles.statusDraft : styles.statusSaved}`}>
+								{dirty ? "Unsaved draft" : "Saved"}
+							</span>
+						)}
+					</div>
+					<p className={styles.subline}>
+						{following
+							? "Shared delivery on this computer"
+							: personal
+								? `Only on ${owner?.name ?? "this computer"}`
+								: skill
+									? builtinLabel(skill)
+									: "Built-in"}
+					</p>
 				</div>
-				<p className={styles.subline}>
-					{following
-						? "Shared delivery on this computer"
-						: personal
-							? `Only on ${owner?.name ?? "this computer"}`
-							: skill
-								? builtinLabel(skill)
-								: "Built-in"}
-				</p>
+				{skill && (
+					<div className={styles.actions}>
+						<button
+							className={styles.secondaryButton}
+							type="button"
+							disabled={!csrfToken || !online || busy || dirty || pending !== null}
+							onClick={() => command("read")}
+						>
+							{files ? "Reload from computer" : "Read from computer"}
+						</button>
+					</div>
+				)}
 			</header>
 			{!csrfToken && (
 				<p role="alert" className={styles.error}>
@@ -242,23 +235,6 @@ function LocalSkillSession({
 			)}
 			{skill && (
 				<>
-					<dl className={styles.metaGrid}>
-						<div>
-							<dt>Status</dt>
-							<dd>{skill.status}</dd>
-						</div>
-						<div>
-							<dt>Computer</dt>
-							<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
-						</div>
-					</dl>
-					{skill.location && (
-						<details>
-							<summary>Location</summary>
-							<code>{skill.location}</code>
-						</details>
-					)}
-
 					{!online && (
 						<p className={styles.notice}>
 							{revoked
@@ -272,32 +248,6 @@ function LocalSkillSession({
 							<Link to={`/skills/${skill.sharedSkillId}`}>{sharedName ?? "version"}</Link>.
 						</p>
 					)}
-					<div className={styles.actions}>
-						{dirty && (
-							<button
-								className={styles.secondaryButton}
-								type="button"
-								disabled={busy || pending !== null}
-								onClick={() => {
-									if (window.confirm("Discard this local draft?")) {
-										setFiles(null);
-										setRevision(null);
-										setDirty(false);
-									}
-								}}
-							>
-								Discard draft
-							</button>
-						)}
-						<button
-							className={styles.primaryButton}
-							type="button"
-							disabled={!csrfToken || !online || busy || dirty || pending !== null}
-							onClick={() => command("read")}
-						>
-							{files ? "Reload from computer" : "Read from computer"}
-						</button>
-					</div>
 				</>
 			)}
 			{!inventory.isPending && inventory.data && !skill && (
@@ -337,28 +287,56 @@ function LocalSkillSession({
 				</p>
 			)}
 			{message && (
-				<p role="status" className={styles.notice}>
+				<p role="status" className={styles.message}>
 					{message}
 				</p>
 			)}
 			{busy && (
-				<p role="status" className={styles.notice}>
+				<p role="status" className={styles.line}>
 					Waiting for the owning device…
 				</p>
 			)}
 			{files && (
 				<section className={styles.editorCard}>
-					<label className={styles.nameField}>
-						Name
-						<input
-							value={name}
-							disabled={!editable || busy || pending !== null}
-							onChange={event => {
-								setName(event.target.value);
-								setDirty(true);
-							}}
-						/>
-					</label>
+					<div className={styles.controls}>
+						<label>
+							Skill name
+							<input
+								value={name}
+								disabled={!editable || busy || pending !== null}
+								onChange={event => {
+									setName(event.target.value);
+									setDirty(true);
+								}}
+							/>
+						</label>
+						{editable && (
+							<button
+								className={styles.primaryButton}
+								type="button"
+								disabled={!csrfToken || !online || busy || !dirty || pending !== null}
+								onClick={() => command("edit")}
+							>
+								Save
+							</button>
+						)}
+						{dirty && (
+							<button
+								className={styles.secondaryButton}
+								type="button"
+								disabled={busy || pending !== null}
+								onClick={() => {
+									if (window.confirm("Discard this local draft?")) {
+										setFiles(null);
+										setRevision(null);
+										setDirty(false);
+									}
+								}}
+							>
+								Discard draft
+							</button>
+						)}
+					</div>
 					<Suspense fallback={<p>Loading editor…</p>}>
 						<SkillFilesEditor
 							editSessionKey={`${deviceId}:${skillId}:${revision}`}
@@ -372,17 +350,56 @@ function LocalSkillSession({
 							saving={busy}
 						/>
 					</Suspense>
-					{editable && (
-						<button
-							className={styles.primaryButton}
-							type="button"
-							disabled={!csrfToken || !online || busy || !dirty || pending !== null}
-							onClick={() => command("edit")}
-						>
-							Save
-						</button>
-					)}
 				</section>
+			)}
+			{skill && (
+				<div className={styles.footer}>
+					<details>
+						<summary>Computer details</summary>
+						<dl className={styles.metaGrid}>
+							<div>
+								<dt>Status</dt>
+								<dd>{skill.status}</dd>
+							</div>
+							<div>
+								<dt>Computer</dt>
+								<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
+							</div>
+						</dl>
+						{skill.location && (
+							<details>
+								<summary>Location</summary>
+								<code>{skill.location}</code>
+							</details>
+						)}
+					</details>
+					{skill && editable && (
+						<LocalSkillMenu>
+							{skill.sharedSkillId && !canReshare ? (
+								<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
+							) : (
+								<button
+									type="button"
+									disabled={
+										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
+									}
+									onClick={() => command("promote")}
+								>
+									Share across computers
+								</button>
+							)}
+							<button
+								type="button"
+								disabled={!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null}
+								onClick={() => {
+									if (window.confirm("Delete this skill from this computer?")) command("delete");
+								}}
+							>
+								Delete from this computer
+							</button>
+						</LocalSkillMenu>
+					)}
+				</div>
 			)}
 		</div>
 	);

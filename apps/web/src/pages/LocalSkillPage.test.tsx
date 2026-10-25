@@ -68,10 +68,11 @@ it("automatically reads on opening and retries failed relay outcomes with the sa
 
 	expect(await screen.findByRole("alert")).toHaveTextContent("local_command_failed");
 	expect(screen.queryByText("Local editor")).not.toBeInTheDocument();
+	expect(screen.queryByText("Saved", { exact: true })).not.toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
 	await waitFor(() => expect(commands).toHaveLength(2));
 	expect(commands[1]).toEqual(commands[0]);
-	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("Local notes");
+	expect(await screen.findByRole("textbox", { name: "Skill name" })).toHaveValue("Local notes");
 	expect(commands[0]).toMatchObject({
 		action: "read",
 		skillId: "skill",
@@ -174,7 +175,7 @@ it.each([
 	expect(await screen.findByText(label)).toBeInTheDocument();
 	expect(screen.getByText("/fixture/codex/system/builtin")).toBeInTheDocument();
 
-	expect(await screen.findByRole("textbox", { name: "Name" })).toBeDisabled();
+	expect(await screen.findByRole("textbox", { name: "Skill name" })).toBeDisabled();
 	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	expect(screen.queryByText("•••")).not.toBeInTheDocument();
 	expect(commands[0]).toMatchObject({ action: "read", expectedRevisionId: "revision" });
@@ -220,7 +221,7 @@ it("links an associated local version to sharing without offering duplicate prom
 		</QueryClientProvider>
 	);
 	await screen.findByRole("link", { name: "shared-name" });
-	await screen.findByRole("textbox", { name: "Name" });
+	await screen.findByRole("textbox", { name: "Skill name" });
 	await userEvent.click(screen.getByLabelText("Skill actions"));
 	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveAttribute("href", "/skills/shared");
 	expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
@@ -383,7 +384,7 @@ it.each(["following", "source"])("explains a %s relationship and protects shared
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Name" });
+	await screen.findByRole("textbox", { name: "Skill name" });
 	if (relationship === "following") {
 		expect(screen.getByText("Shared delivery on this computer")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Edit the shared skill" })).toHaveAttribute("href", "/skills/shared");
@@ -392,7 +393,7 @@ it.each(["following", "source"])("explains a %s relationship and protects shared
 		expect(screen.getByText(/Changes here do not synchronize/)).toBeInTheDocument();
 	}
 
-	const name = await screen.findByRole("textbox", { name: "Name" });
+	const name = await screen.findByRole("textbox", { name: "Skill name" });
 	if (relationship === "following") {
 		expect(name).toBeDisabled();
 		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
@@ -549,8 +550,10 @@ it("loads automatically once, preserves drafts across metadata refreshes, and al
 		})
 	);
 	const client = mountLocal();
-	const name = await screen.findByRole("textbox", { name: "Name" });
+	const name = await screen.findByRole("textbox", { name: "Skill name" });
 	expect(name).toHaveValue("Local notes");
+	expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
 	await act(async () => {
 		await client.refetchQueries();
 	});
@@ -564,6 +567,9 @@ it("loads automatically once, preserves drafts across metadata refreshes, and al
 		await client.refetchQueries();
 	});
 	expect(name).toHaveValue("Unsaved draft");
+	expect(screen.getByText("Unsaved draft", { exact: true })).toBeInTheDocument();
+	expect(screen.queryByText("Saved", { exact: true })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled();
 	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeDisabled();
 	expect(commands).toHaveLength(2);
 	expect(commands.every(command => command.action === "read")).toBe(true);
@@ -590,7 +596,7 @@ it("ignores a pending read from the previous skill route and clears drafts on ro
 	mountLocal();
 	await screen.findByText("Waiting for the owning device…");
 	await userEvent.click(screen.getByRole("link", { name: "Open second" }));
-	const name = await screen.findByRole("textbox", { name: "Name" });
+	const name = await screen.findByRole("textbox", { name: "Skill name" });
 	expect(name).toHaveValue("Second content");
 	await act(async () => {
 		finishFirst(Response.json(readResult("Stale first content")));
@@ -599,6 +605,6 @@ it("ignores a pending read from the previous skill route and clears drafts on ro
 	await userEvent.clear(name);
 	await userEvent.type(name, "Second draft");
 	await userEvent.click(screen.getByRole("link", { name: "Open first" }));
-	await waitFor(() => expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("First content"));
+	await waitFor(() => expect(screen.getByRole("textbox", { name: "Skill name" })).toHaveValue("First content"));
 	expect(commands.map(command => command.skillId)).toEqual(["skill", "second", "skill"]);
 });

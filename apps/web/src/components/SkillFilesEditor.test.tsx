@@ -45,8 +45,11 @@ it("merges overlapping uploads with current text, renamed paths, removals and ex
 	fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
 	fireEvent.change(screen.getByLabelText("File path"), { target: { value: "renamed.txt" } });
 	fireEvent.click(screen.getByRole("button", { name: "Rename file" }));
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
 	fireEvent.click(screen.getByLabelText("Executable"));
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
 	fireEvent.click(screen.getByRole("button", { name: "remove.txt" }));
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
 	fireEvent.click(screen.getByRole("button", { name: "Remove file" }));
 	await act(async () => {
 		second.finish();

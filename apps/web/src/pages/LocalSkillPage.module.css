@@ -1,44 +1,95 @@
+/* Keep local and shared skill presentation in step. */
 .page {
-	display: grid;
-	gap: 1.25rem;
-	max-width: 64rem;
-	margin: 0 auto;
+	composes: page from "./SkillPage.module.css";
 	min-width: 0;
 }
 
 .backLink {
-	justify-self: start;
-	color: var(--brand-strong);
-	font-weight: 700;
-	font-size: 0.9rem;
+	composes: crumb from "./SkillPage.module.css";
 }
 
-.backLink:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
+.header {
+	composes: header from "./SkillPage.module.css";
 }
 
-.titleRow {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: 1rem;
+.titleBlock {
+	composes: titleBlock from "./SkillPage.module.css";
 }
 
-.header h1 {
+.statusPill {
+	composes: statusPill from "./SkillPage.module.css";
+}
+
+.statusSaved {
+	composes: statusSaved from "./SkillPage.module.css";
+}
+
+.statusDraft {
+	composes: statusDraft from "./SkillPage.module.css";
+}
+
+.actions {
+	composes: actions from "./SkillPage.module.css";
+}
+
+.primaryButton {
+	composes: save from "./SkillPage.module.css";
+}
+
+.secondaryButton {
+	composes: ghost from "./SkillPage.module.css";
+}
+
+.controls {
+	composes: controls from "./SkillPage.module.css";
+}
+
+.footer {
+	composes: footer from "./SkillPage.module.css";
+}
+
+.error {
+	composes: alert from "./SkillPage.module.css";
+}
+
+.notice {
+	composes: notice from "./SkillPage.module.css";
+}
+
+.message {
+	composes: message from "./SkillPage.module.css";
+}
+
+.line {
+	composes: line from "./SkillPage.module.css";
+}
+
+.heading {
 	min-width: 0;
-	margin: 0;
-	overflow-wrap: anywhere;
-	color: var(--ink);
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(1.9rem, 4vw, 2.6rem);
-	font-weight: 600;
-	letter-spacing: -0.02em;
-	line-height: 1.08;
+	max-width: 100%;
 }
 
 .subline {
 	composes: subline from "../styles/Page.module.css";
+}
+
+.editorCard {
+	display: grid;
+	gap: 1rem;
+	min-width: 0;
+}
+
+.footer > div {
+	margin-inline-start: auto;
+}
+
+.footer > details {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.footer code {
+	overflow-wrap: anywhere;
 }
 
 .metaGrid {
@@ -67,130 +118,8 @@
 	font-weight: 600;
 }
 
-.notice {
-	border: 2px dashed var(--line-strong);
-	border-radius: var(--radius-sm);
-	padding: 0.8rem 1rem;
-	color: var(--ink-soft);
-	background: var(--card);
-	font-size: 0.9rem;
-	line-height: 1.55;
-}
-
-.error {
-	border: 2px solid var(--berry);
-	border-radius: var(--radius-sm);
-	padding: 0.8rem 1rem;
-	color: var(--berry);
-	background: var(--card);
-	font-size: 0.9rem;
-	line-height: 1.55;
-}
-
-.actions {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 0.65rem;
-	margin: 0;
-}
-
-.primaryButton,
-.secondaryButton {
-	composes: button from "../styles/Page.module.css";
-}
-
-.primaryButton {
-	flex: 0 0 auto;
-	white-space: nowrap;
-	composes: primary from "../styles/Page.module.css";
-}
-
-.primaryButton:hover {
-	background: var(--brand-strong);
-}
-
-.secondaryButton {
-	border: 1px solid var(--line-strong);
-	color: var(--ink);
-	background: var(--card);
-}
-
-.secondaryButton:hover {
-	border-color: var(--brand);
-	color: var(--brand-strong);
-}
-
-.primaryButton:disabled,
-.secondaryButton:disabled {
-	cursor: wait;
-	opacity: 0.55;
-}
-
-.primaryButton:focus-visible,
-.secondaryButton:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
-
-.editorCard {
-	display: grid;
-	gap: 1rem;
-}
-
-.nameField {
-	display: grid;
-	gap: 0.4rem;
-	color: var(--ink);
-	font-size: 0.85rem;
-	font-weight: 700;
-}
-
-.page input {
-	font: inherit;
-	min-width: 0;
-	padding: 0.55rem 0.7rem;
-	background: var(--paper);
-	color: var(--ink);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-}
-
-.page input:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 1px;
-	border-color: var(--brand);
-}
-
-.editorCard > .primaryButton {
-	justify-self: end;
-}
-
-@media (max-width: 640px) {
+@media (max-width: 600px) {
 	.metaGrid {
 		grid-template-columns: 1fr;
-	}
-
-	.actions {
-		flex-direction: column;
-		align-items: flex-start;
-	}
-
-	.editorCard > .primaryButton {
-		width: 100%;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.metaGrid,
-	.editorCard,
-	.primaryButton {
-		box-shadow: none;
-	}
-}
-
-@media (prefers-color-scheme: dark) {
-	.page input {
-		background: var(--paper-deep);
 	}
 }
