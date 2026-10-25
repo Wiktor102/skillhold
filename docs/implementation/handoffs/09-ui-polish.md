@@ -181,3 +181,33 @@ the saved captures use browser-emulated dark appearance. Evidence under
 CI remains intentionally skipped with `[skip ci]`. This pass did not rerun the
 full historical editor/sharing workflow or native platform acceptance. No merge,
 release, real-device enrollment or personal skill-folder change occurred.
+
+## Local skill header menu, 2026-10-25
+
+This follow-up starts at local head
+`502de6c1622ec96a0c02441ebe5310994cc8d866` on PR #15, directly targeting
+`main`, with merge base `e89d8a4ad8ec74965abbba508457e0248b614f1d`.
+There is no pending parent or stack. Existing Devices work was left untouched.
+
+The local skill's three-dot control now sits beside its title. Its dropdown is
+positioned outside document flow, with uniform rows, a divider and red deletion
+text. Outside pointer interaction, Escape, action selection and keyboard focus
+leaving the control close it. Escape returns focus to the trigger. Ordinary Tab
+navigation reaches links and buttons. Existing action availability and deletion
+confirmation remain. Read from computer retains its content position and size.
+
+A delegated `codex` / `gpt-6.1-sol` worker with `reasoningEffort=low` owned the
+local page, menu component, styles and interaction test. The coordinator reviewed
+the combined diff and ran acceptance with Node 26.12.1 and pnpm 11.9.0.
+All 142 web tests across 27 files, production web build, workspace lint,
+changed-file Prettier and `git diff --check` passed. The worker independently
+passed all 10 local page tests. Existing Vite chunk-size and SignalR annotation
+advisories remain.
+
+T3 collaborative browser checks used a mounted local page with synthetic query
+cache data, without signing in or reading skill contents. At 1280 and 390 CSS
+pixels, Read from computer had identical bounding rectangles before and after
+menu toggles; the open dropdown stayed within the viewport with no horizontal
+overflow. Narrow layout was visually inspected. This checks rendering and menu
+geometry, not authenticated command execution. No contracts, migrations or
+synchronization behavior changed. No stage state or native acceptance gate changed.
