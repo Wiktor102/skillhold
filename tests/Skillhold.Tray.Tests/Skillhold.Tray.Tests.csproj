@@ -20,6 +20,7 @@
     <Compile Include="../../apps/tray-windows/TrayArguments.cs" Link="TrayArguments.cs" />
     <Compile Include="../../apps/tray-windows/TrayIconIdentity.cs" Link="TrayIconIdentity.cs" />
     <Compile Include="../../apps/tray-windows/TrayLaunchMode.cs" Link="TrayLaunchMode.cs" />
+    <Compile Include="../../apps/tray-windows/TrayNativeSearch.cs" Link="TrayNativeSearch.cs" />
     <Compile Include="../../apps/tray-windows/TrayUiContext.cs" Link="TrayUiContext.cs" />
     <Compile Include="../../apps/tray-windows/TrayInstanceGate.cs" Link="TrayInstanceGate.cs" />
     <Compile Include="../../apps/tray-windows/TrayStartupPreference.cs" Link="TrayStartupPreference.cs" />

@@ -26,6 +26,16 @@ resource lookup. It refuses conflicting resource bytes. It does not merge UI
 runtime DLLs into the agent runtime. Clean-VM process loading is still required
 to establish native DLL and resource resolution with this layout.
 
+The root apphost's embedded activation manifest must also reflect that layout.
+After creating the apphost, packaging uses Windows SDK `mt.exe` to relocate its
+private DLL bindings under `tray/`, validates and re-extracts the manifest, and
+checks that the nested executable is unchanged. Before entering WinUI, the UI
+process restricts native DLL search to application/System32/registered directories,
+registers its actual managed payload directory, and explicitly loads that
+directory's MrtCore resource library with `DLL_LOAD_DIR | DEFAULT_DIRS`. The
+directory registration and module remain until process exit for delayed loads.
+Help returns before this setup. No PATH or current-directory change is required.
+
 [Microsoft's MakePri reference](https://learn.microsoft.com/en-us/windows/uwp/app-resources/makepri-exe-command-options)
 documents native PRI dumps. Packaging runs `makepri dump /dt detailed` and
 requires a compiled `.xbf` NamedResource for each product XAML source. PRI may
@@ -61,7 +71,13 @@ external sentinel preservation checks. Installed root-apphost acceptance first
 checks that `--help` and `-h` show help and exit without creating application state
 or starting a resident owner or agent. It then loads a real first-run window,
 closes/reopens it and checks one owner after
-argumentless, explicit-root, `--startup` and toast-marker duplicates. It uses
+argumentless, explicit-root and `--startup` duplicates. The separate
+`tests/native-windows/notification-activation-client` fixture invokes the fixed
+registered COM class and its native activation callback. The Windows workflow
+passes that client to warm/cold process checks, which require actual pairing
+controls and retained roots. A bare notification marker has no callback payload
+and is not a valid notification test. The fixture does not deliver a toast or
+click a genuine notification. It uses
 isolated temporary roots and never pairs, changes startup or accesses skills.
 It cleans its own new state. The external sentinel alone does not establish
 preservation of real enrolled state. A startup flag or toast marker does not

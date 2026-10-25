@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Executable,
-    [Parameter(Mandatory = $true)][switch]$DisposableAccount
+    [Parameter(Mandatory = $true)][switch]$DisposableAccount,
+    [string]$NotificationActivationClient
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -52,7 +53,9 @@ try {
     if ($null -eq $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCondition)) { throw 'Pairing XAML input control did not load.' }
     $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
     Assert-OneOwner $owner.Id
-    foreach ($activation in @('', $arguments, '--startup', '----AppNotificationActivated:')) {
+    # A naked AppNotificationActivated marker supplies no COM callback/payload.
+    # App SDK waits for Activate; it is not a valid ordinary duplicate launch.
+    foreach ($activation in @('', $arguments, '--startup')) {
         $launch = @{ FilePath = $Executable; PassThru = $true }
         if ($activation) { $launch.ArgumentList = $activation }
         $secondary = Start-Process @launch
@@ -65,8 +68,51 @@ try {
     $window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
     if ($null -eq $window -or $window.Current.IsOffscreen) { throw 'Relaunch did not reopen a native window.' }
     if (Get-Process -Name Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Unpaired activation unexpectedly launched an agent.' }
-    Write-Host 'Unpaired root-apphost XAML load, close/reopen and duplicate argumentless/explicit-root/startup/toast-marker routing passed.'
-    Write-Host 'Actual sign-in and COM toast delivery, tray keyboard/Explorer behavior and enrolled-agent survival remain separate desktop gates.'
+    Write-Host 'Unpaired root-apphost XAML load, close/reopen and duplicate argumentless/explicit-root/startup routing passed.'
+    Write-Host 'A naked ----AppNotificationActivated: marker supplies no notification proof. Its prior timeout/error-dialog observation remains failure evidence, not a passed notification test.'
+    if ($NotificationActivationClient) {
+        $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        $fixture = Join-Path $PSScriptRoot '../../../tests/native-windows/notification-activation-client/invoke.ps1'
+        $packages = @(Get-AppxPackage -Name Skillhold.Development)
+        if ($packages.Count -ne 1) { throw 'Expected exactly one current-user Development package for COM acceptance.' }
+        & $fixture -Client $NotificationActivationClient -ExpectedPackageFullName $packages[0].PackageFullName -ExpectedInstallRoot $packages[0].InstallLocation -ExpectedExecutable $Executable -Aumid ($packages[0].PackageFamilyName + '!Skillhold')
+        Assert-OneOwner $owner.Id
+        Assert-TestContext
+        # COM can return before the queued UI action executes on the dispatcher.
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            $window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+            $ready = $null -ne $window -and -not $window.Current.IsOffscreen -and $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $headingCondition) -and $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
+            if ($ready) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $ready) { throw 'Warm COM callback did not expose the actual pairing XAML/input.' }
+        if (Get-Process -Name Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Unpaired COM activation unexpectedly launched an agent.' }
+        Write-Host 'Warm OS-registered COM launch/callback handshake passed. This is not proof of toast delivery or a genuine notification click.'
+        $previousOwner = $owner.Id
+        $owner.Kill()
+        if (-not $owner.WaitForExit(10000)) { throw 'Owned UI did not exit before the cold COM process trial.' }
+        & $fixture -Client $NotificationActivationClient -ExpectedPackageFullName $packages[0].PackageFullName -ExpectedInstallRoot $packages[0].InstallLocation -ExpectedExecutable $Executable -Aumid ($packages[0].PackageFamilyName + '!Skillhold')
+        $owners = @(Get-TestTray)
+        if ($owners.Count -ne 1 -or $owners[0].Id -eq $previousOwner) { throw 'Cold COM activation did not create one new owned UI process.' }
+        $owner = $owners[0]
+        Assert-OneOwner $owner.Id
+        Assert-TestContext
+        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $owner.Id)
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            $window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+            $ready = $null -ne $window -and -not $window.Current.IsOffscreen -and $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $headingCondition) -and $null -ne $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $editCondition)
+            if ($ready) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if (-not $ready) { throw 'Cold COM activation did not expose the actual pairing XAML/input.' }
+        if (Get-Process -Name Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Unpaired cold COM unexpectedly launched an agent.' }
+        Write-Host 'Cold OS-registered COM launch/callback and new root UI owner passed after forced termination of the prior test owner. Graceful Quit and genuine toast clicks remain separate gates.'
+    } else {
+        Write-Host 'Native COM callback acceptance was not run. Supply -NotificationActivationClient with the separately built fixture apphost.'
+    }
+    Write-Host 'Genuine toast delivery/clicks, actual sign-in, tray keyboard/Explorer behavior and enrolled-agent survival remain separate desktop gates.'
 } finally {
     Get-TestTray | Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

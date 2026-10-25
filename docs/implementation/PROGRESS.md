@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-21. Stage 10 is merged in
+Updated 2026-10-23. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
@@ -83,6 +83,55 @@ Substantive fixes and separate reviews used low-reasoning workers. The
 starting head, commands and limits. Signed MSIX installation and real desktop
 behavior remain unverified; the PR stays draft.
 
+The 2026-10-23 native startup follow-up begins at exact PR head `d3b9581`, with
+current base and merge-base `e89d8a4`. A controlled root launch reproduces the
+activation failure. The fix aligns the root embedded manifest with the isolated
+UI payload and configures native dependency/MrtCore loading before WinUI. The
+complete unpackaged candidate reaches the actual pairing heading and Edit control
+without PATH changes or diagnostic hooks. Pinned workspace build, lint, formatting,
+API checks and all 85 tray tests pass. Five unchanged Windows systemd-test failures
+also reproduce from the pristine starting source. The
+[handoff](handoffs/10a.md#native-root-startup-fix-2026-10-23) records delegation,
+native evidence and the signed installed-MSIX acceptance below. PR #24 remains
+draft and existing desktop/production gates remain open.
+
+Signed Windows 11 retesting from `937dd421848d557f91f00a312e823dc4b9b10358`
+passed actual installed root WinUI/resources, ordinary/concurrent routing, genuine
+warm/cold COM callbacks, synthetic installed-agent sync, manual Quit with continued
+sync by the original agent, and version 7-to-8 retained-state replacement/uninstall.
+The native COM trial also exposed and fixed Windows' `-Embedding` argument handling;
+all 103 tray tests pass. Windows 10, genuine sign-in/notification clicks and remaining
+desktop/production gates stay unverified. Temporary machine trust was removed.
+Automatic execution review blocked private signer/key cleanup; exact retained items
+and manual cleanup commands remain in the local evidence folder. No blocked deletion
+was retried. The handoff and PR comments record detailed results and limits.
+
+The new top-level continuation from exact head `355c615` fixes all five remaining
+Windows test failures in `21c203c`. Their fixture supplied a Unix-only fragment
+path and failed ownership validation before reaching the escaping parser. Product
+code is unchanged; the portable value-only test now checks both agent/updater
+paths and additional malformed-escape rejection. Substantive implementation and
+independent review used low-reasoning workers. Coordinator full `pnpm test` now
+passes 500 runtime tests with 29 existing Windows skips, 103 tray tests and 136 web
+tests. Restore/build/lint/format/API checks, package/import and actual PS5.1 helper
+suites, fresh real WinUI publish and MakePri resource validation pass. The
+[handoff](handoffs/10a.md#remaining-windows-test-correction-2026-10-23) records the
+exact base, new evidence and scope. Installed GUI retesting requires new explicit
+public-trust approval; no further desktop gate is closed. The old private signing
+cleanup policy block remains unresolved and was not retried. PR #24 stays draft.
+
+After exact new public-trust approval, installed Development `1.7.0.8` passed
+unpaired address/HTTP validation, connection-error/retry handling, actual source
+Production HTTP rejection, visible keyboard Tab/access-key checks and retained
+single-owner relaunch. No enrollment or agent was run. The bounded guardians
+uninstalled the package and removed machine trust before the 20-minute deadline;
+Toolchains metadata is unchanged. These observations close only the stated
+unpaired GUI checks. Full accessibility and remaining native/production gates
+stay open. Automatic review blocked cleanup of two new nonsecret activation
+files; they remain with guarded manual steps, in addition to the older private
+signing cleanup limit. The handoff and new local GUI report retain exact results,
+harness failures, cleanup recovery and restrictions. PR #24 remains draft.
+
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
 `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`, then reconciled directly on merged
@@ -112,7 +161,7 @@ Agents use the project [windows-acceptance skill](../../.agents/skills/windows-a
 for concise operating instructions; historical machine details are an optional
 skill reference.
 
-Native Windows installation, Task Scheduler, tray notifications, session/logout and
+Clean-VM Windows installation, remaining Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
 user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
 HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.

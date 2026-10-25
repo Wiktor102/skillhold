@@ -1,6 +1,6 @@
 # ADR-0012: Windows UI and tray lifetime
 
-- Status: Accepted for implementation by the coordinator; native experiments unrun
+- Status: Accepted; Windows 11 package/root/process checks passed, remaining desktop gates open
 - Date: 2026-10-20
 - Exact investigation base: `0341fd18515c1397ced2ed4832a246532844c37d`
 - Branch: `t3/implement-stage-10a`, shared checkout, no parent implementation stack
@@ -137,6 +137,20 @@ worker owns resource layout, dependency inspection and unchanged manifest entry
 points after the coordinator accepts this ADR. The UI worker owns app startup,
 windows, dispatcher, tray and activation sequencing. They must not concurrently
 edit startup or manifests.
+
+The 2026-10-23 root-apphost investigation showed that physical isolation also
+requires matching activation bindings and native dependency/resource loading.
+Packaging relocates only the root executable's private activation-manifest DLL
+bindings into `tray/` using SDK `mt.exe`; the nested manifest stays intact.
+Before WinUI startup, `SetDefaultDllDirectories(DEFAULT_DIRS)` and
+`AddDllDirectory` register the actual UI payload directory. An absolute-path
+`LoadLibraryExW` preload of its MrtCore library uses `DLL_LOAD_DIR | DEFAULT_DIRS`.
+Both OS handles remain for the UI process lifetime. This follows Microsoft's
+[DLL search policy](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories)
+and [dependency-load flags](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw).
+PATH, current directory and machine search settings stay unchanged. The
+[handoff](../handoffs/10a.md#native-root-startup-fix-2026-10-23) records the
+controlled failures and executed acceptance separately from this decision.
 
 ## Preserved behavior
 
