@@ -69,10 +69,6 @@
 .miniForm {
 	display: grid;
 	gap: 0.5rem;
-	background: var(--card);
-	border: 2px solid var(--line);
-	border-radius: var(--radius-sm);
-	padding: 0.7rem;
 }
 
 .small,
@@ -97,7 +93,7 @@
 	cursor: not-allowed;
 }
 
-.activeToggle {
+.editor .activeToggle {
 	background: var(--pine);
 	border-color: var(--ink);
 	color: var(--pine-ink);
@@ -207,6 +203,98 @@
 	width: 100%;
 	font-size: 0.75rem;
 	border-style: dashed;
+}
+
+.editor .actionMenu {
+	position: relative;
+	flex: 0 0 auto;
+}
+
+.editor .menuTrigger {
+	display: grid;
+	place-items: center;
+	width: 2.5rem;
+	height: 2.5rem;
+	padding: 0;
+}
+
+.menuPanel {
+	position: absolute;
+	inset-block-start: calc(100% + 0.4rem);
+	inset-inline-end: 0;
+	z-index: 20;
+	width: 13rem;
+	max-width: calc(100vw - 2rem);
+	padding: 0.3rem;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	background: var(--card);
+	box-shadow: var(--shadow);
+}
+
+.editor .menuPanel > button {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	box-sizing: border-box;
+	width: 100%;
+	padding: 0.65rem 0.7rem;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	text-align: start;
+}
+
+.actionIcon {
+	width: 1rem;
+	height: 1rem;
+	flex: 0 0 auto;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.editor .previewToggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+}
+
+.editor .menuPanel > button:hover:not(:disabled),
+.editor .menuCheck:hover {
+	background: var(--paper-deep);
+}
+
+.editor .menuCheck {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.65rem 0.7rem;
+	border-top: 1px solid var(--line);
+	color: var(--ink);
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.editor .menuCheck input {
+	width: 1rem;
+	height: 1rem;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	accent-color: var(--pine);
+}
+
+.editor .menuPanel > .dangerItem {
+	border-top: 1px solid var(--line);
+	color: var(--berry);
+}
+
+.editor .menuPanel > button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
 }
 
 @media (max-width: 700px) {

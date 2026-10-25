@@ -136,11 +136,6 @@
 .editorCard {
 	display: grid;
 	gap: 1rem;
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1.2rem 1.35rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
 }
 
 .nameField {

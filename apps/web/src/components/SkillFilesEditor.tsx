@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
 import styles from "./SkillFilesEditor.module.css";
@@ -33,10 +33,33 @@ export function SkillFilesEditor({
 	}, [editSessionKey, readOnly, saving]);
 	const [selected, setSelected] = useState("SKILL.md");
 	const [preview, setPreview] = useState(false);
+	const [actionsOpen, setActionsOpen] = useState(false);
 	const [path, setPath] = useState("");
 	const [error, setError] = useState("");
+	const actionsRoot = useRef<HTMLDivElement>(null);
+	const actionsTrigger = useRef<HTMLButtonElement>(null);
+	const actionsId = useId();
 	const file = files.find(item => item.relativePath === selected) ?? files[0];
 	const text = file ? decodeText(file) : null;
+	useEffect(() => {
+		if (!actionsOpen) return;
+		function outside(event: PointerEvent) {
+			if (!actionsRoot.current?.contains(event.target as Node)) setActionsOpen(false);
+		}
+		function escape(event: KeyboardEvent) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				setActionsOpen(false);
+				actionsTrigger.current?.focus();
+			}
+		}
+		document.addEventListener("pointerdown", outside);
+		document.addEventListener("keydown", escape);
+		return () => {
+			document.removeEventListener("pointerdown", outside);
+			document.removeEventListener("keydown", escape);
+		};
+	}, [actionsOpen]);
 	useEffect(() => {
 		function save(event: KeyboardEvent) {
 			if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -199,47 +222,107 @@ export function SkillFilesEditor({
 					<>
 						<div className={styles.toolbar}>
 							<strong>{file.relativePath}</strong>
-							<button type="button" className={styles.small} onClick={download}>
-								Download
-							</button>
 							{extension === "md" && text !== null && (
 								<button
 									type="button"
-									className={preview ? styles.activeToggle : styles.small}
+									className={`${preview ? styles.activeToggle : styles.small} ${styles.previewToggle}`}
 									aria-pressed={preview}
 									onClick={() => setPreview(!preview)}
 								>
+									<svg
+										className={styles.actionIcon}
+										aria-hidden="true"
+										focusable="false"
+										viewBox="0 0 24 24"
+									>
+										<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+										<circle cx="12" cy="12" r="3" />
+									</svg>
 									Preview
 								</button>
 							)}
-							{!readOnly && (
-								<>
-									<label className={styles.check}>
-										<input
-											type="checkbox"
-											checked={file.isExecutable}
-											onChange={event =>
-												changeFiles(
-													files.map(item =>
-														item === file
-															? { ...item, isExecutable: event.target.checked }
-															: item
-													)
-												)
-											}
-										/>
-										Executable
-									</label>
-									<button
-										type="button"
-										className={styles.small}
-										disabled={file.relativePath === "SKILL.md"}
-										onClick={() => changeFiles(files.filter(item => item !== file))}
-									>
-										Remove file
-									</button>
-								</>
-							)}
+							<div
+								ref={actionsRoot}
+								className={styles.actionMenu}
+								onBlur={event => {
+									if (!event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false);
+								}}
+							>
+								<button
+									ref={actionsTrigger}
+									type="button"
+									className={styles.menuTrigger}
+									aria-label="File options"
+									title="File options"
+									aria-expanded={actionsOpen}
+									aria-controls={actionsId}
+									onClick={() => setActionsOpen(value => !value)}
+								>
+									•••
+								</button>
+								{actionsOpen && (
+									<div id={actionsId} className={styles.menuPanel} role="group" aria-label="File options">
+										<button
+											type="button"
+											onClick={() => {
+												download();
+												setActionsOpen(false);
+												actionsTrigger.current?.focus();
+											}}
+										>
+											<svg
+												className={styles.actionIcon}
+												aria-hidden="true"
+												focusable="false"
+												viewBox="0 0 24 24"
+											>
+												<path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" />
+											</svg>
+											Download
+										</button>
+										{!readOnly && (
+											<label className={styles.menuCheck}>
+												<input
+													type="checkbox"
+													checked={file.isExecutable}
+													onChange={event =>
+														changeFiles(
+															files.map(item =>
+																item === file
+																	? { ...item, isExecutable: event.target.checked }
+																	: item
+															)
+														)
+													}
+												/>
+												Executable
+											</label>
+										)}
+										{!readOnly && (
+											<button
+												type="button"
+												className={styles.dangerItem}
+												disabled={file.relativePath === "SKILL.md"}
+												onClick={() => {
+													changeFiles(files.filter(item => item !== file));
+													setActionsOpen(false);
+													actionsTrigger.current?.focus();
+												}}
+											>
+												<svg
+													className={styles.actionIcon}
+													aria-hidden="true"
+													focusable="false"
+													viewBox="0 0 24 24"
+												>
+													<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />
+												</svg>
+												Remove file
+											</button>
+										)}
+									</div>
+								)}
+							</div>
 						</div>
 						{text === null ? (
 							<p className={styles.binary}>
