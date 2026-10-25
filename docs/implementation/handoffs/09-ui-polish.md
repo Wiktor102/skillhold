@@ -118,3 +118,66 @@ rebase. The screenshots above retain their original capture date. Stage states
 and native/production gates remain unchanged. Unrelated untracked `install.sh`
 and `release-public-key.pem` were left untouched. The push uses an explicit
 force-with-lease against the original remote head above.
+
+## Device card follow-up, 2026-10-25
+
+This follow-up starts at exact PR #15 head
+`ea8a01c0fea0c4546ef6fe10588e1eba198b998d` on
+`t3/ui-header-library-cleanup`, directly targeting `main` at
+`e89d8a4ad8ec74965abbba508457e0248b614f1d`. There is no pending parent or
+stack. PR #24 changes the Windows companion and does not introduce this web
+layout. Stage states and native/production acceptance gates are unchanged.
+
+The requested models ran through T3 delegation with disjoint file ownership in
+the shared checkout. Codex `gpt-6-luna`, `reasoningEffort=xhigh`, flattened the
+metadata in DevicesPage and its CSS. Codex `gpt-6.1-sol`,
+`reasoningEffort=low`, owned DeviceDeployments, the new DeviceStatus component,
+their CSS and focused component tests. The coordinator integrated the header,
+updated existing tests, inspected the combined diff, ran acceptance, captured
+browser evidence and committed with the obligatory formatting hook enabled.
+
+- `4be3a6c` groups agent version, enrollment, last seen and protocol, removes
+  the connection disclosure and inset metadata backgrounds, and keeps capabilities
+  nearby. Pairings use the same flat layout. Last seen remains the heartbeat
+  timestamp; it is not relabeled as proof of synchronization.
+- `48bbb69` collapses both skill sections by default, counts the rows actually
+  displayed after filtering and supplies compact empty states. The header pill
+  is the single device connectivity status. Its hover/focus/click popover contains
+  inventory time, reported delivery problems, pending reports and retry guidance.
+  Escape and outside interaction dismiss it; keyboard navigation and narrow
+  viewport placement work. The existing heartbeat, degraded/error and revocation
+  rules remain authoritative independently of inventory loading/failure.
+
+`available` is emitted after a successful scan in
+`packages/agent-adapters/LocalSkillInventory.cs`, then serialized by
+`apps/agent/DeploymentCoordinator.cs`. The device row now says
+"Present in last inventory". It does not claim that delivery succeeded, that a
+coding agent loaded the skill or that the device is currently reachable.
+Typography, capability/count pill styling and skill-row structure retain the
+existing design. No contracts, generated files, sync logic or migrations changed.
+
+Coordinator checks passed with Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.112:
+all 142 web tests across 27 files, `pnpm build:web`, `pnpm lint`, Prettier for
+changed web sources and `git diff --check`. The first suite run exposed four
+old assertions for removed Ready/attention paragraphs; those tests now exercise
+the collapsed sections, preserved exception links and absence of duplicate
+status. The complete suite then passed. Vite retains its existing SignalR
+annotation and chunk-size advisories. No .NET tests were needed for this web-only
+follow-up.
+
+T3 collaborative preview worked for this pass. The existing isolated
+`stage05-fixture.py` harness ran a real server and two foreground companions,
+using only temporary synthetic skill folders. Checks covered collapsed defaults,
+shared empty state, local metadata/link display, hover and focus popovers,
+Escape dismissal, keyboard disclosure activation and no page/popover horizontal
+overflow at 1280 and 390 CSS pixels. Light and dark appearances were inspected;
+the saved captures use browser-emulated dark appearance. Evidence under
+`docs/implementation/evidence/ui-cleanup`:
+
+- `devices-cards-desktop.png`: flat metadata and collapsed skill sections.
+- `device-status-desktop.png` and `device-status-mobile.png`: compact status details.
+- `device-skills-mobile.png`: slim empty state and reported local skill.
+
+CI remains intentionally skipped with `[skip ci]`. This pass did not rerun the
+full historical editor/sharing workflow or native platform acceptance. No merge,
+release, real-device enrollment or personal skill-folder change occurred.

@@ -185,5 +185,9 @@ onto `main` at `e89d8a4ad8ec74965abbba508457e0248b614f1d` on 2026-10-25. It exte
 branding/control cleanup to automatic sharing, computer inventory, local skills,
 menus and retention dialogs. The [polish handoff](handoffs/09-ui-polish.md)
 records the exact branch relationship, delegation, local checks and refreshed
-desktop/mobile evidence. CI is intentionally skipped. Stage states and native
-acceptance gates are unchanged.
+desktop/mobile evidence. The 2026-10-25 device-card follow-up adds flat metadata,
+collapsed skills with counts and empty states, and a single header status with
+hover/focus details. Luna xhigh and Sol low implemented disjoint parts; all 142
+web tests, the web build, lint, changed-file formatting and real-server browser
+checks passed. CI is intentionally skipped. Stage states and native acceptance
+gates are unchanged.
