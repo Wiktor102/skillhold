@@ -119,14 +119,9 @@ function PairingCard({
 			<dl className={styles.detailList}>
 				<Detail label="Agent version">{pairing.agentVersion}</Detail>
 				<Detail label="Expires">{formatDate(pairing.expiresAt)}</Detail>
+				<Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
 			</dl>
-			<details>
-				<summary>Connection details</summary>
-				<dl className={styles.detailList}>
-					<Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
-				</dl>
-				<Capabilities capabilities={pairing.capabilities} />
-			</details>
+			<Capabilities capabilities={pairing.capabilities} />
 
 			<div className={styles.cardActions}>
 				<button
@@ -195,17 +190,12 @@ function DeviceCard({
 
 			<dl className={styles.detailList}>
 				<Detail label="Agent version">{device.agentVersion}</Detail>
-				<Detail label="Created">{formatDate(device.createdAt)}</Detail>
+				<Detail label="Enrolled">{formatDate(device.createdAt)}</Detail>
 				<Detail label="Last seen">{formatDate(device.lastSeenAt)}</Detail>
+				<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
 				{revoked && <Detail label="Revoked">{formatDate(device.revokedAt)}</Detail>}
 			</dl>
-			<details>
-				<summary>Connection details</summary>
-				<dl>
-					<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
-				</dl>
-				<Capabilities capabilities={device.capabilities} />
-			</details>
+			<Capabilities capabilities={device.capabilities} />
 			<DeviceDeployments
 				deviceId={device.deviceId}
 				csrfToken={csrfToken}

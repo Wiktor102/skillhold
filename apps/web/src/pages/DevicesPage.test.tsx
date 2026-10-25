@@ -42,7 +42,15 @@ async function renderDevice(overrides: Partial<DeviceSummary>) {
 							? { releases: [], unavailableReason: null }
 							: url === "/api/updates"
 								? { jobs: [] }
-								: { devices: [device], pairings: [] }
+								: String(url).includes("/deployment/")
+									? {
+											targets: [],
+											localSkills: [],
+											desired: [],
+											observed: [],
+											lastReportedAt: recentHeartbeat
+										}
+									: { devices: [device], pairings: [] }
 					)
 				)
 		)
@@ -95,4 +103,15 @@ it.each([
 	expect(card.queryByText(/^Online/)).not.toBeInTheDocument();
 	expect(card.queryByText("Offline")).not.toBeInTheDocument();
 	expect(card.queryByRole("button", { name: "Revoke credential" })).not.toBeInTheDocument();
+});
+
+it("keeps enrollment and protocol in the same flat metadata group", async () => {
+	const card = await renderDevice({});
+	const enrolled = card.getByText("Enrolled");
+	const protocol = card.getByText("Protocol");
+	expect(enrolled.closest("dl")).toBe(protocol.closest("dl"));
+	expect(card.getByText("Agent version").closest("dl")).toBe(protocol.closest("dl"));
+	expect(card.getByText("Last seen").closest("dl")).toBe(protocol.closest("dl"));
+	expect(card.queryByText("Created")).not.toBeInTheDocument();
+	expect(card.queryByText("Connection details")).not.toBeInTheDocument();
 });

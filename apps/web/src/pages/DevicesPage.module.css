@@ -199,17 +199,14 @@
 
 .detailList {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.6rem 1rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+	gap: 0.65rem 1.1rem;
 	margin: 0;
-	padding: 1rem 0 0;
+	padding: 0.85rem 0 0;
 }
 
 .detail {
 	min-width: 0;
-	border-radius: var(--radius-sm);
-	padding: 0.5rem 0.7rem;
-	background: var(--paper);
 }
 
 .detail dt,
@@ -239,7 +236,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.4rem;
-	margin: 1rem 0 0;
+	margin: 0.75rem 0 0;
 	padding: 0;
 	list-style: none;
 }
@@ -349,10 +346,6 @@
 		flex-direction: column;
 	}
 
-	.detailList {
-		grid-template-columns: 1fr;
-	}
-
 	.cardActions {
 		flex-direction: column;
 		align-items: stretch;
@@ -390,7 +383,6 @@
 		color: var(--ink-soft);
 	}
 
-	.detail,
 	.displayCode code,
 	.capabilities li {
 		background: var(--paper-deep);
