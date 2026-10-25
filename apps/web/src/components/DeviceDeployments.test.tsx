@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -47,9 +47,10 @@ it("shows inventory and attention without per-agent selection controls or revisi
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByText("Using a computer-specific version")).toBeInTheDocument();
+	fireEvent.click(await screen.findByText("Shared skills (1)"));
+	expect(screen.getByText("Using a computer-specific version")).toBeVisible();
 	expect(screen.getByText("Needs attention")).toBeInTheDocument();
-	expect(screen.getByText(/1 skill needs attention/)).toBeInTheDocument();
+	expect(screen.queryByText(/1 skill needs attention/)).not.toBeInTheDocument();
 	expect(screen.getByText("local_change")).not.toBeVisible();
 	expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	expect(screen.queryByText(/private-revision|Selections must agree/)).not.toBeInTheDocument();
@@ -59,7 +60,7 @@ it("shows inventory and attention without per-agent selection controls or revisi
 	);
 });
 
-it("reports Ready after a healthy inventory without an installation checklist", async () => {
+it("keeps healthy inventory compact without duplicating the header status", async () => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) =>
@@ -77,7 +78,12 @@ it("reports Ready after a healthy inventory without an installation checklist", 
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByText("Ready")).toBeInTheDocument();
+	const shared = await screen.findByText("Shared skills (0)");
+	expect(shared.closest("details")).not.toHaveAttribute("open");
+	fireEvent.click(shared);
+	expect(screen.getByText("No shared skills to display.")).toBeVisible();
+	expect(screen.queryByText("Ready")).not.toBeInTheDocument();
+	expect(screen.queryByText("Online")).not.toBeInTheDocument();
 	expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
 
@@ -120,10 +126,11 @@ it.each([false, true])(
 				</MemoryRouter>
 			</QueryClientProvider>
 		);
+		fireEvent.click(await screen.findByText("Shared skills (1)"));
 		expect(
-			await screen.findByRole("link", { name: isDeleted ? "notes · Deleted" : "notes · Sharing stopped" })
+			screen.getByRole("link", { name: isDeleted ? "notes · Deleted" : "notes · Sharing stopped" })
 		).toHaveAttribute("href", "/skills/stopped");
-		expect(screen.getByText(/1 skill needs attention/)).toBeInTheDocument();
+		expect(screen.queryByText(/1 skill needs attention/)).not.toBeInTheDocument();
 		expect(screen.queryByText(/ready-copy/)).not.toBeInTheDocument();
 		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 	}
@@ -164,7 +171,8 @@ it.each([false, true])(
 				</MemoryRouter>
 			</QueryClientProvider>
 		);
-		expect(await screen.findByRole("link", { name: "cursor-original" })).toHaveAttribute(
+		fireEvent.click(await screen.findByText("On this computer (1)"));
+		expect(screen.getByRole("link", { name: "cursor-original" })).toHaveAttribute(
 			"href",
 			"/devices/computer/local/original"
 		);

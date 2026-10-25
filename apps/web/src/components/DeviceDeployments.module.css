@@ -263,3 +263,21 @@
 		flex-basis: calc(100% - 4rem);
 	}
 }
+
+.disclosure + .disclosure {
+	margin-top: 0.65rem;
+}
+.disclosure > summary {
+	cursor: pointer;
+	margin: 0;
+}
+.disclosure > summary:focus-visible {
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
+}
+.disclosure .notice {
+	border: 0;
+	padding: 0.4rem 0;
+	margin: 0;
+	background: transparent;
+}

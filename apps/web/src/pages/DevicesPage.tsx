@@ -12,6 +12,7 @@ import { ApiRequestError, describeApiError } from "../api/request";
 import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceDeployments } from "../components/DeviceDeployments";
+import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
 import { InstallInstructions } from "../components/InstallInstructions";
 
@@ -162,17 +163,6 @@ function DeviceCard({
 }) {
 	const reportedState = device.state.toLowerCase();
 	const revoked = device.revokedAt !== null || reportedState === "revoked";
-	const heartbeatRecent = device.lastSeenAt !== null && observedAt - new Date(device.lastSeenAt).getTime() < 90_000;
-	const healthLabel = reportedState === "degraded" ? "Degraded" : reportedState === "error" ? "Error" : null;
-	const reachable = heartbeatRecent && (reportedState === "online" || healthLabel !== null);
-	const displayState = revoked ? "Revoked" : reachable ? (healthLabel ? `Online · ${healthLabel}` : "Online") : "Offline";
-	const stateClass = revoked
-		? styles.stateRevoked
-		: reachable && healthLabel
-			? reportedState === "error"
-				? styles.stateError
-				: styles.stateDegraded
-			: "";
 	const revokePending = action?.type === "revoke" && action.id === device.deviceId;
 
 	return (
@@ -182,10 +172,7 @@ function DeviceCard({
 					<h3>{device.name}</h3>
 					<p>{device.platform}</p>
 				</div>
-				<span className={`${styles.state} ${stateClass}`}>
-					<span className={styles.dot} aria-hidden="true" />
-					{displayState}
-				</span>
+				<DeviceStatus device={device} observedAt={observedAt} onSessionExpired={onSessionExpired} />
 			</div>
 
 			<dl className={styles.detailList}>
