@@ -28,7 +28,7 @@ The canonical watcher reconciles at startup and every 30 seconds by default. Set
 
 ## First account setup
 
-For local development, `pnpm dev` prepares the environment and stores an automatically generated secret in the ignored `.dev/bootstrap-secret` file. Read that file locally for the dashboard setup form. Development storage defaults to `.dev/data`, separate from the direct server-run defaults described above. Explicit environment settings override the secret and storage paths.
+For local development, `pnpm dev` stores data and private bootstrap/signing material in `skillhold-dev/` under Git's common directory, reported by `git rev-parse --path-format=absolute --git-common-dir`. The launcher prints the shared state directory and its `bootstrap-secret` file path. Read that printed file locally for the dashboard setup form. Development storage defaults to `data/` within the shared directory, separate from the direct server-run defaults described above. Linked worktrees retain the same account, library and device pairing; build outputs remain checkout-local in ignored `.dev/`. Explicit environment settings override the secret and storage paths. See the [development guide](development.md) for adopting existing state.
 
 Set a high-entropy bootstrap secret in the server process environment before the first start:
 
