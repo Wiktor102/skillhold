@@ -1,6 +1,6 @@
 import { builtinLabel } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
-import { lazy, Suspense, useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
@@ -13,14 +13,20 @@ import { LocalSkillMenu } from "./LocalSkillMenu";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
-export function LocalSkillPage({
-	csrfToken,
-	onSessionExpired
-}: {
+type LocalSkillPageProps = {
 	csrfToken: string | null;
 	onSessionExpired?: () => void;
-}) {
+};
+export function LocalSkillPage(props: LocalSkillPageProps) {
 	const { deviceId = "", skillId = "" } = useParams();
+	return <LocalSkillSession key={JSON.stringify([deviceId, skillId])} {...props} deviceId={deviceId} skillId={skillId} />;
+}
+function LocalSkillSession({
+	csrfToken,
+	onSessionExpired,
+	deviceId,
+	skillId
+}: LocalSkillPageProps & { deviceId: string; skillId: string }) {
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const inventory = useQuery({
@@ -69,45 +75,73 @@ export function LocalSkillPage({
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
 	const online = owner !== undefined && !revoked && deviceOnline(inventory.data);
-	async function execute(request: LocalCommand) {
-		if (!csrfToken) {
-			setError(new Error("Sign in again to access this device. Your draft remains here."));
-			return;
-		}
-		setBusy(true);
-		setError(null);
-		setPending(request);
-		setMessage("");
-		try {
-			const result = await localCommand(deviceId, request, csrfToken);
-			setPending(null);
-			if (request.action === "read" || request.action === "edit") {
-				if (!result.revisionId || !result.name || (!result.files && request.action === "read"))
-					throw new Error("The device returned incomplete skill content.");
-				if (result.files) setFiles(result.files);
-				setRevision(result.revisionId);
-				setName(result.name);
-				setDirty(false);
-				setMessage(request.action === "edit" ? "Saved on this computer." : "Loaded from the owning device.");
-			} else if (request.action === "delete") {
-				setDirty(false);
-				navigate("/");
-			} else if (request.action === "promote") {
-				if (!result.skillId) throw new Error("The device returned no shared skill identity.");
-				setSharingSkillId(result.skillId);
-				setMessage("Sharing queued. Opening the shared skill when publication completes.");
+	const mounted = useRef(false);
+	const autoReadStarted = useRef(false);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+	const execute = useCallback(
+		async (request: LocalCommand) => {
+			if (!online) return;
+			if (!csrfToken) {
+				setError(new Error("Sign in again to access this device. Your draft remains here."));
+				return;
 			}
-			void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
-			if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
-		} catch (failure) {
-			setError(failure);
-			if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
-		} finally {
-			setBusy(false);
-		}
-	}
+			setBusy(true);
+			setError(null);
+			setPending(request);
+			setMessage("");
+			try {
+				const result = await localCommand(deviceId, request, csrfToken);
+				if (!mounted.current) return;
+				if (request.action === "read" || request.action === "edit") {
+					if (!result.revisionId || !result.name || (!result.files && request.action === "read"))
+						throw new Error("The device returned incomplete skill content.");
+					if (result.files) setFiles(result.files);
+					setRevision(result.revisionId);
+					setName(result.name);
+					setDirty(false);
+					setMessage(request.action === "edit" ? "Saved on this computer." : "Loaded from the owning device.");
+				} else if (request.action === "delete") {
+					setDirty(false);
+					navigate("/");
+				} else if (request.action === "promote") {
+					if (!result.skillId) throw new Error("The device returned no shared skill identity.");
+					setSharingSkillId(result.skillId);
+					setMessage("Sharing queued. Opening the shared skill when publication completes.");
+				} else {
+					setMessage("Sharing queued. This skill will follow shared changes on all paired computers.");
+				}
+				setPending(null);
+				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
+				if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
+			} catch (failure) {
+				if (!mounted.current) return;
+				setError(failure);
+				if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
+			} finally {
+				if (mounted.current) setBusy(false);
+			}
+		},
+		[csrfToken, online, deviceId, navigate, client, onSessionExpired]
+	);
+	const inventoryRevision = skill?.revisionId;
+	const hasSkill = skill !== undefined;
+	useEffect(() => {
+		if (!hasSkill || !online || !csrfToken || autoReadStarted.current) return;
+		autoReadStarted.current = true;
+		void execute({
+			operationId: newOperationId(),
+			skillId,
+			action: "read",
+			expectedRevisionId: inventoryRevision ?? null
+		});
+	}, [hasSkill, online, csrfToken, inventoryRevision, skillId, execute]);
 	function command(action: string) {
-		if (!online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
+		if (!csrfToken || !online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
 		if (action === "promote" && (!editable || dirty || (skill?.sharedSkillId && !canReshare))) return;
 		void execute({
 			operationId: newOperationId(),
@@ -132,7 +166,9 @@ export function LocalSkillPage({
 							) : (
 								<button
 									type="button"
-									disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+									disabled={
+										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
+									}
 									onClick={() => command("promote")}
 								>
 									Share across computers
@@ -140,7 +176,7 @@ export function LocalSkillPage({
 							)}
 							<button
 								type="button"
-								disabled={!online || busy || dirty || !skill.revisionId || pending !== null}
+								disabled={!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null}
 								onClick={() => {
 									if (window.confirm("Delete this skill from this computer?")) command("delete");
 								}}
@@ -160,6 +196,11 @@ export function LocalSkillPage({
 								: "Built-in"}
 				</p>
 			</header>
+			{!csrfToken && (
+				<p role="alert" className={styles.error}>
+					Sign in again to read or change this skill. Your draft remains here.
+				</p>
+			)}
 			{devices.isError && (
 				<p role="alert" className={styles.error}>
 					{describeApiError(devices.error)}{" "}
@@ -251,10 +292,10 @@ export function LocalSkillPage({
 						<button
 							className={styles.primaryButton}
 							type="button"
-							disabled={!online || busy || dirty || pending !== null}
+							disabled={!csrfToken || !online || busy || dirty || pending !== null}
 							onClick={() => command("read")}
 						>
-							Read from computer
+							{files ? "Reload from computer" : "Read from computer"}
 						</button>
 					</div>
 				</>
@@ -269,7 +310,7 @@ export function LocalSkillPage({
 						<button
 							className={styles.secondaryButton}
 							type="button"
-							disabled={busy || !online}
+							disabled={busy || !online || !csrfToken}
 							onClick={() => void execute(pending)}
 						>
 							Retry same action
@@ -335,7 +376,7 @@ export function LocalSkillPage({
 						<button
 							className={styles.primaryButton}
 							type="button"
-							disabled={!online || busy || !dirty || pending !== null}
+							disabled={!csrfToken || !online || busy || !dirty || pending !== null}
 							onClick={() => command("edit")}
 						>
 							Save

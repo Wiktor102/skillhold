@@ -211,3 +211,63 @@ menu toggles; the open dropdown stayed within the viewport with no horizontal
 overflow. Narrow layout was visually inspected. This checks rendering and menu
 geometry, not authenticated command execution. No contracts, migrations or
 synchronization behavior changed. No stage state or native acceptance gate changed.
+
+## Library card hierarchy, 2026-10-25
+
+This bounded follow-up starts at local head
+`687c0ae50811e26c350d0db63fb106586d08b9f8` on PR #15, directly targeting
+`main`, with merge base `e89d8a4ad8ec74965abbba508457e0248b614f1d`.
+There is no pending parent or stack. The user subsequently requested committing
+this follow-up together with automatic local skill loading.
+
+At the user's request, delegated Codex `gpt-6-luna` with
+`reasoningEffort=xhigh` owned only LibraryPage, its stylesheet and existing
+tests. Skill names now stand alone as the prominent titles. Existing scope,
+built-in source/agent and computer labels sit beneath in smaller muted body
+type. Names and metadata wrap independently. Routes, filters, descriptions and
+status meanings are preserved. The coordinator reviewed the entire follow-up
+diff; no contracts, generated files or synchronization code changed.
+
+Coordinator acceptance with Node 26.12.1 and pnpm 11.9.0 passed all 142 web
+tests across 27 files, `pnpm build:web`, workspace lint, changed-file Prettier
+and `git diff --check`. Existing Vite annotation and chunk-size advisories
+remain. A standalone Playwright mounting attempt did not initialize because
+of test-harness module interop; desktop/mobile browser verification is not
+claimed. No .NET tests were needed for this presentation-only change. No stage
+state or native/production acceptance gate changed.
+
+## Automatic local skill read, 2026-10-25
+
+This follow-up starts at exact local head
+`e822afee0cdb60d07d2655557126d11557082c95` on PR #15, directly targeting
+`main`, with merge base `e89d8a4ad8ec74965abbba508457e0248b614f1d`.
+There is no pending parent or stack. Existing uncommitted Library card changes
+are included alongside this follow-up in the user-requested commit. Neither
+follow-up is pushed by this commit-only request.
+
+The user explicitly approved treating navigation to a local skill as the request
+to read it. This supersedes the separate read-button interpretation in the
+shared brief. The page automatically requests its files once the owning computer
+is online and the session has a CSRF token. Offline or revoked computers cannot
+be read. Loading and errors remain visible; failed requests can retry with the
+same operation ID. A deliberate reload remains available after loading, and is
+disabled while a draft is dirty. Metadata polling never re-reads the files.
+
+Each computer/skill route has its own editor session. Changing routes clears the
+previous editor, and late responses from that session cannot populate the new
+one. Reads still use the owning computer's existing command endpoint; no
+canonical-library storage, sharing, contracts or migrations changed.
+
+A delegated Codex `gpt-6.1-sol` worker with `reasoningEffort=low` owned only the
+local page and its behavior tests. The coordinator reviewed the combined diff,
+updated the two browser workflows to rely on automatic loading, and ran acceptance.
+Stage states and native/production acceptance gates remain unchanged.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0. Production web build,
+workspace lint, changed-file Prettier, browser-script syntax and `git diff --check`
+passed. The full web suite passed 146 tests and failed one existing unrelated
+SkillFilesEditor overlapping-upload test, which still searches directly for the
+Executable checkbox after the preceding editor change moved it into File options.
+All 15 local-page tests passed. The build retains the existing SignalR annotation
+and chunk-size advisories. Browser workflows were updated and syntax checked,
+but were not executed; no new browser or native acceptance is claimed.

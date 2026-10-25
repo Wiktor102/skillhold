@@ -258,7 +258,8 @@ export function LibraryPage({
 						{rows.map(skill => (
 							<li key={skill.skillId} className={styles.card}>
 								<Link to={`/skills/${skill.skillId}`}>
-									<strong>{skill.name} · Shared</strong>
+									<strong>{skill.name}</strong>
+									<span className={styles.metadata}>Shared</span>
 									<span className={styles.desc}>{skill.description ?? "No description"}</span>
 									<span className={styles.status}>
 										<span
@@ -281,17 +282,23 @@ export function LibraryPage({
 											: `/devices/${device.deviceId}/local/${skill.skillId}`
 									}
 								>
-									<strong>
-										{skill.name} ·{" "}
-										{isBuiltin(skill)
-											? builtinLabel(skill)
-											: skill.sharedSkillId &&
-												  skill.relationship !== "exception" &&
-												  skill.relationship !== "source"
-												? `Needs attention on ${device.name}`
-												: `Only on ${device.name}`}
-									</strong>
-									{isBuiltin(skill) && <span className={styles.desc}>{device.name}</span>}
+									<strong>{skill.name}</strong>
+									<span className={styles.metadata}>
+										{isBuiltin(skill) ? (
+											<>
+												<span>{builtinLabel(skill)}</span>
+												<span>{device.name}</span>
+											</>
+										) : (
+											<span>
+												{skill.sharedSkillId &&
+												skill.relationship !== "exception" &&
+												skill.relationship !== "source"
+													? `Needs attention on ${device.name}`
+													: `Only on ${device.name}`}
+											</span>
+										)}
+									</span>
 									<span className={styles.status}>{skill.status}</span>
 								</Link>
 							</li>

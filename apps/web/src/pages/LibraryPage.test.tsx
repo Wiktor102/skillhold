@@ -90,20 +90,20 @@ it.each([false, true])("combines shared and computer-specific skills and retains
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("link", { name: /foo · Only on Laptop/ })).toHaveAttribute(
+	expect(await screen.findByRole("link", { name: /foo.*Only on Laptop/ })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/local"
 	);
-	if (dirty) expect(screen.queryByRole("link", { name: /foo · Shared/ })).not.toBeInTheDocument();
-	else expect(screen.getByRole("link", { name: /foo · Shared/ })).toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /system-helper · Built-in · Codex/ })).toBeInTheDocument();
+	if (dirty) expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
+	else expect(screen.getByRole("link", { name: /foo.*Shared/ })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
 	if (dirty) expect(screen.getByRole("link", { name: /shared-alias/ })).toHaveAttribute("href", "/skills/shared");
 	else expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
 	expect(screen.queryByText(/stopped-copy/)).not.toBeInTheDocument();
 	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Location" }), "laptop");
-	expect(screen.queryByRole("link", { name: /foo · Shared/ })).not.toBeInTheDocument();
+	expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
 	await userEvent.type(screen.getByRole("searchbox"), "system");
-	expect(screen.queryByRole("link", { name: /foo · Only on Laptop/ })).not.toBeInTheDocument();
+	expect(screen.queryByRole("link", { name: /foo.*Only on Laptop/ })).not.toBeInTheDocument();
 	expect(screen.getByRole("link", { name: /Built-in · Codex/ })).toBeInTheDocument();
 });
 
@@ -142,7 +142,7 @@ it.each([false, true])("keeps an available original reachable after sharing stop
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("link", { name: /cursor-original · Only on Laptop/ })).toHaveAttribute(
+	expect(await screen.findByRole("link", { name: /cursor-original.*Only on Laptop/ })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/original"
 	);
