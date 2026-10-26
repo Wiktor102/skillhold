@@ -151,8 +151,12 @@ public sealed class DeploymentCoordinator {
 			var original = items.FirstOrDefault(i => i.SkillId == item.SourceDiscoveryId && i.Status == LocalSkillInventoryStatus.Available);
 			if (original is not null && Equivalent(local.Read(item.SkillId), local.Read(original.SkillId))) aliases.Add(item.SkillId.Value);
 		}
+		// Discovery omits clean owned folders. Retained inventory metadata for
+		// those paths is provenance, not a second missing personal copy.
+		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
+			SamePath(item.Directory, deployment.Path)));
 		await api.ReportInventoryAsync(new(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
-			items.Select(item => {
+			personalItems.Select(item => {
 				var dirtyDeployment = scan.Edits.FirstOrDefault(e => SamePath(e.Deployment.Path, item.Directory!));
 				var association = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == item.SkillId.Value);
 				if (dirtyDeployment is not null && association.Value is null)

@@ -44,19 +44,27 @@ export function LocalSkillPage({
 	const [error, setError] = useState<unknown>(null);
 	const [pending, setPending] = useState<LocalCommand | null>(null);
 	const [message, setMessage] = useState("");
+	const [sharingSkillId, setSharingSkillId] = useState<string | null>(null);
 	useUnsavedChanges(dirty);
 	const skill: LocalInventory | undefined = inventory.data?.localSkills.find(item => item.skillId === skillId);
 	const sharedLibrary = useQuery({
 		...libraryQuery(true),
-		enabled: !!skill?.sharedSkillId
+		enabled: !!skill?.sharedSkillId || sharingSkillId !== null,
+		refetchInterval: sharingSkillId ? 1_000 : false
 	});
+	const published = sharedLibrary.data?.skills.some(
+		item => item.skillId === sharingSkillId && item.isShared && !item.isDeleted
+	);
+	useEffect(() => {
+		if (sharingSkillId && published) navigate(`/skills/${sharingSkillId}`, { replace: true });
+	}, [navigate, published, sharingSkillId]);
 	const sharedSkill = sharedLibrary.data?.skills.find(item => item.skillId === skill?.sharedSkillId);
 	const sharedName = sharedSkill?.name;
 	const canReshare = sharedSkill?.isShared === false && !sharedSkill.isDeleted;
 	const following = skill?.relationship === "following";
 	const personal = skill?.kind === "personal" || skill?.kind === "managed";
 	const alias = skill?.relationship === "alias";
-	const editable = personal && !following && !alias;
+	const editable = personal && !following && !alias && sharingSkillId === null;
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
 	const online = owner !== undefined && !revoked && deviceOnline(inventory.data);
@@ -83,8 +91,10 @@ export function LocalSkillPage({
 			} else if (request.action === "delete") {
 				setDirty(false);
 				navigate("/");
-			} else {
-				setMessage("Sharing queued. This skill will follow shared changes on all paired computers.");
+			} else if (request.action === "promote") {
+				if (!result.skillId) throw new Error("The device returned no shared skill identity.");
+				setSharingSkillId(result.skillId);
+				setMessage("Sharing queued. Opening the shared skill when publication completes.");
 			}
 			void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
 			if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
