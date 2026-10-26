@@ -105,3 +105,16 @@ Native Windows filesystem/lifecycle behavior, physical multi-computer operation,
 Linux systemd lifecycle and running coding-agent reload remain unverified.
 Portable acceptance closes no existing native or production gate. No merge,
 release or real-companion installation is performed.
+
+## PR and CI
+
+[PR #27](https://github.com/Wiktor102/skills-sync/pull/27) is ready for review
+against `main`, with implementation head
+`67d6013d404d4f84b9f877982d385c2fc2e4e9d8`, whose exact parent is the main base
+above. Its ordinary Husky hook successfully formatted five repository/web files
+and four C# files. This documentation follow-up records publication and CI.
+
+GitHub reported failures before any CI steps ran. The portable Linux .NET and
+frontend check annotations both state that recent account payments failed or
+the spending limit needs to be increased. Cloud CI is unverified; these are not
+test failures from executed jobs. Local acceptance remains the evidence above.
