@@ -1,3 +1,4 @@
+import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -90,11 +91,7 @@ export function SkillDelivery({
 					state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "following");
 				const separate = local?.relationship === "exception" || desired?.action === "keep-local";
 				const attention =
-					observed?.status.toLowerCase().includes("conflict") ||
-					observed?.status.toLowerCase().includes("fail") ||
-					!!observed?.errorCode ||
-					local?.status === "conflict" ||
-					local?.status === "invalid";
+					deploymentNeedsAttention(observed) || local?.status === "conflict" || local?.status === "invalid";
 				function act(action: string) {
 					if (
 						!csrfToken ||
@@ -161,7 +158,7 @@ export function SkillDelivery({
 						<details>
 							<summary>Locations and delivery details</summary>
 							<p>
-								Shared destination:{" "}
+								Shared skills directory:{" "}
 								<code>
 									{state?.targets.find(target => target.targetId === "agents")?.deploymentRoot ??
 										"HOME/.agents/skills"}
@@ -171,8 +168,10 @@ export function SkillDelivery({
 								.filter(item => item.sharedSkillId === skillId && item.location)
 								.map(item => (
 									<p key={item.skillId}>
-										{item.relationship === "source" ? "Original location" : "Computer location"}:{" "}
-										<code>{item.location}</code>
+										{item.relationship === "source"
+											? "Original skill folder"
+											: "Skill folder on this computer"}
+										: <code>{item.location}</code>
 										{item.relationship === "source" && (
 											<>
 												{" "}

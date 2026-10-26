@@ -318,3 +318,57 @@ menu screenshots were visually inspected under
 `/tmp/local-skill-layout-evidence`. Existing inventory-revision feedback remains
 visible when the reported inventory revision differs from the loaded revision.
 These checks do not establish native or production acceptance. No stage state changed.
+
+## Delivery waiting states and locations, 2026-10-26
+
+This follow-up starts at exact local head
+`f520df14923446f12b2e07c7b536a3d2417981f6` on
+`t3/ui-header-library-cleanup`, the branch for
+[PR #15](https://github.com/Wiktor102/skills-sync/pull/15). Its current merge base
+with `origin/main` is `c5f5e5c57a18a0131d0ae64cda14f9d868b0eca0`.
+The sharing conversion investigation is assigned to a separate GPT-6.1-Sol xhigh
+thread on `t3/fix-skill-sharing-conversion`, starting from `origin/main` in its
+own T3 worktree. The owner will review and merge that PR before PR #15 is
+rebased. This follow-up does not change the current base or synchronization.
+
+Normal delivery observations with status `pending` and reason `revision_pending`
+or `publishing_local_version` no longer show Needs attention. A shared predicate
+keeps skill delivery, computer inventory, computer status counts and Library row
+filtering consistent. Conflicts, failures, local invalid/conflicted entries and
+unknown delivery errors remain actionable. Diagnostic codes stay available in
+collapsed details, and normal pending delivery remains visible.
+
+Location details label the reported parent as Shared skills directory and
+reported individual paths as Original skill folder or Skill folder on this
+computer. They retain the actual reported spelling and original edit link.
+The UI does not construct or claim an observed skill path from a canonical name.
+
+A delegated GPT-6.1-Sol low worker owned the web predicate, four consumers and
+regression tests. The coordinator reviewed the combined diff and owns this
+handoff and acceptance. No contracts, generated files, migrations, server or
+companion behavior changed. Stage state and native/production gates remain open.
+
+Standalone Chromium mounted the actual bundled React components with synthetic
+query-cache data at 1280 and 390 CSS pixels. Both normal wait reasons stayed
+pending across skill delivery, computer inventory and the status popover, while
+the Library retained one shared row. Unknown errors and failed/conflicted
+observations remained actionable. The reported paths and collapsed codes were
+checked, and light/dark screenshots were visually inspected with no horizontal
+overflow or page errors. Evidence is under
+`/tmp/skillhold-delivery-ui-evidence`. This rendering check uses no live account,
+real skill content, server mutation or companion; it does not validate sharing
+completion or native behavior.
+
+Coordinator acceptance used Node 26.12.1 and pnpm 11.9.0. The full web run
+passed 164 of 167 tests, including every affected regression file. Three unchanged
+tests failed while waiting for the lazy editor, conflict variants and bootstrap
+DEV link. A single-worker retry of the editor and conflict files passed eight
+tests and failed those two cases again, with a test timeout and an unresolved
+loading state. Their implementation and test files have no diff from the starting
+head. The cause is unconfirmed; no test timeout or assertion was relaxed, and a
+clean full-suite result is not claimed. The worker's earlier focused run passed
+all 38 affected tests, typecheck, lint and formatting. The production web build
+passed with its existing SignalR annotation and chunk-size advisories.
+Coordinator workspace lint, changed-file Prettier and `git diff --check` also
+passed. CI remains intentionally skipped for this UI PR. No .NET suite was run
+for this presentation change.

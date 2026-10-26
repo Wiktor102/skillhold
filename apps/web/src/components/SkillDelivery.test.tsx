@@ -125,3 +125,107 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 	await waitFor(() => expect(writes).toHaveLength(2));
 	expect(writes[1]).toEqual(writes[0]);
 });
+
+it.each(["revision_pending", "publishing_local_version"])(
+	"keeps normal wait %s pending without conflict controls",
+	async errorCode => {
+		const sharingStopped = false;
+		const isDeleted = false;
+		const writes: Record<string, unknown>[] = [];
+		vi.spyOn(window, "confirm").mockReturnValue(true);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string, init?: RequestInit) => {
+				if (init?.method === "POST") {
+					writes.push(JSON.parse(String(init.body)));
+					if (writes.length === 1) throw new Error("Lost response");
+					return Response.json({ operationId: writes[0]?.operationId });
+				}
+				if (url === "/api/devices")
+					return Response.json({
+						devices: [
+							{
+								deviceId: "laptop",
+								name: "Laptop",
+								state: "online",
+								revokedAt: null,
+								platform: "Linux",
+								agentVersion: "1",
+								negotiatedProtocol: 1,
+								capabilities: [],
+								createdAt: "2026-10-15T00:00:00Z",
+								lastSeenAt: null
+							}
+						],
+						pairings: []
+					});
+				return Response.json({
+					targets: [{ targetId: "agents", deploymentRoot: "/fixture/.agents/skills" }],
+					localSkills: [
+						{
+							skillId: "unrelated",
+							name: "foo",
+							revisionId: "other-base",
+							kind: "personal",
+							status: "available",
+							location: "/fixture/.claude/skills/original-folder",
+							sharedSkillId: "shared",
+							relationship: "source"
+						},
+						{
+							skillId: "local",
+							name: "foo",
+							revisionId: "local-base",
+							kind: "personal",
+							status: isDeleted ? "conflict" : "available",
+							sharedSkillId: isDeleted ? "shared" : null,
+							relationship: isDeleted ? "following" : null
+						}
+					],
+					desired: [{ targetId: "agents", skillId: "shared", operationId: "previous" }],
+					observed: [
+						{
+							targetId: "agents",
+							skillId: "shared",
+							status: "pending",
+							errorCode,
+							localSkillId: "local",
+							localRevisionId: "local-base"
+						}
+					],
+					lastReportedAt: new Date().toISOString()
+				});
+			})
+		);
+		render(
+			<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+				<MemoryRouter>
+					<SkillDelivery
+						skillId="shared"
+						name="foo"
+						revisionId="shared-base"
+						csrfToken="csrf"
+						sharingStopped={sharingStopped}
+						isDeleted={isDeleted}
+					/>
+				</MemoryRouter>
+			</QueryClientProvider>
+		);
+		await screen.findByText("pending");
+		expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+		expect(screen.getByText(errorCode)).not.toBeVisible();
+		await userEvent.click(screen.getByText("Locations and delivery details"));
+		expect(screen.getByText(errorCode)).toBeVisible();
+		expect(screen.getByText(/Shared skills directory:/)).toHaveTextContent("/fixture/.agents/skills");
+		expect(screen.getByText(/Original skill folder:/)).toHaveTextContent("/fixture/.claude/skills/original-folder");
+		expect(screen.queryByText("/fixture/.agents/skills/foo")).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Read or edit the original on this computer" })).toHaveAttribute(
+			"href",
+			"/devices/laptop/local/unrelated"
+		);
+		await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
+		expect(screen.getByRole("button", { name: "Keep a local version on this computer" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Use shared version" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
+	}
+);

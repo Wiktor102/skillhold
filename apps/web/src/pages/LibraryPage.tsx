@@ -1,3 +1,4 @@
+import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
@@ -106,9 +107,7 @@ export function LibraryPage({
 									skill.status === "conflict" ||
 									skill.status === "invalid" ||
 									inventory.data?.observed.some(
-										item =>
-											item.skillId === skill.sharedSkillId &&
-											(item.status === "conflict" || item.status === "failed" || !!item.errorCode)
+										item => item.skillId === skill.sharedSkillId && deploymentNeedsAttention(item)
 									)) &&
 								(scope === "all" || scope === device.deviceId) &&
 								`${skill.name} ${device.name} ${skill.kind}`

@@ -1,3 +1,4 @@
+import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -40,11 +41,7 @@ export function DeviceDeployments({
 	const sharedSkills = library.data.skills.filter(
 		skill =>
 			(!skill.isDeleted && skill.isShared !== false) ||
-			state.observed.some(
-				item =>
-					item.skillId === skill.skillId &&
-					(item.status === "conflict" || item.status === "failed" || item.errorCode)
-			) ||
+			state.observed.some(item => item.skillId === skill.skillId && deploymentNeedsAttention(item)) ||
 			state.localSkills.some(
 				item => item.sharedSkillId === skill.skillId && (item.status === "conflict" || item.status === "invalid")
 			)
@@ -85,14 +82,12 @@ export function DeviceDeployments({
 									View computer-specific skill
 								</Link>
 							)}
+							{deploymentNeedsAttention(observation) && <span role="status">Needs attention</span>}
 							{observation?.errorCode && (
-								<>
-									<span role="status">Needs attention</span>
-									<details>
-										<summary>Delivery details</summary>
-										<code>{observation.errorCode}</code>
-									</details>
-								</>
+								<details>
+									<summary>Delivery details</summary>
+									<code>{observation.errorCode}</code>
+								</details>
 							)}
 						</div>
 					);
