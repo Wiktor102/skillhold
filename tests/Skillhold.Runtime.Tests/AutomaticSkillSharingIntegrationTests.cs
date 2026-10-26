@@ -9,6 +9,98 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class AutomaticSkillSharingIntegrationTests {
 	[Fact]
+	public async Task PublishedPromotionRecoversAfterFailedPullWithoutPrematureApplicationAcknowledgement() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		using var transport = new PromotionPullFailureHandler();
+		await using var source = await Agent.CreateAsync(fixture, "Interrupted promotion", transport);
+		await WriteSkillAsync(source, "interrupted-promotion", "original", [1, 128, 255]);
+		await source.CycleAsync();
+		var personal = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		var timestamp = File.GetLastWriteTimeUtc(source.File("interrupted-promotion"));
+		var request = new LocalSkillCommandRequest(Guid.NewGuid(), "promote", personal.SkillId, personal.RevisionId);
+		var queued = await CommandAsync(fixture, source.DeviceId, source.Coordinator, request);
+		Assert.Equal("ok", queued.Status);
+		transport.FailDownloads = true;
+		await Assert.ThrowsAsync<HttpRequestException>(() => source.CycleAsync());
+		Assert.Equal(1, transport.Creates);
+		Assert.Equal(0, transport.Acknowledgements);
+		Assert.Empty(await source.Sync.ListSkillStatesAsync(CancellationToken.None));
+		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
+		using var published = await fixture.Client.GetAsync($"/api/library/skills/{personal.SkillId:D}");
+		Assert.True(published.IsSuccessStatusCode);
+		transport.FailDownloads = false;
+		await source.RestartAsync();
+		await source.CycleAsync();
+		Assert.Equal(1, transport.Creates);
+		Assert.Equal(1, transport.Acknowledgements);
+		var delivery = await source.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal("applied", Assert.Single(delivery.Observed).Status);
+		Assert.DoesNotContain(delivery.LocalSkills, item => item.Location == personal.Location);
+		Assert.Equal(timestamp, File.GetLastWriteTimeUtc(source.File("interrupted-promotion")));
+		Assert.Equal(queued, await CommandAsync(fixture, source.DeviceId, source.Coordinator, request));
+	}
+
+	[Fact]
+	public async Task EditAfterPromotionSnapshotRemainsAConflictUntilExplicitlyResolved() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var source = await Agent.CreateAsync(fixture, "Changed promotion source");
+		await WriteSkillAsync(source, "changed-promotion", "frozen", [1, 255]);
+		await source.CycleAsync();
+		var personal = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		var request = new LocalSkillCommandRequest(Guid.NewGuid(), "promote", personal.SkillId, personal.RevisionId);
+		var queued = await CommandAsync(fixture, source.DeviceId, source.Coordinator, request);
+		Assert.Equal("ok", queued.Status);
+		await File.WriteAllTextAsync(source.File("changed-promotion"), "new local edit");
+		await source.RestartAsync();
+		await source.CycleAsync();
+		await source.RestartAsync();
+		await source.CycleAsync();
+		Assert.Equal("new local edit", await File.ReadAllTextAsync(source.File("changed-promotion")));
+		Assert.Equal("frozen", await fixture.Client.GetStringAsync($"/api/library/skills/{personal.SkillId:D}/files/SKILL.md"));
+		Assert.Equal("conflict", Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
+		Assert.Equal(queued, await CommandAsync(fixture, source.DeviceId, source.Coordinator, request));
+		await source.CycleAsync();
+		Assert.Equal("new local edit", await File.ReadAllTextAsync(source.File("changed-promotion")));
+		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
+	}
+
+	[Fact]
+	public async Task DiscoveredAgentsFolderPromotionAdoptsOriginalAndContinuesSyncAfterRestart() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var source = await Agent.CreateAsync(fixture, "Promotion source");
+		await WriteSkillAsync(source, "promoted-folder", "original\r\n", [0, 128, 255]);
+		await source.CycleAsync();
+		var personal = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
+		var timestamp = File.GetLastWriteTimeUtc(source.File("promoted-folder"));
+		var request = new LocalSkillCommandRequest(Guid.NewGuid(), "promote", personal.SkillId, personal.RevisionId);
+		var queued = await CommandAsync(fixture, source.DeviceId, source.Coordinator, request);
+		Assert.Equal("ok", queued.Status);
+		Assert.Equal(personal.SkillId, queued.SkillId);
+		await source.RestartAsync();
+		await source.CycleAsync();
+		var delivery = await source.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal("applied", Assert.Single(delivery.Observed).Status);
+		Assert.Equal(timestamp, File.GetLastWriteTimeUtc(source.File("promoted-folder")));
+		Assert.DoesNotContain(delivery.LocalSkills, i => i.Location == personal.Location);
+		Assert.NotNull(Assert.Single(await source.Sync.ListSkillStatesAsync(CancellationToken.None)).AppliedRevisionId);
+		Assert.Equal(queued, await CommandAsync(fixture, source.DeviceId, source.Coordinator, request));
+		await source.RestartAsync();
+		await source.CycleAsync();
+		await using var peer = await Agent.CreateAsync(fixture, "Promotion peer");
+		await peer.CycleAsync();
+		await File.WriteAllTextAsync(source.File("promoted-folder"), "continued edit");
+		await source.Coordinator.ReconcileAsync(CancellationToken.None);
+		var dirty = Assert.Single((await source.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills,
+			i => i.Location == personal.Location);
+		Assert.Equal("available", dirty.Status);
+		Assert.Equal("following", dirty.Relationship);
+		await source.CycleAsync();
+		await peer.CycleAsync();
+		Assert.Equal("continued edit", await File.ReadAllTextAsync(peer.File("promoted-folder")));
+		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
+	}
+
+	[Fact]
 	public async Task PairedHomesInstallCompleteSharedFoldersWithoutTargetSelectionsOrExecutables() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var created = await CreateAsync(fixture, "portable-skill", "shared", [0, 255, 13, 10]);
@@ -766,12 +858,13 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		public DeploymentCoordinator Coordinator { get; private set; }
 		public string Directory(string name) => Path.Combine(Home, ".agents", "skills", name);
 		public string File(string name, string relative = "SKILL.md") => Path.Combine(Directory(name), relative);
-		public static async Task<Agent> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, string name) {
+		public static async Task<Agent> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, string name,
+			DelegatingHandler? handler = null) {
 			var enrolled = await fixture.EnrollAsync(name);
 			var (paths, options, home) = IsolatedAgent(fixture.Root);
 			System.IO.Directory.Delete(Path.Combine(home, ".codex"));
 			System.IO.Directory.Delete(Path.Combine(home, ".cursor"));
-			return new(enrolled.DeviceId, paths, options, home, fixture.CreateApi(enrolled.Credential));
+			return new(enrolled.DeviceId, paths, options, home, fixture.CreateApi(enrolled.Credential, handler));
 		}
 		public async Task CycleAsync() {
 			await Coordinator.CaptureAsync(CancellationToken.None);
@@ -783,5 +876,19 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 			Sync = new(Paths, Api); Coordinator = new(Paths, Api, Sync, options);
 		}
 		public async ValueTask DisposeAsync() { await Sync.DisposeAsync(); Api.Dispose(); }
+	}
+
+	private sealed class PromotionPullFailureHandler : DelegatingHandler {
+		public bool FailDownloads { get; set; }
+		public int Creates { get; private set; }
+		public int Acknowledgements { get; private set; }
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			var path = request.RequestUri!.AbsolutePath;
+			if (request.Method == HttpMethod.Post && path == "/api/devices/me/library/skills") Creates++;
+			if (path == "/api/devices/me/library/acknowledgements") Acknowledgements++;
+			if (FailDownloads && request.Method == HttpMethod.Get && path.StartsWith("/api/devices/me/library/skills/", StringComparison.Ordinal))
+				throw new HttpRequestException("Synthetic interrupted promotion download.");
+			return base.SendAsync(request, cancellationToken);
+		}
 	}
 }

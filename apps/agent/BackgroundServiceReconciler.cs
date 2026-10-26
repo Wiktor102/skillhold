@@ -499,7 +499,10 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 						await database.UpsertSkillStateAsync(nextState, cancellationToken);
 					}
 
-					if (entry.Kind != LocalOperationKind.DeploymentPublish && !resharing) {
+					// Create receipts prove publication, not that this computer has a
+					// materialized cache or an adopted personal folder. Pull records
+					// the cache acknowledgement after its recoverable application.
+					if (entry.Kind is not (LocalOperationKind.DeploymentPublish or LocalOperationKind.Create)) {
 						await api.AcknowledgeAsync(new(
 							entry.OperationId.Value,
 							entry.SkillId.Value,

@@ -144,6 +144,16 @@ local tests do not close native Linux or Windows acceptance gates.
 
 ## Automatic skill library improvement
 
+A sharing-conversion correction in
+[PR #27](https://github.com/Wiktor102/skills-sync/pull/27) starts directly from `main` at
+`c5f5e5c57a18a0131d0ae64cda14f9d868b0eca0`. It removes stale personal inventory
+reports for adopted folders, separates Create publication from local application,
+and opens the shared detail after publication. The
+[dedicated handoff](handoffs/09-sharing-conversion.md) records synthetic
+share-action, replay, restart, conflict and continued-edit coverage, delegation,
+coordinator acceptance and limits. This is independent of PR #15 and changes no
+implementation stage state or native/production acceptance gate.
+
 Merged in [PR #22](https://github.com/Wiktor102/skills-sync/pull/22)
 on `feat/automatic-skill-sharing`, directly from
 `1614d878decacaa1a98ea15fe59ad9beef75fe9b`, with no pending parent or stack.

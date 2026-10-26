@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -221,6 +221,91 @@ it("links an associated local version to sharing without offering duplicate prom
 	expect(screen.getByRole("button", { name: "Delete from this computer" })).toBeEnabled();
 });
 
+it("waits for publication before opening the shared identity returned by sharing", async () => {
+	let published = false;
+	const commands: Record<string, unknown>[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (url.includes("/api/library"))
+				return Response.json({ skills: published ? [{ skillId: "shared-identity", isShared: true }] : [] });
+			if (init?.method === "POST") {
+				commands.push(JSON.parse(String(init.body)));
+				return Response.json({ status: "ok", skillId: "shared-identity" });
+			}
+			return Response.json({
+				targets: [],
+				desired: [],
+				observed: [],
+				lastReportedAt: new Date().toISOString(),
+				localSkills: [
+					{ skillId: "skill", name: "notes", revisionId: "local-revision", kind: "personal", status: "available" }
+				]
+			});
+		})
+	);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	render(
+		<QueryClientProvider client={client}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+					<Route path="/skills/shared-identity" element={<h1>Shared notes</h1>} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await userEvent.click(await screen.findByLabelText("Skill actions"));
+	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
+	await screen.findByText(/Sharing queued/);
+	expect(screen.queryByRole("heading", { name: "Shared notes" })).not.toBeInTheDocument();
+	expect(commands).toHaveLength(1);
+	expect(commands[0]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "local-revision" });
+	published = true;
+	await client.invalidateQueries({ queryKey: ["library"] });
+	await screen.findByRole("heading", { name: "Shared notes" });
+});
+
+it("keeps failed sharing on the local route and retries the same operation", async () => {
+	const commands: Record<string, unknown>[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (init?.method === "POST") {
+				commands.push(JSON.parse(String(init.body)));
+				return Response.json({ status: "failed", errorCode: "local_command_failed" });
+			}
+			return Response.json({
+				targets: [],
+				desired: [],
+				observed: [],
+				lastReportedAt: new Date().toISOString(),
+				localSkills: [
+					{ skillId: "skill", name: "notes", revisionId: "local-revision", kind: "personal", status: "available" }
+				]
+			});
+		})
+	);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await userEvent.click(await screen.findByLabelText("Skill actions"));
+	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
+	await screen.findByRole("alert");
+	expect(screen.getByRole("heading", { name: "notes" })).toBeInTheDocument();
+	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
+	await waitFor(() => expect(commands).toHaveLength(2));
+	expect(commands[1]).toEqual(commands[0]);
+});
+
 it.each(["following", "source"])("explains a %s relationship and protects shared delivery bookmarks", async relationship => {
 	vi.stubGlobal(
 		"fetch",
@@ -303,6 +388,7 @@ it.each([
 					commands.push(request);
 					return Response.json({
 						status: "ok",
+						skillId: "shared",
 						name: "notes",
 						revisionId: "read-revision",
 						files: [{ relativePath: "SKILL.md", contentBase64: btoa("local bytes"), isExecutable: false }]

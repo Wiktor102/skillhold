@@ -998,8 +998,14 @@ public sealed class DeviceSynchronizationIntegrationTests {
 					})
 				.Build();
 
-		public BackgroundServiceApiClient CreateApi(string credential) =>
-			new(Client.BaseAddress!, credential, factory.Server.CreateHandler());
+		public BackgroundServiceApiClient CreateApi(string credential, DelegatingHandler? handler = null) {
+			var transport = factory.Server.CreateHandler();
+			if (handler is not null) {
+				handler.InnerHandler = transport;
+				transport = handler;
+			}
+			return new(Client.BaseAddress!, credential, transport);
+		}
 
 		public async ValueTask DisposeAsync() {
 			Client.Dispose();
