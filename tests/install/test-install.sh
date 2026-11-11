@@ -4,6 +4,13 @@
 set -eu
 umask 077
 
+# Root companion cases verify real filesystem ownership, including ancestors.
+# Run the complete disposable suite as root; mocking id cannot establish that.
+if [ "$(python3 -c 'import os; print(os.getuid())')" != 0 ]; then
+    printf '%s\n' 'test-install: root ownership coverage requires root; run sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh' >&2
+    exit 1
+fi
+
 REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 INSTALLER=$REPO_ROOT/install/install.sh
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/skillhold-install-test.XXXXXX")
@@ -454,11 +461,6 @@ PYRETRY
 # and development trust. No host account or system unit is touched.
 mkdir -p "$ROOT/root-bin" "$ROOT/root-home"
 cp "$ROOT/mock-bin/systemctl" "$ROOT/root-bin/systemctl"
-cat > "$ROOT/root-bin/id" <<'SHROOTID'
-#!/bin/sh
-if [ "$*" = -u ]; then printf '%s\n' 0; else /usr/bin/id "$@"; fi
-SHROOTID
-chmod 755 "$ROOT/root-bin/id"
 run_root() {
     HOME="$ROOT/root-home/" PATH="$ROOT/root-bin:$PATH" SYSTEMCTL_LOG="$ROOT/root-systemctl.log" \
         SKILLHOLD_NO_SYSTEMD=0 SYSTEMCTL_UNIT_DIR="$ROOT/root-units" "$INSTALLER" "$@"

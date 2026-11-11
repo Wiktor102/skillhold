@@ -83,7 +83,7 @@ jobs:
                   dotnet-version: 10.0.112
 
             - name: Restore the native WinUI project
-              run: dotnet restore apps/tray-windows/Skillhold.Tray.csproj -r win-x64 --locked-mode
+              run: dotnet restore apps/tray-windows/Skillhold.Tray.csproj -r win-x64 -p:NuGetLockFilePath=packages.release.lock.json -p:RestoreLockedMode=false
 
             - name: Compile and publish real XAML and PRI resources
               run: dotnet publish apps/tray-windows/Skillhold.Tray.csproj --configuration Release -r win-x64 --self-contained true --no-restore -o "${{ runner.temp }}/skillhold-tray" -bl:"${{ runner.temp }}/skillhold-tray.binlog"
