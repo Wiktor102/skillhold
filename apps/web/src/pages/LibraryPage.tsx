@@ -5,7 +5,8 @@ import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
 import styles from "./LibraryPage.module.css";
@@ -18,6 +19,7 @@ export function LibraryPage({
 	csrfToken?: string | null;
 	onSessionExpired?: () => void;
 }) {
+	const { isUnavailable } = useServerConnection();
 	const [search, setSearch] = useState("");
 	const deferredSearch = useDeferredValue(search);
 	const [deleted, setDeleted] = useState(false);
@@ -28,7 +30,7 @@ export function LibraryPage({
 	const [description, setDescription] = useState("");
 	const [archive, setArchive] = useState<File | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
+	const [error, setError] = useState<unknown>(null);
 	const [createdId, setCreatedId] = useState<string | null>(null);
 	const clearUnsaved = useUnsavedChanges(!createdId && !!(name || description || archive));
 	const operation = useRef<{ key: string; id: string } | null>(null);
@@ -50,7 +52,7 @@ export function LibraryPage({
 			onSessionExpired?.();
 	}, [query.error, inventory.devices.error, inventory.computers, onSessionExpired]);
 	async function create() {
-		if (!csrfToken || busy) return;
+		if (isUnavailable || !csrfToken || busy) return;
 		setBusy(true);
 		setError("");
 		try {
@@ -80,7 +82,7 @@ export function LibraryPage({
 			await client.invalidateQueries({ queryKey: ["library"] });
 			setCreatedId(result.skillId);
 		} catch (error) {
-			setError(describeApiError(error));
+			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
@@ -205,17 +207,20 @@ export function LibraryPage({
 							onChange={event => setArchive(event.target.files?.[0] ?? null)}
 						/>
 					</label>
-					<button className={styles.primary} disabled={busy || !csrfToken}>
+					<button className={styles.primary} disabled={isUnavailable || busy || !csrfToken}>
 						{busy ? "Saving…" : archive ? "Import ZIP" : "Create skill"}
 					</button>
 				</form>
 			)}
-			{error && (
+			{!!error && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert" className={styles.alert}>
-					{error} <Link to="/conflicts">Conflicts</Link>
+					{isNetworkError(error)
+						? "The connection interrupted this action. Submit again to check its result."
+						: describeApiError(error)}{" "}
+					<Link to="/conflicts">Conflicts</Link>
 				</p>
 			)}
-			{inventory.devices.isError && (
+			{inventory.devices.isError && !isNetworkError(inventory.devices.error) && (
 				<p role="alert">
 					{describeApiError(inventory.devices.error)}{" "}
 					<button className={styles.quiet} onClick={() => void inventory.devices.refetch()}>
@@ -224,7 +229,7 @@ export function LibraryPage({
 				</p>
 			)}
 			{inventory.computers
-				.filter(({ inventory }) => inventory.isError)
+				.filter(({ inventory }) => inventory.isError && !isNetworkError(inventory.error))
 				.map(({ device, inventory }) => (
 					<p role="alert" key={device.deviceId}>
 						Could not load skills on {device.name}.{" "}
@@ -234,16 +239,17 @@ export function LibraryPage({
 					</p>
 				))}
 			{!deleted &&
+				!isUnavailable &&
 				scope !== "shared" &&
 				(inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending)) && (
 					<p role="status">Loading computer skills…</p>
 				)}
-			{query.isPending && (
+			{query.isPending && !isUnavailable && (
 				<p role="status" className={styles.statusLine}>
 					Loading skills…
 				</p>
 			)}
-			{query.isError && (
+			{query.isError && !isNetworkError(query.error) && (
 				<p role="alert" className={styles.alert}>
 					{describeApiError(query.error)}{" "}
 					<button className={styles.quiet} onClick={() => void query.refetch()}>
@@ -251,7 +257,10 @@ export function LibraryPage({
 					</button>
 				</p>
 			)}
-			{query.isSuccess &&
+			{isUnavailable && !query.data && (
+				<p className={styles.statusLine}>This library will load when the connection returns.</p>
+			)}
+			{query.data &&
 				(rows.length || localRows.length ? (
 					<ul className={styles.rows}>
 						{rows.map(skill => (

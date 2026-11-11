@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../api/library";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
 import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -24,6 +25,7 @@ function SkillEditor({
 	onSessionExpired?: () => void;
 }) {
 	const client = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const detail = useQuery({
 		queryKey: ["library", skillId],
 		queryFn: ({ signal }) => getSkill(skillId, signal)
@@ -46,7 +48,7 @@ function SkillEditor({
 	const [editSession, setEditSession] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState("");
-	const [error, setError] = useState("");
+	const [error, setError] = useState<unknown>(null);
 	const [showHistory, setShowHistory] = useState(false);
 	const [showStopSharing, setShowStopSharing] = useState(false);
 	const isShared = detail.data?.skill.isShared !== false;
@@ -140,7 +142,7 @@ function SkillEditor({
 		setMessage("");
 	}
 	async function mutate(action: "save" | "delete" | "restore", revisionId?: string) {
-		if (!current || !csrfToken || busy || !isShared) return;
+		if (isUnavailable || !current || !csrfToken || busy || !isShared) return;
 		setBusy(true);
 		setError("");
 		setMessage("");
@@ -193,21 +195,31 @@ function SkillEditor({
 			);
 			await client.invalidateQueries({ queryKey: ["library"] });
 		} catch (error) {
-			setError(describeApiError(error));
+			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
 		}
 	}
 	function discard() {
-		if (!dirty || window.confirm("Discard your unsaved changes and load the server version?")) {
+		if (isUnavailable && !base) return;
+		if (
+			!dirty ||
+			window.confirm(
+				isUnavailable
+					? "Discard your unsaved changes and return to the last loaded version?"
+					: "Discard your unsaved changes and load the server version?"
+			)
+		) {
 			setEditSession(value => value + 1);
 			loadGeneration.current++;
 			draftRef.current = null;
 			setDraft(null);
 			persist(null);
-			void detail.refetch();
-			void snapshot.refetch();
+			if (!isUnavailable) {
+				void detail.refetch();
+				void snapshot.refetch();
+			}
 			setMessage("");
 		}
 	}
@@ -229,10 +241,14 @@ function SkillEditor({
 					)}
 				</div>
 				<div className={styles.actions}>
-					<a className={styles.ghost} href={exportUrl(skillId)}>
+					<a
+						className={styles.ghost}
+						href={isUnavailable ? undefined : exportUrl(skillId)}
+						aria-disabled={isUnavailable || undefined}
+					>
 						Export ZIP
 					</a>
-					<button className={styles.ghost} onClick={() => void detail.refetch()} disabled={busy}>
+					<button className={styles.ghost} onClick={() => void detail.refetch()} disabled={isUnavailable || busy}>
 						Refresh
 					</button>
 					<button
@@ -244,14 +260,17 @@ function SkillEditor({
 					</button>
 				</div>
 			</header>
-			{detail.isPending || snapshot.isPending ? (
+			{!isUnavailable && (detail.isPending || snapshot.isPending) ? (
 				<p role="status" className={styles.line}>
 					Loading skill…
 				</p>
 			) : null}
-			{(detail.isError || snapshot.isError) && (
+			{isUnavailable && !current && (
+				<p className={styles.line}>Skill details will load when the connection returns.</p>
+			)}
+			{[detail.error, snapshot.error].some(error => error && !isNetworkError(error)) && (
 				<p role="alert" className={styles.alert}>
-					{describeApiError(detail.error ?? snapshot.error)}{" "}
+					{describeApiError([detail.error, snapshot.error].find(error => error && !isNetworkError(error)))}{" "}
 					<button
 						className={styles.ghost}
 						onClick={() => {
@@ -287,15 +306,18 @@ function SkillEditor({
 				<div className={styles.notice} role="status">
 					<strong>Newer version on the server.</strong>
 					<span>The server has a newer revision. Your draft is unchanged.</span>{" "}
-					<button className={styles.ghost} onClick={discard}>
+					<button className={styles.ghost} onClick={discard} disabled={isUnavailable}>
 						Discard draft and reload
 					</button>
 					<span className={styles.hint}>Save this draft to preserve it as a conflict.</span>
 				</div>
 			)}
-			{error && (
+			{!!error && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert" className={styles.alert}>
-					{error} <Link to="/conflicts">Open Conflicts</Link>
+					{isNetworkError(error)
+						? "The connection interrupted this action. Retry to check its result. Your draft is retained."
+						: describeApiError(error)}{" "}
+					<Link to="/conflicts">Open Conflicts</Link>
 				</p>
 			)}
 			{message && (
@@ -319,13 +341,13 @@ function SkillEditor({
 						</label>
 						<button
 							className={styles.save}
-							disabled={!isShared || !dirty || busy || !csrfToken}
+							disabled={isUnavailable || !isShared || !dirty || busy || !csrfToken}
 							onClick={() => void mutate("save")}
 						>
 							{busy ? "Saving…" : "Save"}
 						</button>
 						{dirty && (
-							<button className={styles.ghost} disabled={busy} onClick={discard}>
+							<button className={styles.ghost} disabled={busy || (isUnavailable && !base)} onClick={discard}>
 								Discard changes
 							</button>
 						)}
@@ -346,14 +368,18 @@ function SkillEditor({
 								<summary aria-label="Skill actions">•••</summary>
 								<div className="skill-action-menu">
 									<button
-										disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+										disabled={
+											isUnavailable || busy || dirty || !csrfToken || detail.data?.skill.isDeleted
+										}
 										onClick={() => setShowStopSharing(true)}
 									>
 										Stop sharing…
 									</button>
 									<button
 										className={styles.danger}
-										disabled={busy || dirty || !csrfToken || detail.data?.skill.isDeleted}
+										disabled={
+											isUnavailable || busy || dirty || !csrfToken || detail.data?.skill.isDeleted
+										}
 										onClick={() => {
 											if (
 												window.confirm(
@@ -398,7 +424,9 @@ function SkillEditor({
 				<section className={styles.history} aria-label="History">
 					<h2>History</h2>
 					{history.isPending && <p className={styles.line}>Loading history…</p>}
-					{history.isError && <p role="alert">{describeApiError(history.error)}</p>}
+					{history.isError && !isNetworkError(history.error) && (
+						<p role="alert">{describeApiError(history.error)}</p>
+					)}
 					<ul>
 						{history.data?.revisions.map(revision => (
 							<li key={revision.revisionId}>
@@ -406,12 +434,17 @@ function SkillEditor({
 									{new Date(revision.createdAt).toLocaleString()} · {revision.name} ·{" "}
 									{revision.isTombstone ? "Deleted" : revision.source}
 								</span>
-								<a className={styles.ghost} href={exportUrl(skillId, revision.revisionId)}>
+								<a
+									className={styles.ghost}
+									href={isUnavailable ? undefined : exportUrl(skillId, revision.revisionId)}
+									aria-disabled={isUnavailable || undefined}
+								>
 									Export
 								</a>
 								<button
 									className={styles.ghost}
 									disabled={
+										isUnavailable ||
 										!isShared ||
 										busy ||
 										dirty ||

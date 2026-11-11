@@ -8,7 +8,8 @@ import {
 	type DeviceSummary,
 	type PendingPairingSummary
 } from "../api/devices";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceDeployments } from "../components/DeviceDeployments";
@@ -98,6 +99,7 @@ function PairingCard({
 	onAction: (nextAction: DeviceAction) => void;
 }) {
 	const approvePending = action?.type === "approve" && action.id === pairing.pairingId;
+	const { isUnavailable } = useServerConnection();
 	const rejectPending = action?.type === "reject" && action.id === pairing.pairingId;
 	const busy = approvePending || rejectPending;
 
@@ -127,7 +129,7 @@ function PairingCard({
 			<div className={styles.cardActions}>
 				<button
 					className={styles.primaryButton}
-					disabled={busy}
+					disabled={isUnavailable || busy}
 					type="button"
 					onClick={() => onAction({ type: "approve", id: pairing.pairingId })}
 				>
@@ -135,7 +137,7 @@ function PairingCard({
 				</button>
 				<button
 					className={styles.dangerButton}
-					disabled={busy}
+					disabled={isUnavailable || busy}
 					type="button"
 					onClick={() => onAction({ type: "reject", id: pairing.pairingId })}
 				>
@@ -162,6 +164,7 @@ function DeviceCard({
 	onAction: (nextAction: DeviceAction) => void;
 }) {
 	const reportedState = device.state.toLowerCase();
+	const { isUnavailable } = useServerConnection();
 	const revoked = device.revokedAt !== null || reportedState === "revoked";
 	const revokePending = action?.type === "revoke" && action.id === device.deviceId;
 
@@ -194,7 +197,7 @@ function DeviceCard({
 				<div className={styles.cardActions}>
 					<button
 						className={styles.dangerButton}
-						disabled={revokePending}
+						disabled={isUnavailable || revokePending}
 						type="button"
 						onClick={() => onAction({ type: "revoke", id: device.deviceId })}
 					>
@@ -282,6 +285,7 @@ function DevicesSection({
 
 export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 	const queryClient = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const devicesQuery = useQuery({
 		...devicesQueryOptions,
 		refetchOnWindowFocus: false,
@@ -320,7 +324,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 		}
 	}, [devicesQuery.error, onSessionExpired]);
 
-	if (devicesQuery.isPending) {
+	if (devicesQuery.isPending && !isUnavailable) {
 		return (
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
@@ -331,13 +335,17 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 		);
 	}
 
-	if (devicesQuery.isError) {
+	if (!devicesQuery.data) {
 		return (
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
 					<h1>Devices</h1>
 				</header>
-				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+				{devicesQuery.error && !isNetworkError(devicesQuery.error) ? (
+					<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+				) : (
+					<p>Device details will load when the connection returns.</p>
+				)}
 			</div>
 		);
 	}
@@ -353,9 +361,14 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 				</div>
 			</header>
 
-			{actionMutation.isError && (
+			{devicesQuery.isError && !isNetworkError(devicesQuery.error) && (
+				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+			)}
+			{actionMutation.isError && (!isNetworkError(actionMutation.error) || !isUnavailable) && (
 				<p className={styles.actionError} role="alert">
-					{describeApiError(actionMutation.error)}
+					{isNetworkError(actionMutation.error)
+						? "The connection interrupted this action. Retry to check its result."
+						: describeApiError(actionMutation.error)}
 				</p>
 			)}
 

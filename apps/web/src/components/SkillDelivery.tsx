@@ -5,7 +5,9 @@ import { Link } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { deviceOnline, skillDeviceAction } from "../api/deployments";
 import { newOperationId } from "../api/operationId";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { lastSeenLabel } from "./lastSeenLabel";
 import styles from "./DeviceDeployments.module.css";
 
 export function SkillDelivery({
@@ -26,11 +28,13 @@ export function SkillDelivery({
 	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
+	const { isUnavailable } = useServerConnection();
 	const client = useQueryClient();
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
+	const [error, setError] = useState<unknown>(null);
 	const [pending, setPending] = useState<Parameters<typeof skillDeviceAction> | null>(null);
 	async function execute(args: Parameters<typeof skillDeviceAction>) {
+		if (isUnavailable || !csrfToken) return;
 		setBusy(true);
 		setError("");
 		setPending(args);
@@ -39,7 +43,7 @@ export function SkillDelivery({
 			await client.invalidateQueries({ queryKey: ["deployment"] });
 			setPending(null);
 		} catch (error) {
-			setError(describeApiError(error));
+			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
@@ -55,22 +59,24 @@ export function SkillDelivery({
 					one-time copy on that computer.
 				</p>
 			)}
-			{devices.isPending && <p role="status">Loading computers…</p>}
-			{devices.isError && (
+			{devices.isPending && !isUnavailable && <p role="status">Loading computers…</p>}
+			{devices.isError && !isNetworkError(devices.error) && (
 				<p role="alert">
 					{describeApiError(devices.error)} <button onClick={() => void devices.refetch()}>Retry computers</button>
 				</p>
 			)}
-			{error && (
+			{!!error && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert">
-					{error}{" "}
+					{isNetworkError(error)
+						? "The connection interrupted this action. Retry to check its result."
+						: describeApiError(error)}{" "}
 					{pending && (
-						<button disabled={busy} onClick={() => void execute(pending)}>
+						<button disabled={isUnavailable || busy || !csrfToken} onClick={() => void execute(pending)}>
 							Retry same action
 						</button>
 					)}
 					<button
-						disabled={busy}
+						disabled={isUnavailable || busy}
 						onClick={() => {
 							setPending(null);
 							setError("");
@@ -94,6 +100,7 @@ export function SkillDelivery({
 					deploymentNeedsAttention(observed) || local?.status === "conflict" || local?.status === "invalid";
 				function act(action: string) {
 					if (
+						isUnavailable ||
 						!csrfToken ||
 						busy ||
 						pending ||
@@ -133,8 +140,16 @@ export function SkillDelivery({
 				return (
 					<div className={styles.row} key={device.deviceId}>
 						<strong>{device.name}</strong>
-						{separate && <span>{deviceOnline(state) ? "Online" : "Offline"}</span>}
-						{inventory.isError ? (
+						{separate && (
+							<span>
+								{isUnavailable
+									? lastSeenLabel(device.lastSeenAt)
+									: deviceOnline(state)
+										? "Online"
+										: "Offline"}
+							</span>
+						)}
+						{inventory.isError && !isNetworkError(inventory.error) ? (
 							<span role="alert">
 								Could not load delivery. <button onClick={() => void inventory.refetch()}>Retry</button>
 							</span>
@@ -142,11 +157,13 @@ export function SkillDelivery({
 							<span>
 								{separate
 									? "Using a computer-specific version"
-									: !deviceOnline(state)
-										? "Offline · Pending delivery check"
-										: observed?.status === "not-present"
-											? "No existing copy"
-											: (observed?.status ?? "Pending")}
+									: isUnavailable
+										? `Last reported: ${observed?.status ?? "Pending"}`
+										: !deviceOnline(state)
+											? "Offline · Pending delivery check"
+											: observed?.status === "not-present"
+												? "No existing copy"
+												: (observed?.status ?? "Pending")}
 							</span>
 						)}
 						{separate && local && (
@@ -196,7 +213,10 @@ export function SkillDelivery({
 								<summary aria-label={`Skill actions for ${device.name}`}>•••</summary>
 								<div className="skill-action-menu">
 									{!separate && (
-										<button disabled={busy || !!pending || !csrfToken} onClick={() => act("keep-local")}>
+										<button
+											disabled={isUnavailable || busy || !!pending || !csrfToken}
+											onClick={() => act("keep-local")}
+										>
 											{attention
 												? "Keep this computer's version"
 												: "Keep a local version on this computer"}
@@ -204,7 +224,7 @@ export function SkillDelivery({
 									)}
 									{(isDeleted || sharingStopped || separate || attention) && (
 										<button
-											disabled={busy || !!pending || !csrfToken}
+											disabled={isUnavailable || busy || !!pending || !csrfToken}
 											onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
 										>
 											{isDeleted ? "Discard this computer's version" : "Use shared version"}
@@ -212,7 +232,7 @@ export function SkillDelivery({
 									)}
 									{!sharingStopped && !isDeleted && (separate || attention) && local && (
 										<button
-											disabled={busy || !!pending || !csrfToken}
+											disabled={isUnavailable || busy || !!pending || !csrfToken}
 											onClick={() => act("use-local-everywhere")}
 										>
 											Use this computer's version everywhere

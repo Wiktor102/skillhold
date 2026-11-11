@@ -2,9 +2,12 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { recentChangesQuery, localActivityQuery, deploymentQuery, libraryQuery, devicesQuery } from "../api/queries";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { lastSeenLabel } from "../components/lastSeenLabel";
 import styles from "./ActivityPage.module.css";
 export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
+	const { isUnavailable } = useServerConnection();
 	const library = useQuery(libraryQuery());
 	const devices = useQuery(devicesQuery);
 	const changes = useQuery(recentChangesQuery);
@@ -12,7 +15,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 	const enrolledDevices = devices.data?.devices.filter(device => !device.revokedAt) ?? [];
 	const deploymentQueries = useQueries({ queries: enrolledDevices.map(device => deploymentQuery(device.deviceId)) });
 	const queries = [library, devices, changes, localActivity, ...deploymentQueries];
-	const error = queries.find(query => query.error)?.error;
+	const error = queries.find(query => query.error && !isNetworkError(query.error))?.error;
 	const loading = queries.some(query => query.isPending);
 	const deployments = enrolledDevices.flatMap((device, index) => {
 		const state = deploymentQueries[index]?.data;
@@ -54,22 +57,23 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 				</div>
 				<button
 					className={styles.refreshButton}
+					disabled={isUnavailable}
 					onClick={() => void Promise.all(queries.map(query => query.refetch()))}
 				>
 					Refresh
 				</button>
 			</header>
-			{loading ? (
+			{loading && !isUnavailable ? (
 				<p role="status" className={styles.notice}>
 					Loading activity...
 				</p>
 			) : null}
-			{error ? (
+			{error && !isNetworkError(error) ? (
 				<p role="alert" className={styles.error}>
 					{describeApiError(error)}
 				</p>
 			) : null}
-			{!loading && !error && groups.size === 0 ? (
+			{!isUnavailable && !loading && !error && groups.size === 0 ? (
 				<p className={styles.notice}>
 					No changes yet. <Link to="/library">Open library</Link>
 				</p>
@@ -119,7 +123,10 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 				{deployments.map(({ device, state }) => (
 					<section className={styles.deviceCard} key={device.deviceId}>
 						<h3 className={styles.deviceName}>
-							{device.name} <span className={styles.deviceState}>{device.state}</span>
+							{device.name}{" "}
+							<span className={styles.deviceState}>
+								{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
+							</span>
 						</h3>
 						{state.desired.length === 0 ? <p className={styles.notice}>No delivery reported.</p> : null}
 						{state.desired.map(selection => {

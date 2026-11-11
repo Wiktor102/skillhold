@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestVoid } from "./request";
+import { isNetworkError, requestVoid, serverTransportEvent } from "./request";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
 
 describe("setup API errors", () => {
 	it("preserves the field error and configured password requirements", async () => {
@@ -43,4 +46,78 @@ describe("setup API errors", () => {
 			message: expect.stringContaining("Try again")
 		});
 	});
+});
+
+it.each([401, 403, 409, 503])("treats HTTP %s as reachable and preserves the operation error", async status => {
+	const dispatch = vi.spyOn(window, "dispatchEvent");
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status })));
+	const error = await requestVoid("/api/synthetic", "loading synthetic data", {}).catch(error => error);
+	expect(isNetworkError(error)).toBe(false);
+	expect(error).toMatchObject({ status });
+	const events = dispatch.mock.calls.map(([event]) => event).filter(event => event.type === serverTransportEvent);
+	expect(events).toHaveLength(1);
+	expect((events[0] as CustomEvent).detail).toMatchObject({ reachable: true });
+});
+
+it("reports transport failures but ignores cancelled requests", async () => {
+	const dispatch = vi.spyOn(window, "dispatchEvent");
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockRejectedValueOnce(new TypeError("Synthetic connection loss"))
+			.mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"))
+	);
+	const error = await requestVoid("/api/synthetic", "loading synthetic data", {}).catch(error => error);
+	expect(isNetworkError(error)).toBe(true);
+	await expect(requestVoid("/api/synthetic", "loading synthetic data", {})).rejects.toMatchObject({ name: "AbortError" });
+	const events = dispatch.mock.calls.map(([event]) => event).filter(event => event.type === serverTransportEvent);
+	expect(events).toHaveLength(1);
+	expect((events[0] as CustomEvent).detail).toMatchObject({ reachable: false });
+});
+
+it.each([true, false])("does not let an older request overwrite a newer reachability result: %s", async olderSucceeds => {
+	const dispatch = vi.spyOn(window, "dispatchEvent");
+	let complete!: (response: Response) => void;
+	let fail!: (error: Error) => void;
+	const older = new Promise<Response>((resolve, reject) => {
+		complete = resolve;
+		fail = reject;
+	});
+	const fetch = vi.fn().mockReturnValueOnce(older);
+	if (olderSucceeds) fetch.mockRejectedValueOnce(new TypeError("Synthetic connection loss"));
+	else fetch.mockResolvedValueOnce(new Response());
+	vi.stubGlobal("fetch", fetch);
+	const pending = requestVoid("/api/older", "loading older data", {}).catch(error => error);
+	await requestVoid("/api/newer", "loading newer data", {}).catch(() => {});
+	if (olderSucceeds) complete(new Response());
+	else fail(new TypeError("Synthetic old connection loss"));
+	await pending;
+	const events = dispatch.mock.calls.map(([event]) => event).filter(event => event.type === serverTransportEvent);
+	expect(events).toHaveLength(1);
+	expect((events[0] as CustomEvent).detail).toMatchObject({ reachable: !olderSucceeds });
+});
+
+it("accepts a slower session probe when newer responses also confirm reachability", async () => {
+	const dispatch = vi.spyOn(window, "dispatchEvent");
+	let complete!: (response: Response) => void;
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockImplementationOnce(
+				() =>
+					new Promise<Response>(resolve => {
+						complete = resolve;
+					})
+			)
+			.mockResolvedValueOnce(new Response())
+	);
+	const probe = requestVoid("/api/auth/session", "checking your session", {});
+	await requestVoid("/api/synthetic", "loading data", {});
+	complete(new Response());
+	await probe;
+	const events = dispatch.mock.calls.map(([event]) => event).filter(event => event.type === serverTransportEvent);
+	expect(events).toHaveLength(2);
+	expect((events[1] as CustomEvent).detail).toEqual({ reachable: true, sessionCheck: true });
 });

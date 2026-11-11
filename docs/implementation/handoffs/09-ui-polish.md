@@ -372,3 +372,71 @@ passed with its existing SignalR annotation and chunk-size advisories.
 Coordinator workspace lint, changed-file Prettier and `git diff --check` also
 passed. CI remains intentionally skipped for this UI PR. No .NET suite was run
 for this presentation change.
+
+## Connection loss follow-up, 2026-11-11
+
+This local follow-up starts at exact head
+`e0c23e76736681adfe8961daa916fede4cd306ca` on
+`t3/ui-header-library-cleanup`, the branch for
+[PR #15](https://github.com/Wiktor102/skills-sync/pull/15). It targets `main`
+directly, with no pending parent or stack. The local `origin/main` and merge base
+are `8bbc4101815cddedbde33a2a5edeecb3307f4e06`. This follow-up belongs to the existing PR #15 branch. No implementation stage
+or native/production gate changes state.
+
+A browser-to-server outage now has one subdued connection banner and a real
+Retry now control. Cached Library rows, computer inventory and skill details
+remain visible after failed refreshes. Repeated transport errors in page
+sections and session checks are suppressed. Device labels show the last known
+heartbeat while disconnected. Server-dependent controls are disabled; navigation
+and draft editing remain available. Existing local command operation IDs and
+uncertain-result retry controls remain intact.
+
+Transport failures and browser offline events feed a shared connection context.
+A session probe retries every five seconds while unavailable, with one probe in
+flight. Returning online or choosing Retry now also rechecks the session. Recovery
+refreshes mutable queries and failed initial snapshots, retaining successfully
+cached immutable revisions and snapshot hashes. Concurrent socket and HTTP
+recovery do not cancel each other's requests. Older responses cannot override
+newer failures. Recovery requires a session response so metadata requests cannot
+repeatedly trigger each other during a partial outage. A brief restored message
+clears automatically. Socket-only interruption has separate live-update wording
+and keeps working HTTP controls available.
+
+HTTP errors and invalid responses remain specific errors. An actual signed-out
+session or HTTP 401 still locks the retained editor and opens reauthentication;
+a later transport failure does not unlock it. Availability does not replace the
+session's CSRF token or imply authentication. Read/reload and mutations require
+connectivity, while metadata recovery does not reread already loaded local files,
+replace unsaved buffers or replay mutations.
+
+One delegated Codex `gpt-6.1-sol` worker with `reasoningEffort=low` owned the
+request notification, initial provider, App integration and banner. The
+coordinator refined recovery ordering and provider lifetime, integrated the
+pages and controls, split context exports for Fast Refresh, added regression
+coverage, reviewed the combined diff and ran acceptance. The delegation made no
+commits or remote changes. Existing local-page fixtures were corrected to use
+the current Skill name label, loaded revision and returned sharing identity.
+No contracts, generated files, migrations, server or companion logic changed.
+
+Cached data remains the current browser query cache; this does not implement a
+persistent offline library or promise that a page can load after an offline
+reload. No new browser recording, screenshot, real-server outage exercise or
+native acceptance is claimed. The behavior checks exercise the real React
+routes, request layer and query cache with synthetic transport responses.
+
+Coordinator acceptance passed using Node 26.12.1 and pnpm 11.9.0:
+
+- All 184 web tests across 30 files, including real route/request/query-cache
+  outage, cached Library/Devices, local draft, HTTP-only loss, socket-only loss,
+  real session expiry, automatic/manual recovery, cancelled requests and
+  out-of-order response regressions.
+- The final 13 App reconnect and layout tests after keeping the retry label
+  stable for accessible status announcements.
+- Production `pnpm build:web`, workspace `pnpm lint`, full
+  `pnpm format:check` and `git diff --check`. Changed files were formatted again
+  after final edits. Vite retains its existing chunk-size advisory.
+
+One acceptance attempt timed out during the first lazy editor import while
+running alongside the build. Its initial-load wait now permits five seconds;
+recovery and draft assertions are unchanged. The final complete suite passed.
+No .NET tests were needed for these web-only changes.

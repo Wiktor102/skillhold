@@ -1,3 +1,4 @@
+import { useServerConnection } from "../hooks/useServerConnection";
 import { NavLink, Outlet } from "react-router-dom";
 import styles from "./AppLayout.module.css";
 import { developmentIdentity, useDevelopment } from "../hooks/useDevelopment";
@@ -17,8 +18,9 @@ const navigation = [
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
+	const { isUnavailable, isRetrying, isRestored, retry } = useServerConnection();
 	const { isDevelopment, packages } = useDevelopment();
-	const isLive = connectionState !== "disconnected" && connectionState !== "connecting";
+	const isLive = !isUnavailable && connectionState !== "disconnected" && connectionState !== "connecting";
 	return (
 		<div className={styles.appShell}>
 			<a className={styles.skipLink} href="#main-content">
@@ -48,7 +50,7 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 
 				<div className={styles.sidebarFoot}>
 					<div className={styles.sidebarStatus}>
-						<p className={isLive ? styles.connectionLive : styles.connectionBusy} role="status">
+						<p className={isLive ? styles.connectionLive : styles.connectionBusy}>
 							<span className={isLive ? styles.dotLive : styles.dotBusy} aria-hidden="true" />
 							{isLive ? "Live" : "Reconnecting…"}
 						</p>
@@ -63,7 +65,12 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 						) : null}
 					</div>
 					<div className={styles.signOutGroup}>
-						<button className={styles.logoutButton} disabled={isLoggingOut} type="button" onClick={onLogout}>
+						<button
+							className={styles.logoutButton}
+							disabled={isLoggingOut || isUnavailable}
+							type="button"
+							onClick={onLogout}
+						>
 							{isLoggingOut ? "Signing out…" : "Sign out"}
 						</button>
 					</div>
@@ -77,16 +84,24 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							{logoutError}
 						</p>
 					)}
-					{connectionState === "disconnected" ? (
+					{isUnavailable || connectionState === "disconnected" || isRestored ? (
 						<p className={styles.offlineBanner} role="status">
-							Reconnecting… your library is safe.{" "}
-							<button
-								className={styles.refreshButton}
-								type="button"
-								onClick={() => window.dispatchEvent(new Event("online"))}
-							>
-								Refresh data
-							</button>
+							{isUnavailable
+								? "Connection lost. Reconnecting… Showing the last available data."
+								: connectionState === "disconnected"
+									? "Live updates interrupted. Reconnecting…"
+									: "Connection restored."}
+							{isUnavailable ? (
+								<button
+									className={styles.refreshButton}
+									type="button"
+									disabled={isRetrying}
+									aria-busy={isRetrying}
+									onClick={retry}
+								>
+									Retry now
+								</button>
+							) : null}
 						</p>
 					) : null}
 					<Outlet />

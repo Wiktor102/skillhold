@@ -4,7 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { DeviceSummary } from "../api/devices";
 import { deploymentQuery } from "../api/queries";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { lastSeenLabel } from "./lastSeenLabel";
 import styles from "./DeviceStatus.module.css";
 
 export function DeviceStatus({
@@ -17,6 +19,7 @@ export function DeviceStatus({
 	onSessionExpired?: () => void;
 }) {
 	const inventory = useQuery({ ...deploymentQuery(device.deviceId), refetchInterval: 30_000 });
+	const { isUnavailable } = useServerConnection();
 	const [open, setOpen] = useState(false);
 	const id = useId();
 	const wrapper = useRef<HTMLDivElement>(null);
@@ -43,11 +46,20 @@ export function DeviceStatus({
 	const revoked = device.revokedAt !== null || state === "revoked";
 	const health = state === "degraded" ? "Degraded" : state === "error" ? "Error" : null;
 	const online =
+		!isUnavailable &&
 		!revoked &&
 		device.lastSeenAt !== null &&
 		observedAt - Date.parse(device.lastSeenAt) < 90_000 &&
 		(state === "online" || health !== null);
-	const label = revoked ? "Revoked" : online ? (health ? `Online · ${health}` : "Online") : "Offline";
+	const label = revoked
+		? "Revoked"
+		: isUnavailable
+			? lastSeenLabel(device.lastSeenAt)
+			: online
+				? health
+					? `Online · ${health}`
+					: "Online"
+				: "Offline";
 	const data = inventory.data;
 	const attention = data
 		? new Set([
@@ -88,7 +100,7 @@ export function DeviceStatus({
 				<div id={id} className={styles.popover}>
 					{revoked ? (
 						<p>Access revoked. This computer can no longer sync.</p>
-					) : !online || health ? (
+					) : !isUnavailable && (!online || health) ? (
 						<p>
 							{online
 								? health
@@ -97,9 +109,9 @@ export function DeviceStatus({
 								: "No current connection. Delivery cannot be confirmed."}
 						</p>
 					) : null}
-					{inventory.isPending ? (
+					{inventory.isPending && !isUnavailable ? (
 						<p role="status">Loading inventory…</p>
-					) : inventory.isError ? (
+					) : inventory.isError && !isNetworkError(inventory.error) ? (
 						<p role="alert">
 							Inventory unavailable. {describeApiError(inventory.error)}{" "}
 							<button type="button" onClick={() => void inventory.refetch()}>

@@ -287,13 +287,13 @@ it("waits for publication before opening the shared identity returned by sharing
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Name" });
+	await screen.findByRole("textbox", { name: "Skill name" });
 	await userEvent.click(screen.getByLabelText("Skill actions"));
 	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
 	await screen.findByText(/Sharing queued/);
 	expect(screen.queryByRole("heading", { name: "Shared notes" })).not.toBeInTheDocument();
 	expect(commands.map(command => command.action)).toEqual(["read", "promote"]);
-	expect(commands[1]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "local-revision" });
+	expect(commands[1]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "loaded-revision" });
 	published = true;
 	await client.invalidateQueries({ queryKey: ["library"] });
 	await screen.findByRole("heading", { name: "Shared notes" });
@@ -332,7 +332,7 @@ it("keeps failed sharing on the local route and retries the same operation", asy
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Name" });
+	await screen.findByRole("textbox", { name: "Skill name" });
 	await userEvent.click(screen.getByLabelText("Skill actions"));
 	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
 	await screen.findByRole("alert");
@@ -426,6 +426,7 @@ it.each([
 						status: "ok",
 						name: "notes",
 						revisionId: "read-revision",
+						skillId: request.action === "promote" ? "shared" : undefined,
 						files: [{ relativePath: "SKILL.md", contentBase64: btoa("local bytes"), isExecutable: false }]
 					});
 				}

@@ -6,7 +6,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
 import { deploymentQuery, devicesQuery, libraryQuery } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
-import { describeApiError, ApiRequestError } from "../api/request";
+import { describeApiError, ApiRequestError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { lastSeenLabel } from "../components/lastSeenLabel";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./LocalSkillPage.module.css";
 import { LocalSkillMenu } from "./LocalSkillMenu";
@@ -28,6 +30,7 @@ function LocalSkillSession({
 	skillId
 }: LocalSkillPageProps & { deviceId: string; skillId: string }) {
 	const client = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const navigate = useNavigate();
 	const inventory = useQuery({
 		...deploymentQuery(deviceId),
@@ -74,7 +77,7 @@ function LocalSkillSession({
 	const editable = personal && !following && !alias && sharingSkillId === null;
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
-	const online = owner !== undefined && !revoked && deviceOnline(inventory.data);
+	const online = !isUnavailable && owner !== undefined && !revoked && deviceOnline(inventory.data);
 	const mounted = useRef(false);
 	const autoReadStarted = useRef(false);
 	useEffect(() => {
@@ -194,7 +197,7 @@ function LocalSkillSession({
 					Sign in again to read or change this skill. Your draft remains here.
 				</p>
 			)}
-			{devices.isError && (
+			{devices.isError && !isNetworkError(devices.error) && (
 				<p role="alert" className={styles.error}>
 					{describeApiError(devices.error)}{" "}
 					<button className={styles.secondaryButton} type="button" onClick={() => void devices.refetch()}>
@@ -202,12 +205,15 @@ function LocalSkillSession({
 					</button>
 				</p>
 			)}
-			{inventory.isPending && (
+			{inventory.isPending && !isUnavailable && (
 				<p role="status" className={styles.notice}>
 					Loading metadata…
 				</p>
 			)}
-			{inventory.isError && (
+			{isUnavailable && !inventory.data && (
+				<p className={styles.notice}>Skill details will load when the connection returns.</p>
+			)}
+			{inventory.isError && !isNetworkError(inventory.error) && (
 				<p role="alert" className={styles.error}>
 					{describeApiError(inventory.error)}{" "}
 					<button className={styles.secondaryButton} type="button" onClick={() => void inventory.refetch()}>
@@ -235,7 +241,7 @@ function LocalSkillSession({
 			)}
 			{skill && (
 				<>
-					{!online && (
+					{!online && (!isUnavailable || revoked) && (
 						<p className={styles.notice}>
 							{revoked
 								? "This device is revoked. Local actions are unavailable."
@@ -253,9 +259,11 @@ function LocalSkillSession({
 			{!inventory.isPending && inventory.data && !skill && (
 				<p className={styles.notice}>This skill is absent from the device inventory.</p>
 			)}
-			{error != null && (
+			{error != null && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert" className={styles.error}>
-					{describeApiError(error)}{" "}
+					{isNetworkError(error)
+						? "The connection interrupted this action. Retry to check its result."
+						: describeApiError(error)}{" "}
 					{pending && (
 						<button
 							className={styles.secondaryButton}
@@ -363,7 +371,15 @@ function LocalSkillSession({
 							</div>
 							<div>
 								<dt>Computer</dt>
-								<dd>{revoked ? "Revoked" : online ? "Online" : "Offline"}</dd>
+								<dd>
+									{revoked
+										? "Revoked"
+										: isUnavailable
+											? lastSeenLabel(owner?.lastSeenAt)
+											: online
+												? "Online"
+												: "Offline"}
+								</dd>
 							</div>
 						</dl>
 						{skill.location && (

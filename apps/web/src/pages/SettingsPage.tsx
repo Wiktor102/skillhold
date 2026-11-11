@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { bootstrapQuery, watcherQuery } from "../api/queries";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "./SettingsPage.module.css";
 export function SettingsPage({
 	sessionExpiresAt,
@@ -17,8 +18,9 @@ export function SettingsPage({
 	onSessionExpired?: () => void;
 }) {
 	const bootstrap = useQuery(bootstrapQuery);
+	const { isUnavailable } = useServerConnection();
 	const watcher = useQuery(watcherQuery);
-	const error = bootstrap.error ?? watcher.error;
+	const error = [bootstrap.error, watcher.error].find(error => error && !isNetworkError(error));
 	useEffect(() => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
@@ -34,7 +36,11 @@ export function SettingsPage({
 				<p>
 					Expires {sessionExpiresAt ? new Date(sessionExpiresAt).toLocaleString() : "when the server session ends"}
 				</p>
-				<button className={styles.secondaryButton} disabled={!onLogout || isLoggingOut} onClick={onLogout}>
+				<button
+					className={styles.secondaryButton}
+					disabled={isUnavailable || !onLogout || isLoggingOut}
+					onClick={onLogout}
+				>
 					{isLoggingOut ? "Signing out..." : "Sign out"}
 				</button>
 			</section>
@@ -44,12 +50,12 @@ export function SettingsPage({
 					Manage computers and client updates
 				</Link>
 			</section>
-			{bootstrap.isPending || watcher.isPending ? (
+			{!isUnavailable && (bootstrap.isPending || watcher.isPending) ? (
 				<p role="status" className={styles.notice}>
 					Loading server settings...
 				</p>
 			) : null}
-			{error ? (
+			{error && !isNetworkError(error) ? (
 				<p role="alert" className={styles.error}>
 					{describeApiError(error)}{" "}
 					<button
