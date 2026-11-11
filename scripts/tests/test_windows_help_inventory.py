@@ -30,29 +30,39 @@ $owner = [pscustomobject]@{
     Path = $Executable; Disposed = $false
 }
 $owner | Add-Member ScriptMethod Dispose { $this.Disposed = $true }
+$exitedOwner = [pscustomobject]@{ HasExited = $true; Disposed = $false }
+$exitedOwner | Add-Member ScriptMethod Dispose { $this.Disposed = $true }
 if ($Scenario -eq 'different-executable') { $owner.Path = 'C:\other-private\Skillhold.Tray.exe' }
 if ($Scenario -eq 'unreadable') {
     $owner.PSObject.Properties.Remove('Path')
     $owner | Add-Member ScriptProperty Path { throw 'synthetic-secret-exception' }
 }
+if ($Scenario -eq 'unreadable-exit') {
+    $owner.PSObject.Properties.Remove('HasExited')
+    $owner | Add-Member ScriptProperty HasExited { throw 'synthetic-secret-exception' }
+}
 function Get-Process {
     param($Name, $ErrorAction)
     if ($Name -ne 'Skillhold.Tray') { throw 'Wrong inventory.' }
+    if ($Scenario -eq 'mixed') { $exitedOwner }
     if ($Scenario -ne 'empty') { return $owner }
 }
 $message = $null
 try { Assert-NoTrayOwner } catch { $message = $_.Exception.Message }
-if ($Scenario -eq 'empty') {
+if ($Scenario -in @('empty', 'exited')) {
     if ($null -ne $message) { throw 'Empty inventory failed.' }
+    if ($Scenario -eq 'exited' -and -not $owner.Disposed) { throw 'Exited inventory handle was retained.' }
     exit 0
 }
 if ($null -eq $message -or -not $message.StartsWith('Help left a tray owner running.')) { throw 'Residual process was accepted.' }
 if (-not $owner.Disposed) { throw 'Inventory handle was retained.' }
+if ($Scenario -eq 'mixed' -and -not $exitedOwner.Disposed) { throw 'Exited inventory handle was retained.' }
 if ($message.Contains('private') -or $message.Contains('synthetic-secret')) { throw 'Private diagnostics escaped.' }
 $expectedMatch = 'True'
 if ($Scenario -eq 'different-executable') { $expectedMatch = 'False' }
 if ($Scenario -eq 'unreadable') { $expectedMatch = 'unavailable' }
 $expectedExit = [string]($Scenario -eq 'exited')
+if ($Scenario -eq 'unreadable-exit') { $expectedExit = 'unavailable' }
 if ($message -ne "Help left a tray owner running. pid=123,session=7,exited=$expectedExit,executable-match=$expectedMatch") { throw 'Unexpected diagnostic fields.' }
 """
 
@@ -60,7 +70,7 @@ if ($message -ne "Help left a tray owner running. pid=123,session=7,exited=$expe
 @unittest.skipUnless(POWERSHELL and os.name == "nt", "Windows PowerShell unavailable")
 class HelpInventoryTests(unittest.TestCase):
     def test_inventory_rejection_and_redacted_diagnostics(self):
-        for scenario in ("empty", "running", "exited", "different-executable", "unreadable"):
+        for scenario in ("empty", "running", "exited", "mixed", "different-executable", "unreadable", "unreadable-exit"):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp:
                 script = Path(temp) / "check.ps1"
                 script.write_text(HARNESS, encoding="utf-8")

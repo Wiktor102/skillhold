@@ -35,7 +35,12 @@ function Assert-NoTrayOwner {
             $exited = 'unavailable'
             $executableMatch = 'unavailable'
             try { $session = [string]$owner.SessionId } catch {}
-            try { $exited = [string]$owner.HasExited } catch {}
+            try {
+                $exitState = $owner.HasExited
+                if ($exitState -is [bool]) { $exited = [string]$exitState }
+            } catch {}
+            # Windows can still enumerate an exited process. It is not a resident owner.
+            if ($exited -eq 'True') { continue }
             try {
                 $ownerPath = $owner.Path
                 if (-not [string]::IsNullOrEmpty($ownerPath)) {
@@ -46,7 +51,7 @@ function Assert-NoTrayOwner {
             'pid={0},session={1},exited={2},executable-match={3}' -f $owner.Id, $session, $exited, $executableMatch
         } finally { $owner.Dispose() }
     }
-    throw ('Help left a tray owner running. ' + ($diagnostics -join '; '))
+    if ($diagnostics) { throw ('Help left a tray owner running. ' + ($diagnostics -join '; ')) }
 }
 $process = $null
 try {
