@@ -148,7 +148,7 @@ Relevant files under the host evidence root:
   hashes. Earlier FAIL runs and archived guest bundles remain intact.
 
 Requests allow only `schemaVersion`, `runId`, `scenario`, `timeoutSeconds`.
-Only `native-smoke` is implemented. Future scenarios need explicit allowlists,
+Only `native-smoke` is implemented in this established queue. Future queue scenarios need explicit allowlists,
 assertions and deadlines; queue JSON cannot execute arbitrary scripts. Result
 JSON contains status, reason, UTC times, named checks/observations and relative
 evidence names. Statuses mean:
@@ -214,3 +214,40 @@ installs/uninstalls/cleans; never use it as a setup health check. Its external
 sentinel cannot prove enrolled outbox preservation. `test-desktop.ps1` accepts
 arbitrary nonempty human answers as passed except UNVERIFIED; those are reviewed
 human claims, not automatic verdicts.
+
+## Pairing follow-up, 2026-10-25
+
+The separate [pairing product runner](../../../../install/windows/acceptance/PAIRING.md)
+was added under explicit user scope. It does not change the smoke queue or its
+protocol. Fresh native smoke `7eb7f063-2cc9-4781-87d1-32139fb52839` passed. The
+live VM's parent snapshot is the documented automation-ready checkpoint; its
+absence baseline passed and guest Development bootstrap connectivity returned
+HTTP 200.
+
+The retained Development MSIX `1.7.0.8`, source `937dd421848d557f91f00a312e823dc4b9b10358`,
+was installed in the disposable guest. Its public certificate was trusted only
+there. Deployment collection timed out; independent recovery later verified the
+registered package and staging hashes without reinstalling. Clean checkpoints
+were preserved. No host trust, security policy or clock was changed.
+
+Native run `9ba3d39d-9f4c-474e-a08e-252ae6df89c3` is UNVERIFIED. It launched
+tray PID 9312 in session 2 but did not discover the pairing controls. A separate
+redacted raw-view diagnostic found the actual setup window and expected control
+IDs. Neither run completed tray cleanup; no startup-error finding is established.
+The observed native enrollment and scoped-agent counts are zero. Startup defaults
+in the incomplete result are not observations of Windows startup state.
+
+An independent real-server control waited for its actual ten-minute advertised
+deadline. Status was HTTP 200/pending before it and status/claim were HTTP 401
+after it. A real Production server refused host HTTP with 400 `https_required`.
+These are server observations, not passed native UI cases. No owner approval,
+denial, successful enrollment or first applied revision/hash was exercised. A
+second physical device was unavailable. All those gates, the separate 15-minute
+UI timeout, user/policy startup states and reproducible native API failures remain
+open.
+
+Evidence is under `.artifacts/windows-acceptance/pairing/e795ec47-7758-4891-8b8d-eba9c06dbfca`.
+Original failures, native result, separate diagnostic and their hashes are
+preserved. The pending-run marker must be resolved before another native case or
+reset. Recheck current tray/process and operator state rather than treating this
+dated account as live health.

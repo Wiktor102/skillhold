@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-10-23. Stage 10 is merged in
+Updated 2026-10-25. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
@@ -160,6 +160,16 @@ Stage 10A and all product acceptance gates remain open.
 Agents use the project [windows-acceptance skill](../../.agents/skills/windows-acceptance/SKILL.md)
 for concise operating instructions; historical machine details are an optional
 skill reference.
+
+The 2026-10-25 [pairing attempt](handoffs/10a.md#pairing-acceptance-attempt-2026-10-25)
+passed fresh VM readiness, guest server connectivity and registration of the
+retained Development package. Independent real-server probes passed Production
+HTTP refusal and actual ten-minute pending-credential expiry. The native pairing
+attempt remains UNVERIFIED: the runner did not discover the setup window,
+although a separate redacted diagnostic found its expected controls. Automated
+tray cleanup did not complete. No owner decision, enrollment, current-session sync
+or startup/policy acceptance passed. A second physical device was unavailable.
+Stage 10A and all remaining product gates stay open.
 
 Clean-VM Windows installation, remaining Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux

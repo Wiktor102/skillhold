@@ -5,7 +5,7 @@ description: Run or inspect Skillhold's existing Windows acceptance VM native UI
 
 # Windows acceptance
 
-Use the existing scripts under `install/windows/acceptance`; do not copy an executable bundle into this skill. Only `native-smoke` is implemented. Loading this skill grants no product-suite authorization. Product installation, enrollment and full-suite testing require explicit user scope.
+Use the existing scripts under `install/windows/acceptance`; do not copy an executable bundle into this skill. The established queue implements only `native-smoke`. A separate explicitly authorized product runner is described in [PAIRING.md](../../../install/windows/acceptance/PAIRING.md). Its first native attempt is UNVERIFIED; its existence does not establish product acceptance. Loading this skill grants no product-suite authorization. Product installation, enrollment and full-suite testing require explicit user scope.
 
 ## Do: routine smoke
 
