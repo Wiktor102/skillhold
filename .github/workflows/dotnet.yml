@@ -27,7 +27,7 @@ jobs:
         timeout-minutes: 30
         steps:
             - name: Check out source
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Use runner storage for Windows temporary files and NuGet packages
               if: runner.os == 'Windows'
@@ -40,7 +40,7 @@ jobs:
                   "NUGET_PACKAGES=$(Join-Path $env:RUNNER_TEMP 'skillhold-nuget')" >> $env:GITHUB_ENV
 
             - name: Set up .NET SDK
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
                   dotnet-version: 10.0.112
                   cache: ${{ runner.os == 'Windows' }}
@@ -48,7 +48,7 @@ jobs:
 
             - name: Set up Node.js for the formatting helper
               if: runner.os == 'Linux'
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .node-version
 
@@ -74,10 +74,10 @@ jobs:
         timeout-minutes: 20
         steps:
             - name: Check out source
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Set up .NET SDK
-              uses: actions/setup-dotnet@v4
+              uses: actions/setup-dotnet@v6
               with:
                   dotnet-version: 10.0.112
 
@@ -88,7 +88,7 @@ jobs:
               run: dotnet publish apps/tray-windows/Skillhold.Tray.csproj --configuration Release -r win-x64 --self-contained true --no-restore -o "${{ runner.temp }}/skillhold-tray" -bl:"${{ runner.temp }}/skillhold-tray.binlog"
 
             - name: Set up Node.js for the Windows formatting checks
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version-file: .node-version
 
@@ -96,7 +96,7 @@ jobs:
               run: node scripts/format-dotnet.mjs --check
 
             - name: Set up pnpm for Windows commit-hook tests
-              uses: pnpm/action-setup@v4
+              uses: pnpm/action-setup@v6
               with:
                   version: 11.9.0
                   run_install: false
