@@ -64,14 +64,17 @@ def render_assets(destination):
 
 
 def sdk_tool(name):
-    found = shutil.which(name)
-    if found:
-        return found
     kits = Path(os.environ.get('ProgramFiles(x86)', 'C:/Program Files (x86)')) / 'Windows Kits/10/bin'
-    matches = sorted(kits.glob(f'*/x64/{name}'), reverse=True)
-    if not matches:
-        raise ValueError(f'Windows SDK {name} is required')
-    return str(matches[0])
+    # PATH can contain old third-party copies that cannot sign modern MSIX files.
+    matches = [path for path in kits.glob(f'*/x64/{name}')
+               if path.is_file() and re.fullmatch(r'\d+(?:\.\d+)+', path.parent.parent.name)]
+    if matches:
+        return str(max(matches, key=lambda path: tuple(map(int, path.parent.parent.name.split('.')))))
+    # Support explicitly provisioned SDK tools outside the standard installation.
+    found = shutil.which(name)
+    if found and Path(found).is_file():
+        return found
+    raise ValueError(f'Windows SDK {name} is required')
 
 
 def native_windows():

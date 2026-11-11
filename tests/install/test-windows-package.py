@@ -27,6 +27,44 @@ ACTIVATION_MANIFEST = b'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" xml
 
 
 class WindowsPackageTests(unittest.TestCase):
+    def test_sdk_tool_prefers_latest_numeric_installed_x64_tool_over_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kits = root / 'Windows Kits/10/bin'
+            for version in ('10.0.9.0', '10.0.10.0', 'not-a-version'):
+                tool = kits / version / 'x64/signtool.exe'
+                tool.parent.mkdir(parents=True)
+                tool.write_bytes(b'synthetic SDK tool')
+            # A newer directory masquerading as an executable is not a tool.
+            (kits / '10.0.11.0/x64/signtool.exe').mkdir(parents=True)
+            x86 = kits / '10.0.12.0/x86/signtool.exe'
+            x86.parent.mkdir(parents=True)
+            x86.write_bytes(b'synthetic x86 tool')
+            unrelated = root / 'squirrel/signtool.exe'
+            unrelated.parent.mkdir()
+            unrelated.write_bytes(b'synthetic legacy signer')
+            with patch.dict(package.os.environ, {'ProgramFiles(x86)': str(root)}), \
+                    patch.object(package.shutil, 'which', return_value=str(unrelated)) as which:
+                self.assertEqual(package.sdk_tool('signtool.exe'), str(kits / '10.0.10.0/x64/signtool.exe'))
+                which.assert_not_called()
+
+    def test_sdk_tool_falls_back_to_existing_path_tool_when_sdk_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tool = root / 'custom-sdk/makeappx.exe'
+            tool.parent.mkdir()
+            tool.write_bytes(b'synthetic custom SDK tool')
+            with patch.dict(package.os.environ, {'ProgramFiles(x86)': str(root)}), \
+                    patch.object(package.shutil, 'which', return_value=str(tool)):
+                self.assertEqual(package.sdk_tool('makeappx.exe'), str(tool))
+                tool.unlink()
+                with self.assertRaisesRegex(ValueError, 'Windows SDK makeappx.exe is required'):
+                    package.sdk_tool('makeappx.exe')
+            with patch.dict(package.os.environ, {'ProgramFiles(x86)': str(root)}), \
+                    patch.object(package.shutil, 'which', return_value=None):
+                with self.assertRaisesRegex(ValueError, 'Windows SDK makeappx.exe is required'):
+                    package.sdk_tool('makeappx.exe')
+
     def activation_payload(self, root):
         (root / 'tray').mkdir()
         for name in ('Microsoft.UI.Xaml.dll', 'CoreMessagingXP.dll', 'Other.dll', 'Skillhold.Tray.exe'):
@@ -76,7 +114,10 @@ class WindowsPackageTests(unittest.TestCase):
                     embedded = Path(command[command.index('-manifest') + 1]).read_bytes()
             with patch.object(release, 'run', side_effect=execute):
                 # SDK discovery is independent of the synthetic mt.exe interaction.
-                with patch('shutil.which', return_value='mt.exe'):
+                mt = root / 'mt.exe'
+                mt.write_bytes(b'synthetic manifest tool')
+                with patch.dict(package.os.environ, {'ProgramFiles(x86)': str(root)}), \
+                        patch('shutil.which', return_value=str(mt)):
                     release.patch_tray_activation_manifest(root)
                     self.assertEqual((root / 'tray/Skillhold.Tray.exe').read_bytes(), nested)
                     self.assertEqual(len(commands), 4)

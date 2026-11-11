@@ -98,3 +98,22 @@ Portable .NET Linux and both real server/two-client process jobs passed in the
 old-head CI attempt. Hosted verification of these follow-ups and the native
 residual-process diagnosis remain outstanding. Both repair commits skip CI to
 respect the owner's quota constraint. Stage 10A remains draft.
+
+## Local signing-tool discovery, 2026-11-11
+
+Manual startup from `d9bf782c334ba39ff2dd8966fa1773e6dfe20a89` failed after
+MakeAppx succeeded: PATH selected Squirrel's bundled SignTool instead of the
+installed Windows SDK, and SignerSign returned `0x80080209`. The base remains
+`8bbc4101815cddedbde33a2a5edeecb3307f4e06`. SDK discovery now prefers an existing
+x64 tool in the highest numeric installed Windows SDK version, with PATH retained
+only as a fallback for custom SDK installations. No app behavior changes.
+
+A low-reasoning worker owned the discovery change and regression tests; the
+coordinator reviewed the diff, independently passed all 13 packaging policy tests
+and completed an actual Development package build with SDK 10.0.26100.0 tools.
+The existing signer completed signing and trusted signature verification, and
+release-manifest verification passed. Sequence 9 was consumed by the failed
+user build; successful validation used sequence 10. No certificate, trust,
+installation, desktop, VM or CI changes were performed. A subsequent clean-source
+package refresh uses a further increasing sequence so manual downloads identify
+the committed source. Signing success closes this local build failure only.
