@@ -95,7 +95,11 @@ jobs:
                     if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
                     $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.msix' | Select-Object -First 1
                     if ($null -eq $archive) { throw 'Signed native MSIX was not produced.' }
-                    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File install/windows/msix/test-native.ps1 -PackagePath $archive.FullName -DisposableAccount -NotificationActivationClient "$PWD/tests/native-windows/notification-activation-client/bin/Release/net10.0-windows10.0.19041.0/NotificationActivationClient.exe"
+                    # Hosted Windows runs elevated with UAC disabled. App SDK does
+                    # not register notification COM servers in elevated processes.
+                    Write-Warning 'Notification COM activation is UNVERIFIED on this elevated runner; it requires separate unelevated desktop acceptance.'
+                    'Notification COM activation: **UNVERIFIED**. The hosted runner is elevated; run the strict callback fixture on an unelevated disposable desktop.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+                    & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File install/windows/msix/test-native.ps1 -PackagePath $archive.FullName -DisposableAccount
                     if ($LASTEXITCODE -ne 0) { throw 'Native MSIX acceptance failed.' }
                   }
                   finally {

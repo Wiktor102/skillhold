@@ -10,6 +10,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Notification COM acceptance requires an unelevated desktop. Windows App SDK does not register notification activation for elevated apps.'
+}
 $clsid = '8e6154a1-9b42-4cf4-9c26-91f72d711c48'
 $packages = @(Get-AppxPackage)
 if (@($packages | Where-Object { $_.Name -eq 'Skillhold' }).Count -ne 0) { throw 'Refusing COM activation beside a Production package.' }

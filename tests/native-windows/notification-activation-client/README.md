@@ -12,6 +12,12 @@ Record its bin/obj/output paths in the acceptance cleanup ledger before running.
 Building does not activate or install anything.
 
 Run only through `invoke.ps1`, under an authorized external acceptance harness.
+The caller and product must run unelevated. The wrapper refuses elevated callers
+before touching package state. Windows App SDK does not support
+[notifications for elevated apps](https://learn.microsoft.com/windows/apps/develop/notifications/app-notifications/app-notifications-dotnet).
+GitHub-hosted Windows runners run as administrators with UAC disabled, so their
+native workflow compiles this fixture but leaves COM activation UNVERIFIED.
+Warm/cold callback acceptance still requires an unelevated disposable desktop.
 Supply `-Client` with the built apphost, `-ExpectedPackageFullName`,
 `-ExpectedInstallRoot`, `-ExpectedExecutable` and `-Aumid` with the exact owned
 current-user Development package values. The wrapper requires exactly that

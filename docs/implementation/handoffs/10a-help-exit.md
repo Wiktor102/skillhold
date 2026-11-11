@@ -38,5 +38,24 @@ unchanged `e546c83`; Windows PowerShell 5.1 retains the alias when joining paths
 while the app expands it. The test now takes the existing directories' full names
 before launch. The real-alias regression passes and still rejects a different
 root. This adds three harness lines and no product change. Hosted verification
-of this second correction is pending. Stage 10A stays draft; manual desktop,
-Windows 10 and other existing acceptance gates remain open.
+of this second correction passed in [run 43004608955](https://github.com/Wiktor102/skills-sync/actions/runs/43004608955),
+including real root-apphost XAML loading, close/reopen and argumentless,
+explicit-root and startup duplicate routing. The run next timed out in the
+optional notification COM fixture.
+
+That fixture requires an unelevated UI process. Microsoft's
+[App SDK implementation](https://github.com/microsoft/WindowsAppSDK/blob/main/dev/AppNotifications/AppNotificationManager.cpp)
+returns unsupported when elevated and does not register the COM server.
+[GitHub's hosted Windows images](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+run as administrators with UAC disabled. A Limited scheduled task cannot supply
+the missing normal user token under that configuration. A second low worker
+independently confirmed this environment mismatch and the Microsoft/GitHub sources.
+
+The hosted workflow now omits the already-optional callback parameter, emits an
+explicit UNVERIFIED warning and step summary, and retains compilation of the
+fixture. Its wrapper now rejects elevated callers immediately instead of timing
+out. Strict warm/cold callback assertions remain available unchanged for an
+unelevated disposable desktop. No notification pass is claimed from hosted CI.
+Hosted verification of the remaining install/lifecycle sequence is pending.
+Stage 10A stays draft; manual desktop, Windows 10 and other existing acceptance
+gates remain open. No host trust, UAC, VM or product behavior changed.
