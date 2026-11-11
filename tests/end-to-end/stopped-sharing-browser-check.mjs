@@ -62,7 +62,6 @@ try {
 	assert.ok(original);
 	const localRoute = `/devices/${a.deviceId}/local/${original.skillId}`;
 	await page.locator(`a[href="${localRoute}"]`).click();
-	await page.getByRole("button", { name: "Read from computer", exact: true }).click();
 	await page.locator(".cm-content").waitFor();
 	await openLocalActions();
 	await page.getByRole("button", { name: "Share across computers", exact: true }).click();
@@ -81,7 +80,6 @@ try {
 	await page.locator(`a[href="${localRoute}"]`).waitFor({ timeout: 75_000 });
 	await page.screenshot({ path: join(evidence, "surviving-original-library.png"), fullPage: true });
 	await page.locator(`a[href="${localRoute}"]`).click();
-	await page.getByRole("button", { name: "Read from computer", exact: true }).click();
 	await page.locator(".cm-content").waitFor();
 	await page.getByRole("region", { name: "Skill files", exact: true }).getByRole("combobox").selectOption("notes.txt");
 	await page.locator(".cm-content").fill("Private original after stop\n");
@@ -122,7 +120,6 @@ try {
 	);
 	assert.ok(local);
 	await page.goto(`${runtime.web}/devices/${b.deviceId}/local/${local.skillId}`);
-	await page.getByRole("button", { name: "Read from computer", exact: true }).click();
 	await page.locator(".cm-content").fill("Explicitly reshared private version\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await page.getByText("Saved on this computer.", { exact: true }).waitFor();

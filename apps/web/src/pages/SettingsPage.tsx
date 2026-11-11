@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { bootstrapQuery, watcherQuery } from "../api/queries";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "./SettingsPage.module.css";
 export function SettingsPage({
 	sessionExpiresAt,
@@ -17,8 +18,9 @@ export function SettingsPage({
 	onSessionExpired?: () => void;
 }) {
 	const bootstrap = useQuery(bootstrapQuery);
+	const { isUnavailable } = useServerConnection();
 	const watcher = useQuery(watcherQuery);
-	const error = bootstrap.error ?? watcher.error;
+	const error = [bootstrap.error, watcher.error].find(error => error && !isNetworkError(error));
 	useEffect(() => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
@@ -27,7 +29,6 @@ export function SettingsPage({
 			<header className={styles.header}>
 				<div>
 					<h1>Settings</h1>
-					<p className={styles.subline}>Session, computers, and server status.</p>
 				</div>
 			</header>
 			<section className={styles.card}>
@@ -35,24 +36,26 @@ export function SettingsPage({
 				<p>
 					Expires {sessionExpiresAt ? new Date(sessionExpiresAt).toLocaleString() : "when the server session ends"}
 				</p>
-				<button className={styles.secondaryButton} disabled={!onLogout || isLoggingOut} onClick={onLogout}>
+				<button
+					className={styles.secondaryButton}
+					disabled={isUnavailable || !onLogout || isLoggingOut}
+					onClick={onLogout}
+				>
 					{isLoggingOut ? "Signing out..." : "Sign out"}
 				</button>
 			</section>
 			<section className={styles.card}>
-				<h2>Devices and targets</h2>
+				<h2>Computers</h2>
 				<Link className={styles.inlineLink} to="/devices">
-					Configure selections and inspect target paths
+					Manage computers and client updates
 				</Link>
-				<p>Target paths live in the owning computer's configuration.</p>
-				<p>Local skills stay on their computer until promoted.</p>
 			</section>
-			{bootstrap.isPending || watcher.isPending ? (
+			{!isUnavailable && (bootstrap.isPending || watcher.isPending) ? (
 				<p role="status" className={styles.notice}>
 					Loading server settings...
 				</p>
 			) : null}
-			{error ? (
+			{error && !isNetworkError(error) ? (
 				<p role="alert" className={styles.error}>
 					{describeApiError(error)}{" "}
 					<button
@@ -68,9 +71,6 @@ export function SettingsPage({
 					<section className={styles.card}>
 						<h2>Server</h2>
 						<p>Version {bootstrap.data.serverVersion}</p>
-						<p>
-							Manage client updates on the <Link to="/devices">Devices page</Link>.
-						</p>
 					</section>
 					<section className={styles.card}>
 						<h2>Library watcher</h2>

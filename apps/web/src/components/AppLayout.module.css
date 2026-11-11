@@ -13,7 +13,7 @@
 	left: 0.75rem;
 	z-index: 10;
 	padding: 0.55rem 1rem;
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	color: var(--sun-ink);
 	background: var(--sun);
@@ -54,11 +54,6 @@
 	font-size: 1.3rem;
 	font-weight: 700;
 	letter-spacing: -0.01em;
-	text-decoration: none;
-}
-
-.brand:hover {
-	border-color: var(--ink);
 }
 
 .brandMark {
@@ -66,6 +61,21 @@
 	width: 2.25rem;
 	height: 2.25rem;
 	flex: none;
+	border: 1px solid var(--ink);
+	border-radius: 50%;
+	background:
+		radial-gradient(circle at 50% 50%, var(--brand) 0 22%, transparent 24%),
+		conic-gradient(
+			var(--sun) 0 12.5%,
+			var(--paper-deep) 12.5% 25%,
+			var(--sun) 25% 37.5%,
+			var(--paper-deep) 37.5% 50%,
+			var(--sun) 50% 62.5%,
+			var(--paper-deep) 62.5% 75%,
+			var(--sun) 75% 87.5%,
+			var(--paper-deep) 87.5% 100%
+		);
+	box-shadow: var(--shadow);
 }
 
 .brandText {
@@ -116,8 +126,15 @@
 	margin-top: auto;
 }
 
+.sidebarStatus {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+}
+
 .connectionLive,
-.connectionBusy {
+.connectionBusy,
+.devPill {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.55rem;
@@ -167,7 +184,7 @@
 }
 
 .logoutButton {
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	padding: 0.6rem 1rem;
 	background: var(--card);
@@ -226,17 +243,17 @@
 	align-items: center;
 	gap: 0.6rem;
 	margin: 0 auto 1.5rem;
-	border: 2px solid var(--ink);
+	border: 1px solid var(--line);
 	border-radius: var(--radius-sm);
 	padding: 0.7rem 0.9rem;
-	background: var(--sun);
-	color: var(--sun-ink);
+	background: var(--card);
+	color: var(--ink-soft);
 	font-size: 0.9rem;
 	font-weight: 600;
 }
 
 .refreshButton {
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	padding: 0.35rem 0.85rem;
 	background: var(--card);
@@ -248,14 +265,6 @@
 .refreshButton:hover {
 	background: var(--ink);
 	color: var(--paper);
-}
-
-.footer {
-	margin-top: auto;
-	padding: 1.25rem 2rem 1.75rem;
-	color: var(--ink-faint);
-	font-size: 0.82rem;
-	text-align: center;
 }
 
 @media (max-width: 860px) {
@@ -306,11 +315,6 @@
 	.main {
 		padding: 2rem 1.1rem 3.5rem;
 	}
-
-	.footer {
-		padding-right: 1.1rem;
-		padding-left: 1.1rem;
-	}
 }
 
 @media (prefers-color-scheme: dark) {
@@ -322,10 +326,6 @@
 	.logoutButton:active {
 		box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.65);
 	}
-
-	.offlineBanner {
-		color: #221a10;
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -336,16 +336,9 @@
 
 .signOutGroup {
 	display: grid;
-	gap: 0.4rem;
 }
 
 .devPill {
-	justify-self: start;
-	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.2rem 0.55rem;
-	font-size: 0.7rem;
-	font-weight: 700;
 	color: var(--ink-soft);
 	text-decoration: none;
 }

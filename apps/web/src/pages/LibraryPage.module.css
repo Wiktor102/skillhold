@@ -5,7 +5,7 @@
 
 .header {
 	display: flex;
-	align-items: flex-end;
+	align-items: center;
 	justify-content: space-between;
 	gap: 1rem;
 	margin-bottom: 1.25rem;
@@ -33,11 +33,12 @@
 }
 
 .primary {
+	min-height: 2.75rem;
 	font: inherit;
 	font-weight: 700;
 	color: var(--brand-ink);
 	background: var(--brand);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: var(--radius-sm);
 	padding: 0.65rem 1.1rem;
 	cursor: pointer;
@@ -69,7 +70,7 @@
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.5rem 0.9rem;
 	cursor: pointer;
@@ -87,7 +88,7 @@
 .pill,
 .activePill {
 	display: inline-block;
-	border: 2px solid var(--ink);
+	border: 1px solid var(--ink);
 	border-radius: 999px;
 	padding: 0.35rem 0.95rem;
 	font-size: 0.9rem;
@@ -121,18 +122,15 @@
 .search {
 	flex: 1;
 	min-width: min(100%, 16rem);
-	display: grid;
-	gap: 0.45rem;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
 }
 
 .search input {
+	min-height: 3rem;
 	font: inherit;
 	font-size: 1rem;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
 	padding: 0.7rem 1.1rem;
 	min-width: 0;
@@ -140,29 +138,27 @@
 }
 
 .segmented {
-	background: var(--paper-deep);
-	border: 2px solid var(--line);
-	border-radius: 999px;
-	padding: 0.25rem 0.5rem 0.25rem 0.9rem;
+	display: flex;
+	align-items: center;
 }
 
 .segmented label {
 	display: flex;
-	gap: 0.6rem;
 	align-items: center;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
+	width: 100%;
 }
 
 .segmented select {
+	min-height: 3rem;
+	width: 100%;
 	font: inherit;
 	font-size: 0.9rem;
 	font-weight: 600;
 	color: var(--ink);
 	background: var(--card);
-	border: 2px solid var(--ink);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
-	padding: 0.35rem 0.7rem;
+	padding: 0.7rem 1rem;
 	cursor: pointer;
 }
 
@@ -190,7 +186,7 @@
 	font-size: 0.95rem;
 	color: var(--ink);
 	background: var(--paper);
-	border: 2px solid var(--line-strong);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 0.75rem;
 	min-width: 0;
@@ -260,13 +256,34 @@
 	text-decoration: none;
 	color: inherit;
 	height: 100%;
+	min-width: 0;
 }
 
 .card strong {
+	display: block;
+	min-width: 0;
 	font-family: Fraunces, Georgia, serif;
 	font-size: 1.2rem;
 	letter-spacing: -0.01em;
 	color: var(--ink);
+	overflow-wrap: anywhere;
+}
+
+.metadata {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.2rem 0.55rem;
+	min-width: 0;
+	color: var(--ink-soft);
+	font-family: var(--font-body);
+	font-size: 0.8rem;
+	line-height: 1.4;
+}
+
+.metadata > span {
+	max-width: 100%;
+	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
@@ -326,7 +343,7 @@
 		align-items: stretch;
 	}
 	.header {
-		align-items: flex-start;
+		align-items: stretch;
 		flex-direction: column;
 	}
 	.rows {

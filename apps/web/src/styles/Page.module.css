@@ -49,7 +49,7 @@
 }
 
 .primary {
-	border: 2px solid var(--brand-strong);
+	border: 1px solid var(--brand-strong);
 	color: var(--brand-ink);
 	background: var(--brand);
 	box-shadow: var(--shadow);

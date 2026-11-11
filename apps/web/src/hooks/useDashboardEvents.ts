@@ -20,12 +20,15 @@ export function useDashboardEvents() {
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const refresh = () => {
 			if (disposed) return;
-			void queryClient.invalidateQueries({
-				predicate: query => dashboardQueryAffected(query.queryKey)
-			});
+			void queryClient.invalidateQueries(
+				{
+					predicate: query => dashboardQueryAffected(query.queryKey)
+				},
+				{ cancelRefetch: false }
+			);
 		};
 		const refreshSession = () => {
-			if (!disposed) void queryClient.invalidateQueries({ queryKey: ["auth-session"] });
+			if (!disposed) void queryClient.invalidateQueries({ queryKey: ["auth-session"] }, { cancelRefetch: false });
 		};
 		const refreshAfterRecovery = () => {
 			refreshSession();

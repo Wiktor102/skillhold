@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { DeviceSummary } from "../api/devices";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { newOperationId } from "../api/operationId";
 import {
 	cancelUpdate,
@@ -13,6 +13,7 @@ import {
 	type UpdateJobs
 } from "../api/updates";
 import { terminalStates, updateEligibility } from "../api/updateEligibility";
+import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "../pages/DevicesPage.module.css";
 
 function jobDetail(job: UpdateJob): string {
@@ -31,6 +32,7 @@ export function ClientUpdates({
 	onSessionExpired?: () => void;
 }) {
 	const client = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const releases = useQuery({
 		queryKey: ["releases"],
 		queryFn: ({ signal }) => fetchReleases(signal),
@@ -49,7 +51,8 @@ export function ClientUpdates({
 	const submitting = useRef(false);
 	const release = releases.data?.releases.find(item => item.releaseId === releaseId);
 	const jobs = updates.data?.jobs ?? [];
-	const ready = releases.isSuccess && updates.isSuccess;
+	const ready = !isUnavailable && releases.isSuccess && updates.isSuccess;
+	const loadError = [releases.error, updates.error].find(error => error && !isNetworkError(error));
 	const eligibleIds = selected.filter(id =>
 		devices.some(device => device.deviceId === id && updateEligibility(device, release, jobs) === null)
 	);
@@ -115,11 +118,13 @@ export function ClientUpdates({
 				<h2 id="client-updates-heading">Client updates</h2>
 			</div>
 			<div className={styles.card}>
-				<p>Choose a trusted release and computers to update. Offline computers keep their queued job.</p>
-				{releases.isPending || updates.isPending ? <p role="status">Loading releases and update jobs…</p> : null}
-				{releases.isError || updates.isError ? (
+				<p>Offline computers keep their queued update.</p>
+				{!isUnavailable && (releases.isPending || updates.isPending) ? (
+					<p role="status">Loading releases and update jobs…</p>
+				) : null}
+				{loadError ? (
 					<div role="alert">
-						<p>{describeApiError(releases.error ?? updates.error)}</p>
+						<p>{describeApiError(loadError)}</p>
 						<button
 							className={styles.secondaryButton}
 							onClick={() => {
@@ -132,7 +137,7 @@ export function ClientUpdates({
 					</div>
 				) : null}
 				{releases.data?.unavailableReason ? <p role="status">{releases.data.unavailableReason}</p> : null}
-				{releases.isSuccess && releases.data.releases.length === 0 ? (
+				{releases.isSuccess && releases.data.releases.length === 0 && !releases.data.unavailableReason ? (
 					<p>No trusted releases available. Configure the signed release catalog on the server.</p>
 				) : null}
 				<label className={styles.updateRelease}>
@@ -187,14 +192,19 @@ export function ClientUpdates({
 						);
 					})}
 				</ul>
-				{mutation.isError ? (
+				{mutation.isError && (!isNetworkError(mutation.error) || !isUnavailable) ? (
 					<p className={styles.actionError} role="alert">
-						{describeApiError(mutation.error)} Retry the same selection to check or reuse the original job.
+						{isNetworkError(mutation.error)
+							? "The connection interrupted this action."
+							: describeApiError(mutation.error)}{" "}
+						Retry the same selection to check or reuse the original job.
 					</p>
 				) : null}
-				{cancel.isError ? (
+				{cancel.isError && (!isNetworkError(cancel.error) || !isUnavailable) ? (
 					<p className={styles.actionError} role="alert">
-						{describeApiError(cancel.error)}
+						{isNetworkError(cancel.error)
+							? "Cancellation is unconfirmed. Retry to check its result."
+							: describeApiError(cancel.error)}
 					</p>
 				) : null}
 				<div className={styles.cardActions}>
@@ -235,7 +245,7 @@ export function ClientUpdates({
 							{job.state === "queued" ? (
 								<button
 									className={styles.secondaryButton}
-									disabled={cancel.isPending || !csrfToken}
+									disabled={isUnavailable || cancel.isPending || !csrfToken}
 									onClick={() => cancel.mutate(job.jobId)}
 								>
 									Cancel queued update

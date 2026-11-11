@@ -1,15 +1,15 @@
+import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { deploymentQuery, libraryQuery } from "../api/queries";
-import { deviceOnline } from "../api/deployments";
-import { describeApiError, ApiRequestError } from "../api/request";
+import { describeApiError, ApiRequestError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "./DeviceDeployments.module.css";
 
 export function DeviceDeployments({
 	deviceId,
-	revoked,
 	onSessionExpired
 }: {
 	deviceId: string;
@@ -18,79 +18,57 @@ export function DeviceDeployments({
 	onSessionExpired?: () => void;
 }) {
 	const inventory = useQuery({ ...deploymentQuery(deviceId), refetchInterval: 30_000 });
+	const { isUnavailable } = useServerConnection();
 	const library = useQuery(libraryQuery(true));
 	useEffect(() => {
 		if ([inventory.error, library.error].some(error => error instanceof ApiRequestError && error.status === 401))
 			onSessionExpired?.();
 	}, [inventory.error, library.error, onSessionExpired]);
-	if (inventory.isPending || library.isPending) return <p role="status">Loading inventory…</p>;
-	if (inventory.isError || library.isError)
-		return (
-			<p role="alert">
-				{describeApiError(inventory.error ?? library.error)}{" "}
-				<button
-					onClick={() => {
-						void inventory.refetch();
-						void library.refetch();
-					}}
-				>
-					Retry inventory
-				</button>
-			</p>
-		);
+	const error = [inventory.error, library.error].find(error => error && !isNetworkError(error));
+	const errorNotice = error ? (
+		<p role="alert">
+			{describeApiError(error)}{" "}
+			<button
+				onClick={() => {
+					void inventory.refetch();
+					void library.refetch();
+				}}
+			>
+				Retry inventory
+			</button>
+		</p>
+	) : null;
 	const state = inventory.data;
-	const attention = new Set([
-		...state.observed
-			.filter(item => item.status === "conflict" || item.status === "failed" || item.errorCode)
-			.map(item => item.skillId),
-		...state.localSkills
-			.filter(item => item.status === "conflict" || item.status === "invalid")
-			.map(item => item.sharedSkillId ?? item.skillId)
-	]).size;
+	const savedLibrary = library.data;
+	if (!state || !savedLibrary) {
+		if (errorNotice) return errorNotice;
+		return !isUnavailable && (inventory.isPending || library.isPending) ? <p role="status">Loading inventory…</p> : null;
+	}
+	const sharedSkills = savedLibrary.skills.filter(
+		skill =>
+			(!skill.isDeleted && skill.isShared !== false) ||
+			state.observed.some(item => item.skillId === skill.skillId && deploymentNeedsAttention(item)) ||
+			state.localSkills.some(
+				item => item.sharedSkillId === skill.skillId && (item.status === "conflict" || item.status === "invalid")
+			)
+	);
+	const localSkills = state.localSkills.filter(
+		skill =>
+			!skill.sharedSkillId ||
+			skill.relationship === "exception" ||
+			(skill.relationship === "source" &&
+				!savedLibrary.skills.some(
+					item => item.skillId === skill.sharedSkillId && !item.isDeleted && item.isShared !== false
+				))
+	);
+
 	return (
 		<section className={styles.panel} aria-label="Computer skills">
-			<p className={styles.meta}>
-				{revoked ? "Revoked" : deviceOnline(state) ? "Online" : "Offline"} ·{" "}
-				{state.lastReportedAt
-					? `Inventory reported ${new Date(state.lastReportedAt).toLocaleString()}`
-					: "No inventory reported"}
-			</p>
-			<p role="status">
-				{revoked
-					? "Revoked"
-					: attention
-						? `${attention} ${attention === 1 ? "skill needs" : "skills need"} attention`
-						: !state.lastReportedAt
-							? "Waiting for the first inventory"
-							: !deviceOnline(state)
-								? "Reconnect this computer to check delivery"
-								: state.observed.some(item => item.status === "pending")
-									? "Syncing skills"
-									: "Ready"}
-				{attention > 0 && (
-					<>
-						{" "}
-						· <Link to="/">Review skills in Library</Link>
-					</>
-				)}
-			</p>
-			<h4 className={styles.inventoryHeading}>Shared skills</h4>
-			{library.data.skills
-				.filter(
-					skill =>
-						(!skill.isDeleted && skill.isShared !== false) ||
-						state.observed.some(
-							item =>
-								item.skillId === skill.skillId &&
-								(item.status === "conflict" || item.status === "failed" || item.errorCode)
-						) ||
-						state.localSkills.some(
-							item =>
-								item.sharedSkillId === skill.skillId &&
-								(item.status === "conflict" || item.status === "invalid")
-						)
-				)
-				.map(skill => {
+			{errorNotice}
+			<details className={styles.disclosure}>
+				<summary className={styles.inventoryHeading}>Shared skills ({sharedSkills.length})</summary>
+				{sharedSkills.length === 0 && <p className={styles.notice}>No shared skills to display.</p>}
+				{sharedSkills.map(skill => {
 					const observation =
 						state.observed.find(item => item.skillId === skill.skillId && item.targetId === "agents") ??
 						state.observed.find(item => item.skillId === skill.skillId);
@@ -111,40 +89,38 @@ export function DeviceDeployments({
 									View computer-specific skill
 								</Link>
 							)}
+							{deploymentNeedsAttention(observation) && <span role="status">Needs attention</span>}
 							{observation?.errorCode && (
-								<>
-									<span role="status">Needs attention</span>
-									<details>
-										<summary>Delivery details</summary>
-										<code>{observation.errorCode}</code>
-									</details>
-								</>
+								<details>
+									<summary>Delivery details</summary>
+									<code>{observation.errorCode}</code>
+								</details>
 							)}
 						</div>
 					);
 				})}
-			<h4 className={styles.inventoryHeading}>On this computer</h4>
-			{state.localSkills.length === 0 && <p className={styles.notice}>No skills reported yet.</p>}
-			{state.localSkills
-				.filter(
-					skill =>
-						!skill.sharedSkillId ||
-						skill.relationship === "exception" ||
-						(skill.relationship === "source" &&
-							!library.data.skills.some(
-								item => item.skillId === skill.sharedSkillId && !item.isDeleted && item.isShared !== false
-							))
-				)
-				.map(skill => (
+			</details>
+			<details className={styles.disclosure}>
+				<summary className={styles.inventoryHeading}>On this computer ({localSkills.length})</summary>
+				{localSkills.length === 0 && (
+					<p className={styles.notice}>
+						{state.lastReportedAt
+							? "No computer-specific or built-in skills to display."
+							: "Waiting for the first inventory."}
+					</p>
+				)}
+				{localSkills.map(skill => (
 					<div className={styles.row} key={skill.skillId}>
 						<Link className={styles.scopeLink} to={`/devices/${deviceId}/local/${skill.skillId}`}>
 							{skill.name}
 						</Link>
 						<span>
-							{isBuiltin(skill) ? builtinLabel(skill) : "Computer-specific"} · {skill.status}
+							{isBuiltin(skill) ? builtinLabel(skill) : "Computer-specific"} ·{" "}
+							{skill.status === "available" ? "Present in last inventory" : skill.status}
 						</span>
 					</div>
 				))}
+			</details>
 		</section>
 	);
 }

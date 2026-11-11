@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { devicesQuery } from "../api/queries";
 import { stopSharing } from "../api/library";
 import { newOperationId } from "../api/operationId";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 
 export function StopSharingDialog({
 	skillId,
@@ -21,18 +22,19 @@ export function StopSharingDialog({
 	onSessionExpired?: () => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
+	const { isUnavailable } = useServerConnection();
 	const devices = useQuery(devicesQuery);
 	const client = useQueryClient();
 	const [retention, setRetention] = useState("keep-all");
 	const [deviceId, setDeviceId] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
+	const [error, setError] = useState<unknown>(null);
 	const operation = useRef<{ key: string; id: string } | null>(null);
 	useEffect(() => {
 		dialog.current?.showModal();
 	}, []);
 	async function submit() {
-		if (busy || (retention === "keep-one" && !deviceId)) return;
+		if (isUnavailable || busy || (retention === "keep-one" && !deviceId)) return;
 		const key = JSON.stringify([retention, deviceId, revisionId]);
 		if (operation.current?.key !== key) operation.current = { key, id: newOperationId() };
 		setBusy(true);
@@ -55,7 +57,7 @@ export function StopSharingDialog({
 			onStopped();
 			onClose();
 		} catch (error) {
-			setError(describeApiError(error));
+			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
@@ -78,7 +80,6 @@ export function StopSharingDialog({
 				}}
 			>
 				<h2 id="stop-sharing-title">Stop sharing this skill?</h2>
-				<p>Choose what happens to the existing shared installations.</p>
 				<label>
 					Keep copies
 					<select value={retention} disabled={busy} onChange={event => setRetention(event.target.value)}>
@@ -106,7 +107,7 @@ export function StopSharingDialog({
 						</select>
 					</label>
 				)}
-				{devices.isError && (
+				{devices.isError && !isNetworkError(devices.error) && (
 					<p role="alert">
 						{describeApiError(devices.error)}{" "}
 						<button type="button" onClick={() => void devices.refetch()}>
@@ -118,13 +119,21 @@ export function StopSharingDialog({
 					Computer-specific versions stay separate. Offline computers apply the change when they reconnect. Unsent
 					edits need attention before any copy is removed.
 				</p>
-				{error && <p role="alert">{error}</p>}
-				<button type="button" disabled={busy} onClick={onClose}>
-					Cancel
-				</button>
-				<button disabled={busy || (retention === "keep-one" && !deviceId)}>
-					{busy ? "Stopping…" : "Stop sharing"}
-				</button>
+				{!!error && (!isNetworkError(error) || !isUnavailable) && (
+					<p role="alert">
+						{isNetworkError(error)
+							? "The connection interrupted this action. Retry to check its result."
+							: describeApiError(error)}
+					</p>
+				)}
+				<div className="dialog-actions">
+					<button type="button" disabled={busy} onClick={onClose}>
+						Cancel
+					</button>
+					<button disabled={isUnavailable || busy || (retention === "keep-one" && !deviceId)}>
+						{busy ? "Stopping…" : "Stop sharing"}
+					</button>
+				</div>
 			</form>
 		</dialog>
 	);

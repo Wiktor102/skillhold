@@ -46,10 +46,10 @@ function renderLayout(isDevelopment: boolean) {
 	return client;
 }
 
-it("puts the server-driven DEV pill directly above sign-out with compact identity", async () => {
+it("shows the server-driven DEV pill beside the connection status with compact identity", async () => {
 	const client = renderLayout(true);
 	const pill = await screen.findByRole("link", { name: "DEV" });
-	expect(pill.nextElementSibling).toBe(screen.getByRole("button", { name: "Sign out" }));
+	expect(pill.parentElement).toBe(screen.getByText("Live").parentElement);
 	await waitFor(() => expect(pill).toHaveAttribute("title", "0.1.0 · 01234567 · dirty · downloads stale"));
 	client.clear();
 });

@@ -74,11 +74,11 @@ afterEach(() => {
 async function openDirtyEditor() {
 	let state: SessionState = "authenticated";
 	const fetchMock = vi.fn(async (input: string) => {
+		if (state === "offline") throw new TypeError("Synthetic disconnected transport");
 		let payload: unknown;
 		let status = 200;
 		if (input === "/api/setup/status") payload = { isConfigured: true };
 		else if (input === "/api/auth/session") {
-			if (state === "offline") throw new TypeError("Synthetic disconnected transport");
 			status = state === "unavailable" ? 503 : state === "unauthorized" ? 401 : 200;
 			payload =
 				state === "expired"
@@ -125,7 +125,7 @@ async function openDirtyEditor() {
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	const editor = await screen.findByRole("textbox", { name: "Draft file" }, { timeout: 5000 });
 	await waitFor(() => expect(transport.reconnected).toBeTypeOf("function"));
 	await waitFor(() => expect(client.getQueryState(["auth-session"])?.fetchStatus).toBe("idle"));
 	const user = userEvent.setup();
@@ -147,7 +147,7 @@ it.each(["unavailable", "offline"] as const)(
 		const fixture = await openDirtyEditor();
 		fixture.setState(failure);
 		await act(async () => transport.reconnecting?.());
-		await screen.findByRole("button", { name: "Retry session check" });
+		await screen.findByRole("button", { name: failure === "offline" ? "Retry now" : "Retry session check" });
 		expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
 		expect(fixture.editor.closest("[inert]")).toBeNull();
 		expect(fixture.editor).toHaveValue("unsaved draft");
@@ -182,11 +182,11 @@ it.each(["expired", "unauthorized"] as const)(
 	}
 );
 
-it("offers a session retry and refetches authentication when the browser returns online", async () => {
+it("offers one connection retry and refetches authentication when the browser returns online", async () => {
 	const fixture = await openDirtyEditor();
 	fixture.setState("offline");
 	await act(async () => transport.reconnecting?.());
-	const retry = await screen.findByRole("button", { name: "Retry session check" });
+	const retry = await screen.findByRole("button", { name: "Retry now" });
 	fixture.setState("authenticated");
 	await fixture.user.click(retry);
 	await waitFor(() => expect(screen.queryByRole("button", { name: "Retry session check" })).not.toBeInTheDocument());
@@ -235,4 +235,183 @@ it("contains keyboard focus during reauthentication and restores editor focus", 
 	await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
 	expect(fixture.editor).toHaveFocus();
 	expect(fixture.editor).toHaveValue("unsaved draft");
+});
+
+async function openLocalSkillPage(route = "/devices/synthetic-device/local/synthetic-local") {
+	let offline = false;
+	let deviceFailure = false;
+	let reads = 0;
+	const now = new Date().toISOString();
+	const device = {
+		deviceId: "synthetic-device",
+		name: "Synthetic computer",
+		platform: "Linux",
+		agentVersion: "1",
+		state: "online",
+		negotiatedProtocol: 1,
+		capabilities: [],
+		createdAt: now,
+		lastSeenAt: now,
+		revokedAt: null
+	};
+	const local = {
+		skillId: "synthetic-local",
+		name: "Synthetic local skill",
+		revisionId: "synthetic-local-revision",
+		kind: "personal",
+		status: "available",
+		relationship: "independent"
+	};
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (input: string, init?: RequestInit) => {
+			if (offline) throw new TypeError("Synthetic disconnected transport");
+			if (input === "/api/setup/status") return Response.json({ isConfigured: true });
+			if (input === "/api/auth/session")
+				return Response.json({
+					isAuthenticated: true,
+					expiresAt: "2099-01-01T00:00:00Z",
+					csrfToken: "synthetic-csrf"
+				});
+			if (input === "/api/bootstrap")
+				return Response.json({
+					serverVersion: "1",
+					protocol: { minimum: 1, maximum: 1, preferred: 1 },
+					capabilities: [],
+					isDevelopment: false
+				});
+			if (input === "/api/devices")
+				return deviceFailure
+					? new Response("", { status: 503 })
+					: Response.json({ devices: [device], pairings: [] });
+			if (input.endsWith("/local-commands") && init?.method === "POST") {
+				reads++;
+				return Response.json({
+					status: "ok",
+					name: local.name,
+					revisionId: local.revisionId,
+					files: [textFile("SKILL.md", "local content")]
+				});
+			}
+			if (input.includes("/deployment"))
+				return Response.json({ targets: [], desired: [], observed: [], localSkills: [local], lastReportedAt: now });
+			if (input.startsWith("/api/library/skills?"))
+				return Response.json({
+					skills: [
+						{
+							skillId: "synthetic-shared",
+							name: "Synthetic shared skill",
+							isDeleted: false,
+							isShared: true,
+							validationStatus: "valid"
+						}
+					]
+				});
+			if (input === "/api/releases") return Response.json({ releases: [] });
+			if (input === "/api/updates") return Response.json({ jobs: [] });
+			throw new Error(`Unexpected synthetic endpoint: ${input}`);
+		})
+	);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+	render(
+		<QueryClientProvider client={client}>
+			<MemoryRouter initialEntries={[route]}>
+				<AppRoutes />
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await waitFor(() => expect(transport.reconnected).toBeTypeOf("function"));
+	await waitFor(() => expect(client.isFetching()).toBe(0));
+	return {
+		client,
+		getReads: () => reads,
+		setOffline: (value: boolean) => {
+			offline = value;
+		},
+		setDeviceFailure: (value: boolean) => {
+			deviceFailure = value;
+		}
+	};
+}
+
+it("shows one outage banner, retains the local draft and recovers metadata without rereading local files", async () => {
+	const fixture = await openLocalSkillPage();
+	const user = userEvent.setup();
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	await user.clear(editor);
+	await user.type(editor, "local unsaved draft");
+	fixture.setOffline(true);
+	await act(async () => {
+		transport.reconnecting?.();
+		await fixture.client.invalidateQueries({ queryKey: ["devices"] });
+		await fixture.client.invalidateQueries({ queryKey: ["deployment"] });
+	});
+	await screen.findByRole("button", { name: "Retry now" });
+	expect(screen.getAllByText(/Connection lost/)).toHaveLength(1);
+	expect(screen.queryAllByRole("alert")).toHaveLength(0);
+	expect(screen.queryByRole("button", { name: "Retry session check" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(screen.getByRole("heading", { name: "Synthetic local skill" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
+	expect(screen.getByText(/Last seen/)).toBeInTheDocument();
+	expect(editor).not.toHaveAttribute("readonly");
+	await user.type(editor, " continued offline");
+	fixture.setOffline(false);
+	await user.click(screen.getByRole("button", { name: "Retry now" }));
+	await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+	expect(screen.getByRole("textbox", { name: "Draft file" })).toBe(editor);
+	expect(editor).toHaveValue("local unsaved draft continued offline");
+	expect(fixture.getReads()).toBe(1);
+	expect(fixture.client.getQueryState(["devices"])?.status).toBe("success");
+	expect(fixture.client.getQueryState(["deployment", "synthetic-device"])?.status).toBe("success");
+	expect(screen.queryAllByRole("alert")).toHaveLength(0);
+	await act(async () => transport.reconnected?.());
+	await screen.findByText("Connection restored.");
+});
+
+it("retains shared and local Library rows after every backing query loses its connection", async () => {
+	const fixture = await openLocalSkillPage("/");
+	await screen.findByRole("link", { name: /Synthetic shared skill/ });
+	await screen.findByRole("link", { name: /Synthetic local skill/ });
+	fixture.setOffline(true);
+	await act(async () => {
+		await fixture.client.invalidateQueries();
+	});
+	await screen.findByRole("button", { name: "Retry now" });
+	expect(screen.getByRole("link", { name: /Synthetic shared skill/ })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: /Synthetic local skill/ })).toBeInTheDocument();
+	expect(screen.queryAllByRole("alert")).toHaveLength(0);
+	expect(screen.getAllByText(/Connection lost/)).toHaveLength(1);
+});
+
+it("keeps cached Devices and inventory visible while disabling revocation", async () => {
+	const fixture = await openLocalSkillPage("/devices");
+	await screen.findByRole("heading", { name: "Synthetic computer" });
+	fixture.setOffline(true);
+	await act(async () => {
+		await fixture.client.invalidateQueries();
+	});
+	await screen.findByRole("button", { name: "Retry now" });
+	expect(screen.getByRole("heading", { name: "Synthetic computer" })).toBeInTheDocument();
+	expect(screen.getByText("On this computer (1)")).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Revoke credential" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: /Last seen/ })).toBeInTheDocument();
+	expect(screen.queryAllByRole("alert")).toHaveLength(0);
+});
+
+it("keeps HTTP failures visible and actions enabled during a socket-only interruption", async () => {
+	const fixture = await openLocalSkillPage();
+	await screen.findByRole("textbox", { name: "Draft file" });
+	fixture.setDeviceFailure(true);
+	await act(async () => {
+		transport.reconnecting?.();
+		await fixture.client.invalidateQueries({ queryKey: ["devices"] });
+	});
+	await screen.findByText("Live updates interrupted. Reconnecting…");
+	expect(screen.getByRole("alert")).toHaveTextContent("HTTP 503");
+	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
+	expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
 });

@@ -8,10 +8,12 @@ import {
 	type DeviceSummary,
 	type PendingPairingSummary
 } from "../api/devices";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceDeployments } from "../components/DeviceDeployments";
+import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
 import { InstallInstructions } from "../components/InstallInstructions";
 
@@ -46,7 +48,6 @@ function LoadingState() {
 	return (
 		<section className={styles.statePanel} aria-busy="true" aria-live="polite" role="status">
 			<h2>Loading devices</h2>
-			<p>Checking enrolled devices and pending pairings on the server.</p>
 		</section>
 	);
 }
@@ -98,6 +99,7 @@ function PairingCard({
 	onAction: (nextAction: DeviceAction) => void;
 }) {
 	const approvePending = action?.type === "approve" && action.id === pairing.pairingId;
+	const { isUnavailable } = useServerConnection();
 	const rejectPending = action?.type === "reject" && action.id === pairing.pairingId;
 	const busy = approvePending || rejectPending;
 
@@ -120,19 +122,14 @@ function PairingCard({
 			<dl className={styles.detailList}>
 				<Detail label="Agent version">{pairing.agentVersion}</Detail>
 				<Detail label="Expires">{formatDate(pairing.expiresAt)}</Detail>
+				<Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
 			</dl>
-			<details>
-				<summary>Connection details</summary>
-				<dl className={styles.detailList}>
-					<Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
-				</dl>
-				<Capabilities capabilities={pairing.capabilities} />
-			</details>
+			<Capabilities capabilities={pairing.capabilities} />
 
 			<div className={styles.cardActions}>
 				<button
 					className={styles.primaryButton}
-					disabled={busy}
+					disabled={isUnavailable || busy}
 					type="button"
 					onClick={() => onAction({ type: "approve", id: pairing.pairingId })}
 				>
@@ -140,7 +137,7 @@ function PairingCard({
 				</button>
 				<button
 					className={styles.dangerButton}
-					disabled={busy}
+					disabled={isUnavailable || busy}
 					type="button"
 					onClick={() => onAction({ type: "reject", id: pairing.pairingId })}
 				>
@@ -167,18 +164,8 @@ function DeviceCard({
 	onAction: (nextAction: DeviceAction) => void;
 }) {
 	const reportedState = device.state.toLowerCase();
+	const { isUnavailable } = useServerConnection();
 	const revoked = device.revokedAt !== null || reportedState === "revoked";
-	const heartbeatRecent = device.lastSeenAt !== null && observedAt - new Date(device.lastSeenAt).getTime() < 90_000;
-	const healthLabel = reportedState === "degraded" ? "Degraded" : reportedState === "error" ? "Error" : null;
-	const reachable = heartbeatRecent && (reportedState === "online" || healthLabel !== null);
-	const displayState = revoked ? "Revoked" : reachable ? (healthLabel ? `Online · ${healthLabel}` : "Online") : "Offline";
-	const stateClass = revoked
-		? styles.stateRevoked
-		: reachable && healthLabel
-			? reportedState === "error"
-				? styles.stateError
-				: styles.stateDegraded
-			: "";
 	const revokePending = action?.type === "revoke" && action.id === device.deviceId;
 
 	return (
@@ -188,25 +175,17 @@ function DeviceCard({
 					<h3>{device.name}</h3>
 					<p>{device.platform}</p>
 				</div>
-				<span className={`${styles.state} ${stateClass}`}>
-					<span className={styles.dot} aria-hidden="true" />
-					{displayState}
-				</span>
+				<DeviceStatus device={device} observedAt={observedAt} onSessionExpired={onSessionExpired} />
 			</div>
 
 			<dl className={styles.detailList}>
 				<Detail label="Agent version">{device.agentVersion}</Detail>
-				<Detail label="Created">{formatDate(device.createdAt)}</Detail>
+				<Detail label="Enrolled">{formatDate(device.createdAt)}</Detail>
 				<Detail label="Last seen">{formatDate(device.lastSeenAt)}</Detail>
+				<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
 				{revoked && <Detail label="Revoked">{formatDate(device.revokedAt)}</Detail>}
 			</dl>
-			<details>
-				<summary>Connection details</summary>
-				<dl>
-					<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
-				</dl>
-				<Capabilities capabilities={device.capabilities} />
-			</details>
+			<Capabilities capabilities={device.capabilities} />
 			<DeviceDeployments
 				deviceId={device.deviceId}
 				csrfToken={csrfToken}
@@ -218,7 +197,7 @@ function DeviceCard({
 				<div className={styles.cardActions}>
 					<button
 						className={styles.dangerButton}
-						disabled={revokePending}
+						disabled={isUnavailable || revokePending}
 						type="button"
 						onClick={() => onAction({ type: "revoke", id: device.deviceId })}
 					>
@@ -254,7 +233,6 @@ function PairingsSection({
 			) : (
 				<div className={styles.emptyPanel}>
 					<h3>No pending pairings</h3>
-					<p>New pairing requests will show up here.</p>
 				</div>
 			)}
 		</section>
@@ -299,7 +277,6 @@ function DevicesSection({
 			) : (
 				<div className={styles.emptyPanel}>
 					<h3>No enrolled devices</h3>
-					<p>Approved computers will appear here.</p>
 				</div>
 			)}
 		</section>
@@ -308,6 +285,7 @@ function DevicesSection({
 
 export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 	const queryClient = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const devicesQuery = useQuery({
 		...devicesQueryOptions,
 		refetchOnWindowFocus: false,
@@ -346,26 +324,28 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 		}
 	}, [devicesQuery.error, onSessionExpired]);
 
-	if (devicesQuery.isPending) {
+	if (devicesQuery.isPending && !isUnavailable) {
 		return (
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</header>
 				<LoadingState />
 			</div>
 		);
 	}
 
-	if (devicesQuery.isError) {
+	if (!devicesQuery.data) {
 		return (
 			<div className={styles.page}>
 				<header className={styles.pageHeader}>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</header>
-				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+				{devicesQuery.error && !isNetworkError(devicesQuery.error) ? (
+					<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+				) : (
+					<p>Device details will load when the connection returns.</p>
+				)}
 			</div>
 		);
 	}
@@ -378,13 +358,17 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			<header className={styles.pageHeader}>
 				<div>
 					<h1>Devices</h1>
-					<p>Computers and where skills run.</p>
 				</div>
 			</header>
 
-			{actionMutation.isError && (
+			{devicesQuery.isError && !isNetworkError(devicesQuery.error) && (
+				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
+			)}
+			{actionMutation.isError && (!isNetworkError(actionMutation.error) || !isUnavailable) && (
 				<p className={styles.actionError} role="alert">
-					{describeApiError(actionMutation.error)}
+					{isNetworkError(actionMutation.error)
+						? "The connection interrupted this action. Retry to check its result."
+						: describeApiError(actionMutation.error)}
 				</p>
 			)}
 

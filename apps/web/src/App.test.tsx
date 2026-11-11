@@ -181,7 +181,8 @@ describe("web shell authentication and device routes", () => {
 
 		expect(await screen.findByRole("heading", { name: "Library" })).toBeInTheDocument();
 		expect(await screen.findByText(/No skills/)).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Skillhold home" })).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "Skillhold home" })).not.toBeInTheDocument();
+		expect(screen.getByText("Skillhold")).toBeInTheDocument();
 		expect(screen.getByRole("img", { name: "Skillhold mark" })).toBeInTheDocument();
 		const loginOptions = getRequestOptions(fetchMock, "/api/auth/login", "POST");
 		expect(loginOptions.credentials).toBe("same-origin");

@@ -1,5 +1,19 @@
 import { sessionChangedEvent } from "./sessionEvents";
 
+export const serverTransportEvent = "skillhold-http-transport";
+let requestSequence = 0;
+let lastTransportSequence = 0;
+let lastFailureSequence = 0;
+
+function reportTransport(reachable: boolean, sequence: number, endpoint: string) {
+	// A slower request must not undo the result of a more recent request.
+	const sessionCheck = endpoint === "/api/auth/session";
+	if (sequence < lastTransportSequence && !(reachable && sessionCheck && sequence > lastFailureSequence)) return;
+	lastTransportSequence = Math.max(lastTransportSequence, sequence);
+	if (!reachable) lastFailureSequence = sequence;
+	window.dispatchEvent(new CustomEvent(serverTransportEvent, { detail: { reachable, sessionCheck } }));
+}
+
 export class ApiRequestError extends Error {
 	readonly status: number | null;
 	readonly code: string | null;
@@ -62,12 +76,14 @@ function requestErrorMessage(operation: string, status: number): string {
 }
 
 async function request(endpoint: string, operation: string, init: RequestInit): Promise<Response> {
+	const sequence = ++requestSequence;
 	try {
 		const response = await fetch(endpoint, {
 			...init,
 			credentials: "same-origin"
 		});
 
+		reportTransport(true, sequence, endpoint);
 		if (!response.ok) {
 			if (
 				(response.status === 401 || response.status === 403) &&
@@ -116,6 +132,7 @@ async function request(endpoint: string, operation: string, init: RequestInit): 
 			throw error;
 		}
 
+		reportTransport(false, sequence, endpoint);
 		throw new ApiRequestError(
 			`The server could not be reached while ${operationLabel(operation)} Check that it is running and try again.`,
 			null,
@@ -172,6 +189,7 @@ export async function requestBytes(endpoint: string, operation: string, init: Re
 }
 
 export function describeApiError(error: unknown): string {
+	if (typeof error === "string") return error;
 	if (error instanceof ApiRequestError || error instanceof ApiResponseError) {
 		return error.message;
 	}
@@ -181,4 +199,8 @@ export function describeApiError(error: unknown): string {
 	}
 
 	return "The server could not be reached. Check that it is running and try again.";
+}
+
+export function isNetworkError(error: unknown): boolean {
+	return error instanceof ApiRequestError && error.status === null;
 }

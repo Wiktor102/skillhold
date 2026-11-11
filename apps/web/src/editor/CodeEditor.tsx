@@ -89,7 +89,7 @@ export default function CodeEditor({
 			theme={studioTheme}
 			readOnly={readOnly}
 			editable={!readOnly}
-			height="420px"
+			height="100%"
 			extensions={extensions}
 			onChange={onChange}
 			aria-label={label}

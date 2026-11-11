@@ -4,7 +4,8 @@ import type { components } from "@skillhold/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { fetchConflicts, fetchVariants, resolveConflict, type Conflict, type Snapshot } from "../api/conflicts";
-import { ApiRequestError, describeApiError } from "../api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "./ConflictPage.module.css";
 type Props = { csrfToken: string | null; onSessionExpired?: () => void };
 function decode(content: string) {
@@ -74,6 +75,7 @@ function Variant({ title, snapshot }: { title: string; snapshot: Snapshot }) {
 }
 function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { conflict: Conflict }) {
 	const client = useQueryClient();
+	const { isUnavailable } = useServerConnection();
 	const [name, setName] = useState("");
 	const operation = useRef<components["schemas"]["ResolveLibraryConflictRequest"] | null>(null);
 	const variants = useQuery({
@@ -102,6 +104,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 		for (const error of [variants.error, mutation.error])
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [variants.error, mutation.error, onSessionExpired]);
+	const error = [variants.error, mutation.error].find(error => error && !isNetworkError(error));
 	const paths = new Set(
 		[...(variants.data?.canonical.files ?? []), ...(variants.data?.incoming.files ?? [])].map(file => file.relativePath)
 	);
@@ -117,17 +120,17 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 			<p>
 				<Link to={`/skills/${conflict.skillId}`}>Review computer versions and sharing</Link>
 			</p>
-			{variants.isPending ? (
+			{variants.isPending && !isUnavailable ? (
 				<p role="status" className={styles.notice}>
 					Loading both variants...
 				</p>
 			) : null}
-			{variants.error || mutation.error ? (
+			{error ? (
 				<p role="alert" className={styles.error}>
-					{describeApiError(variants.error ?? mutation.error)}
+					{describeApiError(error)}
 				</p>
 			) : null}
-			{mutation.isError && mutation.variables !== undefined ? (
+			{mutation.isError && !isUnavailable && mutation.variables !== undefined ? (
 				<div role="status" className={styles.retryPanel}>
 					<p>
 						The previous resolution is unconfirmed. Retry that same resolution, or refresh before choosing
@@ -135,7 +138,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 					</p>
 					<button
 						className={styles.secondaryButton}
-						disabled={mutation.isPending}
+						disabled={isUnavailable || !csrfToken || mutation.isPending}
 						onClick={() => mutation.mutate(mutation.variables!)}
 					>
 						Retry resolution
@@ -144,7 +147,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 			) : null}
 			<button
 				className={styles.secondaryButton}
-				disabled={variants.isFetching || mutation.isPending}
+				disabled={isUnavailable || variants.isFetching || mutation.isPending}
 				onClick={() => {
 					mutation.reset();
 					operation.current = null;
@@ -183,14 +186,18 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 					<div className={styles.actions}>
 						<button
 							className={styles.primaryButton}
-							disabled={mutation.isPending || variants.isFetching || mutation.isError}
+							disabled={
+								isUnavailable || !csrfToken || mutation.isPending || variants.isFetching || mutation.isError
+							}
 							onClick={() => mutation.mutate(0)}
 						>
 							Keep canonical
 						</button>
 						<button
 							className={styles.primaryButton}
-							disabled={mutation.isPending || variants.isFetching || mutation.isError}
+							disabled={
+								isUnavailable || !csrfToken || mutation.isPending || variants.isFetching || mutation.isError
+							}
 							onClick={() => mutation.mutate(1)}
 						>
 							Use incoming
@@ -205,7 +212,14 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 						</label>
 						<button
 							className={styles.secondaryButton}
-							disabled={mutation.isPending || variants.isFetching || mutation.isError || !name.trim()}
+							disabled={
+								isUnavailable ||
+								!csrfToken ||
+								mutation.isPending ||
+								variants.isFetching ||
+								mutation.isError ||
+								!name.trim()
+							}
 							onClick={() => mutation.mutate(2)}
 						>
 							Create a separate shared skill
@@ -223,6 +237,7 @@ function ConflictDetails({ conflict, csrfToken, onSessionExpired }: Props & { co
 }
 export function ConflictPage(props: Props) {
 	const { onSessionExpired } = props;
+	const { isUnavailable } = useServerConnection();
 	const query = useQuery({
 		queryKey: ["conflicts"],
 		queryFn: ({ signal }) => fetchConflicts(signal),
@@ -236,18 +251,17 @@ export function ConflictPage(props: Props) {
 			<header className={styles.header}>
 				<div>
 					<h1>Conflicts</h1>
-					<p className={styles.subline}>Two versions of the same skill. Pick one.</p>
 				</div>
-				<button className={styles.secondaryButton} onClick={() => void query.refetch()}>
+				<button className={styles.secondaryButton} disabled={isUnavailable} onClick={() => void query.refetch()}>
 					Refresh
 				</button>
 			</header>
-			{query.isPending ? (
+			{query.isPending && !isUnavailable ? (
 				<p role="status" className={styles.notice}>
 					Loading conflicts...
 				</p>
 			) : null}
-			{query.error ? (
+			{query.error && !isNetworkError(query.error) ? (
 				<p role="alert" className={styles.error}>
 					{describeApiError(query.error)}
 				</p>

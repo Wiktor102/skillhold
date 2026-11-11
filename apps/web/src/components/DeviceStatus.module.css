@@ -1,0 +1,82 @@
+.wrapper {
+	position: relative;
+	flex: 0 0 auto;
+}
+.pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	border: 2px solid var(--line-strong);
+	border-radius: 999px;
+	padding: 0.25rem 0.75rem;
+	color: var(--ink);
+	background: var(--paper);
+	font: inherit;
+	font-size: 0.76rem;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.dot {
+	width: 0.55rem;
+	height: 0.55rem;
+	border-radius: 50%;
+	background: var(--ink-faint);
+}
+.degraded {
+	border-color: var(--sun);
+}
+.degraded .dot {
+	background: var(--sun);
+}
+.error {
+	border-color: var(--berry);
+	color: var(--berry);
+}
+.error .dot {
+	background: var(--berry);
+}
+.revoked {
+	color: var(--ink-soft);
+}
+.popover {
+	position: absolute;
+	top: 100%;
+	right: 0;
+	z-index: 10;
+	width: min(19rem, 75vw);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+	padding: 0.65rem 0.8rem;
+	background: var(--card);
+	color: var(--ink-soft);
+	box-shadow: var(--shadow);
+	font-size: 0.8rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+.popover p {
+	margin: 0 0 0.4rem;
+}
+.popover p:last-child {
+	margin-bottom: 0;
+}
+.popover button {
+	font: inherit;
+	color: var(--brand-strong);
+	cursor: pointer;
+}
+.pill:focus-visible,
+.popover a:focus-visible,
+.popover button:focus-visible {
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
+}
+@media (max-width: 560px) {
+	.popover {
+		left: 0;
+		right: auto;
+		width: min(19rem, calc(100vw - 4rem));
+	}
+}

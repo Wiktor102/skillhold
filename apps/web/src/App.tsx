@@ -1,7 +1,9 @@
+import { useServerConnection } from "./hooks/useServerConnection";
+import { ServerConnectionProvider } from "./components/ServerConnectionProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useParams } from "react-router-dom";
-import { ApiRequestError, describeApiError } from "./api/request";
+import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
 import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
@@ -40,6 +42,8 @@ function LocalSkillRoute(props: { csrfToken: string | null; onSessionExpired?: (
 
 function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; onSignedOut: () => void }) {
 	const connectionState = useDashboardEvents();
+	const { isUnavailable } = useServerConnection();
+	const csrfToken = session.csrfToken;
 	const confirmDiscard = useConfirmDiscard();
 	const queryClient = useQueryClient();
 	const logoutMutation = useMutation({
@@ -68,47 +72,48 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 				element={
 					<AppLayout
 						isLoggingOut={logoutMutation.isPending}
-						logoutError={logoutMutation.isError ? describeApiError(logoutMutation.error) : null}
+						logoutError={
+							logoutMutation.isError && !isNetworkError(logoutMutation.error)
+								? describeApiError(logoutMutation.error)
+								: null
+						}
 						onLogout={() => {
-							if (confirmDiscard()) logoutMutation.mutate();
+							if (!isUnavailable && confirmDiscard()) logoutMutation.mutate();
 						}}
 						connectionState={connectionState}
 					/>
 				}
 			>
-				<Route
-					index
-					element={<LibraryPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
+				<Route index element={<LibraryPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />} />
 				<Route
 					path="skills/:skillId"
-					element={<SkillPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
+					element={<SkillPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
 				<Route
 					path="devices/:deviceId/local/:skillId"
-					element={<LocalSkillRoute csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
+					element={<LocalSkillRoute csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
 				<Route
 					path="conflicts"
-					element={<ConflictPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
+					element={<ConflictPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
 				<Route path="library" element={<Navigate replace to="/" />} />
 				<Route
 					path="devices"
-					element={<DevicesPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
+					element={<DevicesPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
 				<Route
 					path="activity"
-					element={<ActivityPage csrfToken={session.csrfToken} onSessionExpired={handleSessionExpired} />}
+					element={<ActivityPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
 				<Route
 					path="settings"
 					element={
 						<SettingsPage
-							csrfToken={session.csrfToken}
+							csrfToken={csrfToken}
 							sessionExpiresAt={session.expiresAt}
 							onLogout={() => {
-								if (confirmDiscard()) logoutMutation.mutate();
+								if (!isUnavailable && confirmDiscard()) logoutMutation.mutate();
 							}}
 							isLoggingOut={logoutMutation.isPending}
 							onSessionExpired={handleSessionExpired}
@@ -182,7 +187,7 @@ function AuthenticatedAppRoutes() {
 		const activeSession = authenticated ? sessionQuery.data! : { ...retainedSession, csrfToken: null };
 		return (
 			<>
-				{authenticated && sessionQuery.isError ? (
+				{authenticated && sessionQuery.isError && !isNetworkError(sessionQuery.error) ? (
 					<p role="status">
 						Could not check your session. {describeApiError(sessionQuery.error)}{" "}
 						<button type="button" disabled={sessionQuery.isFetching} onClick={() => void sessionQuery.refetch()}>
@@ -275,7 +280,9 @@ function AuthenticatedAppRoutes() {
 export function AppRoutes() {
 	return (
 		<UnsavedChangesProvider>
-			<AuthenticatedAppRoutes />
+			<ServerConnectionProvider>
+				<AuthenticatedAppRoutes />
+			</ServerConnectionProvider>
 		</UnsavedChangesProvider>
 	);
 }

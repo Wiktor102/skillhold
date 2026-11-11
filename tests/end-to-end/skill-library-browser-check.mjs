@@ -71,7 +71,6 @@ try {
 	console.log("Unified library shows independent same-name locals and Codex built-ins");
 
 	await page.getByRole("link", { name: /browser-builtin · Built-in · Codex/ }).click();
-	await page.getByRole("button", { name: "Read from computer", exact: true }).click();
 	await page.locator(".cm-content").waitFor();
 	assert.match(await page.locator(".cm-content").innerText(), /Synthetic Codex built-in/);
 	assert.equal(await page.getByRole("button", { name: /Share across|Save on|Delete from/ }).count(), 0);
@@ -80,7 +79,6 @@ try {
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
 	await page.getByRole("link", { name: /local-fixture · Only on Fixture A/ }).click();
-	await page.getByRole("button", { name: "Read from computer", exact: true }).click();
 	await page.getByRole("region", { name: "Skill files", exact: true }).getByRole("combobox").selectOption("notes.txt");
 	await page.locator(".cm-content").fill("Private supporting text edited in browser\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
