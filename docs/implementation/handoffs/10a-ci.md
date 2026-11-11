@@ -56,3 +56,45 @@ The browser acceptance scenario was not rerun locally. Corrected hosted CI has
 not executed on this follow-up. Historical results retain their original source
 and scope. Stage 10A's native, Windows 10, accessibility, pairing/startup and
 production acceptance gates remain open; implementation stage state is unchanged.
+
+## Remaining old-head failures
+
+This follow-up starts at `ed44a97`, directly after the repair above, on the same
+base. It handles two more failures from the already authorized CI attempt on
+`02ef07c`; no additional CI run is requested. The same two low-reasoning workers
+owned the Linux assertion and Windows help harness respectively; the coordinator
+reviewed the combined diff and independently ran the focused checks.
+
+The [Development onboarding job](https://github.com/Wiktor102/skills-sync/actions/runs/40339377094/job/130424234946)
+passed real LAN downloads, verified installation, approved pairing, two-client
+sync and offline outbox preservation through reinstall/restart/reconnect. It
+then expected obsolete `user systemd is unavailable` wording from a fixture that
+explicitly sets `--no-systemd`. That selects scope `none` and refuses stop before
+probing any real manager. The assertion now checks the actual disabled-scope
+diagnostic and reports exit status/stderr on failure. The coordinator exercised
+the actual helper and installer under WSL with both available and unavailable
+mock managers, confirming refusal without either mock being called. The full
+LAN suite has not been rerun on the changed assertion.
+
+The [Windows native job](https://github.com/Wiktor102/skills-sync/actions/runs/40339377215/job/130424222406)
+passed native compilation, package creation, signing and signature verification.
+After dismissing the verified help dialog, the launched process exited with code
+zero, but a subsequent global process query reported a tray owner. **This native
+residual-process failure remains unresolved.** The old log contains no process
+identity, so it does not establish whether the result is a real surviving owner
+or an enumeration issue. A safe non-UI fixture did not reproduce a retained-handle
+explanation. No application fix or native pass is claimed.
+
+The help harness now releases its verified exited launch handle before inventory
+and reports only PID, session ID, exit state and executable-match Boolean if any
+tray entry remains. It still rejects all reported tray processes, including
+exited entries and different executables; diagnostics do not relax acceptance.
+Raw paths, command lines and exception text are excluded. Safe actual Windows
+PowerShell 5.1 tests cover empty/running/exited/different/unreadable inventory,
+in addition to the existing help-content/dismissal/bounded-exit harness tests.
+No product launch, desktop installation or trust change was performed locally.
+
+Portable .NET Linux and both real server/two-client process jobs passed in the
+old-head CI attempt. Hosted verification of these follow-ups and the native
+residual-process diagnosis remain outstanding. Both repair commits skip CI to
+respect the owner's quota constraint. Stage 10A remains draft.

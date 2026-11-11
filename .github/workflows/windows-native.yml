@@ -50,6 +50,8 @@ jobs:
                   if ($LASTEXITCODE -ne 0) { throw 'Desktop checkpoint regression tests failed.' }
                   python -m unittest discover -s scripts/tests -p test_windows_native_harness.py
                   if ($LASTEXITCODE -ne 0) { throw 'Native harness compatibility regression tests failed.' }
+                  python -m unittest discover -s scripts/tests -p test_windows_help_inventory.py
+                  if ($LASTEXITCODE -ne 0) { throw 'Help process inventory regression tests failed.' }
 
             - name: Compile and publish the isolated WinUI lifetime probe
               shell: pwsh

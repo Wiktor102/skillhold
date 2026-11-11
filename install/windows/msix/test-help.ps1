@@ -26,6 +26,28 @@ function Assert-NoStartup {
     }
     if (Get-Process -Name Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Help started an agent.' }
 }
+function Assert-NoTrayOwner {
+    $owners = @(Get-Process -Name Skillhold.Tray -ErrorAction SilentlyContinue)
+    if ($owners.Count -eq 0) { return }
+    $diagnostics = foreach ($owner in $owners) {
+        try {
+            $session = 'unavailable'
+            $exited = 'unavailable'
+            $executableMatch = 'unavailable'
+            try { $session = [string]$owner.SessionId } catch {}
+            try { $exited = [string]$owner.HasExited } catch {}
+            try {
+                $ownerPath = $owner.Path
+                if (-not [string]::IsNullOrEmpty($ownerPath)) {
+                    $executableMatch = [string]([string]::Equals($ownerPath, $Executable, [StringComparison]::OrdinalIgnoreCase))
+                }
+            } catch {}
+            # Never include paths, command lines or exception text in CI output.
+            'pid={0},session={1},exited={2},executable-match={3}' -f $owner.Id, $session, $exited, $executableMatch
+        } finally { $owner.Dispose() }
+    }
+    throw ('Help left a tray owner running. ' + ($diagnostics -join '; '))
+}
 $process = $null
 try {
     foreach ($option in @('--help', '-h')) {
@@ -56,9 +78,10 @@ try {
         if (-not $process.WaitForExit(10000)) { throw 'Help retained a resident process after dismissal.' }
         if ($process.ExitCode -ne 0) { throw 'Help returned a failure exit code.' }
         Assert-NoStartup
-        if (Get-Process -Name Skillhold.Tray -ErrorAction SilentlyContinue) { throw 'Help left a tray owner running.' }
+        # Release the verified exited launch handle before a fresh global inventory.
         $process.Dispose()
         $process = $null
+        Assert-NoTrayOwner
     }
     Write-Host 'Native --help and -h displayed help and exited without config/data, activation state, resident tray or running agent.'
 } finally {

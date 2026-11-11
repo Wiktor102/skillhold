@@ -107,7 +107,9 @@ def main():
         def lifecycle(*arguments, expected_failure=None):
             result = subprocess.run(['sh', str(installer), *arguments], capture_output=True, text=True)
             if expected_failure:
-                assert result.returncode and expected_failure in result.stderr, 'Installer failed to report unavailable native lifecycle'
+                assert result.returncode and expected_failure in result.stderr, (
+                    f'Installer did not report {expected_failure!r}: '
+                    f'exit={result.returncode}, stderr={result.stderr.strip()!r}')
                 return
             if result.returncode:
                 raise RuntimeError('Disposable installer failed: ' + result.stderr.strip())
@@ -221,11 +223,13 @@ def main():
             print('PASS offline outbox preserved through reinstall, client restart and server reconnect', flush=True)
             for device in devices:
                 stop(device['process'])
-                lifecycle('stop', *device['options'], expected_failure='user systemd is unavailable')
+                # --no-systemd records scope=none and refuses lifecycle actions
+                # before probing the host manager, regardless of its availability.
+                lifecycle('stop', *device['options'], expected_failure="systemd none manager is unavailable; cannot perform 'stop'")
                 lifecycle('repair', *device['options'])
                 lifecycle('uninstall', *device['options'])
                 assert (device['config'] / 'device.json').exists() and matches(device, queued)
-            print('PASS foreground stop, honest user-manager refusal, repair/uninstall preserve device state and shared skills; native lifecycle and physical machines remain unverified', flush=True)
+            print('PASS foreground stop, honest disabled-lifecycle refusal, repair/uninstall preserve device state and shared skills; native lifecycle and physical machines remain unverified', flush=True)
         finally:
             for process in reversed(processes):
                 stop(process)
