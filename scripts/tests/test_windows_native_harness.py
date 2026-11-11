@@ -15,12 +15,49 @@ param($Root, $Scenario)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $asts = @{}
-foreach ($name in @('test-help.ps1', 'test-native.ps1')) {
+foreach ($name in @('test-help.ps1', 'test-native.ps1', 'test-activation.ps1')) {
     $tokens = $null
     $errors = $null
     $asts[$name] = [System.Management.Automation.Language.Parser]::ParseFile(
         (Join-Path $Root "install/windows/msix/$name"), [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw ($errors | Out-String) }
+}
+if ($Scenario -eq 'context-short-path') {
+    Add-Type @'
+using System.Runtime.InteropServices;
+using System.Text;
+public class ShortPathFixture {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    public static extern uint GetShortPathName(string path, StringBuilder buffer, uint length);
+}
+'@
+    $longRoot = Join-Path $PSScriptRoot 'synthetic-long-activation-directory'
+    New-Item -ItemType Directory -Path $longRoot | Out-Null
+    $longRoot = (Get-Item -LiteralPath $longRoot).FullName
+    $buffer = New-Object Text.StringBuilder 1024
+    if ([ShortPathFixture]::GetShortPathName($longRoot, $buffer, 1024) -eq 0) { throw 'Short-path fixture failed.' }
+    $root = $buffer.ToString()
+    if ($root -eq $longRoot) { throw 'This regression requires an actual short-path alias.' }
+    $source = $asts['test-activation.ps1'].Extent.Text
+    $start = $source.IndexOf('$config = Join-Path $root')
+    $end = $source.IndexOf('function Get-TestTray', $start)
+    . ([scriptblock]::Create($source.Substring($start, $end - $start)))
+    $defaultState = Join-Path $PSScriptRoot 'synthetic-state'
+    $records = Join-Path $defaultState 'tray/activations'
+    New-Item -ItemType Directory -Path $records -Force | Out-Null
+    @{ ConfigRoot = (Join-Path $longRoot 'config'); DataRoot = (Join-Path $longRoot 'data') } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $records 'synthetic.json')
+    $helper = $asts['test-activation.ps1'].Find({ param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-TestContext'
+    }, $true)
+    . ([scriptblock]::Create($helper.Extent.Text))
+    Assert-TestContext
+    @{ ConfigRoot = (Join-Path $longRoot 'other'); DataRoot = $data } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $records 'synthetic.json')
+    $rejected = $false
+    try { Assert-TestContext } catch { $rejected = $true }
+    if (-not $rejected) { throw 'A genuinely different root was accepted.' }
+    exit 0
 }
 if ($Scenario -eq 'compression') {
     $load = $asts['test-native.ps1'].Find({ param($node)
@@ -88,6 +125,9 @@ class NativeHarnessTests(unittest.TestCase):
 
     def test_compression_update_in_fresh_process(self):
         self.run_case("compression")
+
+    def test_activation_context_with_real_short_path(self):
+        self.run_case("context-short-path")
 
     def test_help_verification_and_bounded_exit(self):
         for scenario in (

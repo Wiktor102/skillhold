@@ -17,6 +17,9 @@ $root = Join-Path $env:TEMP ('skillhold-activation-' + [guid]::NewGuid().ToStrin
 $config = Join-Path $root 'config'
 $data = Join-Path $root 'data'
 New-Item -ItemType Directory -Path $config, $data -Force | Out-Null
+# PowerShell 5.1 can retain a TEMP 8.3 alias that the app's .NET runtime expands.
+$config = (Get-Item -LiteralPath $config).FullName
+$data = (Get-Item -LiteralPath $data).FullName
 function Get-TestTray {
     @(Get-Process -Name Skillhold.Tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Executable })
 }

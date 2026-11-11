@@ -27,5 +27,16 @@ passed both Help switches locally, including 15 original-harness trials; those
 local results did not reproduce the hosted enumeration behavior. No further
 local dialog tests are being run following the user's interruption report.
 
-Hosted verification of the correction is pending. Stage 10A stays draft;
-manual desktop, Windows 10 and other existing acceptance gates remain open.
+Hosted [verification on e546c83](https://github.com/Wiktor102/skills-sync/actions/runs/43001832785)
+passed both native Help switches with no retained state, resident tray or agent.
+It then reached a separate custom-root assertion and failed there. This confirms
+the original Help inventory correction, but does not establish a passing workflow.
+
+The newly reached failure compares the test's raw TEMP paths with .NET-normalized
+saved paths. A real Windows short-path fixture reproduces the same assertion on
+unchanged `e546c83`; Windows PowerShell 5.1 retains the alias when joining paths,
+while the app expands it. The test now takes the existing directories' full names
+before launch. The real-alias regression passes and still rejects a different
+root. This adds three harness lines and no product change. Hosted verification
+of this second correction is pending. Stage 10A stays draft; manual desktop,
+Windows 10 and other existing acceptance gates remain open.
