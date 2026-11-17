@@ -769,15 +769,13 @@ fetch_https() {
             download_protocol='=http,https'
             ;;
     esac
+    set -- --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
+        --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
+        --max-filesize "$maximum_bytes"
     if [ -n "$CA_FILE" ]; then
-        download_status=$(curl --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
-            --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
-            --max-filesize "$maximum_bytes" --cacert "$CA_FILE" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
-    else
-        download_status=$(curl --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
-            --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
-            --max-filesize "$maximum_bytes" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
+        set -- "$@" --cacert "$CA_FILE"
     fi
+    download_status=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
     [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status; redirects are not accepted"; return 1; }
 }
 
