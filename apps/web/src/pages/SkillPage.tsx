@@ -1,7 +1,7 @@
 import { SkillDelivery } from "../components/SkillDelivery";
 import { StopSharingDialog } from "../components/StopSharingDialog";
 import { newOperationId } from "../api/operationId";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../api/library";
@@ -68,9 +68,8 @@ function SkillEditor({
 				: null));
 	const dirty = draft !== null;
 	useUnsavedChanges(dirty);
-	useEffect(() => {
-		const loadState = loadGeneration;
-		const generation = ++loadState.current;
+	const loadDraft = useCallback(() => {
+		const generation = ++loadGeneration.current;
 		void readDraft(skillId)
 			.then(saved => {
 				if (generation === loadGeneration.current) {
@@ -87,10 +86,14 @@ function SkillEditor({
 					);
 				}
 			});
+	}, [skillId]);
+	useEffect(() => {
+		const loadState = loadGeneration;
+		loadDraft();
 		return () => {
 			loadState.current++;
 		};
-	}, [skillId]);
+	}, [loadDraft]);
 	function persist(next: SharedDraft | null) {
 		const generation = ++storageGeneration.current;
 		void writeDraft(skillId, next)
@@ -108,24 +111,15 @@ function SkillEditor({
 	}
 	function retryStorage() {
 		if (draftLoaded) persist(draft);
-		else {
-			const generation = ++loadGeneration.current;
-			void readDraft(skillId)
-				.then(saved => {
-					if (generation !== loadGeneration.current) return;
-					draftRef.current = saved;
-					setDraft(saved);
-					setDraftLoaded(true);
-					setStorageError("");
-				})
-				.catch(() => {
-					if (generation !== loadGeneration.current) return;
-					setStorageError(
-						"Could not load your browser draft. Retry to recover it, or continue with an in-memory draft."
-					);
-				});
-		}
+		else loadDraft();
 	}
+	function clearDraft() {
+		loadGeneration.current++;
+		draftRef.current = null;
+		setDraft(null);
+		persist(null);
+	}
+
 	useEffect(() => {
 		const failure = detail.error ?? snapshot.error ?? history.error;
 		if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
@@ -182,10 +176,7 @@ function SkillEditor({
 						isDeleted: accepted.isTombstone
 					}
 				});
-			loadGeneration.current++;
-			draftRef.current = null;
-			setDraft(null);
-			persist(null);
+			clearDraft();
 			setMessage(
 				action === "save"
 					? "Saved. Changes will sync to your computers."
@@ -212,10 +203,7 @@ function SkillEditor({
 			)
 		) {
 			setEditSession(value => value + 1);
-			loadGeneration.current++;
-			draftRef.current = null;
-			setDraft(null);
-			persist(null);
+			clearDraft();
 			if (!isUnavailable) {
 				void detail.refetch();
 				void snapshot.refetch();
