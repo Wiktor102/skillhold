@@ -285,17 +285,8 @@ public static class PortableManifestSerializer {
 			writer.WriteString("name", manifest.Name);
 			writer.WriteString("scope", manifest.Scope.ToString());
 			writer.WritePropertyName("files");
-			writer.WriteStartArray();
-			foreach (var file in manifest.Files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)) {
-				writer.WriteStartObject();
-				writer.WriteString("relativePath", file.RelativePath);
-				writer.WriteString("sha256", file.Sha256);
-				writer.WriteNumber("sizeBytes", file.SizeBytes);
-				writer.WriteBoolean("isExecutable", file.IsExecutable);
-				writer.WriteEndObject();
-			}
+			WriteFiles(writer, manifest.Files);
 
-			writer.WriteEndArray();
 			if (manifest.TombstoneRevisionId is { } tombstoneRevisionId) {
 				writer.WriteString("tombstoneRevisionId", tombstoneRevisionId.ToString());
 			}
@@ -313,20 +304,24 @@ public static class PortableManifestSerializer {
 		ArgumentNullException.ThrowIfNull(files);
 		var buffer = new ArrayBufferWriter<byte>();
 		using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false })) {
-			writer.WriteStartArray();
-			foreach (var file in files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)) {
-				writer.WriteStartObject();
-				writer.WriteString("relativePath", file.RelativePath);
-				writer.WriteString("sha256", file.Sha256);
-				writer.WriteNumber("sizeBytes", file.SizeBytes);
-				writer.WriteBoolean("isExecutable", file.IsExecutable);
-				writer.WriteEndObject();
-			}
-
-			writer.WriteEndArray();
+			WriteFiles(writer, files);
 		}
 
 		return Encoding.UTF8.GetString(buffer.WrittenSpan);
+	}
+
+	private static void WriteFiles(Utf8JsonWriter writer, IReadOnlyList<SkillFileManifestEntry> files) {
+		writer.WriteStartArray();
+		foreach (var file in files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)) {
+			writer.WriteStartObject();
+			writer.WriteString("relativePath", file.RelativePath);
+			writer.WriteString("sha256", file.Sha256);
+			writer.WriteNumber("sizeBytes", file.SizeBytes);
+			writer.WriteBoolean("isExecutable", file.IsExecutable);
+			writer.WriteEndObject();
+		}
+
+		writer.WriteEndArray();
 	}
 }
 
