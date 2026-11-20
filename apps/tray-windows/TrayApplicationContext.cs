@@ -36,7 +36,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 		_timer = _queue.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(30);
 		_timer.Tick += TimerTick;
 	}
-	public async Task InitializeAsync(bool startup) {
+	public async Task InitializeAsync(bool startHidden) {
 		_preferences = await _preferencesStore.LoadAsync();
 		_status.SetNotifications(_preferences.NotificationsEnabled);
 		_timer.Start();
@@ -46,7 +46,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 		} else {
 			// Automatic launch honors startup state; explicit session actions do not depend on it.
 			try { await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) { ShowMessage("Automatic session startup needs attention. Start sync for this session can be used independently of startup settings. " + exception.Message); }
-			if (!startup) _status.ShowRetained();
+			if (!startHidden) _status.ShowRetained();
 		}
 		await RefreshAsync();
 		_initialized = true;

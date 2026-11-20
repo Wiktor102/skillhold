@@ -3,8 +3,10 @@
 This external .NET 10 Windows console fixture calls `CoInitializeEx`,
 `CoCreateInstance` with the fixed product CLSID and `CLSCTX_LOCAL_SERVER`, then
 `INotificationActivationCallback.Activate` with an explicit Development package
-AUMID, `action=dashboard` and zero user inputs. It exercises the OS-registered COM
-launch/callback handshake. It does not send a toast or simulate a genuine click.
+AUMID, `action=dashboard;kind=Conflict;sequence=4` and zero user inputs. The three
+fields match the format of a Skillhold toast body payload. The fixture exercises
+the OS-registered COM launch/callback handshake. It does not send a toast or
+simulate a genuine click.
 
 Build this project separately with the repository-pinned SDK. It stays outside
 the portable solution and retains Windows 10 build 19041 as its minimum.

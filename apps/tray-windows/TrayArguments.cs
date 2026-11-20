@@ -41,9 +41,8 @@ internal sealed record TrayArguments(
 					break;
 				case string option when IsActivationMarker(option):
 					// Windows App SDK uses this narrow activation marker when
-					// a toast cold-launches the process. The
-					// registered NotificationInvoked handler receives the
-					// validated notification argument after startup.
+					// a toast cold-launches the process. The SDK supplies
+					// the payload separately in the activation arguments.
 					break;
 				case "--config-root":
 				case "--data-root":

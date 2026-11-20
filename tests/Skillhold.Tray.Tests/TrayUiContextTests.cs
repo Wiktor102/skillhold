@@ -28,10 +28,13 @@ public sealed class TrayUiContextTests {
 
 	[Theory]
 	[InlineData("action=dashboard", true)]
-	[InlineData("action=dashboard&kind=Conflict&sequence=4", true)]
+	[InlineData("action=dashboard;kind=Conflict;sequence=4", true)]
+	[InlineData("kind=Conflict;sequence=4;action=dashboard", true)]
+	[InlineData("action=dashboard&kind=Conflict&sequence=4", false)]
+	[InlineData("action=dashboard;action=dashboard", false)]
 	[InlineData("action=other", false)]
 	[InlineData("kind=Conflict", false)]
-	[InlineData("action=dashboard&action=other", false)]
+	[InlineData("action=dashboard;action=other", false)]
 	public void ToastNavigationAcceptsOnlyTheFixedAction(string argument, bool expected) =>
 		Assert.Equal(expected, TrayUiContext.IsDashboardActivation(argument));
 

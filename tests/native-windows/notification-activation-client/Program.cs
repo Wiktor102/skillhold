@@ -16,7 +16,7 @@ try {
 	Guid clsid = new("8e6154a1-9b42-4cf4-9c26-91f72d711c48");
 	Guid iid = new("53e31837-6600-4a81-9395-75cffe746f94");
 	Marshal.ThrowExceptionForHR(Native.CoCreateInstance(ref clsid, nint.Zero, 4, ref iid, out callback)); // CLSCTX_LOCAL_SERVER
-	((INotificationActivationCallback)callback).Activate(args[0], "action=dashboard", nint.Zero, 0);
+	((INotificationActivationCallback)callback).Activate(args[0], "action=dashboard;kind=Conflict;sequence=4", nint.Zero, 0);
 	Console.WriteLine("OS-registered COM launch/callback returned successfully; toast delivery/click was not exercised.");
 	return 0;
 } finally {

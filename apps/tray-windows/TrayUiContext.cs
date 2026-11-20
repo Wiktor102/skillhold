@@ -3,7 +3,8 @@ namespace Skillhold.Tray;
 internal static class TrayUiContext {
 	public static bool IsDashboardActivation(string argument) {
 		if (argument.Length > 4096) return false;
-		var actions = argument.Split('&', StringSplitOptions.RemoveEmptyEntries).Where(part => part.StartsWith("action=", StringComparison.Ordinal)).ToArray();
+		// AppNotificationBuilder serializes launch fields with semicolons.
+		var actions = argument.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(part => part.StartsWith("action=", StringComparison.Ordinal)).ToArray();
 		return actions.Length == 1 && actions[0] == "action=dashboard";
 	}
 	public static string[] NormalizeLaunchTokens(string[] tokens, string executable) =>

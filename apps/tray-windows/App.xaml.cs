@@ -1,6 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 using Windows.ApplicationModel.Activation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
@@ -67,7 +68,10 @@ public sealed partial class App : Application, IAsyncDisposable {
 				_store.Save(_paths, _agent);
 				_owner = new TrayApplicationContext(_paths, _agent, _notifier, key, QuitAsync);
 			}
-			await _owner.InitializeAsync(parsed.Startup || activation.Kind == ExtendedActivationKind.StartupTask);
+			// The SDK stores the first COM payload in the lifecycle arguments on a toast launch.
+			var startHidden = parsed.Startup || activation.Kind == ExtendedActivationKind.StartupTask ||
+				(activation.Kind == ExtendedActivationKind.AppNotification && !IsDashboardActivation(activation));
+			await _owner.InitializeAsync(startHidden);
 			_ready = true;
 			while (_pending.TryDequeue(out var pending)) Route(pending);
 			if (_toastPending) _owner.ShowStatus();
@@ -81,9 +85,16 @@ public sealed partial class App : Application, IAsyncDisposable {
 	private void Activated(object? sender, AppActivationArguments args) => Dispatch(() => {
 		if (!_ready) { if (_pending.Count < 32) _pending.Enqueue(args); } else Route(args);
 	});
+	private static bool IsDashboardActivation(AppActivationArguments args) =>
+		args.Data is AppNotificationActivatedEventArgs notification && TrayUiContext.IsDashboardActivation(notification.Argument);
+
 	private void Route(AppActivationArguments args) {
 		if (_quitting || _owner is null) return;
 		try {
+			if (args.Kind == ExtendedActivationKind.AppNotification) {
+				if (IsDashboardActivation(args)) _owner.ShowStatus();
+				return;
+			}
 			if (args.Data is ILaunchActivatedEventArgs launch) {
 				var incoming = TrayArguments.Parse(SplitArguments(launch.Arguments));
 				if (incoming.Error is not null) throw new InvalidOperationException(incoming.Error);
