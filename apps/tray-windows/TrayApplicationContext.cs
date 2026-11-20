@@ -25,7 +25,6 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 	private Task? _session;
 	private bool _connecting;
 	private bool _initialized;
-	private bool _notificationStatusShown;
 	private readonly Queue<uint> _pendingCommands = new();
 	public bool Closing { get; private set; }
 	public TrayApplicationContext(TrayPaths paths, string? agentPath, WindowsToastNotifier notifier, string identity, Func<Task> quit) {
@@ -37,18 +36,19 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 		_timer = _queue.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(30);
 		_timer.Tick += TimerTick;
 	}
-	public async Task InitializeAsync(bool startHidden) {
+	public async Task InitializeAsync(bool startHidden, bool requestForeground) {
 		_preferences = await _preferencesStore.LoadAsync();
 		_status.SetNotifications(_preferences.NotificationsEnabled);
-		_status.SetInteractionEnabled(true);
 		_timer.Start();
 		if (!File.Exists(_paths.ConfigPath)) {
 			_pairing.ShowRetained();
 			await _pairing.InitializeAsync();
 		} else {
+			// Present Status for the notification click before waiting for agent startup.
+			if (requestForeground) _status.ShowRetained(requestForeground: true);
 			// Automatic launch honors startup state; explicit session actions do not depend on it.
 			try { await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) { ShowMessage("Automatic session startup needs attention. Start sync for this session can be used independently of startup settings. " + exception.Message); }
-			if (!startHidden && !_notificationStatusShown) _status.ShowRetained();
+			if (!startHidden && !requestForeground) _status.ShowRetained();
 		}
 		await RefreshAsync();
 		_initialized = true;
@@ -64,11 +64,6 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 			case 3: await StartSessionAsync(); break;
 			case 4: await _quit(); break;
 		}
-	}
-	public void ShowStatusFromNotification() {
-		if (Closing || !File.Exists(_paths.ConfigPath)) return;
-		_notificationStatusShown = true;
-		_status.ShowRetained(requestForeground: true);
 	}
 	public void ShowStatus() {
 		if (Closing) return;

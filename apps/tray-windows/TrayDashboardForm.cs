@@ -7,11 +7,9 @@ public sealed partial class TrayDashboardForm : Window {
 	internal TrayDashboardForm(TrayApplicationContext owner) {
 		InitializeComponent();
 		_owner = owner;
-		SetInteractionEnabled(false);
 		Title = "Skillhold status and preferences";
 		RetainedWindow.Configure(this, () => owner.Closing);
 	}
-	internal void SetInteractionEnabled(bool enabled) => ((Microsoft.UI.Xaml.Controls.Control)Content).IsEnabled = enabled;
 	internal void ShowRetained(bool requestForeground = false) => RetainedWindow.Show(this, OpenButton, requestForeground);
 	internal void SetAgentStatus(AgentStatusSnapshot snapshot) {
 		StateLabel.Text = $"Background sync: {snapshot.State}";
