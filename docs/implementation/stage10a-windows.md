@@ -1,11 +1,8 @@
 # Stage 10A Windows build and acceptance
 
-Implementation base is `0341fd18515c1397ced2ed4832a246532844c37d` on
-`t3/implement-stage-10a`. This work follows ADR-0012 and preserves ADR-0011's
-full-trust MSIX identity, publisher separation, toast COM class, startup task,
-Windows 10 build 19041 minimum, retained state and native update rules.
-No signing trust was changed and no Windows package was installed on the Linux
-implementation host. Native acceptance remains unverified.
+This guide covers the Windows build and disposable-desktop checks for
+[ADR-0012](adr/0012-windows-ui-lifetime.md). See the [Stage 10A handoff](handoffs/10a.md)
+for observed results and open acceptance gates.
 
 ## Build and payload
 
@@ -14,7 +11,6 @@ and SignTool, and Visual Studio WinUI C# XAML tools. Windows App SDK stays at
 2.5.1. `Skillhold.Tray.csproj` uses real `UseWinUI=true`, App.xaml compilation,
 self-contained .NET and App SDK deployment. Custom Program owns STA startup
 and AppInstance routing; `DISABLE_XAML_GENERATED_MAIN` prevents a second Main.
-The UI worker owns Program/App/XAML and app.manifest. Packaging never edits them.
 Linux native builds fail explicitly. Portable solution builds/tests exclude this
 project and retain the portable tray-helper tests.
 
@@ -72,17 +68,12 @@ checks that `--help` and `-h` show help and exit without creating application st
 or starting a resident owner or agent. It then loads a real first-run window,
 closes/reopens it and checks one owner after
 argumentless, explicit-root and `--startup` duplicates. The separate
-`tests/native-windows/notification-activation-client` fixture invokes the fixed
-registered COM class and its native activation callback. The Windows workflow
-passes that client to warm/cold process checks, which require actual pairing
-controls and retained roots. A bare notification marker has no callback payload
-and is not a valid notification test. The fixture does not deliver a toast or
-click a genuine notification. It uses
-isolated temporary roots and never pairs, changes startup or accesses skills.
-It cleans its own new state. The external sentinel alone does not establish
-preservation of real enrolled state. A startup flag or toast marker does not
-establish real StartupTask/COM activation. CI desktop availability can fail;
-that failure must remain visible, not become a skipped success.
+[notification callback fixture](../../tests/native-windows/notification-activation-client/README.md)
+invokes the registered COM class. The hosted workflow compiles it and reports
+callback execution as UNVERIFIED because App SDK registration requires an
+unelevated process. Follow the fixture README to run the warm and cold callback
+checks on an unelevated disposable desktop. Actual toast delivery and clicks,
+sign-in startup, and preservation of enrolled state require separate checks.
 
 For an already paired disposable setup with synthetic skills, use a report in
 this user's local disposable evidence directory. Start a new report per startup
@@ -142,14 +133,13 @@ reports reject without changing file hashes; confirm observations survive logout
 and new-agent resume. Verify actual StartupTask behavior, including disabled
 startup and restrictions, and mark unavailable native checks `UNVERIFIED`.
 
-## Outstanding acceptance
+## Desktop acceptance checklist
 
-All items below remain unverified on the Linux implementation host. A Windows
-workflow definition is not a successful run.
+See the [handoff](handoffs/10a.md#remaining-gates) for the status of individual
+checks.
 
-- Real XAML compilation, PRI dump output, root-apphost native runtime loading,
-  signed MSIX installation and clean-VM dependencies on Windows 10 build 19041
-  and Windows 11.
+- Verify dependency loading and signed installation on clean Windows 10 build
+  19041 and Windows 11 images.
 - Both windows in light/dark/high contrast, keyboard-only pairing and tray
   actions, tab order/access keys/focus restoration, accessible names and Narrator.
   Capture screenshots at 100/150/200% DPI, text scaling, mixed-DPI monitor moves,
@@ -169,16 +159,3 @@ workflow definition is not a successful run.
   locked/interrupted/failed update, trust rejection, uninstall and retained
   enrollment/outbox/private files/custom roots. Keep native update checkpoints
   and manual repair limits. No automatic MSIX downgrade claim.
-
-## Linux verification on 2026-10-20
-
-- `dotnet restore apps/tray-windows/Skillhold.Tray.csproj -p:EnableWindowsTargeting=true --force-evaluate` passed and regenerated the tray lockfile without changing SDK 2.5.1.
-- Native `dotnet build --no-restore -p:EnableWindowsTargeting=true` failed at the deliberate native-Windows guard. This is not a Windows build success.
-- `python3 -m unittest discover -s scripts/tests -p test_import_windows.py` passed 15 tests.
-- `python3 tests/install/test-windows-package.py` passed 8 tests; the 5 directly affected resource/staging/signing/workflow tests passed again after the final native-file checks.
-- `node --test scripts/tests/dev-packages.test.mjs` passed 6 tests. Signature rejection diagnostics in its negative fixtures are expected.
-- Release preparation passed 4 tests; installer/package policy passed 3 tests. Python compilation, project XML, workflow YAML and scoped Prettier checks passed.
-- The original implementation had no PowerShell runtime. Review-fix validation used a temporary official PowerShell 7.6.7 binary to parse the changed acceptance scripts and execute 11 checkpoint tests, including JSON readers without DateKind support and DateTime normalization. The Windows workflow also defines these tests under Windows PowerShell 5.1. That runtime, Windows APIs and actual logout/resume remain unrun. Native CI remains blocked by billing; no remote jobs were retried.
-
-All unresolved Stage 06 through Stage 10 and production publication gates remain
-open. Coordinator records combined validation and handoff; no release was published.

@@ -5,7 +5,10 @@ description: Run or inspect Skillhold's existing Windows acceptance VM native UI
 
 # Windows acceptance
 
-Use the existing scripts under `install/windows/acceptance`; do not copy an executable bundle into this skill. The established queue implements only `native-smoke`. A separate explicitly authorized product runner is described in [PAIRING.md](../../../install/windows/acceptance/PAIRING.md). Its first native attempt is UNVERIFIED; its existence does not establish product acceptance. Loading this skill grants no product-suite authorization. Product installation, enrollment and full-suite testing require explicit user scope.
+The scripts under `install/windows/acceptance` run the existing Hyper-V VM's
+synthetic `native-smoke`. For product checks on a disposable Windows desktop,
+see the [Stage 10A build and acceptance guide](../../../docs/implementation/stage10a-windows.md).
+Product installation, enrollment and full-suite testing require explicit user scope.
 
 ## Do: routine smoke
 
@@ -59,4 +62,4 @@ Resume each known pending run and verify its host `result.json` and `hashes.json
 .\install\windows\acceptance\vm.ps1 -Action Restore -CheckpointName automation-ready-product-absent -DiscardGuestChanges
 ```
 
-Use `clean-windows` only for a deliberate authorized clean-baseline trial. Read [environment.md](references/environment.md) only for advanced recovery, runner upgrades, server/fixture work or historical evidence/hashes. Its setup status and past results are historical; recheck live state. Those modes still require their own user scope.
+Use `clean-windows` only for a deliberate authorized clean-baseline trial. See [environment.md](references/environment.md) for worker recovery, runner upgrades and the optional isolated server. Those actions still require their own user scope.

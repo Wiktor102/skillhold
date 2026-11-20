@@ -143,33 +143,16 @@ task. The Stage 10 handoff retains that stage's final review and merge evidence.
 
 ## Open acceptance gates
 
-The 2026-10-24 [Windows environment setup](windows-acceptance-environment.md)
-is validated. The persistent Hyper-V guest has both `clean-windows` and
-`automation-ready-product-absent` checkpoints. Actual smoke
-`0ca9eaef-2a92-414f-8f5d-f186aacbbc23` passed through the host queue and
-Interactive guest UIA worker, reading the exact synthetic text from its owned
-native control. Both absence inventories passed; no developer SDK/dotnet or
-Skillhold was installed. Preinstalled Windows App Runtime packages remain
-recorded, so a dependency-absent image is still needed. Hyper-V independently
-confirmed both snapshot identities and off state after a final-wrapper reporting
-failure. Safe runner fixtures passed under Windows PowerShell 5.1. The
-[handoff](handoffs/10a.md#reusable-windows-acceptance-environment-2026-10-24)
-records base, delegation and limits. This completes environment setup only;
-Stage 10A and all product acceptance gates remain open.
+The local Hyper-V VM passed the synthetic desktop UIA smoke on 2026-10-24.
+The [Windows acceptance skill](../../.agents/skills/windows-acceptance/SKILL.md)
+has the smoke and recovery commands. The
+[Stage 10A handoff](handoffs/10a.md#reusable-windows-acceptance-environment-2026-10-24)
+records the checkpoint and evidence details.
 
-Agents use the project [windows-acceptance skill](../../.agents/skills/windows-acceptance/SKILL.md)
-for concise operating instructions; historical machine details are an optional
-skill reference.
-
-The 2026-10-25 [pairing attempt](handoffs/10a.md#pairing-acceptance-attempt-2026-10-25)
-passed fresh VM readiness, guest server connectivity and registration of the
-retained Development package. Independent real-server probes passed Production
-HTTP refusal and actual ten-minute pending-credential expiry. The native pairing
-attempt remains UNVERIFIED: the runner did not discover the setup window,
-although a separate redacted diagnostic found its expected controls. Automated
-tray cleanup did not complete. No owner decision, enrollment, current-session sync
-or startup/policy acceptance passed. A second physical device was unavailable.
-Stage 10A and all remaining product gates stay open.
+The 2026-10-25 [native pairing attempt](handoffs/10a.md#pairing-acceptance-attempt-2026-10-25)
+remains unverified. The harness stopped before submitting a pairing request.
+Separate server probes verified Production HTTP refusal and pending-credential
+expiry. Pairing, enrollment, startup policy and session-sync acceptance remain open.
 
 Clean-VM Windows installation, remaining Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
