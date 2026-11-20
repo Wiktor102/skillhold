@@ -39,6 +39,8 @@ public sealed class NotificationAgentIntegrationTests {
 		Assert.Single(otherDelivery.Items);
 		Assert.Equal(NotificationKind.SharedChange, sourceDelivery.Items[0].Kind);
 		Assert.Equal(1, sourceDelivery.Items[0].Count);
+		Assert.Equal("Source device", Assert.Single(sourceDelivery.Items[0].Sources).SourceDeviceName);
+		Assert.Null(Assert.Single(otherDelivery.Items[0].Sources).SourceDeviceName);
 		Assert.Equal(0, (await first.Reconciler.NotificationJournal.GetStatusAsync(sourceDevice)).UnresolvedCount);
 	}
 

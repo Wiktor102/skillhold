@@ -666,6 +666,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 		var origin = sourceDeviceId is not null
 			? NotificationOrigin.ExternalDevice
 			: isWebEditor ? NotificationOrigin.WebEditor : NotificationOrigin.Unknown;
+		var state = await database.GetSkillStateAsync(new SkillId(change.SkillId), cancellationToken);
 		await notifications.AppendAsync(new NotificationEvent(
 			conflict && change.ConflictId is { } conflictId
 				? $"conflict:{conflictId:D}"
@@ -673,9 +674,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 			conflict ? NotificationKind.Conflict : NotificationKind.SharedChange,
 			origin,
 			sourceDeviceId,
-			null,
+			sourceDeviceId.HasValue && sourceDeviceId == deviceId ? deviceName : null,
 			change.SkillId,
-			null,
+			state?.Name,
 			change.RevisionId,
 			conflict ? change.ConflictId ?? change.SkillId : change.SkillId,
 			conflict ? "revision_conflict" : null,
