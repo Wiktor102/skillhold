@@ -474,3 +474,9 @@ link inside the collapsed Devices details.
 The skill-library and sharing-conversion checks also reached their updated
 editor interactions. They later timed out waiting for a Ready status and a
 shared Library row, respectively.
+
+A follow-up uses the theme's orange accent for the selected row and file
+icon, rounds the row corners, and gives the filename more weight. Chromium
+verified both themes at the original row height. The production web build,
+all 10 editor tests, and changed-file formatting passed. The after image
+shows this selection treatment.

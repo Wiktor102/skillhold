@@ -252,7 +252,7 @@
 	padding: 0.25rem 0.4rem;
 	padding-inline-start: calc(0.4rem + var(--file-indent));
 	border: 0;
-	border-radius: 0;
+	border-radius: calc(var(--radius-sm) / 2);
 	background: transparent;
 	color: var(--ink);
 	text-align: start;
@@ -267,8 +267,12 @@
 }
 
 .editor .rail button.activeFile {
-	background: color-mix(in srgb, var(--pine) 16%, transparent);
-	box-shadow: inset 2px 0 var(--pine);
+	background: color-mix(in srgb, var(--brand) 18%, transparent);
+	font-weight: 600;
+}
+
+.activeFile .fileIcon {
+	color: var(--brand);
 }
 
 .editor .rail button:focus-visible {
