@@ -202,7 +202,7 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await context.setOffline(false);
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	await refresh.click();
 	await page.getByText("Newer version on the server.", { exact: true }).waitFor();
 	await editor.focus();
 	const logout = await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } });

@@ -467,8 +467,10 @@ built-in skill at 1280 by 800 in dark mode, cropped to the editor.
 
 All 185 web tests passed, along with the production web build, workspace lint,
 repository formatting and `git diff --check`. The Stage 08 browser check
-switched between files and recovered the unsaved buffer, then timed out at
-its offline Refresh click because the app disables Refresh while offline.
-The stopped-sharing check saved the local supporting file and verified its
-isolation, then timed out waiting for a link inside the collapsed Devices
-details. Both timeouts occurred after the updated file picker interactions.
+passed, including switching files with an unsaved draft and checking that
+Refresh is disabled while offline. The stopped-sharing check saved the local
+supporting file and verified its isolation, then timed out waiting for a
+link inside the collapsed Devices details.
+The skill-library and sharing-conversion checks also reached their updated
+editor interactions. They later timed out waiting for a Ready status and a
+shared Library row, respectively.
