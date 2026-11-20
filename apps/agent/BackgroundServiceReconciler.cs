@@ -21,7 +21,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	private readonly BackgroundServiceApiClient api;
 	private readonly LocalSyncDatabase database;
 	private readonly LocalSnapshotStore snapshots;
-	private readonly LocalSkillScanner scanner = new();
+	private readonly LocalSkillScanner scanner = new(new LocalSkillScannerOptions { AllowLinkedRoot = false });
 	private readonly PortableLibraryLimits limits = PortableLibraryLimits.Default;
 	private readonly WorkingTreeMaterializer materializer;
 	private readonly NotificationJournal notifications;

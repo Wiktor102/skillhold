@@ -13,6 +13,9 @@ public sealed record LocalSkillScannerOptions {
 	/// </summary>
 	public bool ExcludeSkillholdMetadata { get; init; } = true;
 
+	/// <summary>Whether the skill directory itself may be a symbolic link or junction.</summary>
+	public bool AllowLinkedRoot { get; init; } = true;
+
 	internal void Validate() {
 		Limits.Validate();
 	}
@@ -61,12 +64,34 @@ public sealed class LocalSkillScanner {
 			throw new ArgumentException("A stable skill ID is required.", nameof(skillId));
 		}
 
-		var root = Path.GetFullPath(workingDirectory);
-		if (!Directory.Exists(root)) {
+		var rootInfo = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory)));
+		if (!rootInfo.Exists) {
 			throw new DirectoryNotFoundException($"The skill directory '{workingDirectory}' does not exist.");
 		}
 
-		RejectReparsePoint(root, root);
+		var defaultName = rootInfo.Name;
+		if ((rootInfo.Attributes & FileAttributes.ReparsePoint) != 0) {
+			if (!options.AllowLinkedRoot) {
+				throw new PortableLibraryValidationException(
+					PortableLibraryErrorCode.Symlink,
+					"The approved directory root cannot be a symbolic link or reparse point.",
+					rootInfo.FullName);
+			}
+			var target = rootInfo.ResolveLinkTarget(returnFinalTarget: true);
+			if (target is not DirectoryInfo { Exists: true } directoryTarget) {
+				throw new DirectoryNotFoundException($"The skill directory '{workingDirectory}' has no existing directory target.");
+			}
+			if ((directoryTarget.Attributes & FileAttributes.ReparsePoint) != 0) {
+				throw new PortableLibraryValidationException(
+					PortableLibraryErrorCode.Symlink,
+					"The resolved skill directory cannot be a reparse point.",
+					rootInfo.FullName);
+			}
+
+			rootInfo = directoryTarget;
+		}
+
+		var root = rootInfo.FullName;
 		var files = new List<PortableSkillFile>();
 		var excluded = new List<string>();
 		var pendingDirectories = new Stack<string>();
@@ -133,7 +158,7 @@ public sealed class LocalSkillScanner {
 		var snapshot = PortableSkillSnapshot.Create(
 			skillId,
 			revisionId ?? RevisionId.New(),
-			name ?? new DirectoryInfo(root).Name,
+			name ?? defaultName,
 			files,
 			SkillScope.Shared,
 			options.Limits);
@@ -234,15 +259,6 @@ public sealed class LocalSkillScanner {
 				PortableLibraryErrorCode.Symlink,
 				"A source entry escapes the approved directory root.",
 				path);
-		}
-	}
-
-	private static void RejectReparsePoint(string path, string root) {
-		if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) {
-			throw new PortableLibraryValidationException(
-				PortableLibraryErrorCode.Symlink,
-				"The approved directory root cannot be a symbolic link or reparse point.",
-				root);
 		}
 	}
 
