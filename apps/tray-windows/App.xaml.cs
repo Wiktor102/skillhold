@@ -38,7 +38,7 @@ public sealed partial class App : Application, IAsyncDisposable {
 			using (await TrayInstanceGate.AcquireAsync(_gatePath)) {
 				// Notification callback, registration, then activation arguments, including cold launch.
 				_notifier.Register(argument => {
-					if (TrayUiContext.IsDashboardActivation(argument)) Dispatch(() => { if (!_ready) _toastPending = true; else _owner?.ShowStatus(); });
+					if (TrayUiContext.IsDashboardActivation(argument)) Dispatch(RequestNotificationStatus);
 				});
 				var current = AppInstance.GetCurrent();
 				current.Activated += Activated;
@@ -68,13 +68,14 @@ public sealed partial class App : Application, IAsyncDisposable {
 				_store.Save(_paths, _agent);
 				_owner = new TrayApplicationContext(_paths, _agent, _notifier, key, QuitAsync);
 			}
+			// Present a validated cold notification before preferences, agent startup or refresh can yield.
+			if (_toastPending || IsDashboardActivation(activation)) RequestNotificationStatus();
 			// The SDK stores the first COM payload in the lifecycle arguments on a toast launch.
 			var startHidden = parsed.Startup || activation.Kind == ExtendedActivationKind.StartupTask ||
 				(activation.Kind == ExtendedActivationKind.AppNotification && !IsDashboardActivation(activation));
 			await _owner.InitializeAsync(startHidden);
 			_ready = true;
 			while (_pending.TryDequeue(out var pending)) Route(pending);
-			if (_toastPending) _owner.ShowStatus();
 		} catch (Exception exception) {
 			// Native error dialog works even if XAML initialization/context restoration failed.
 			_ = MessageBox(0, "Skillhold could not start. Saved enrollment was preserved. Repair or relaunch the installed tray.\n\n" + exception.Message, "Skillhold", 0x10);
@@ -83,8 +84,15 @@ public sealed partial class App : Application, IAsyncDisposable {
 	}
 
 	private void Activated(object? sender, AppActivationArguments args) => Dispatch(() => {
-		if (!_ready) { if (_pending.Count < 32) _pending.Enqueue(args); } else Route(args);
+		if (!_ready && args.Kind == ExtendedActivationKind.AppNotification && IsDashboardActivation(args)) RequestNotificationStatus();
+		else if (!_ready) { if (_pending.Count < 32) _pending.Enqueue(args); } else Route(args);
 	});
+	private void RequestNotificationStatus() {
+		if (_quitting) return;
+		if (_owner is null) { _toastPending = true; return; }
+		_toastPending = false;
+		if (_ready) _owner.ShowStatus(); else _owner.ShowStatusFromNotification();
+	}
 	private static bool IsDashboardActivation(AppActivationArguments args) =>
 		args.Data is AppNotificationActivatedEventArgs notification && TrayUiContext.IsDashboardActivation(notification.Argument);
 

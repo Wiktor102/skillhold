@@ -1,12 +1,14 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Windowing;
+using System.Runtime.InteropServices;
 using Windows.Graphics;
 
 namespace Skillhold.Tray;
 
 // Both windows keep their HWND and form state until the owner quits.
 internal static class RetainedWindow {
+	private const uint FlashTaskbar = 2;
 	private sealed class FocusMemory { public Control? Control { get; set; } }
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, FocusMemory> Focus = new();
 	public static void Hide(Window window) {
@@ -23,9 +25,10 @@ internal static class RetainedWindow {
 		};
 	}
 
-	public static void Show(Window window, Control initialFocus) {
+	public static void Show(Window window, Control initialFocus, bool requestForeground = false) {
 		var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-		var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
+		var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+		var dpi = GetDpiForWindow(hwnd);
 		var width = Math.Min((int)(560 * dpi / 96), area.Width);
 		var height = Math.Min((int)(640 * dpi / 96), area.Height);
 		var position = window.AppWindow.Position;
@@ -34,12 +37,37 @@ internal static class RetainedWindow {
 			Math.Clamp(position.Y, area.Y, area.Y + area.Height - height), width, height));
 		window.AppWindow.Show();
 		window.Activate();
+		// Windows can refuse a foreground request even after a notification click.
+		if (requestForeground && !SetForegroundWindow(hwnd)) {
+			var attention = new FlashWindowInfo {
+				Size = (uint)Marshal.SizeOf<FlashWindowInfo>(),
+				Window = hwnd,
+				Flags = FlashTaskbar,
+				Count = 3,
+				Timeout = 0,
+			};
+			_ = FlashWindowEx(ref attention);
+		}
 		initialFocus.DispatcherQueue.TryEnqueue(() => {
 			var saved = Focus.GetOrCreateValue(window).Control;
 			(saved is { IsEnabled: true, Visibility: Visibility.Visible } ? saved : initialFocus).Focus(FocusState.Programmatic);
 		});
 	}
 
-	[System.Runtime.InteropServices.DllImport("user32.dll")]
+	[StructLayout(LayoutKind.Sequential)]
+	private struct FlashWindowInfo {
+		public uint Size;
+		public nint Window;
+		public uint Flags;
+		public uint Count;
+		public uint Timeout;
+	}
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool SetForegroundWindow(nint hwnd);
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static extern bool FlashWindowEx(ref FlashWindowInfo info);
+	[DllImport("user32.dll")]
 	private static extern uint GetDpiForWindow(nint hwnd);
 }
