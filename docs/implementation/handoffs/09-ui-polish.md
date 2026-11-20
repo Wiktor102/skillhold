@@ -440,3 +440,35 @@ One acceptance attempt timed out during the first lazy editor import while
 running alongside the build. Its initial-load wait now permits five seconds;
 recovery and draft assertions are unchanged. The final complete suite passed.
 No .NET tests were needed for these web-only changes.
+
+## Compact skill file explorer, 2026-11-20
+
+This web maintenance starts directly from `origin/main` at
+`a217d4d4a5f4f5a405f162f925f54af850a7ae4c`, the merge of PR #31.
+The branch is `t3/streamline-file-tree-picker` and targets `main`.
+
+The file tree is the only picker in shared, local and read-only skill editors.
+It opens on `SKILL.md` with folders collapsed. Compact rows use disclosure
+chevrons, file and folder icons, and a visible selection and focus state. Deep
+paths cap their visual indentation so the row remains reachable. Adding,
+renaming and uploading a nested file opens the folders leading to that file.
+
+A GPT-6.1-Sol worker at low reasoning effort owned the editor and stylesheet.
+The coordinator capped indentation, updated the affected browser checks and
+added a regression test for selection and nested disclosure.
+
+Chromium validation used the real server and disposable client homes. On the
+read-only fixture, the coordinator checked the default view, nested keyboard
+selection and visible focus. On the shared editor, the coordinator added and
+saved a deeply nested text file at 390 pixels in light mode with no horizontal
+page overflow. The [before](../evidence/file-explorer/before.png) and
+[after](../evidence/file-explorer/after.png) images show the same synthetic
+built-in skill at 1280 by 800 in dark mode, cropped to the editor.
+
+All 185 web tests passed, along with the production web build, workspace lint,
+repository formatting and `git diff --check`. The Stage 08 browser check
+switched between files and recovered the unsaved buffer, then timed out at
+its offline Refresh click because the app disables Refresh while offline.
+The stopped-sharing check saved the local supporting file and verified its
+isolation, then timed out waiting for a link inside the collapsed Devices
+details. Both timeouts occurred after the updated file picker interactions.

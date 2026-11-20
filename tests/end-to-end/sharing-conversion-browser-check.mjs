@@ -107,7 +107,10 @@ try {
 		"bidirectional edits"
 	);
 	await page.reload();
-	await page.getByRole("region", { name: "Skill files", exact: true }).getByRole("combobox").selectOption("SKILL.md");
+	await page
+		.getByRole("region", { name: "Skill files", exact: true })
+		.getByRole("button", { name: "SKILL.md", exact: true })
+		.click();
 	await page.locator(".cm-content").fill("# Continued shared editor edit\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await until(
