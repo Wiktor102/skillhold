@@ -443,40 +443,20 @@ No .NET tests were needed for these web-only changes.
 
 ## Compact skill file explorer, 2026-11-20
 
-This web maintenance starts directly from `origin/main` at
-`a217d4d4a5f4f5a405f162f925f54af850a7ae4c`, the merge of PR #31.
-The branch is `t3/streamline-file-tree-picker` and targets `main`.
+[PR #33](https://github.com/Wiktor102/skills-sync/pull/33) started at
+`a217d4d4a5f4f5a405f162f925f54af850a7ae4c` and was rebased onto
+`d3b70400fb584addfb889ad5407fd399391b485b` on main. The Stage 08 browser test
+keeps the base branch's offline Refresh assertion and selects files in the tree.
+A GPT-6.1-Sol worker at low reasoning effort owned the UI. The coordinator capped
+indentation, polished the orange selection and verified the combined changes.
 
-The file tree is the only picker in shared, local and read-only skill editors.
-It opens on `SKILL.md` with folders collapsed. Compact rows use disclosure
-chevrons, file and folder icons, and a visible selection and focus state. Deep
-paths cap their visual indentation so the row remains reachable. Adding,
-renaming and uploading a nested file opens the folders leading to that file.
+The explorer replaces the dropdown and starts on `SKILL.md` with folders closed.
+Add, rename and upload reveal the affected file. Chromium verified keyboard
+disclosure and selection, both themes, and a nested save at 390 px. Equal-size
+captures show the synthetic skill [before](../evidence/file-explorer/before.png)
+and [after](../evidence/file-explorer/after.png).
 
-A GPT-6.1-Sol worker at low reasoning effort owned the editor and stylesheet.
-The coordinator capped indentation, updated the affected browser checks and
-added a regression test for selection and nested disclosure.
-
-Chromium validation used the real server and disposable client homes. On the
-read-only fixture, the coordinator checked the default view, nested keyboard
-selection and visible focus. On the shared editor, the coordinator added and
-saved a deeply nested text file at 390 pixels in light mode with no horizontal
-page overflow. The [before](../evidence/file-explorer/before.png) and
-[after](../evidence/file-explorer/after.png) images show the same synthetic
-built-in skill at 1280 by 800 in dark mode, cropped to the editor.
-
-All 185 web tests passed, along with the production web build, workspace lint,
-repository formatting and `git diff --check`. The Stage 08 browser check
-passed, including switching files with an unsaved draft and checking that
-Refresh is disabled while offline. The stopped-sharing check saved the local
-supporting file and verified its isolation, then timed out waiting for a
-link inside the collapsed Devices details.
-The skill-library and sharing-conversion checks also reached their updated
-editor interactions. They later timed out waiting for a Ready status and a
-shared Library row, respectively.
-
-A follow-up uses the theme's orange accent for the selected row and file
-icon, rounds the row corners, and gives the filename more weight. Chromium
-verified both themes at the original row height. The production web build,
-all 10 editor tests, and changed-file formatting passed. The after image
-shows this selection treatment.
+All 185 web tests, the web build, lint, formatting and the Stage 08 browser
+suite passed. The stopped-sharing, skill-library and sharing-conversion
+scripts reached their editor checks and later timed out waiting for a Devices
+link, a Ready status and a shared Library row, respectively.

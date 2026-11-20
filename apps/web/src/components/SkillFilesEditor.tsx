@@ -1,14 +1,4 @@
-import {
-	lazy,
-	Suspense,
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-	type CSSProperties,
-	type ReactElement
-} from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
 import styles from "./SkillFilesEditor.module.css";
@@ -223,38 +213,38 @@ export function SkillFilesEditor({
 			if (active()) setError("Could not read the uploaded files. Try again.");
 		}
 	}
+	function fileItem(item: LibraryFileInput, paddingInlineStart: string) {
+		return (
+			<li key={item.relativePath}>
+				<button
+					type="button"
+					style={{ paddingInlineStart }}
+					aria-label={item.relativePath}
+					aria-pressed={file === item}
+					title={item.relativePath}
+					onClick={() => selectFile(item.relativePath)}
+				>
+					<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+						<path d="M9 1.5H3.5v13h9v-9L9 1.5Z M9 1.5v4h3.5" />
+					</svg>
+					<span className={styles.fileName}>{item.relativePath.split("/").at(-1)}</span>
+				</button>
+			</li>
+		);
+	}
 	let folderIndex = 0;
 	function renderTree(nodes: FileTreeNode[], depth = 0): ReactElement[] {
 		// Cap indentation so deeply nested paths still fit in the explorer.
-		const indent = { "--file-indent": `${Math.min(depth, 4) * 0.75}rem` } as CSSProperties;
+		const paddingInlineStart = `calc(0.4rem + ${Math.min(depth, 4) * 0.75}rem)`;
 		return nodes.map(node => {
-			if (node.kind === "file") {
-				const item = node.file;
-				return (
-					<li key={item.relativePath} style={indent}>
-						<button
-							type="button"
-							className={file === item ? styles.activeFile : undefined}
-							aria-label={item.relativePath}
-							aria-pressed={file === item}
-							title={item.relativePath}
-							onClick={() => selectFile(item.relativePath)}
-						>
-							<svg className={styles.fileIcon} aria-hidden="true" focusable="false" viewBox="0 0 16 16">
-								<path d="M9 1.5H3.5v13h9v-9L9 1.5Z M9 1.5v4h3.5" />
-							</svg>
-							<span className={styles.fileName}>{item.relativePath.split("/").at(-1)}</span>
-						</button>
-					</li>
-				);
-			}
+			if (node.kind === "file") return fileItem(node.file, paddingInlineStart);
 			const id = `${railId}-${folderIndex++}`;
 			const expanded = expandedFolders.has(node.path);
 			return (
-				<li key={node.path} style={indent}>
+				<li key={node.path}>
 					<button
 						type="button"
-						className={styles.folderToggle}
+						style={{ paddingInlineStart }}
 						aria-label={`Folder ${node.path}, ${node.fileCount} ${node.fileCount === 1 ? "file" : "files"}`}
 						aria-expanded={expanded}
 						aria-controls={id}
@@ -271,15 +261,15 @@ export function SkillFilesEditor({
 						<svg className={styles.folderChevron} aria-hidden="true" focusable="false" viewBox="0 0 16 16">
 							<path d="m6 4 4 4-4 4" />
 						</svg>
-						<svg className={styles.folderIcon} aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+						<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
 							<path d="M1.5 4V2.5h4l1.5 2h7.5v9h-13V4Z" />
 						</svg>
-						<span className={styles.folderName}>{node.name}</span>
+						<span className={styles.fileName}>{node.name}</span>
 						<span className={styles.folderCount} aria-hidden="true">
 							{node.fileCount}
 						</span>
 					</button>
-					<ul id={id} className={styles.folderFiles} hidden={!expanded}>
+					<ul id={id} hidden={!expanded}>
 						{renderTree(node.children, depth + 1)}
 					</ul>
 				</li>

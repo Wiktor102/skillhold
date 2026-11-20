@@ -79,10 +79,7 @@ try {
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
 	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).click();
-	await page
-		.getByRole("region", { name: "Skill files", exact: true })
-		.getByRole("button", { name: "notes.txt", exact: true })
-		.click();
+	await page.getByRole("button", { name: "notes.txt", exact: true }).click();
 	await page.locator(".cm-content").fill("Private supporting text edited in browser\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await page.getByText("Saved on this computer.", { exact: false }).waitFor();

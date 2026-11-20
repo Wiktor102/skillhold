@@ -29,10 +29,14 @@
 	font-weight: 600;
 }
 
-.rail {
+.rail,
+.rail ul {
 	list-style: none;
 	margin: 0;
 	padding: 0;
+}
+
+.rail {
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
@@ -42,9 +46,41 @@
 	scrollbar-gutter: stable;
 }
 
-.folderChevron,
-.fileIcon,
-.folderIcon {
+.editor .rail button {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	width: 100%;
+	min-height: 1.9rem;
+	padding: 0.25rem 0.4rem;
+	border: 0;
+	border-radius: calc(var(--radius-sm) / 2);
+	background: transparent;
+	text-align: start;
+	font-size: 0.8rem;
+	line-height: 1.4;
+	cursor: pointer;
+}
+
+.editor .rail button:hover {
+	background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.editor .rail button[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--brand) 18%, transparent);
+	font-weight: 600;
+}
+
+.rail button[aria-pressed="true"] > svg {
+	color: var(--brand);
+}
+
+.editor .rail button:focus-visible {
+	outline-width: 2px;
+	outline-offset: -2px;
+}
+
+.rail button > svg {
 	width: 1rem;
 	height: 1rem;
 	flex: 0 0 auto;
@@ -56,15 +92,14 @@
 	color: var(--ink-soft);
 }
 
-.fileIcon {
+.rail button[aria-pressed] > svg {
 	margin-inline-start: 1.35rem;
 }
 
-.folderToggle[aria-expanded="true"] .folderChevron {
+.rail button[aria-expanded="true"] .folderChevron {
 	transform: rotate(90deg);
 }
 
-.folderName,
 .fileName {
 	min-width: 0;
 	overflow: hidden;
@@ -78,12 +113,6 @@
 	color: var(--ink-soft);
 	font-size: 0.7rem;
 	font-variant-numeric: tabular-nums;
-}
-
-.folderFiles {
-	list-style: none;
-	margin: 0;
-	padding: 0;
 }
 
 .miniForm {
@@ -177,21 +206,6 @@
 	color: var(--ink);
 }
 
-.check {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	font-size: 0.85rem;
-	font-weight: 600;
-	color: var(--ink-soft);
-}
-
-.check input {
-	width: 1rem;
-	height: 1rem;
-	accent-color: var(--pine);
-}
-
 .content article,
 .binary,
 .empty {
@@ -224,15 +238,13 @@
 }
 
 .editor button:focus-visible,
-.editor input:focus-visible,
-.editor select:focus-visible {
+.editor input:focus-visible {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
 
 .editor button,
-.editor input,
-.editor select {
+.editor input {
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
@@ -240,44 +252,6 @@
 	border-radius: var(--radius-sm);
 	padding: 0.45rem 0.55rem;
 	min-width: 0;
-}
-
-.editor .rail button {
-	display: flex;
-	align-items: center;
-	gap: 0.35rem;
-	box-sizing: border-box;
-	width: 100%;
-	min-height: 1.9rem;
-	padding: 0.25rem 0.4rem;
-	padding-inline-start: calc(0.4rem + var(--file-indent));
-	border: 0;
-	border-radius: calc(var(--radius-sm) / 2);
-	background: transparent;
-	color: var(--ink);
-	text-align: start;
-	font-size: 0.8rem;
-	font-weight: 400;
-	line-height: 1.4;
-	cursor: pointer;
-}
-
-.editor .rail button:hover {
-	background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
-.editor .rail button.activeFile {
-	background: color-mix(in srgb, var(--brand) 18%, transparent);
-	font-weight: 600;
-}
-
-.activeFile .fileIcon {
-	color: var(--brand);
-}
-
-.editor .rail button:focus-visible {
-	outline-width: 2px;
-	outline-offset: -2px;
 }
 
 .editor input[type="file"] {
