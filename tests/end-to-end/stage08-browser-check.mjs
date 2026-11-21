@@ -85,7 +85,9 @@ try {
 	await page.goto(`${url}/skills/${created.skillId}`);
 	const editor = page.getByRole("textbox", { name: "Edit SKILL.md", exact: true });
 	await editor.waitFor();
-	await editor.fill(content + "unsaved browser bytes\n");
+	// The code pane edits the Markdown body; the details panel owns the frontmatter
+	// block, so the unsaved draft covers only the body text.
+	await editor.fill("# Browser fixture\nunsaved browser bytes\n");
 	const draft = await editor.innerText();
 	await mutation(`skills/${created.skillId}/revisions`, {
 		expectedBaseRevisionId: created.revisionId,

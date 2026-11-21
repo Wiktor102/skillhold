@@ -128,9 +128,11 @@ try {
 		"saved shared content"
 	);
 	await waitStatus(a.deviceId, "applied");
+	// The editor code pane covers the Markdown body; the details panel owns the
+	// frontmatter block, so a body-only edit preserves the created block.
 	assert.equal(
 		await readFile(join(a.home, ".agents/skills/browser-skill/SKILL.md"), "utf8"),
-		"# Shared edit from the browser\n"
+		'---\nname: browser-skill\ndescription: "Synthetic browser acceptance"\n---\n# Shared edit from the browser\n'
 	);
 	assert.equal(await readFile(join(collision, "SKILL.md"), "utf8"), "This computer's private version\r\n");
 	await page.locator(".cm-content").fill("# Unsaved browser draft\n");

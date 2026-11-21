@@ -474,3 +474,50 @@ passed. Chromium verified the active link, keyboard navigation and Sign out at
 [dark sidebar screenshot](../evidence/sidebar-icons/sidebar-dark.png) shows
 the production web build with those fixtures. This presentation change leaves
 the implementation stage status unchanged.
+
+## Inline SKILL.md frontmatter editor, 2026-11-21
+
+Branch `t3/inline-skill-frontmatter` targets `main` directly with no pending
+parent or stack. No implementation stage changes state; native and production
+acceptance gates remain open.
+
+The skill editor now shows editable key/value rows between `---` delimiters
+directly above the Markdown body for `SKILL.md` files. A minimal skill is four
+lines: the delimiters plus `name` and `description`. Values edit in place on
+click and Tab through in order; the long description wraps under its own
+column. A new-line input inserts a field from a typed key prefix on Enter
+(`metadata.version` nests under a metadata map), and a small `+` picker lists
+the known fields with `Harness-specific` labels on `allowed-tools` and
+`compatibility`. Nested `metadata` entries edit inline; comments, blank
+lines, unknown keys, literal/folded blocks, lists, continuations, invalid
+in-progress drafts (including an unclosed block) and the body stay verbatim
+unless their own row is edited, with an `Edit raw YAML` toggle for arbitrary
+keys and nested blocks. The code and preview panes cover only the body, and
+the narrow layout stacks keys above values with a fixed-height code pane so
+the page scrolls instead of overlapping. New skills keep the existing
+`LibraryPage` four-line template; files without a block gain an explicit
+`Add name and description` action.
+
+`apps/web/src/editor/frontmatter.ts` owns the line-preserving model (split,
+parse, serialize, template, suggestions) with `frontmatter.test.ts` round-trip
+coverage. `FrontmatterEditor.tsx` renders the rows, picker and raw toggle;
+`SkillFilesEditor.tsx` splits SKILL.md into panel plus body. The
+`skill-library` and `stage08` browser scripts were adjusted for the body-only
+code pane (saved bytes now preserve the created block; the stage08 unsaved
+draft covers body text) and syntax-checked, but the full server/companion
+harness was not executed here.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: all 219 web tests
+across 32 files, the production web build, workspace lint, full
+`format:check`, `api:check` and `git diff --check` pass. No contracts,
+generated files, migrations, server or companion code changed, so no .NET
+suite was run.
+
+Standalone Chromium drove the real Vite build with synthetic fixtures only:
+keyboard prefix insertion with focus, in-place edits, picker insertion,
+raw-mode preservation, save/reload round-trip and zero horizontal overflow at
+390 CSS pixels, with no page errors. Evidence under
+`docs/implementation/evidence/skill-frontmatter`: panel rows
+(`frontmatter-desktop.png`), picker badges (`frontmatter-picker.png`) and the
+narrow page (`frontmatter-narrow.png`). The temporary harness page and its
+check script were removed; only the screenshots remain.

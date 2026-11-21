@@ -50,6 +50,36 @@ it("opens on SKILL.md and lets users browse nested files through collapsed folde
 	expect(screen.getByRole("textbox", { name: "Code" })).toHaveValue("example");
 });
 
+it("shows SKILL.md details above the body and preserves the block on body edits", async () => {
+	const onChange = vi.fn();
+	let latest: LibraryFileInput[] = [
+		textFile("SKILL.md", "---\nname: demo\n# kept\ndescription: does things\n---\n\n# Body\n")
+	];
+	function Harness() {
+		const [files, setFiles] = useState(latest);
+		latest = files;
+		return (
+			<SkillFilesEditor
+				files={files}
+				onChange={files => {
+					onChange(files);
+					setFiles(files);
+				}}
+			/>
+		);
+	}
+	render(<Harness />);
+	expect(screen.getByLabelText("Frontmatter name")).toHaveValue("demo");
+	expect(screen.getByLabelText("Frontmatter description")).toHaveValue("does things");
+	const editor = await screen.findByRole("textbox", { name: "Code" });
+	expect(editor).toHaveValue("\n# Body\n");
+	fireEvent.change(editor, { target: { value: "# Edited\n" } });
+	expect(decodeText(latest[0])).toBe("---\nname: demo\n# kept\ndescription: does things\n---\n# Edited\n");
+	fireEvent.change(screen.getByLabelText("Frontmatter name"), { target: { value: "renamed" } });
+	expect(decodeText(latest[0])).toBe("---\nname: renamed\n# kept\ndescription: does things\n---\n# Edited\n");
+	expect(onChange).toHaveBeenCalled();
+});
+
 it("merges overlapping uploads with current text, renamed paths, removals and executable flags", async () => {
 	const first = deferredFile("first.bin");
 	const second = deferredFile("second.bin");
