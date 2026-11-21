@@ -102,5 +102,20 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertIn('path: ${{ runner.temp }}/skillhold-prepared', WORKFLOW)
 
 
+class RunHelperTests(unittest.TestCase):
+    def test_run_resolves_pathext_shim_before_launch(self):
+        with patch.object(package.shutil, 'which', return_value='C:\\tools\\pnpm.CMD') as which, \
+                patch.object(package.subprocess, 'run') as launched:
+            package.run('pnpm', 'build:web')
+        which.assert_called_once_with('pnpm')
+        launched.assert_called_once_with(('C:\\tools\\pnpm.CMD', 'build:web'), cwd=package.ROOT, check=True)
+
+    def test_run_falls_back_to_bare_name_when_unresolved(self):
+        with patch.object(package.shutil, 'which', return_value=None), \
+                patch.object(package.subprocess, 'run') as launched:
+            package.run('dotnet', '--version')
+        launched.assert_called_once_with(('dotnet', '--version'), cwd=package.ROOT, check=True)
+
+
 if __name__ == '__main__':
     unittest.main()

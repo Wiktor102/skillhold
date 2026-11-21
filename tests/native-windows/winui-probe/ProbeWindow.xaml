@@ -1,0 +1,15 @@
+<Window x:Class="Skillhold.WinUiProbe.ProbeWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <ScrollViewer><StackPanel Padding="24" Spacing="12">
+  <TextBlock x:Name="Heading" FontSize="24" TextWrapping="Wrap" />
+  <TextBlock Text="Synthetic lifetime experiment. No enrollment or sync." TextWrapping="Wrap" />
+  <TextBox Header="Synthetic server address" PlaceholderText="https://example.invalid" AutomationProperties.Name="Synthetic server address" />
+  <CheckBox Content="Start at sign-in (synthetic choice only)" IsChecked="True" />
+  <Button Content="Open other window" Click="Other_Click" AccessKey="O" />
+  <Button Content="Send test notification" Click="Toast_Click" AccessKey="N" />
+  <Button Content="Hide this window" Click="Hide_Click" AccessKey="H" />
+  <Button Content="Quit probe tray" Click="Quit_Click" AccessKey="Q" />
+  <TextBlock x:Name="Events" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+ </StackPanel></ScrollViewer>
+</Window>

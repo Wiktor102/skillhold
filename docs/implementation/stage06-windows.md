@@ -1,5 +1,9 @@
 # Stage 06 Windows installation and tray
 
+This page describes the retained advanced ZIP/Task Scheduler installation.
+Current installation uses [MSIX](../../install/windows/README.md), and
+[Stage 10A](stage10a-windows.md) owns current WinUI build and acceptance instructions.
+
 The Windows client is a per-user x64 installation. The background agent and
 interactive tray are separate processes and separate Task Scheduler actions.
 Closing the tray does not stop synchronization.
@@ -110,7 +114,7 @@ interactive principal. It never registers a LocalSystem action:
 | Task              | Trigger                  | Executable                                           | Behavior                                                                                       |
 | ----------------- | ------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `BackgroundAgent` | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Agent.exe run ...` | foreground sync process, restart 3 times at one-minute intervals, no three-day execution limit |
-| `Tray`            | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Tray.exe ...`      | interactive WinForms tray and native notification consumer                                     |
+| `Tray`            | current user's `AtLogon` | `versions\<version>\bin\Skillhold.Tray.exe ...`      | interactive WinUI tray and native notification consumer                                        |
 
 Task registration validates an existing same-name task before `-Force`; an
 unrelated executable, principal, path or arguments cause a refusal. The SID in
@@ -120,7 +124,8 @@ not promise sync while logged out.
 
 ## Tray and notifications
 
-The tray is WinForms and owns only UI state. Its dashboard reports agent
+The current tray uses WinUI 3 and a direct Win32 notification-area bridge.
+It owns only UI state. Its dashboard reports agent
 status, opens the configured server URL without credentials, refreshes status,
 shows native notification availability and exposes the notification preference.
 The context menu has Open dashboard, Status/preferences, Shared change
@@ -159,11 +164,9 @@ SID-scoped Task Scheduler tasks with fake executable files before validating
 ownership and cleaning them up. The Windows runner is also the place where
 Windows App SDK's native `MakePri`/runtime tooling executes.
 
-This Linux workspace can restore and compile the Windows C# sources with
-`EnableWindowsTargeting=true` (with only the Windows-only PRI generation
-disabled), but it cannot execute `MakePri.exe`, WinForms,
-Task Scheduler, AppNotificationManager, or an interactive logon. Therefore
-native toast rendering, activation, quiet-hours behavior, ACL inspection and
-the real user-session lifecycle remain unverified here. The workflow does not
-claim a desktop toast or a logged-out service test; those require a Windows
-desktop session or a dedicated Windows VM.
+Linux can restore references for analysis, but native tray builds deliberately
+fail. There is no XAML/PRI bypass. The portable solution and helper tests stay
+runnable on Linux. Real XAML compilation, MakePri validation, native process
+activation, signed MSIX deployment, Task Scheduler and desktop acceptance belong
+on Windows. Defining CI checks does not mean they have passed. See the
+[Stage 10A acceptance record](stage10a-windows.md) for the remaining Windows gates.

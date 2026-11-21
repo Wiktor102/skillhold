@@ -1,106 +1,41 @@
+using Microsoft.UI.Xaml;
+
 namespace Skillhold.Tray;
 
-internal sealed class TrayDashboardForm : Form {
-	private readonly Label _lifecycleLabel = new();
-	private readonly Label _stateLabel = new();
-	private readonly Label _detailsLabel = new();
-	private readonly Label _notificationLabel = new();
-	private readonly Button _openDashboardButton = new();
-	private readonly Button _refreshButton = new();
-	private readonly Button _closeButton = new();
-	private readonly Action _openDashboard;
-	private readonly Action _refresh;
-	private readonly Action _close;
-
-	public TrayDashboardForm(Action openDashboard, Action refresh, Action close) {
-		_openDashboard = openDashboard;
-		_refresh = refresh;
-		_close = close;
-		Text = "Skillhold";
-		StartPosition = FormStartPosition.CenterScreen;
-		MinimumSize = new Size(420, 240);
-		MaximumSize = new Size(720, 470);
-		ClientSize = new Size(520, 420);
-		FormBorderStyle = FormBorderStyle.FixedDialog;
-		MaximizeBox = false;
-		ShowInTaskbar = true;
-
-		var heading = new Label {
-			AutoSize = true,
-			Font = new Font(Font, FontStyle.Bold),
-			Location = new Point(24, 22),
-			Text = $"Skillhold {typeof(TrayDashboardForm).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion}",
-		};
-		_stateLabel.AutoSize = true;
-		_stateLabel.Font = new Font(Font, FontStyle.Bold);
-		_stateLabel.Location = new Point(24, 68);
-		_stateLabel.Text = "Checking background sync…";
-
-		_detailsLabel.AutoSize = false;
-		_detailsLabel.Location = new Point(24, 98);
-		_detailsLabel.Size = new Size(460, 60);
-		_detailsLabel.MaximumSize = new Size(460, 70);
-
-		_notificationLabel.AutoSize = false;
-		_notificationLabel.Location = new Point(24, 166);
-		_notificationLabel.Size = new Size(460, 50);
-		_notificationLabel.ForeColor = SystemColors.GrayText;
-
-		_openDashboardButton.AutoSize = true;
-		_lifecycleLabel.Location = new Point(24, 220);
-		_lifecycleLabel.Size = new Size(460, 100);
-		_openDashboardButton.Location = new Point(24, 340);
-		_openDashboardButton.Text = "Open dashboard";
-		_openDashboardButton.Click += (_, _) => _openDashboard();
-
-		_refreshButton.AutoSize = true;
-		_refreshButton.Location = new Point(166, 340);
-		_refreshButton.Text = "Refresh";
-		_refreshButton.Click += (_, _) => _refresh();
-
-		_closeButton.AutoSize = true;
-		_closeButton.Location = new Point(260, 340);
-		_closeButton.Text = "Close window";
-		_closeButton.Click += (_, _) => _close();
-
-		Controls.AddRange([
-			heading,
-			_lifecycleLabel,
-			_stateLabel,
-			_detailsLabel,
-			_notificationLabel,
-			_openDashboardButton,
-			_refreshButton,
-			_closeButton,
-		]);
-		AcceptButton = _openDashboardButton;
-		CancelButton = _closeButton;
+public sealed partial class TrayDashboardForm : Window {
+	private readonly TrayApplicationContext _owner;
+	internal TrayDashboardForm(TrayApplicationContext owner) {
+		InitializeComponent();
+		_owner = owner;
+		Title = "Skillhold status and preferences";
+		RetainedWindow.Configure(this, () => owner.Closing);
 	}
-
-	public void SetLifecycleStatus(string status) { if (!IsDisposed) _lifecycleLabel.Text = status; }
-
-	public void SetAgentStatus(AgentStatusSnapshot snapshot) {
-		if (IsDisposed) {
-			return;
-		}
-
-		_stateLabel.Text = snapshot.State switch {
-			"connected" => "Background sync connected",
-			"offline" => "Background sync offline",
-			"unpaired" => "This computer is not paired",
-			_ => "Background sync needs attention",
-		};
-		_stateLabel.ForeColor = snapshot.State switch {
-			"connected" => Color.FromArgb(20, 120, 65),
-			"unpaired" => Color.FromArgb(160, 95, 0),
-			_ => Color.FromArgb(170, 45, 35),
-		};
-		_detailsLabel.Text = snapshot.Details;
+	internal void ShowRetained(bool requestForeground = false) => RetainedWindow.Show(this, OpenButton, requestForeground);
+	internal void SetAgentStatus(AgentStatusSnapshot snapshot) {
+		StateLabel.Text = $"Background sync: {snapshot.State}";
+		DetailsLabel.Text = snapshot.Details;
 	}
-
-	public void SetNotificationStatus(string status) {
-		if (!IsDisposed) {
-			_notificationLabel.Text = status;
-		}
+	internal void SetLifecycleStatus(string status) => LifecycleLabel.Text = status;
+	internal void SetNotificationStatus(string status) => NotificationLabel.Text = status;
+	internal void SetNotifications(bool enabled) => Notifications.IsChecked = enabled;
+	internal void SetStartupUnavailable() {
+		Startup.IsEnabled = false;
+		Startup.IsChecked = null;
+		StartupGuidance.Text = "Windows startup settings are unavailable. Pairing and session sync remain usable; refresh to retry.";
 	}
+	internal void SetStartup(TrayStartupState state) {
+		var choice = TrayStartupChoice.From(state);
+		Startup.IsChecked = state == TrayStartupState.Disabled ? false : choice.Checked;
+		Startup.IsEnabled = choice.CanChange;
+		StartupGuidance.Text = state == TrayStartupState.Disabled ? "Start at sign-in is disabled." : choice.Guidance;
+	}
+	private async void Notifications_Click(object sender, RoutedEventArgs e) => await _owner.SetNotificationsAsync(Notifications.IsChecked == true);
+	private async void Startup_Click(object sender, RoutedEventArgs e) {
+		Startup.IsEnabled = false;
+		await _owner.SetStartupAsync(Startup.IsChecked == true);
+	}
+	private void Open_Click(object sender, RoutedEventArgs e) => _owner.OpenDashboard();
+	private async void Refresh_Click(object sender, RoutedEventArgs e) => await _owner.RefreshAsync();
+	private async void Session_Click(object sender, RoutedEventArgs e) => await _owner.StartSessionAsync();
+	private void Close_Click(object sender, RoutedEventArgs e) => RetainedWindow.Hide(this);
 }

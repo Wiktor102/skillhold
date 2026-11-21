@@ -6,6 +6,7 @@ using Skillhold.Notifications;
 namespace Skillhold.Tray;
 
 internal sealed class WindowsToastNotifier : IDisposable {
+	private Windows.Foundation.TypedEventHandler<AppNotificationManager, AppNotificationActivatedEventArgs>? _activationHandler;
 	private bool _registered;
 	private bool _disposed;
 
@@ -27,7 +28,8 @@ internal sealed class WindowsToastNotifier : IDisposable {
 			}
 
 			if (activationHandler is not null) {
-				AppNotificationManager.Default.NotificationInvoked += (_, args) => activationHandler(args.Argument);
+				_activationHandler = (_, args) => activationHandler(args.Argument);
+				AppNotificationManager.Default.NotificationInvoked += _activationHandler;
 			}
 
 			// Register before the first Show call. For unpackaged desktop apps the
@@ -88,12 +90,19 @@ internal sealed class WindowsToastNotifier : IDisposable {
 		}
 	}
 
+	public void DetachActivationHandler() {
+		if (_activationHandler is null) return;
+		AppNotificationManager.Default.NotificationInvoked -= _activationHandler;
+		_activationHandler = null;
+	}
+
 	public void Dispose() {
 		if (_disposed) {
 			return;
 		}
 
 		_disposed = true;
+		DetachActivationHandler();
 		if (_registered) {
 			try {
 				AppNotificationManager.Default.Unregister();

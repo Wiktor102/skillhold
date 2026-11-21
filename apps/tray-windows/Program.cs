@@ -1,81 +1,31 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+
 namespace Skillhold.Tray;
 
 internal static class Program {
 	[STAThread]
-	private static void Main(string[] args) {
-		if (!OperatingSystem.IsWindows()) {
-			Console.Error.WriteLine("Skillhold Tray is supported only on Windows.");
-			return;
-		}
+	private static void Main(string[] args) => TrayLaunchMode.Run(args,
+		() => { _ = MessageBox(0, TrayLaunchMode.HelpText, "Skillhold help", 0x40); }, StartApplication);
 
-		var parsed = TrayArguments.Parse(args);
-		if (parsed.Error is not null) {
-			MessageBox.Show(parsed.Error, "Skillhold Tray", MessageBoxButtons.OK, MessageBoxIcon.Error);
-			return;
-		}
-
-		if (parsed.ShowHelp) {
-			MessageBox.Show(
-				"Skillhold Tray\n\n" +
-				"The tray starts independently from the background sync agent.\n" +
-				"Use --config-root, --data-root and --agent-path only for an isolated installation.",
-				"Skillhold Tray",
-				MessageBoxButtons.OK,
-				MessageBoxIcon.Information);
-			return;
-		}
-
-		ApplicationConfiguration.Initialize();
-		using var instance = TraySingleInstance.TryAcquire();
-		if (instance is null) {
-			return;
-		}
-
-		TrayPaths paths;
-		try {
-			var executable = Environment.ProcessPath
-				?? throw new InvalidOperationException("The tray executable path is unavailable.");
-			var activationStore = new TrayActivationStore(
-				Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Skillhold", "tray", "activations"),
-				executable, NativePackageLifecycle.FamilyName);
-			parsed = activationStore.ResolveLaunchArguments(parsed, args.Any(TrayArguments.IsActivationMarker));
-			if (NativePackageLifecycle.FamilyName is not null) {
-				parsed = parsed with {
-					AgentPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "Skillhold.Agent.exe")
-				};
-			}
-			paths = TrayPaths.Resolve(parsed.ConfigRoot, parsed.DataRoot);
-			// App SDK cold activation launches this executable without scheduled
-			// task arguments. Save its installation context before registration.
-			activationStore.Save(paths, parsed.AgentPath);
-		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException or System.Runtime.InteropServices.COMException) {
-			MessageBox.Show($"The tray installation context could not be restored or saved. Start the tray from its installed task to repair it.\n\n{exception.Message}",
-				"Skillhold Tray", MessageBoxButtons.OK, MessageBoxIcon.Error);
-			return;
-		}
-		using var context = new TrayApplicationContext(paths, parsed.AgentPath, parsed.Startup);
-		Application.Run(context);
-	}
-}
-
-internal sealed class TraySingleInstance : IDisposable {
-	private readonly Mutex _mutex;
-
-	private TraySingleInstance(Mutex mutex) {
-		_mutex = mutex;
+	// Configure native dependency search before JIT resolution can enter WinUI.
+	private static void StartApplication() {
+		TrayNativeSearch.Initialize();
+		StartWinUi();
 	}
 
-	public static TraySingleInstance? TryAcquire() {
-		var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
-		var safeSid = string.Concat(sid.Select(character => char.IsLetterOrDigit(character) ? character : '_'));
-		var mutex = new Mutex(true, $"Local\\Skillhold.Tray.{safeSid}", out var created);
-		if (!created) {
-			mutex.Dispose();
-			return null;
-		}
-
-		return new(mutex);
+	// Keep WinUI initialization outside the help entry path, including JIT resolution.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void StartWinUi() {
+		WinRT.ComWrappersSupport.InitializeComWrappers();
+		Application.Start(parameters => {
+			SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+			_ = new App();
+		});
 	}
 
-	public void Dispose() => _mutex.Dispose();
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+	private static extern int MessageBox(nint window, string text, string caption, uint type);
 }

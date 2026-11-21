@@ -236,22 +236,28 @@ public sealed class UpdaterTests {
 	[InlineData("/root/home\u007f", "\"HOME=/root/home\\177\"")]
 	[InlineData("/root/home$`value", "\"HOME=/root/home\\$\\`value\"")]
 	public void EffectiveEnvironmentUsesSystemctlShellEscaping(string home, string serialized) {
-		using var fixture = new Fixture();
-		var installation = fixture.Installation with {
-			AccountHome = home,
-			UnitPath = "/fixture/skillhold-agent.service",
-			HelperPath = fixture.Installation.HelperPath + " space\\\"quoted",
-			ConfigRoot = fixture.Installation.ConfigRoot + " with spaces"
-		};
-		var executable = installation.HelperPath;
-		var output = $"FragmentPath=/fixture/skillhold-updater.service\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={executable} --config-root {installation.ConfigRoot} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment={serialized} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
-		SystemdLifecycle.ValidateEffectiveUnit(installation, output, updater: true);
-		SystemdLifecycle.ValidateEffectiveUnit(installation, output + "EnvironmentFiles=\n", updater: true);
-		foreach (var environment in new[] { "HOME=/other", serialized + " HOME=/other", "\"HOME=/unterminated", serialized + "suffix" })
+		// Effective-unit validation only reads these values. It needs neither files nor symlink privileges.
+		var installation = new UpdateInstallation("/fixture/app", "/fixture/config with spaces", "/fixture/data", "/fixture/state",
+			"https://releases.invalid", "/fixture/key.pem", "/fixture/helper space\\\"quoted", "1.0.0", "systemd-system",
+			UnitPath: Path.Combine("/fixture", "skillhold-agent.service"), AccountHome: home);
+		foreach (var updater in new[] { false, true }) {
+			// Match the host path semantics used to derive the sibling updater unit, including on Windows.
+			var fragment = updater ? Path.Combine(Path.GetDirectoryName(installation.UnitPath)!, "skillhold-updater.service") : installation.UnitPath;
+			var executable = updater ? installation.HelperPath : installation.InstallRoot + "/current/bin/Skillhold.Agent";
+			var arguments = executable + (updater ? "" : " run") + " --config-root " + installation.ConfigRoot +
+				(updater ? "" : " --data-root " + installation.DataRoot);
+			var output = $"FragmentPath={fragment}\nDropInPaths=\nUser=root\nExecStart={{ path={executable} ; argv[]={arguments} ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }}\nEnvironment={serialized} PATH=/usr/bin:/bin\nPassEnvironment=\nUnsetEnvironment=\n";
+			SystemdLifecycle.ValidateEffectiveUnit(installation, output, updater);
+			SystemdLifecycle.ValidateEffectiveUnit(installation, output + "EnvironmentFiles=\n", updater);
+			foreach (var environment in new[] { "HOME=/other", serialized + " HOME=/other", "\"HOME=/unterminated", serialized + "suffix",
+				serialized + " \"EXTRA=invalid\\q\"", serialized + " \"EXTRA=invalid\\17\"", serialized + " \"EXTRA=trailing\\" })
+				Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation,
+					output.Replace("Environment=" + serialized + " PATH=/usr/bin:/bin", "Environment=" + environment), updater));
+			foreach (var property in new[] { "DropInPaths=", "PassEnvironment=", "UnsetEnvironment=" })
+				Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation, output.Replace(property + "\n", ""), updater));
 			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation,
-				output.Replace("Environment=" + serialized + " PATH=/usr/bin:/bin", "Environment=" + environment), updater: true));
-		foreach (var property in new[] { "DropInPaths=", "PassEnvironment=", "UnsetEnvironment=" })
-			Assert.Throws<InvalidDataException>(() => SystemdLifecycle.ValidateEffectiveUnit(installation, output.Replace(property + "\n", ""), updater: true));
+				output.Replace("FragmentPath=" + fragment, "FragmentPath=" + fragment + ".other"), updater));
+		}
 	}
 
 	private sealed class Fixture : IDisposable {

@@ -1,30 +1,31 @@
 # Implementation progress
 
-Updated 2026-10-20. Stage 10 is merged in
+Updated 2026-10-25. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
-Stage 10A is the next planned implementation stage. Native and production
+Stage 10A is implemented in draft [PR #24](https://github.com/Wiktor102/skills-sync/pull/24),
+with local Windows build, publish and compiled-resource checks now passing. Native desktop and production
 acceptance gates remain open.
 
-| Stage | Current state                                                  | Historical evidence                                         |
-| ----- | -------------------------------------------------------------- | ----------------------------------------------------------- |
-| 00    | Complete locally                                               | [Handoff](handoffs/00.md)                                   |
-| 01    | Complete locally                                               | [Handoff](handoffs/01.md)                                   |
-| 02    | Merged, PR #1                                                  | [Handoff](handoffs/02.md)                                   |
-| 02B   | Merged, PR #2                                                  | [Handoff](handoffs/02b.md)                                  |
-| 03    | Merged, PR #3                                                  | [Handoff](handoffs/03.md)                                   |
-| 04    | Merged, PR #5                                                  | [Handoff](handoffs/04.md)                                   |
-| 05    | Merged, PR #6                                                  | [Handoff](handoffs/05.md)                                   |
-| 05B   | Merged, PR #7                                                  | [Handoff](handoffs/05B.md)                                  |
-| 06    | Merged, PR #8; native gates remain                             | [Handoff](handoffs/06.md)                                   |
-| 07    | Merged, PR #9; native gates remain                             | [Handoff](handoffs/07.md)                                   |
-| 08    | Release candidate prepared; native and production gates remain | [Handoff](handoffs/08.md)                                   |
-| 09    | Merged, PR #16; native gates remain                            | [Handoff](handoffs/09.md)                                   |
-| 10    | Merged, PR #23; native gates remain                            | [Handoff](handoffs/10.md)                                   |
-| 10A   | Planned; not implemented                                       | [Windows companion UI plan](prompts/10a-windows-ui.md)      |
-| 11    | Planned; not started                                           | [Docker hosting plan](prompts/11-docker-hosting.md)         |
-| 12    | Planned; not started                                           | [Release publishing plan](prompts/12-release-publishing.md) |
+| Stage | Current state                                                      | Historical evidence                                         |
+| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
+| 00    | Complete locally                                                   | [Handoff](handoffs/00.md)                                   |
+| 01    | Complete locally                                                   | [Handoff](handoffs/01.md)                                   |
+| 02    | Merged, PR #1                                                      | [Handoff](handoffs/02.md)                                   |
+| 02B   | Merged, PR #2                                                      | [Handoff](handoffs/02b.md)                                  |
+| 03    | Merged, PR #3                                                      | [Handoff](handoffs/03.md)                                   |
+| 04    | Merged, PR #5                                                      | [Handoff](handoffs/04.md)                                   |
+| 05    | Merged, PR #6                                                      | [Handoff](handoffs/05.md)                                   |
+| 05B   | Merged, PR #7                                                      | [Handoff](handoffs/05B.md)                                  |
+| 06    | Merged, PR #8; native gates remain                                 | [Handoff](handoffs/06.md)                                   |
+| 07    | Merged, PR #9; native gates remain                                 | [Handoff](handoffs/07.md)                                   |
+| 08    | Release candidate prepared; native and production gates remain     | [Handoff](handoffs/08.md)                                   |
+| 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
+| 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
+| 10A   | Draft PR #24; local Windows build/publish pass; desktop gates open | [Handoff](handoffs/10a.md)                                  |
+| 11    | Planned; not started                                               | [Docker hosting plan](prompts/11-docker-hosting.md)         |
+| 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)
@@ -44,13 +45,96 @@ changes no implementation stage state or native/production acceptance gate.
 
 ## Stage 10A modern Windows companion UI
 
-[Stage 10A](prompts/10a-windows-ui.md) is planned after Stage 10 native
+[Stage 10A](prompts/10a-windows-ui.md) is implemented after Stage 10 native
 installation and before Stage 11 Docker hosting. Stages 11 and 12 keep their
 numbers. It migrates the two WinForms pairing and status/preferences windows
 toward WinUI 3, preserving the separate sync agent, visible pairing startup
 choice, current Windows 10 minimum, notifications and native update/trust rules.
-The web dashboard retains skill management. This planning update implements no
-UI and closes no native or production acceptance gate.
+The web dashboard retains skill management. The [stage handoff](handoffs/10a.md)
+records the WinUI migration, direct Win32 tray decision, accurate sync status,
+delegation and reviews. Local acceptance passed 534 runtime, 136 web and 70 tray
+tests, build, lint, formatting, API/event checks and 41 packaging/development
+fixtures. PR #24 targets the planning commit
+`0341fd18515c1397ced2ed4832a246532844c37d` on `main` directly. Initial implementation
+head was `22be3642f99f68638db4f24d6439d280e948603e`. GitHub Actions refused all jobs
+before execution because account payments or spending limits require attention.
+The PR stays draft until Windows XAML/publish/package/process checks run. Native
+desktop and production acceptance gates remain open.
+
+A subsequent full independent review inspected all 54 changed files at
+`cac67e93256d3add32504902d41a0e4a3847ff58`. Its tray GUID/path, help-startup and
+sign-in acceptance findings are fixed in
+`fd8e116b3dda31c6d66c50d891030c0f0db5f00a`. Two low-reasoning workers used disjoint
+ownership; a fresh review confirmed the fixes. Coordinator acceptance passed
+76 portable tray tests, 11 actual PowerShell checkpoint tests, script parsing,
+formatting and diff checks. The handoff records exact scope and remaining native
+tests. Windows acceptance remained unverified at that checkpoint.
+
+The 2026-10-21 Windows evidence follow-up fixes product/probe analyzer failures,
+the timezone-sensitive checkpoint assertion and raw ZIP-name validation. Native
+publishing then exposed an omitted application PRI; both projects now publish
+the generated index without weakening resource validation. Coordinator checks
+on Windows 11 passed product Release build/publish, probe BuildOnly with MakePri,
+all three product compiled XAML resources and package-root resource mirroring,
+76 tray tests, 16 import tests, 11 actual Windows PowerShell 5.1 checkpoint tests
+and eight package-policy tests. Lint, formatting and diff checks passed.
+Substantive fixes and separate reviews used low-reasoning workers. The
+[handoff](handoffs/10a.md#windows-evidence-fixes-2026-10-21) records the exact
+starting head, commands and limits. Signed MSIX installation and real desktop
+behavior remain unverified; the PR stays draft.
+
+The 2026-10-23 native startup follow-up begins at exact PR head `d3b9581`, with
+current base and merge-base `e89d8a4`. A controlled root launch reproduces the
+activation failure. The fix aligns the root embedded manifest with the isolated
+UI payload and configures native dependency/MrtCore loading before WinUI. The
+complete unpackaged candidate reaches the actual pairing heading and Edit control
+without PATH changes or diagnostic hooks. Pinned workspace build, lint, formatting,
+API checks and all 85 tray tests pass. Five unchanged Windows systemd-test failures
+also reproduce from the pristine starting source. The
+[handoff](handoffs/10a.md#native-root-startup-fix-2026-10-23) records delegation,
+native evidence and the signed installed-MSIX acceptance below. PR #24 remains
+draft and existing desktop/production gates remain open.
+
+Signed Windows 11 retesting from `937dd421848d557f91f00a312e823dc4b9b10358`
+passed actual installed root WinUI/resources, ordinary/concurrent routing, genuine
+warm/cold COM callbacks, synthetic installed-agent sync, manual Quit with continued
+sync by the original agent, and version 7-to-8 retained-state replacement/uninstall.
+The native COM trial also exposed and fixed Windows' `-Embedding` argument handling;
+all 103 tray tests pass. Windows 10, genuine sign-in/notification clicks and remaining
+desktop/production gates stay unverified. Temporary machine trust was removed.
+Automatic execution review blocked private signer/key cleanup; exact retained items
+and manual cleanup commands remain in the local evidence folder. No blocked deletion
+was retried. The handoff and PR comments record detailed results and limits.
+
+The new top-level continuation from exact head `355c615` fixes all five remaining
+Windows test failures in `21c203c`. Their fixture supplied a Unix-only fragment
+path and failed ownership validation before reaching the escaping parser. Product
+code is unchanged; the portable value-only test now checks both agent/updater
+paths and additional malformed-escape rejection. Substantive implementation and
+independent review used low-reasoning workers. Coordinator full `pnpm test` now
+passes 500 runtime tests with 29 existing Windows skips, 103 tray tests and 136 web
+tests. Restore/build/lint/format/API checks, package/import and actual PS5.1 helper
+suites, fresh real WinUI publish and MakePri resource validation pass. The
+[handoff](handoffs/10a.md#remaining-windows-test-correction-2026-10-23) records the
+exact base, new evidence and scope. Installed GUI retesting requires new explicit
+public-trust approval; no further desktop gate is closed. The old private signing
+cleanup policy block remains unresolved and was not retried. PR #24 stays draft.
+
+After exact new public-trust approval, installed Development `1.7.0.8` passed
+unpaired address/HTTP validation, connection-error/retry handling, actual source
+Production HTTP rejection, visible keyboard Tab/access-key checks and retained
+single-owner relaunch. No enrollment or agent was run. The bounded guardians
+uninstalled the package and removed machine trust before the 20-minute deadline;
+Toolchains metadata is unchanged. These observations close only the stated
+unpaired GUI checks. Full accessibility and remaining native/production gates
+stay open. Automatic review blocked cleanup of two new nonsecret activation
+files; they remain with guarded manual steps, in addition to the older private
+signing cleanup limit. The handoff and new local GUI report retain exact results,
+harness failures, cleanup recovery and restrictions. PR #24 remains draft.
+
+The 2026-11-20/21 Windows 11 26H2 run (build 26300.9974; fixture baseline 1.7.0.65535, staged update 1.7.1.65535; source head `c140929`) verified a subset of desktop gates. Warm plus cold genuine conflict-toast clicks both bring Status forward (cold-click foreground fix `8a898e5` plus `c140929` refactor). A download fault reported `native-release-verification-failed` on the dashboard and local journal with the package staying at baseline; an induced post-deployment failure recorded `msix-repair-required`, and signed App Installer reinstall restored the same enrollment, preferences, targets and sentinel hashes with working sync. StartupTask enabled/disabled verified across real sign-outs/sign-ins with the preference restored to enabled. An offline edit synced (Pending to Succeeded) after the authority returned but before the updater ran. Full detail is in the git-ignored `.artifacts/windows-acceptance/pr24-c140929/results.md` and the PR #24 comments dated 2026-11-21, which already reflect this state. Still open: a pending edit carried through an update failure, dashboard repair guidance while the client is down, VM cleanup (one disposable scheduled task may remain; final cert/task verification needs a private sign-in), and the broader Stage 10A gates in the [stage prompt](prompts/10a-windows-ui.md). The [handoff](handoffs/10a.md#windows-11-26h2-acceptance-2026-11-21) records the exact scope and limits.
+
+Local checks re-run on `c140929` all pass with zero new decisions: `pnpm api:check`, `contracts:check`, `lint`, `format:web:check`, `format:dotnet:check`, `build:web`, `test:web` (30 files / 184 tests), `dotnet restore` plus `build` (0 warnings/errors, OpenAPI drift clean), `dotnet test` (532 total: 503 pass, 29 Unix-only skips, 0 fail), WinUI tray restore plus publish with real XAML/PRI, `format-hook` (8 pass / 2 conditional skips), `dev-packages` (6/6). Provenance: this machine carries .NET SDK 10.0.112 installed user-locally at `C:\Users\wikto\.dotnet` (not on PATH by default; prefix PATH with it for `dotnet` commands).
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at
@@ -63,7 +147,18 @@ task. The Stage 10 handoff retains that stage's final review and merge evidence.
 
 ## Open acceptance gates
 
-Native Windows installation, Task Scheduler, tray notifications, session/logout and
+The local Hyper-V VM passed the synthetic desktop UIA smoke on 2026-10-24.
+The [Windows acceptance skill](../../.agents/skills/windows-acceptance/SKILL.md)
+has the smoke and recovery commands. The
+[Stage 10A handoff](handoffs/10a.md#reusable-windows-acceptance-environment-2026-10-24)
+records the checkpoint and evidence details.
+
+The 2026-10-25 [native pairing attempt](handoffs/10a.md#pairing-acceptance-attempt-2026-10-25)
+remains unverified. The harness stopped before submitting a pairing request.
+Separate server probes verified Production HTTP refusal and pending-credential
+expiry. Pairing, enrollment, startup policy and session-sync acceptance remain open.
+
+Clean-VM Windows installation, remaining Task Scheduler, tray notifications, session/logout and
 locked-file updates remain unverified on a real Windows desktop. Real Linux
 user-systemd logout/lingering and root system-service boot/recovery, a second physical computer, production signing and
 HTTPS inputs, encrypted backup/restore and a physical-device pilot remain gates.

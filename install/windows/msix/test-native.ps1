@@ -1,5 +1,10 @@
 # Disposable Windows CI account only. No PowerShell 7 requirement for installation.
-param([Parameter(Mandatory = $true)][string]$PackagePath)
+param(
+    [Parameter(Mandatory = $true)][string]$PackagePath,
+    [Parameter(Mandatory = $true)][switch]$DisposableAccount,
+    [string]$NotificationActivationClient
+)
+if (-not $DisposableAccount) { throw 'A disposable Windows account is required.' }
 $ErrorActionPreference = 'Stop'
 $identity = 'Skillhold.Development'
 if (Get-AppxPackage -Name $identity) { throw 'Refusing to replace an existing development installation.' }
@@ -11,7 +16,7 @@ try {
     # A changed signed payload must never install, even when its publisher is trusted.
     $tampered = Join-Path $env:TEMP ('skillhold-corrupt-' + [guid]::NewGuid().ToString('N') + '.msix')
     Copy-Item -LiteralPath $PackagePath -Destination $tampered
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::Open($tampered, [IO.Compression.ZipArchiveMode]::Update)
     try {
         $entry = $archive.GetEntry('version.json')
@@ -30,6 +35,7 @@ try {
     foreach ($relative in @('Skillhold.Agent.exe', 'Skillhold.Tray.exe', 'version.json', 'native-package.json', 'release-public-key.pem', 'updater/Skillhold.Updater.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $installed.InstallLocation $relative))) { throw "Missing installed $relative" }
     }
+    & (Join-Path $PSScriptRoot 'test-activation.ps1') -Executable (Join-Path $installed.InstallLocation 'Skillhold.Tray.exe') -DisposableAccount -NotificationActivationClient $NotificationActivationClient
     # Same-version reinstall must be idempotent and preserve external state.
     Add-AppxPackage -Path $PackagePath
     Remove-AppxPackage -Package $installed.PackageFullName

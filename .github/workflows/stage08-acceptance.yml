@@ -9,6 +9,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: stage08-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     multi-client:
         name: Real server and two clients on ${{ matrix.os }}
@@ -44,29 +48,33 @@ jobs:
 
     browser:
         name: Real dashboard keyboard and dirty-draft acceptance
-        runs-on: ubuntu-latest
+        # Playwright 1.58.2 supports Ubuntu 24.04, not the moving latest image.
+        runs-on: ubuntu-24.04
         timeout-minutes: 20
         steps:
             - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
-              with:
-                  node-version-file: .node-version
             - uses: pnpm/action-setup@v4
               with:
                   version: 11.9.0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
+                  cache: pnpm
             - uses: actions/setup-dotnet@v4
               with:
                   dotnet-version: 10.0.112
             - run: pnpm restore
             - run: pnpm build
-            - name: Install isolated pinned browser tooling
+            - name: Install isolated pinned Playwright driver
+              timeout-minutes: 8
               run: |
                   npm install --prefix "$RUNNER_TEMP/skillhold-browser" --no-audit --no-fund playwright@1.58.2
-                  node "$RUNNER_TEMP/skillhold-browser/node_modules/playwright/cli.js" install --with-deps chromium
+                  test -x /usr/bin/google-chrome || { echo 'Preinstalled Chrome is missing from the runner image.'; exit 1; }
             - name: Verify real editor and authentication recovery
               env:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/skillhold-browser/node_modules/playwright/index.mjs
                   EVIDENCE_DIR: ${{ runner.temp }}/skillhold-browser-evidence
+                  CHROMIUM_PATH: /usr/bin/google-chrome
               run: node tests/end-to-end/stage08-browser-check.mjs
             - uses: actions/upload-artifact@v4
               if: success()

@@ -1,0 +1,70 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Skillhold.Contracts.Transport;
+
+namespace Skillhold.Agent;
+
+// Ephemeral display metadata, never a source of sync authority or skill content.
+internal sealed record BackgroundServiceStatus(
+	Guid DeviceId, int ProcessId, DateTimeOffset ProcessStartedAt, DateTimeOffset UpdatedAt,
+	string State, int Pending, int Conflicts, int Failed) {
+	internal static string CompletedState(int pending, int conflicts, int failed) =>
+		conflicts > 0 ? "conflict" : failed > 0 ? "failed" : pending > 0 ? "pending" : "applied";
+}
+
+internal sealed class BackgroundServiceStatusStore(BackgroundServicePaths paths, Guid deviceId) {
+	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+	private readonly string path = Path.Combine(paths.StateRoot, "display-status.json");
+	private BackgroundServiceStatus? current;
+	private bool warned;
+
+	public void Publish(string state, ReconciliationResult? result = null,
+		IReadOnlyList<DeploymentObservation>? observations = null) {
+		try {
+			using var process = Process.GetCurrentProcess();
+			var pending = result?.PendingOperations ?? current?.Pending ?? 0;
+			var conflicts = result?.Conflicts ?? current?.Conflicts ?? 0;
+			var failed = result?.FailedOperations ?? current?.Failed ?? 0;
+			if (observations is not null) {
+				pending += observations.Count(item => item.Status == "pending");
+				conflicts += observations.Count(item => item.Status == "conflict");
+				failed += observations.Count(item => item.Status == "failed");
+			}
+			current = new(deviceId, Environment.ProcessId, process.StartTime.ToUniversalTime(),
+				DateTimeOffset.UtcNow, state == "completed" ? BackgroundServiceStatus.CompletedState(pending, conflicts, failed) : state,
+				pending, conflicts, failed);
+			Directory.CreateDirectory(paths.StateRoot);
+			var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+			try {
+				File.WriteAllText(temporary, JsonSerializer.Serialize(current, Json));
+				if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+				File.Move(temporary, path, overwrite: true);
+			} finally {
+				if (File.Exists(temporary)) File.Delete(temporary);
+			}
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception) {
+			// Status presentation must not interrupt synchronization or leak local paths.
+			if (!warned) Console.Error.WriteLine("Local sync status could not be saved.");
+			warned = true;
+		}
+	}
+
+	public static BackgroundServiceStatus? Read(BackgroundServicePaths paths, Guid deviceId, DateTimeOffset now) {
+		try {
+			var path = Path.Combine(paths.StateRoot, "display-status.json");
+			using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+			if (stream.Length > 4096) return null;
+			var status = JsonSerializer.Deserialize<BackgroundServiceStatus>(stream, Json);
+			if (status is null || status.DeviceId != deviceId || status.ProcessId <= 0 ||
+				status.Pending < 0 || status.Conflicts < 0 || status.Failed < 0 ||
+				status.State is not ("syncing" or "applied" or "pending" or "conflict" or "failed" or "offline") ||
+				now - status.UpdatedAt > TimeSpan.FromMinutes(2) || status.UpdatedAt - now > TimeSpan.FromSeconds(30)) return null;
+			using var owner = Process.GetProcessById(status.ProcessId);
+			if (owner.HasExited || Math.Abs((owner.StartTime.ToUniversalTime() - status.ProcessStartedAt.UtcDateTime).TotalSeconds) > 1) return null;
+			return status;
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
+			InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception or NotSupportedException) {
+			return null;
+		}
+	}
+}

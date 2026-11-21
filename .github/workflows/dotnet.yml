@@ -82,20 +82,8 @@ jobs:
               with:
                   dotnet-version: 10.0.112
 
-            - name: Build and test tray project when present
-              shell: pwsh
-              run: |
-                  $project = Get-ChildItem apps/tray-windows -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
-                  if ($null -eq $project) {
-                    Write-Host 'Windows tray project is intentionally not present yet. No tray build is claimed.'
-                    exit 0
-                  }
+            - name: Restore the native WinUI project
+              run: dotnet restore apps/tray-windows/Skillhold.Tray.csproj -r win-x64 -p:NuGetLockFilePath=packages.release.lock.json -p:RestoreLockedMode=false
 
-                  dotnet restore $project.FullName
-                  dotnet build $project.FullName --configuration Release --no-restore
-                  $tests = Get-ChildItem apps/tray-windows -Filter '*Tests.csproj' -File
-                  if ($null -ne $tests) {
-                    dotnet test $tests[0].FullName --configuration Release --no-restore --verbosity normal
-                  } else {
-                    Write-Host 'No tray test project is present.'
-                  }
+            - name: Compile and publish real XAML and PRI resources
+              run: dotnet publish apps/tray-windows/Skillhold.Tray.csproj --configuration Release -r win-x64 --self-contained true --no-restore -o "${{ runner.temp }}/skillhold-tray" -bl:"${{ runner.temp }}/skillhold-tray.binlog"

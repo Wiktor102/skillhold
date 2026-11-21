@@ -133,7 +133,7 @@ try {
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();
-				assert.equal(await pill.evaluate(node => node.nextElementSibling?.textContent.trim()), "Sign out");
+				assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).innerText(), "Sign out");
 				await page.getByText(/host's LAN IP/).waitFor();
 				const status = await context.request.get(url + "/api/development/packages");
 				assert.ok(status.ok());

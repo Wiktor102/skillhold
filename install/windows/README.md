@@ -12,6 +12,11 @@ published by Stage 10. Download links appear only for catalog-listed MSIX files.
 The [package decision](../../docs/implementation/adr/0011-windows-native-package.md)
 records documentation evidence and the native tests still needed.
 
+The companion uses two retained WinUI 3 windows and a Win32 tray icon.
+Closing a window keeps the tray running; reopen it from the tray or Start.
+[Stage 10A native acceptance](../../docs/implementation/stage10a-windows.md)
+records build requirements, executable/resource layout and outstanding desktop gates.
+
 Sync and tray run separately as the signed-in user. Quitting the tray leaves the
 agent running. First-run pairing shows a Start at sign-in checkbox, checked by
 default for a fresh native installation. Clear it to sync only for this session.
@@ -70,7 +75,9 @@ pnpm restore
 pnpm dev:packages
 ```
 
-Use the pinned toolchain plus the Windows SDK MakeAppx/SignTool tools. Increase
+Use the pinned toolchain, Windows SDK MakePri/MakeAppx/SignTool, and Visual Studio
+WinUI C# XAML build tools. The UI uses Windows App SDK 2.5.1 with real
+`UseWinUI=true` compilation. Native builds on Linux deliberately fail. Increase
 the sequence for every replacement build of the same product version. The
 launcher reserves it in ignored `.dev/windows-development-sequences.json`; failed
 builds consume their number. Keep the ledger when refreshing or repairing build

@@ -30,7 +30,7 @@ jobs:
             - name: Verify disposable installers
               run: |
                   python3 tests/install/test-package.py
-                  sh tests/install/test-install.sh
+                  sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh
             - name: Verify actual client replacement and rollback
               run: python3 -u tests/end-to-end/stage07-process-check.py
             - name: Build signed development packages locally

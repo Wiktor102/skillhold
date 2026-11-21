@@ -11,14 +11,19 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+from xml.dom import minidom
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(*args):
-    subprocess.run(args, cwd=ROOT, check=True)
+    # Windows CreateProcess only probes for .exe, so a bare PATHEXT shim name
+    # such as pnpm (pnpm.CMD) fails without shell=True. Resolve it first.
+    executable = shutil.which(args[0]) or args[0]
+    subprocess.run((executable, *args[1:]), cwd=ROOT, check=True)
 
 
 def publish(project, destination, runtime, version):
@@ -64,6 +69,72 @@ def tray_entry_point(folder):
     run("dotnet", "run", "--project", str(ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"),
         "-c", "Release", "--", "apphost", template, str(folder / "bin/Skillhold.Tray.exe"),
         "tray/Skillhold.Tray.dll", str(folder / "bin/tray/Skillhold.Tray.dll"))
+    patch_tray_activation_manifest(folder / "bin")
+
+
+def manifest_structure(content):
+    """Compare XML semantics across mt.exe's namespace/whitespace normalization."""
+    def visit(node):
+        return (node.tag, sorted(node.attrib.items()), (node.text or '').strip(),
+                tuple(visit(child) for child in node))
+    return visit(ET.fromstring(content))
+
+
+def root_tray_manifest(content, root):
+    """Relocate every private assembly file binding, retaining the full manifest."""
+    document = minidom.parseString(content)
+    bindings = {}
+    files = [node for node in document.documentElement.childNodes
+             if node.nodeType == node.ELEMENT_NODE and node.localName == 'file'
+             and node.namespaceURI in ('urn:schemas-microsoft-com:asm.v1', 'urn:schemas-microsoft-com:asm.v3')]
+    if not files:
+        raise ValueError('Tray activation manifest has no private assembly files')
+    names = set()
+    for node in files:
+        name = node.getAttribute('name')
+        if not re.fullmatch(r'[A-Za-z0-9_.-]+\.dll', name, re.IGNORECASE) or name.lower() in names:
+            raise ValueError(f'Unsafe or duplicate tray activation file binding: {name}')
+        names.add(name.lower())
+        if not (root / 'tray' / name).is_file():
+            raise ValueError(f'Tray activation file is missing: {name}')
+        for child in node.childNodes:
+            if (child.nodeType == child.ELEMENT_NODE and child.localName == 'activatableClass'
+                    and child.namespaceURI == 'urn:schemas-microsoft-com:winrt.v1'):
+                class_name = child.getAttribute('name')
+                if class_name in bindings:
+                    raise ValueError(f'Duplicate tray activation class: {class_name}')
+                bindings[class_name] = name
+        node.setAttribute('name', 'tray\\' + name)
+    for class_name, filename in {
+            'Microsoft.UI.Xaml.Application': 'Microsoft.UI.Xaml.dll',
+            'Microsoft.UI.Dispatching.DispatcherQueue': 'CoreMessagingXP.dll',
+            'Microsoft.UI.Dispatching.DispatcherQueueController': 'CoreMessagingXP.dll'}.items():
+        if bindings.get(class_name) != filename:
+            raise ValueError(f'Unexpected tray activation binding for {class_name}')
+    return document.toxml(encoding='utf-8')
+
+
+def patch_tray_activation_manifest(root):
+    """Patch only root RT_MANIFEST #1 after apphost creation, before MSIX signing."""
+    spec = importlib.util.spec_from_file_location('windows_package', ROOT / 'scripts/windows-package.py')
+    package = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(package)
+    mt = package.sdk_tool('mt.exe')
+    executable = root / 'Skillhold.Tray.exe'
+    nested = root / 'tray/Skillhold.Tray.exe'
+    nested_hash = hashlib.sha256(nested.read_bytes()).digest()
+    with tempfile.TemporaryDirectory(prefix='skillhold-tray-manifest-') as temporary:
+        source, patched, extracted = [Path(temporary) / name for name in ('source.manifest', 'root.manifest', 'verified.manifest')]
+        run(mt, '-nologo', f'-inputresource:{executable};#1', f'-out:{source}')
+        expected = root_tray_manifest(source.read_bytes(), root)
+        patched.write_bytes(expected)
+        run(mt, '-nologo', '-manifest', str(patched), '-validate_manifest')
+        run(mt, '-nologo', '-manifest', str(patched), f'-outputresource:{executable};#1')
+        run(mt, '-nologo', f'-inputresource:{executable};#1', f'-out:{extracted}')
+        if manifest_structure(extracted.read_bytes()) != manifest_structure(expected):
+            raise ValueError('Root tray embedded activation manifest verification failed')
+    if hashlib.sha256(nested.read_bytes()).digest() != nested_hash:
+        raise ValueError('Nested tray executable changed during root manifest patch')
 
 
 def write_installers(output, platforms, public_key, advanced_windows=False):

@@ -16,6 +16,7 @@ internal sealed record TrayArguments(
 		string? dataRoot = null;
 		string? agentPath = null;
 		var startup = false;
+		var hasNotificationActivation = args.Any(IsActivationMarker);
 		for (var index = 0; index < args.Count; index++) {
 			switch (args[index]) {
 				case "--startup":
@@ -33,11 +34,15 @@ internal sealed record TrayArguments(
 				case "--agent-path" when index + 1 < args.Count:
 					agentPath = args[++index];
 					break;
+				case string option when hasNotificationActivation &&
+					option.Equals("-Embedding", StringComparison.OrdinalIgnoreCase):
+					// COM appends this exact local-server flag. Accept it only
+					// with the registered notification activation marker.
+					break;
 				case string option when IsActivationMarker(option):
 					// Windows App SDK uses this narrow activation marker when
-					// a toast cold-launches an unpackaged process. The
-					// registered NotificationInvoked handler receives the
-					// validated notification argument after startup.
+					// a toast cold-launches the process. The SDK supplies
+					// the payload separately in the activation arguments.
 					break;
 				case "--config-root":
 				case "--data-root":
