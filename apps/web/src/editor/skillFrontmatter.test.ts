@@ -1,10 +1,5 @@
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-
-function anchorOf(spec: TransactionSpec | null): number | null {
-	if (!spec || !spec.selection || !("anchor" in spec.selection)) return null;
-	return spec.selection.anchor;
-}
 import {
 	addFieldEdit,
 	buildFieldOptions,
@@ -12,9 +7,21 @@ import {
 	fieldCompletionTarget,
 	mapFrontmatter,
 	navigateFrontmatter,
-	nextStopPos,
-	prevStopPos
+	nextTabTarget,
+	prevTabTarget,
+	type FrontmatterTabTarget
 } from "./skillFrontmatter";
+
+function caretOf(move: TransactionSpec | "add" | null): number | "add" | null {
+	if (move === "add") return "add";
+	if (!move || !move.selection || !("anchor" in move.selection)) return null;
+	return move.selection.anchor;
+}
+
+function caret(target: FrontmatterTabTarget | null): number | "add" | null {
+	if (!target) return null;
+	return target.kind === "add" ? "add" : target.pos;
+}
 
 const MOCKUP = "---\nname: release-notes\ndescription: Draft release notes from merged changes.\n---\n# Release notes\n";
 
@@ -54,38 +61,43 @@ describe("mapFrontmatter", () => {
 });
 
 describe("Tab stops", () => {
-	it("walks value starts then enters the body", () => {
-		expect(nextStopPos(MOCKUP, 0)).toBe(10);
-		expect(nextStopPos(MOCKUP, 10)).toBe(37);
-		expect(nextStopPos(MOCKUP, 37)).toBe(82);
-		expect(nextStopPos(MOCKUP, 82)).toBeNull();
-		expect(nextStopPos(MOCKUP, 90)).toBeNull();
-		expect(nextStopPos("# Body\n", 0)).toBeNull();
+	it("walks value starts, the affordance, then the body", () => {
+		expect(caret(nextTabTarget(MOCKUP, 0))).toBe(10);
+		expect(caret(nextTabTarget(MOCKUP, 10))).toBe(37);
+		expect(caret(nextTabTarget(MOCKUP, 37))).toBe("add");
+		expect(caret(nextTabTarget(MOCKUP, 80))).toBe("add");
+		expect(caret(nextTabTarget(MOCKUP, 81))).toBe(82);
+		expect(nextTabTarget(MOCKUP, 82)).toBeNull();
+		expect(nextTabTarget(MOCKUP, 90)).toBeNull();
+		expect(nextTabTarget("# Body\n", 0)).toBeNull();
 	});
 
 	it("ends at the last value when the block is unclosed", () => {
 		const text = "---\nname: half";
-		expect(nextStopPos(text, 10)).toBeNull();
+		expect(nextTabTarget(text, 10)).toBeNull();
 	});
 
 	it("walks back out of the body and values", () => {
-		expect(prevStopPos(MOCKUP, 90)).toBe(37);
-		expect(prevStopPos(MOCKUP, 82)).toBe(37);
-		expect(prevStopPos(MOCKUP, 37)).toBe(10);
-		expect(prevStopPos(MOCKUP, 10)).toBeNull();
-		expect(prevStopPos(MOCKUP, 4)).toBeNull();
+		expect(caret(prevTabTarget(MOCKUP, 90))).toBe("add");
+		expect(caret(prevTabTarget(MOCKUP, 82))).toBe("add");
+		expect(caret(prevTabTarget(MOCKUP, 80))).toBe(37);
+		expect(caret(prevTabTarget(MOCKUP, 37))).toBe(10);
+		expect(prevTabTarget(MOCKUP, 10)).toBeNull();
+		expect(prevTabTarget(MOCKUP, 4)).toBeNull();
 	});
 
 	it("builds transactions for editor state", () => {
 		const state = EditorState.create({ doc: MOCKUP });
-		expect(anchorOf(navigateFrontmatter(state, 1))).toBe(10);
+		expect(caretOf(navigateFrontmatter(state, 1))).toBe(10);
 		const atName = state.update({ selection: { anchor: 10 } }).state;
-		expect(anchorOf(navigateFrontmatter(atName, 1))).toBe(37);
+		expect(caretOf(navigateFrontmatter(atName, 1))).toBe(37);
 		const atDescription = state.update({ selection: { anchor: 37 } }).state;
-		expect(anchorOf(navigateFrontmatter(atDescription, 1))).toBe(82);
+		expect(caretOf(navigateFrontmatter(atDescription, 1))).toBe("add");
 		const inBody = state.update({ selection: { anchor: 82 } }).state;
 		expect(navigateFrontmatter(inBody, 1)).toBeNull();
-		expect(anchorOf(navigateFrontmatter(inBody, -1))).toBe(37);
+		expect(caretOf(navigateFrontmatter(inBody, -1))).toBe("add");
+		const atAdd = state.update({ selection: { anchor: 80 } }).state;
+		expect(caretOf(navigateFrontmatter(atAdd, -1))).toBe(37);
 	});
 });
 
@@ -146,20 +158,40 @@ describe("buildFieldOptions", () => {
 });
 
 describe("decorationSpans", () => {
-	it("emits key, delimiter and affordance spans in ascending order", () => {
-		const map = mapFrontmatter(MOCKUP);
-		const spans = decorationSpans(map, 81, false);
-		expect(spans.map(span => span.kind)).toEqual(["delim", "key", "key", "delim", "add"]);
+	it("emits keys, values, managed lines, delimiters and the affordance in order", () => {
+		const spans = decorationSpans(MOCKUP, { readOnly: false, cursor: null });
+		expect(spans.map(span => span.kind)).toEqual([
+			"managed",
+			"delim",
+			"managed",
+			"key",
+			"val",
+			"managed",
+			"key",
+			"val",
+			"managed",
+			"delim",
+			"add"
+		]);
 		for (let index = 1; index < spans.length; index++) {
 			expect(spans[index].from).toBeGreaterThanOrEqual(spans[index - 1].from);
 		}
 	});
 
+	it("marks the value under the cursor active and values hug their text", () => {
+		const spans = decorationSpans(MOCKUP, { readOnly: false, cursor: 12 });
+		const active = spans.filter(span => span.kind === "val-active");
+		expect(active).toEqual([{ from: 10, to: 23, kind: "val-active" }]);
+		const idle = decorationSpans(MOCKUP, { readOnly: false, cursor: null });
+		expect(idle.filter(span => span.kind === "val")).toHaveLength(2);
+		expect(idle.some(span => span.kind === "val-active")).toBe(false);
+	});
+
 	it("omits the affordance when read-only or unclosed", () => {
-		const map = mapFrontmatter(MOCKUP);
-		expect(decorationSpans(map, 81, true).map(span => span.kind)).not.toContain("add");
-		const open = mapFrontmatter("---\nname: half");
-		expect(decorationSpans(open, null, false).map(span => span.kind)).not.toContain("add");
+		expect(decorationSpans(MOCKUP, { readOnly: true, cursor: null }).map(span => span.kind)).not.toContain("add");
+		const open = decorationSpans("---\nname: half", { readOnly: false, cursor: null });
+		expect(open.map(span => span.kind)).not.toContain("add");
+		expect(open.filter(span => span.kind === "managed")).toHaveLength(2);
 	});
 });
 

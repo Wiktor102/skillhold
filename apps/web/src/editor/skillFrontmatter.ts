@@ -38,10 +38,14 @@ export interface FrontmatterMap {
 	keys: FrontmatterSpan[];
 	/** Whole delimiter lines. */
 	delims: FrontmatterSpan[];
+	/** Value spans hugging the scalar text. */
+	values: FrontmatterSpan[];
 	/** Caret stops at the start of each scalar value. */
 	valueStarts: number[];
 	/** Start offset of the closing delimiter line, or null when unclosed. */
 	closingFrom: number | null;
+	/** End offset of the closing delimiter line, or null when unclosed. */
+	closingTo: number | null;
 	/** First body offset, or null when there is no body. */
 	bodyStart: number | null;
 }
@@ -51,23 +55,29 @@ const EMPTY_MAP: FrontmatterMap = {
 	closed: false,
 	keys: [],
 	delims: [],
+	values: [],
 	valueStarts: [],
 	closingFrom: null,
+	closingTo: null,
 	bodyStart: null
 };
 
-function valueStartOnLine(line: string, lineStart: number): number | null {
+function valueSpanOnLine(line: string, lineStart: number): FrontmatterSpan | null {
 	const field = FIELD_PATTERN.exec(line) ?? NESTED_PATTERN.exec(line);
 	if (!field) return null;
 	const rest = field[field.length - 1];
 	// Literal and folded markers own the following lines; leave them alone.
 	if (/^\s*[|>]\s*(#.*)?$/.test(rest)) return null;
 	const colon = line.indexOf(":");
-	let start = lineStart + colon + 1;
-	while (start < lineStart + line.length && (line[start - lineStart] === " " || line[start - lineStart] === "\t")) {
-		start++;
+	let from = lineStart + colon + 1;
+	while (from < lineStart + line.length && (line[from - lineStart] === " " || line[from - lineStart] === "\t")) {
+		from++;
 	}
-	return start;
+	let to = lineStart + line.length;
+	while (to > from && (line[to - lineStart - 1] === " " || line[to - lineStart - 1] === "\t")) {
+		to--;
+	}
+	return { from, to };
 }
 
 function keySpanOnLine(line: string, lineStart: number): FrontmatterSpan | null {
@@ -93,7 +103,7 @@ export function mapFrontmatter(text: string): FrontmatterMap {
 	const blockEnd = closed ? closingIndex : lines.length;
 	const keys: FrontmatterSpan[] = [];
 	const delims: FrontmatterSpan[] = [];
-	const valueStarts: number[] = [];
+	const values: FrontmatterSpan[] = [];
 	let offset = 0;
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index];
@@ -103,53 +113,69 @@ export function mapFrontmatter(text: string): FrontmatterMap {
 		} else if (index < blockEnd) {
 			const key = keySpanOnLine(line, lineStart);
 			if (key) keys.push(key);
-			const valueStart = valueStartOnLine(line, lineStart);
-			if (valueStart !== null) valueStarts.push(valueStart);
+			const value = valueSpanOnLine(line, lineStart);
+			if (value !== null) values.push(value);
 		}
 		offset += line.length + 1;
 	}
+	const valueStarts = values.map(value => value.from);
 	let closingFrom: number | null = null;
+	let closingTo: number | null = null;
 	let bodyStart: number | null = null;
 	if (closed) {
 		closingFrom = delims[1].from;
-		const closingLength = lines[closingIndex].length;
-		bodyStart = closingFrom + closingLength + 1;
+		closingTo = delims[1].to;
+		bodyStart = closingTo + 1;
 		if (bodyStart > text.length) bodyStart = text.length;
 	}
-	return { hasBlock: true, closed, keys, delims, valueStarts, closingFrom, bodyStart };
+	return { hasBlock: true, closed, keys, delims, values, valueStarts, closingFrom, closingTo, bodyStart };
 }
 
-/** Next caret target while walking frontmatter values, then into the body. */
-export function nextStopPos(text: string, pos: number): number | null {
+export type FrontmatterTabTarget = { kind: "caret"; pos: number } | { kind: "add" };
+
+/**
+ * Next Tab stop: value starts, then the `+ field` affordance, then the body.
+ * Plain caret positions keep their document behavior.
+ */
+export function nextTabTarget(text: string, pos: number): FrontmatterTabTarget | null {
 	const map = mapFrontmatter(text);
 	if (!map.hasBlock) return null;
 	for (const stop of map.valueStarts) {
-		if (stop > pos) return stop;
+		if (stop > pos) return { kind: "caret", pos: stop };
 	}
-	if (map.closed && map.bodyStart !== null && pos < map.bodyStart) return map.bodyStart;
+	if (map.closed && map.closingTo !== null && map.bodyStart !== null) {
+		if (pos < map.closingTo) return { kind: "add" };
+		if (pos < map.bodyStart) return { kind: "caret", pos: map.bodyStart };
+	}
 	return null;
 }
 
-/** Previous caret target while walking back out of the body or values. */
-export function prevStopPos(text: string, pos: number): number | null {
+/** Previous Tab stop, mirroring the forward walk back out of the body. */
+export function prevTabTarget(text: string, pos: number): FrontmatterTabTarget | null {
 	const map = mapFrontmatter(text);
 	if (!map.hasBlock) return null;
+	if (map.closed && map.bodyStart !== null && pos >= map.bodyStart) return { kind: "add" };
 	let target: number | null = null;
 	for (const stop of map.valueStarts) {
 		if (stop < pos) target = stop;
 		else break;
 	}
-	return target;
+	if (target !== null) return { kind: "caret", pos: target };
+	return null;
 }
 
-/** Build a Tab/Shift-Tab transaction, or null when the editor should handle the key. */
-export function navigateFrontmatter(state: EditorState, direction: 1 | -1): TransactionSpec | null {
+/**
+ * Build a Tab/Shift-Tab move: a selection transaction, `"add"` to focus the
+ * `+ field` affordance, or null when the editor should handle the key.
+ */
+export function navigateFrontmatter(state: EditorState, direction: 1 | -1): TransactionSpec | "add" | null {
 	const target =
 		direction === 1
-			? nextStopPos(state.doc.toString(), state.selection.main.head)
-			: prevStopPos(state.doc.toString(), state.selection.main.head);
-	if (target === null) return null;
-	return { selection: { anchor: target }, scrollIntoView: true };
+			? nextTabTarget(state.doc.toString(), state.selection.main.head)
+			: prevTabTarget(state.doc.toString(), state.selection.main.head);
+	if (!target) return null;
+	if (target.kind === "add") return "add";
+	return { selection: { anchor: target.pos }, scrollIntoView: true };
 }
 
 export interface FieldCompletionTarget {
@@ -239,17 +265,25 @@ class AddFieldWidget extends WidgetType {
 		const button = document.createElement("button");
 		button.className = "skfm-add";
 		button.type = "button";
-		button.textContent = "+";
+		button.textContent = "+ field";
 		button.title = "Add field";
 		button.setAttribute("aria-label", "Add frontmatter field");
 		button.addEventListener("mousedown", event => {
 			event.preventDefault();
 			event.stopPropagation();
-			const edit = addFieldEdit(view.state.doc.toString());
-			if (!edit) return;
-			view.dispatch({ changes: { from: edit.from, insert: edit.insert }, selection: { anchor: edit.from } });
+			insertFieldLine(view);
+		});
+		button.addEventListener("keydown", event => {
+			if (event.key !== "Tab") return;
+			event.preventDefault();
+			const map = mapFrontmatter(view.state.doc.toString());
+			if (event.shiftKey) {
+				const last = map.valueStarts[map.valueStarts.length - 1];
+				if (last !== undefined) view.dispatch({ selection: { anchor: last }, scrollIntoView: true });
+			} else if (map.bodyStart !== null) {
+				view.dispatch({ selection: { anchor: map.bodyStart }, scrollIntoView: true });
+			}
 			view.focus();
-			startCompletion(view);
 		});
 		return button;
 	}
@@ -258,7 +292,24 @@ class AddFieldWidget extends WidgetType {
 	}
 }
 
-export type FrontmatterDecorationKind = "key" | "delim" | "add";
+function insertFieldLine(view: EditorView) {
+	const edit = addFieldEdit(view.state.doc.toString());
+	if (!edit) return;
+	view.dispatch({ changes: { from: edit.from, insert: edit.insert }, selection: { anchor: edit.from } });
+	view.focus();
+	startCompletion(view);
+}
+
+function focusAddButton(view: EditorView): boolean {
+	const button = view.dom.querySelector(".skfm-add");
+	if (button instanceof HTMLElement) {
+		button.focus();
+		return true;
+	}
+	return false;
+}
+
+export type FrontmatterDecorationKind = "key" | "delim" | "val" | "val-active" | "add" | "managed";
 
 export interface FrontmatterDecorationSpan {
 	from: number;
@@ -266,59 +317,132 @@ export interface FrontmatterDecorationSpan {
 	kind: FrontmatterDecorationKind;
 }
 
+export interface DecorationOptions {
+	readOnly: boolean;
+	/** Cursor offset for the active-value cue, or null when unfocused. */
+	cursor: number | null;
+}
+
 /** Decoration spans in the ascending order RangeSetBuilder requires. */
-export function decorationSpans(
-	map: FrontmatterMap,
-	closingTo: number | null,
-	readOnly: boolean
-): FrontmatterDecorationSpan[] {
+export function decorationSpans(text: string, options: DecorationOptions): FrontmatterDecorationSpan[] {
+	const map = mapFrontmatter(text);
+	if (!map.hasBlock) return [];
+	const lines = text.split("\n");
+	let closingLine = lines.length;
+	if (map.closed && map.closingFrom !== null) {
+		let offset = 0;
+		for (let index = 0; index < lines.length; index++) {
+			if (offset === map.closingFrom) {
+				closingLine = index + 1;
+				break;
+			}
+			offset += lines[index].length + 1;
+		}
+	}
 	const spans: FrontmatterDecorationSpan[] = [];
 	for (const span of map.keys) spans.push({ from: span.from, to: span.to, kind: "key" });
 	for (const span of map.delims) spans.push({ from: span.from, to: span.to, kind: "delim" });
-	if (!readOnly && closingTo !== null) spans.push({ from: closingTo, to: closingTo, kind: "add" });
+	for (const span of map.values) {
+		if (span.from === span.to) continue;
+		const active = options.cursor !== null && span.from <= options.cursor && options.cursor <= span.to;
+		spans.push({ from: span.from, to: span.to, kind: active ? "val-active" : "val" });
+	}
+	let lineStart = 0;
+	for (let line = 1; line <= closingLine; line++) {
+		spans.push({ from: lineStart, to: lineStart, kind: "managed" });
+		if (line - 1 < lines.length) lineStart += lines[line - 1].length + 1;
+	}
+	if (!options.readOnly && map.closingTo !== null) {
+		spans.push({ from: map.closingTo, to: map.closingTo, kind: "add" });
+	}
 	spans.sort((left, right) => left.from - right.from || left.to - right.to);
 	return spans;
 }
 
 function buildFrontmatterDecorations(view: EditorView, readOnly: boolean): DecorationSet {
-	const map = mapFrontmatter(view.state.doc.toString());
-	const closingTo = map.closingFrom === null ? null : view.state.doc.lineAt(map.closingFrom).to;
 	const builder = new RangeSetBuilder<Decoration>();
-	for (const span of decorationSpans(map, closingTo, readOnly)) {
+	const cursor = readOnly ? null : view.state.selection.main.head;
+	for (const span of decorationSpans(view.state.doc.toString(), { readOnly, cursor })) {
 		const decoration =
 			span.kind === "key"
 				? Decoration.mark({ class: "skfm-key" })
 				: span.kind === "delim"
 					? Decoration.mark({ class: "skfm-delim" })
-					: Decoration.widget({ widget: new AddFieldWidget(), side: 1 });
+					: span.kind === "val"
+						? Decoration.mark({ class: "skfm-val" })
+						: span.kind === "val-active"
+							? Decoration.mark({ class: "skfm-val skfm-val-active" })
+							: span.kind === "managed"
+								? Decoration.line({ class: "skfm-managed" })
+								: Decoration.widget({ widget: new AddFieldWidget(), side: 1 });
 		builder.add(span.from, span.to, decoration);
 	}
 	return builder.finish();
 }
 
 const frontmatterTheme = EditorView.theme({
+	// Keys stay plain YAML text, only quieted.
 	".cm-content .skfm-key": { color: "var(--ink-soft)" },
 	".cm-content .skfm-delim": { color: "var(--ink-faint)" },
+	// Managed lines share one quiet boundary accent; text keeps its left edge.
+	".cm-content .cm-line.skfm-managed": { boxShadow: "inset 3px 0 0 var(--line-strong)" },
+	// Values carry a restrained resting tint that hugs the text.
+	".cm-content .skfm-val": {
+		backgroundColor: "color-mix(in srgb, var(--brand) 9%, transparent)",
+		borderRadius: "3px",
+		padding: "0 1px"
+	},
+	".cm-content .skfm-val:hover": {
+		backgroundColor: "color-mix(in srgb, var(--brand) 18%, transparent)"
+	},
+	".cm-content .skfm-val-active": {
+		backgroundColor: "color-mix(in srgb, var(--brand) 18%, transparent)",
+		textDecoration: "underline",
+		textDecorationColor: "color-mix(in srgb, var(--brand) 65%, transparent)",
+		textUnderlineOffset: "2px"
+	},
 	".cm-content button.skfm-add": {
 		color: "var(--ink-soft)",
 		background: "transparent",
-		border: "0",
-		padding: "0 0.4rem",
-		margin: "0",
+		border: "1px solid var(--line-strong)",
+		borderRadius: "var(--radius-sm)",
+		padding: "0 8px",
+		margin: "0 0 0 8px",
 		minHeight: "0",
 		height: "auto",
-		font: "inherit",
-		fontWeight: "400",
-		lineHeight: "inherit",
-		cursor: "pointer"
+		fontFamily: "inherit",
+		fontSize: "0.85em",
+		fontWeight: "600",
+		lineHeight: "1.4",
+		cursor: "pointer",
+		whiteSpace: "nowrap"
 	},
-	".cm-content button.skfm-add:hover": { color: "var(--brand-strong)" },
+	".cm-content button.skfm-add:hover": {
+		color: "var(--ink)",
+		borderColor: "var(--brand-strong)",
+		backgroundColor: "color-mix(in srgb, var(--brand) 10%, transparent)"
+	},
 	".cm-content button.skfm-add:focus-visible": { outline: "2px solid var(--brand)", outlineOffset: "1px" },
 	// CodeMirror pads a line that ends with an inline widget using a break.
 	// The delimiter line already has text, so only the break trailing the
 	// affordance is hidden; empty lines keep theirs.
 	".cm-content .cm-line > button.skfm-add + br": { display: "none" }
 });
+
+function runTabMove(view: EditorView, direction: 1 | -1): boolean {
+	const move = navigateFrontmatter(view.state, direction);
+	if (!move) return false;
+	if (move === "add") {
+		// Without the affordance (read-only) fall through to the body.
+		if (focusAddButton(view)) return true;
+		const body = mapFrontmatter(view.state.doc.toString()).bodyStart;
+		if (body === null) return false;
+		view.dispatch({ selection: { anchor: body }, scrollIntoView: true });
+		return true;
+	}
+	view.dispatch(move);
+	return true;
+}
 
 /** Inline SKILL.md frontmatter support for the shared Markdown editor. */
 export function skillFrontmatter(options: { readOnly: boolean }): Extension {
@@ -328,18 +452,8 @@ export function skillFrontmatter(options: { readOnly: boolean }): Extension {
 			keymap.of([
 				{
 					key: "Tab",
-					run: view => {
-						const spec = navigateFrontmatter(view.state, 1);
-						if (!spec) return false;
-						view.dispatch(spec);
-						return true;
-					},
-					shift: view => {
-						const spec = navigateFrontmatter(view.state, -1);
-						if (!spec) return false;
-						view.dispatch(spec);
-						return true;
-					}
+					run: view => runTabMove(view, 1),
+					shift: view => runTabMove(view, -1)
 				}
 			])
 		),
@@ -351,7 +465,7 @@ export function skillFrontmatter(options: { readOnly: boolean }): Extension {
 					this.decorations = buildFrontmatterDecorations(view, options.readOnly);
 				}
 				update(update: ViewUpdate) {
-					if (update.docChanged || update.viewportChanged) {
+					if (update.docChanged || update.viewportChanged || update.selectionSet) {
 						this.decorations = buildFrontmatterDecorations(update.view, options.readOnly);
 					}
 				}

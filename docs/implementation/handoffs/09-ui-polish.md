@@ -524,3 +524,37 @@ editor at rest (`frontmatter-editor.png`), the open completion
 The temporary harness page and its check script were removed; only the
 screenshots remain. The full server/companion harness was not executed
 here.
+
+## Discoverability pass, same branch and PR
+
+Review feedback liked the integrated revision but found the affordances
+invisible at rest: the bare `+` read as typed text and values only looked
+interactive on hover. The same CodeMirror extension now carries resting cues
+with no change to the document text, editing model or line rhythm. A real
+`+ field` pill button with outline, readable label and keyboard focus sits on
+the closing delimiter; editable values get a low-contrast rounded tint that
+hugs the text and deepens on hover and on caret focus (with a fine
+underline); keys stay plain YAML and the delimiters stay quiet, with a short
+inset accent spanning exactly the managed lines so the Skillhold-owned block
+reads apart from the Markdown body. The `+` button joins the Tab order
+(values, affordance, body, and back), keeping caret placement and raw source
+untouched; read-only files keep cues but no button.
+
+Two implementation defects surfaced while verifying and are now locked by
+tests: decoration ranges must be added in ascending order (a sorted-span
+helper plus a unit test), and the global 2.5rem button height plus
+CodeMirror's line-end break had to be neutralized so the closing line keeps
+its 19px line height (the four-line measurement guards it).
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite,
+production build, workspace lint, full `format:check`, `api:check` and
+`git diff --check` pass. Standalone Chromium against the real Vite build,
+synthetic fixtures only, verified resting discoverability from a plain
+screenshot first, then hover strengthening by computed tint, keyboard focus
+of the affordance, Tab traversal values-button-body in both directions,
+click-at-character edits, prefix and nested completion, save/reload and the
+390px narrow layout with no page errors. Evidence under
+`docs/implementation/evidence/skill-frontmatter`: the full editor at rest
+(`frontmatter-editor.png`), keyboard focus on the affordance
+(`frontmatter-focus.png`), the open completion (`frontmatter-complete.png`)
+and the narrow page (`frontmatter-narrow.png`).
