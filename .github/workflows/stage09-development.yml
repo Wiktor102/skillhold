@@ -21,12 +21,13 @@ jobs:
         timeout-minutes: 30
         steps:
             - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
-              with:
-                  node-version-file: .node-version
             - uses: pnpm/action-setup@v4
               with:
                   version: 11.9.0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
+                  cache: pnpm
             - uses: actions/setup-dotnet@v4
               with:
                   dotnet-version: 10.0.112
@@ -44,7 +45,13 @@ jobs:
               run: pnpm dev:packages
             - name: Download through Vite, approve pairing and reconnect disposable clients
               run: python tests/end-to-end/stage09-process-check.py --refresh-packages
+            - name: Cache pinned Playwright browsers
+              uses: actions/cache@v4
+              with:
+                  path: ~/.cache/ms-playwright
+                  key: playwright-browsers-1.58.2-${{ runner.os }}
             - name: Install isolated pinned browser tooling
+              timeout-minutes: 8
               run: |
                   npm install --prefix "$RUNNER_TEMP/skillhold-browser" --no-audit --no-fund playwright@1.58.2
                   node "$RUNNER_TEMP/skillhold-browser/node_modules/playwright/cli.js" install --with-deps chromium

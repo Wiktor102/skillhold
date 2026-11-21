@@ -9,6 +9,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: stage08-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     multi-client:
         name: Real server and two clients on ${{ matrix.os }}
@@ -49,18 +53,25 @@ jobs:
         timeout-minutes: 20
         steps:
             - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
-              with:
-                  node-version-file: .node-version
             - uses: pnpm/action-setup@v4
               with:
                   version: 11.9.0
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
+                  cache: pnpm
             - uses: actions/setup-dotnet@v4
               with:
                   dotnet-version: 10.0.112
             - run: pnpm restore
             - run: pnpm build
+            - name: Cache pinned Playwright browsers
+              uses: actions/cache@v4
+              with:
+                  path: ~/.cache/ms-playwright
+                  key: playwright-browsers-1.58.2-${{ runner.os }}
             - name: Install isolated pinned browser tooling
+              timeout-minutes: 8
               run: |
                   npm install --prefix "$RUNNER_TEMP/skillhold-browser" --no-audit --no-fund playwright@1.58.2
                   node "$RUNNER_TEMP/skillhold-browser/node_modules/playwright/cli.js" install --with-deps chromium
