@@ -1278,6 +1278,7 @@ export interface components {
 			/** Format: uuid */
 			conflictId?: null | string;
 			source?: null | string;
+			skillName?: null | string;
 		};
 		LibraryChangeListResponse: {
 			/** Format: int64 */

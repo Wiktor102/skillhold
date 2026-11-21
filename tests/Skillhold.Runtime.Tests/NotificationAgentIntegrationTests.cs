@@ -6,6 +6,46 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class NotificationAgentIntegrationTests {
 	[Fact]
+	public async Task ReceivingAgentNotifiesWithTheRevisionNameEvenWhenTheDownloadRetries() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var source = await fixture.EnrollAsync("Source device");
+		var receiver = await fixture.EnrollAsync("Receiving device");
+		var paths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "config"), Path.Combine(fixture.Root, "data"));
+		using var sourceApi = fixture.CreateApi(source.Credential);
+		var snapshotHandler = new SnapshotFailureHandler();
+		using var receiverApi = fixture.CreateApi(receiver.Credential, snapshotHandler);
+		await using var reconciler = new BackgroundServiceReconciler(paths, receiverApi, receiver.DeviceId);
+		var journal = reconciler.NotificationJournal;
+		await journal.GetDeliveryAsync(receiver.DeviceId);
+
+		var created = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
+			Guid.NewGuid(), Guid.NewGuid(), "Old name",
+			[new("SKILL.md", Convert.ToBase64String("fixture\n"u8.ToArray()))]), CancellationToken.None);
+		await reconciler.ReconcileAsync(CancellationToken.None);
+		var initialDelivery = await journal.GetDeliveryAsync(receiver.DeviceId);
+		var initialNotification = Assert.Single(initialDelivery.Items);
+		Assert.Equal("Old name", Assert.Single(initialNotification.Sources).SkillName);
+		await journal.AcknowledgeAsync(receiver.DeviceId, initialDelivery.AcknowledgeThrough);
+
+		var renamed = await fixture.SendDeviceAsync<RenameSkillRequest, LibraryMutationResponse>(
+			source.Credential, HttpMethod.Post, $"/api/devices/me/library/skills/{created.SkillId:D}/rename",
+			new(Guid.NewGuid(), created.RevisionId!.Value, "New name"));
+		snapshotHandler.FailNextDownload = true;
+		await Assert.ThrowsAsync<HttpRequestException>(() => reconciler.ReconcileAsync(CancellationToken.None));
+		Assert.Equal(1, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
+		var result = await reconciler.ReconcileAsync(CancellationToken.None);
+		Assert.Equal(1, result.AppliedChanges);
+		Assert.Equal(0, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
+
+		var delivery = await journal.GetDeliveryAsync(receiver.DeviceId);
+		var notification = Assert.Single(delivery.Items, item => item.Kind == NotificationKind.SharedChange);
+		Assert.Equal(1, notification.Count);
+		var details = Assert.Single(notification.Sources);
+		Assert.Equal(renamed.RevisionId, details.RevisionId);
+		Assert.Equal("New name", details.SkillName);
+	}
+
+	[Fact]
 	public async Task AgentRecordsExternalChangesForTheSourceAndOtherDeviceButSuppressesOwnerSuccess() {
 		var sourceDevice = Guid.NewGuid();
 		var otherDevice = Guid.NewGuid();
@@ -39,6 +79,8 @@ public sealed class NotificationAgentIntegrationTests {
 		Assert.Single(otherDelivery.Items);
 		Assert.Equal(NotificationKind.SharedChange, sourceDelivery.Items[0].Kind);
 		Assert.Equal(1, sourceDelivery.Items[0].Count);
+		Assert.Equal("Source device", Assert.Single(sourceDelivery.Items[0].Sources).SourceDeviceName);
+		Assert.Null(Assert.Single(otherDelivery.Items[0].Sources).SourceDeviceName);
 		Assert.Equal(0, (await first.Reconciler.NotificationJournal.GetStatusAsync(sourceDevice)).UnresolvedCount);
 	}
 
@@ -91,6 +133,19 @@ public sealed class NotificationAgentIntegrationTests {
 			await Reconciler.DisposeAsync();
 			Api.Dispose();
 			if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+		}
+	}
+
+	private sealed class SnapshotFailureHandler : DelegatingHandler {
+		public bool FailNextDownload { get; set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (FailNextDownload && request.Method == HttpMethod.Get &&
+				request.RequestUri!.AbsolutePath.StartsWith("/api/devices/me/library/skills/", StringComparison.Ordinal)) {
+				FailNextDownload = false;
+				throw new HttpRequestException("Synthetic interrupted snapshot download.");
+			}
+			return base.SendAsync(request, cancellationToken);
 		}
 	}
 

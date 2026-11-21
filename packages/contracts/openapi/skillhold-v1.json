@@ -3019,6 +3019,12 @@
               "null",
               "string"
             ]
+          },
+          "skillName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
