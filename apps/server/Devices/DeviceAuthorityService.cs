@@ -10,8 +10,8 @@ namespace Skillhold.Server.Devices;
 
 /// <summary>
 /// Owns enrollment and device authority state. It stores only SHA-256
-/// verifiers for the random bearer values generated here. The random values
-/// are returned once to the enrolling client and never written to logs.
+/// verifiers for device and pairing credentials. Bearer values issued here
+/// are returned once to the client and never written to logs.
 /// </summary>
 public sealed class DeviceAuthorityService {
 	private readonly DeviceAuthorityOptions _options;
@@ -79,13 +79,14 @@ public sealed class DeviceAuthorityService {
             INSERT INTO pending_pairings (
                 pairing_id, pending_secret_hash, display_code, device_name, platform, agent_version,
                 protocol_minimum, protocol_maximum, negotiated_protocol, capabilities_json, state,
-                created_at, expires_at, decided_at, claimed_at, device_id)
+                created_at, expires_at, decided_at, claimed_at, device_id, recover_device_id)
             VALUES (
                 $pairingId, $secretHash, $displayCode, $name, $platform, $agentVersion,
                 $protocolMinimum, $protocolMaximum, $negotiatedProtocol, $capabilitiesJson, 'pending',
-                $createdAt, $expiresAt, NULL, NULL, NULL);
+                $createdAt, $expiresAt, NULL, NULL, NULL, $recoverDeviceId);
             """;
 		AddText(insert, "$pairingId", pairingId.ToString("D"));
+		insert.Parameters.AddWithValue("$recoverDeviceId", (object?)request.RecoverDeviceId?.ToString("D") ?? DBNull.Value);
 		AddBlob(insert, "$secretHash", pendingSecretHash);
 		AddText(insert, "$displayCode", displayCode);
 		AddText(insert, "$name", name);
@@ -102,7 +103,7 @@ public sealed class DeviceAuthorityService {
 		await transaction.CommitAsync(cancellationToken);
 		await NotifyDashboardAsync();
 
-		return new BeginPairingResponse(pairingId, pendingSecret, displayCode, expiresAt, negotiatedProtocol);
+		return new BeginPairingResponse(pairingId, pendingSecret, displayCode, expiresAt, negotiatedProtocol, request.RecoverDeviceId);
 	}
 
 	internal async Task<AuthenticatedPendingPairing?> AuthenticatePendingAsync(
@@ -233,6 +234,7 @@ public sealed class DeviceAuthorityService {
 	public async Task<ClaimPairingResponse> ClaimPairingAsync(
 		Guid pairingId,
 		byte[] pendingSecretHash,
+		string? recoveryCredential,
 		CancellationToken cancellationToken = default) {
 		if (pendingSecretHash is null || pendingSecretHash.Length != 32) {
 			throw new DeviceAuthorityException(StatusCodes.Status409Conflict, "pairing_unavailable", "The pairing request is no longer claimable.");
@@ -241,8 +243,6 @@ public sealed class DeviceAuthorityService {
 		var now = UtcNow();
 		var deviceId = Guid.NewGuid();
 		var credentialId = Guid.NewGuid();
-		var credential = DeviceAuthoritySecurity.CreateBearerSecret();
-		var credentialHash = DeviceAuthoritySecurity.HashSecret(credential);
 		var credentialExpiresAt = now.Add(_options.DeviceCredentialLifetime);
 
 		await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -252,34 +252,20 @@ public sealed class DeviceAuthorityService {
 		claim.Transaction = transaction;
 		claim.CommandText = """
             UPDATE pending_pairings
-            SET state = 'claimed', claimed_at = $claimedAt, device_id = $deviceId
+            SET state = 'claimed', claimed_at = $claimedAt,
+                device_id = CASE WHEN recover_device_id IS NULL THEN $deviceId END
             WHERE pairing_id = $pairingId
               AND pending_secret_hash = $secretHash
               AND state = 'approved'
-              AND expires_at > $now;
+              AND expires_at > $now
+            RETURNING device_name, platform, agent_version, negotiated_protocol, capabilities_json, recover_device_id;
             """;
 		AddText(claim, "$claimedAt", DeviceAuthorityTime.Format(now));
 		AddText(claim, "$deviceId", deviceId.ToString("D"));
 		AddText(claim, "$pairingId", pairingId.ToString("D"));
 		AddBlob(claim, "$secretHash", pendingSecretHash);
 		AddText(claim, "$now", DeviceAuthorityTime.Format(now));
-		var claimed = await claim.ExecuteNonQueryAsync(cancellationToken);
-		await claim.DisposeAsync();
-		if (claimed != 1) {
-			await MarkPairingExpiredAsync(connection, transaction, pairingId, now, cancellationToken);
-			throw new DeviceAuthorityException(StatusCodes.Status409Conflict, "pairing_unavailable", "The pairing request is no longer claimable.");
-		}
-
-		var read = connection.CreateCommand();
-		read.Transaction = transaction;
-		read.CommandText = """
-            SELECT device_name, platform, agent_version, negotiated_protocol, capabilities_json
-            FROM pending_pairings
-            WHERE pairing_id = $pairingId AND state = 'claimed' AND device_id = $deviceId;
-            """;
-		AddText(read, "$pairingId", pairingId.ToString("D"));
-		AddText(read, "$deviceId", deviceId.ToString("D"));
-		await using var reader = await read.ExecuteReaderAsync(cancellationToken);
+		await using var reader = await claim.ExecuteReaderAsync(cancellationToken);
 		if (!await reader.ReadAsync(cancellationToken)) {
 			throw new DeviceAuthorityException(StatusCodes.Status409Conflict, "pairing_unavailable", "The pairing request is no longer claimable.");
 		}
@@ -289,29 +275,102 @@ public sealed class DeviceAuthorityService {
 		var agentVersion = reader.GetString(2);
 		var negotiatedProtocol = reader.GetInt32(3);
 		var capabilitiesJson = reader.GetString(4);
+		var recoverDeviceId = ReadNullableGuid(reader, 5);
 		await reader.DisposeAsync();
-		await read.DisposeAsync();
+		await claim.DisposeAsync();
 
-		var insertDevice = connection.CreateCommand();
-		insertDevice.Transaction = transaction;
-		insertDevice.CommandText = """
-            INSERT INTO devices (
-                device_id, device_name, platform, agent_version, negotiated_protocol,
-                capabilities_json, status, created_at, last_seen_at, revoked_at)
-            VALUES (
-                $deviceId, $deviceName, $platform, $agentVersion, $negotiatedProtocol,
-                $capabilitiesJson, 'offline', $createdAt, NULL, NULL);
+		string credential;
+		if (recoverDeviceId is Guid existingDeviceId) {
+			if (recoveryCredential is not { Length: 43 } ||
+				recoveryCredential.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_'))) {
+				throw new DeviceAuthorityException(StatusCodes.Status400BadRequest, "invalid_recovery_credential", "A new device credential is required for recovery.");
+			}
+
+			credential = recoveryCredential;
+			deviceId = existingDeviceId;
+			await PrepareCredentialRecoveryAsync(connection, transaction, deviceId, now, cancellationToken);
+		} else {
+			credential = DeviceAuthoritySecurity.CreateBearerSecret();
+			var insertDevice = connection.CreateCommand();
+			insertDevice.Transaction = transaction;
+			insertDevice.CommandText = """
+	            INSERT INTO devices (
+	                device_id, device_name, platform, agent_version, negotiated_protocol,
+	                capabilities_json, status, created_at, last_seen_at, revoked_at)
+	            VALUES (
+	                $deviceId, $deviceName, $platform, $agentVersion, $negotiatedProtocol,
+	                $capabilitiesJson, 'offline', $createdAt, NULL, NULL);
+	            """;
+			AddText(insertDevice, "$deviceId", deviceId.ToString("D"));
+			AddText(insertDevice, "$deviceName", deviceName);
+			AddText(insertDevice, "$platform", platform);
+			AddText(insertDevice, "$agentVersion", agentVersion);
+			AddInt(insertDevice, "$negotiatedProtocol", negotiatedProtocol);
+			AddText(insertDevice, "$capabilitiesJson", capabilitiesJson);
+			AddText(insertDevice, "$createdAt", DeviceAuthorityTime.Format(now));
+			await insertDevice.ExecuteNonQueryAsync(cancellationToken);
+			await insertDevice.DisposeAsync();
+		}
+
+		await InsertCredentialAsync(connection, transaction, deviceId, credentialId,
+			DeviceAuthoritySecurity.HashSecret(credential), now, credentialExpiresAt, cancellationToken);
+
+		await InsertAuditAsync(
+			connection,
+			transaction,
+			recoverDeviceId is null ? "device-paired" : "device-credential-recovered",
+			"device",
+			deviceId,
+			recoverDeviceId is null ? "Device claimed an approved pairing." : "Device claimed an approved credential recovery.",
+			now,
+			cancellationToken);
+		await transaction.CommitAsync(cancellationToken);
+		if (recoverDeviceId is not null) {
+			await _connections.CloseDeviceConnectionsAsync(deviceId, null, CancellationToken.None);
+		}
+
+		await NotifyDashboardAsync();
+
+		return new ClaimPairingResponse(deviceId, credential, credentialExpiresAt, negotiatedProtocol);
+	}
+
+	private static async Task PrepareCredentialRecoveryAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		Guid deviceId,
+		DateTimeOffset now,
+		CancellationToken cancellationToken) {
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		// Keep the device row and its sync history. A second approved request
+		// cannot replace the healthy credential created by the first one.
+		command.CommandText = """
+            UPDATE device_credentials
+            SET revoked_at = $now
+            WHERE device_id = $deviceId AND revoked_at IS NULL AND expires_at <= $now
+              AND EXISTS (SELECT 1 FROM devices WHERE device_id = $deviceId AND revoked_at IS NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM device_credentials
+                  WHERE device_id = $deviceId AND revoked_at IS NULL AND expires_at > $now
+              );
             """;
-		AddText(insertDevice, "$deviceId", deviceId.ToString("D"));
-		AddText(insertDevice, "$deviceName", deviceName);
-		AddText(insertDevice, "$platform", platform);
-		AddText(insertDevice, "$agentVersion", agentVersion);
-		AddInt(insertDevice, "$negotiatedProtocol", negotiatedProtocol);
-		AddText(insertDevice, "$capabilitiesJson", capabilitiesJson);
-		AddText(insertDevice, "$createdAt", DeviceAuthorityTime.Format(now));
-		await insertDevice.ExecuteNonQueryAsync(cancellationToken);
-		await insertDevice.DisposeAsync();
+		AddText(command, "$deviceId", deviceId.ToString("D"));
+		AddText(command, "$now", DeviceAuthorityTime.Format(now));
+		if (await command.ExecuteNonQueryAsync(cancellationToken) == 0) {
+			throw new DeviceAuthorityException(StatusCodes.Status409Conflict, "device_recovery_unavailable",
+				"Only an enrolled computer with an expired credential can recover its enrollment.");
+		}
+	}
 
+	private static async Task InsertCredentialAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		Guid deviceId,
+		Guid credentialId,
+		byte[] credentialHash,
+		DateTimeOffset now,
+		DateTimeOffset credentialExpiresAt,
+		CancellationToken cancellationToken) {
 		var insertCredential = connection.CreateCommand();
 		insertCredential.Transaction = transaction;
 		insertCredential.CommandText = """
@@ -329,20 +388,6 @@ public sealed class DeviceAuthorityService {
 		AddText(insertCredential, "$expiresAt", DeviceAuthorityTime.Format(credentialExpiresAt));
 		await insertCredential.ExecuteNonQueryAsync(cancellationToken);
 		await insertCredential.DisposeAsync();
-
-		await InsertAuditAsync(
-			connection,
-			transaction,
-			"device-paired",
-			"device",
-			deviceId,
-			"Device claimed an approved pairing.",
-			now,
-			cancellationToken);
-		await transaction.CommitAsync(cancellationToken);
-		await NotifyDashboardAsync();
-
-		return new ClaimPairingResponse(deviceId, credential, credentialExpiresAt, negotiatedProtocol);
 	}
 
 	internal async Task<AuthenticatedDevice?> AuthenticateDeviceCredentialAsync(
@@ -442,17 +487,22 @@ public sealed class DeviceAuthorityService {
             UPDATE device_credentials
             SET last_used_at = $lastUsedAt
             WHERE credential_id = $credentialId AND device_id = $deviceId
-              AND revoked_at IS NULL AND expires_at > $now;
+              AND revoked_at IS NULL AND expires_at > $now
+            RETURNING created_at, expires_at;
             """;
 		AddText(credentialUpdate, "$lastUsedAt", DeviceAuthorityTime.Format(now));
 		AddText(credentialUpdate, "$credentialId", credentialId.ToString("D"));
 		AddText(credentialUpdate, "$deviceId", deviceId.ToString("D"));
 		AddText(credentialUpdate, "$now", DeviceAuthorityTime.Format(now));
-		var credentialChanged = await credentialUpdate.ExecuteNonQueryAsync(cancellationToken);
-		await credentialUpdate.DisposeAsync();
-		if (credentialChanged != 1) {
+		await using var credentialReader = await credentialUpdate.ExecuteReaderAsync(cancellationToken);
+		if (!await credentialReader.ReadAsync(cancellationToken)) {
 			throw UnauthorizedDevice();
 		}
+
+		var createdAt = DeviceAuthorityTime.Parse(credentialReader.GetString(0));
+		var expiresAt = DeviceAuthorityTime.Parse(credentialReader.GetString(1));
+		await credentialReader.DisposeAsync();
+		await credentialUpdate.DisposeAsync();
 
 		var deviceUpdate = connection.CreateCommand();
 		deviceUpdate.Transaction = transaction;
@@ -477,23 +527,51 @@ public sealed class DeviceAuthorityService {
 			throw UnauthorizedDevice();
 		}
 
+		if (request.ReplacementCredentialHash is { } replacementHash) {
+			if (replacementHash.Length != 32) {
+				throw new DeviceAuthorityException(StatusCodes.Status400BadRequest, "invalid_credential_hash", "The credential verifier must be a SHA-256 hash.");
+			}
+
+			expiresAt = await RotateCredentialAsync(connection, transaction, deviceId, credentialId, replacementHash, now, cancellationToken);
+			createdAt = now;
+		}
+
 		await transaction.CommitAsync(cancellationToken);
+		if (request.ReplacementCredentialHash is not null) {
+			await _connections.CloseDeviceConnectionsAsync(deviceId, null, CancellationToken.None);
+		}
+
 		await NotifyDashboardAsync();
-		return new HeartbeatResponse(deviceId, negotiatedProtocol, now);
+		var renewalWindow = TimeSpan.FromTicks(Math.Min(TimeSpan.FromDays(7).Ticks, (expiresAt - createdAt).Ticks / 3));
+		return new HeartbeatResponse(deviceId, negotiatedProtocol, now, expiresAt, expiresAt - renewalWindow);
 	}
 
 	public async Task<RotateCredentialResponse> RotateCredentialAsync(
 		Guid deviceId,
 		Guid credentialId,
 		CancellationToken cancellationToken = default) {
-		var now = UtcNow();
-		var replacementId = Guid.NewGuid();
 		var replacement = DeviceAuthoritySecurity.CreateBearerSecret();
-		var replacementHash = DeviceAuthoritySecurity.HashSecret(replacement);
-		var expiresAt = now.Add(_options.DeviceCredentialLifetime);
-
 		await using var connection = await OpenConnectionAsync(cancellationToken);
 		await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+		var expiresAt = await RotateCredentialAsync(connection, transaction, deviceId, credentialId,
+			DeviceAuthoritySecurity.HashSecret(replacement), UtcNow(), cancellationToken);
+		await transaction.CommitAsync(cancellationToken);
+		await _connections.CloseDeviceConnectionsAsync(deviceId, null, CancellationToken.None);
+		await NotifyDashboardAsync();
+		return new RotateCredentialResponse(deviceId, replacement, expiresAt);
+	}
+
+	private async Task<DateTimeOffset> RotateCredentialAsync(
+		SqliteConnection connection,
+		SqliteTransaction transaction,
+		Guid deviceId,
+		Guid credentialId,
+		byte[] replacementHash,
+		DateTimeOffset now,
+		CancellationToken cancellationToken) {
+		var replacementId = Guid.NewGuid();
+		var expiresAt = now.Add(_options.DeviceCredentialLifetime);
+
 		var revoke = connection.CreateCommand();
 		revoke.Transaction = transaction;
 		revoke.CommandText = """
@@ -513,23 +591,7 @@ public sealed class DeviceAuthorityService {
 			throw UnauthorizedDevice();
 		}
 
-		var insert = connection.CreateCommand();
-		insert.Transaction = transaction;
-		insert.CommandText = """
-            INSERT INTO device_credentials (
-                credential_id, device_id, secret_hash, created_at, expires_at,
-                last_used_at, revoked_at, replaced_by_id)
-            VALUES (
-                $credentialId, $deviceId, $secretHash, $createdAt, $expiresAt,
-                NULL, NULL, NULL);
-            """;
-		AddText(insert, "$credentialId", replacementId.ToString("D"));
-		AddText(insert, "$deviceId", deviceId.ToString("D"));
-		AddBlob(insert, "$secretHash", replacementHash);
-		AddText(insert, "$createdAt", DeviceAuthorityTime.Format(now));
-		AddText(insert, "$expiresAt", DeviceAuthorityTime.Format(expiresAt));
-		await insert.ExecuteNonQueryAsync(cancellationToken);
-		await insert.DisposeAsync();
+		await InsertCredentialAsync(connection, transaction, deviceId, replacementId, replacementHash, now, expiresAt, cancellationToken);
 
 		await InsertAuditAsync(
 			connection,
@@ -540,13 +602,7 @@ public sealed class DeviceAuthorityService {
 			"Device credential rotated.",
 			now,
 			cancellationToken);
-		await transaction.CommitAsync(cancellationToken);
-		await NotifyDashboardAsync();
-
-		// Closing an already-authorized socket is part of the security
-		// transition. Do not let a caller cancellation leave it alive.
-		await _connections.CloseDeviceConnectionsAsync(deviceId, null, CancellationToken.None);
-		return new RotateCredentialResponse(deviceId, replacement, expiresAt);
+		return expiresAt;
 	}
 
 	public async Task<DeviceListResponse> ListDevicesAsync(CancellationToken cancellationToken = default) {
@@ -558,7 +614,9 @@ public sealed class DeviceAuthorityService {
 		var deviceCommand = connection.CreateCommand();
 		deviceCommand.CommandText = """
             SELECT device_id, device_name, platform, agent_version, negotiated_protocol,
-                   capabilities_json, status, created_at, last_seen_at, revoked_at
+                   capabilities_json, status, created_at, last_seen_at, revoked_at,
+                   (SELECT MAX(c.expires_at) FROM device_credentials c
+                    WHERE c.device_id = devices.device_id AND c.revoked_at IS NULL)
             FROM devices
             ORDER BY created_at DESC
             LIMIT $limit;
@@ -566,7 +624,7 @@ public sealed class DeviceAuthorityService {
 		AddInt(deviceCommand, "$limit", _options.MaxDeviceListSize);
 		await using (var reader = await deviceCommand.ExecuteReaderAsync(cancellationToken)) {
 			while (await reader.ReadAsync(cancellationToken)) {
-				devices.Add(ReadDeviceSummary(reader));
+				devices.Add(ReadDeviceSummary(reader, now));
 			}
 		}
 
@@ -574,7 +632,7 @@ public sealed class DeviceAuthorityService {
 		var pairingCommand = connection.CreateCommand();
 		pairingCommand.CommandText = """
             SELECT pairing_id, device_name, platform, agent_version, display_code,
-                   negotiated_protocol, capabilities_json, created_at, expires_at, state
+                   negotiated_protocol, capabilities_json, created_at, expires_at, state, recover_device_id
             FROM pending_pairings
             WHERE state IN ('pending', 'approved')
             ORDER BY created_at DESC
@@ -593,7 +651,8 @@ public sealed class DeviceAuthorityService {
 					DeviceAuthoritySecurity.DeserializeCapabilities(reader.GetString(6)),
 					DeviceAuthorityTime.Parse(reader.GetString(7)),
 					DeviceAuthorityTime.Parse(reader.GetString(8)),
-					reader.GetString(9)));
+					reader.GetString(9),
+					ReadNullableGuid(reader, 10)));
 			}
 		}
 
@@ -607,7 +666,9 @@ public sealed class DeviceAuthorityService {
 		var command = connection.CreateCommand();
 		command.CommandText = """
             SELECT device_id, device_name, platform, agent_version, negotiated_protocol,
-                   capabilities_json, status, created_at, last_seen_at, revoked_at
+                   capabilities_json, status, created_at, last_seen_at, revoked_at,
+                   (SELECT MAX(c.expires_at) FROM device_credentials c
+                    WHERE c.device_id = devices.device_id AND c.revoked_at IS NULL)
             FROM devices
             WHERE device_id = $deviceId;
             """;
@@ -617,7 +678,7 @@ public sealed class DeviceAuthorityService {
 			throw new DeviceAuthorityException(StatusCodes.Status404NotFound, "device_not_found", "The device was not found.");
 		}
 
-		return ReadDeviceSummary(reader);
+		return ReadDeviceSummary(reader, UtcNow());
 	}
 
 	public async Task<bool> RevokeDeviceAsync(
@@ -761,25 +822,6 @@ public sealed class DeviceAuthorityService {
 		await command.DisposeAsync();
 	}
 
-	private static async Task MarkPairingExpiredAsync(
-		SqliteConnection connection,
-		SqliteTransaction transaction,
-		Guid pairingId,
-		DateTimeOffset now,
-		CancellationToken cancellationToken) {
-		var command = connection.CreateCommand();
-		command.Transaction = transaction;
-		command.CommandText = """
-            UPDATE pending_pairings
-            SET state = 'expired'
-            WHERE pairing_id = $pairingId AND state IN ('pending', 'approved') AND expires_at <= $now;
-            """;
-		AddText(command, "$pairingId", pairingId.ToString("D"));
-		AddText(command, "$now", DeviceAuthorityTime.Format(now));
-		await command.ExecuteNonQueryAsync(cancellationToken);
-		await command.DisposeAsync();
-	}
-
 	private async Task InsertAuditAsync(
 		SqliteConnection connection,
 		SqliteTransaction transaction,
@@ -815,19 +857,22 @@ public sealed class DeviceAuthorityService {
 		await prune.DisposeAsync();
 	}
 
-	private static DeviceSummaryResponse ReadDeviceSummary(SqliteDataReader reader) {
+	private static DeviceSummaryResponse ReadDeviceSummary(SqliteDataReader reader, DateTimeOffset now) {
 		var revokedAt = ReadNullableDate(reader, 9);
+		var expiresAt = ReadNullableDate(reader, 10);
+		var state = revokedAt is not null ? "revoked" : expiresAt <= now ? "offline" : reader.GetString(6);
 		return new DeviceSummaryResponse(
 			ParseGuid(reader.GetString(0), "device_id"),
 			reader.GetString(1),
 			reader.GetString(2),
 			reader.GetString(3),
-			revokedAt is null ? reader.GetString(6) : "revoked",
+			state,
 			reader.GetInt32(4),
 			DeviceAuthoritySecurity.DeserializeCapabilities(reader.GetString(5)),
 			DeviceAuthorityTime.Parse(reader.GetString(7)),
 			ReadNullableDate(reader, 8),
-			revokedAt);
+			revokedAt,
+			expiresAt);
 	}
 
 	private static Guid ParseGuid(string value, string field) {

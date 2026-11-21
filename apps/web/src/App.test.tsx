@@ -256,6 +256,35 @@ describe("web shell authentication and device routes", () => {
 		expect((approveOptions.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-fixture-token");
 	});
 
+	it("shows credential expiry and identifies which computer a recovery request belongs to", async () => {
+		const expired = { ...device, credentialExpiresAt: "2020-01-01T00:00:00Z" };
+		const nearExpiry = {
+			...device,
+			deviceId: "fixture-travel",
+			name: "Travel laptop",
+			credentialExpiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(sessionResponse);
+				if (input === "/api/devices")
+					return response({
+						devices: [expired, nearExpiry],
+						pairings: [{ ...pairing, recoverDeviceId: device.deviceId }]
+					});
+				return response({});
+			})
+		);
+		renderRoute("/devices");
+
+		expect(await screen.findByText(/Credential recovery for Office desktop/)).toBeInTheDocument();
+		expect(screen.getByText(/Device credential expired/)).toHaveTextContent("Pending edits stay queued.");
+		expect(screen.getByText("Skillhold.Agent.exe pair --recover")).toBeInTheDocument();
+		expect(screen.getByText(/Device credential expires soon/)).toBeInTheDocument();
+	});
+
 	it("rejects a pending pairing through the owner endpoint", async () => {
 		const fetchMock = vi.fn();
 		fetchMock.mockImplementation((input: string, init?: RequestInit) => {

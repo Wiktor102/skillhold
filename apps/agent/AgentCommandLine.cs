@@ -18,7 +18,8 @@ public sealed record AgentCommandLineResult(
 	string? DeviceName = null,
 	bool Once = false,
 	bool AllowHttp = false,
-	string? Error = null);
+	string? Error = null,
+	bool Recover = false);
 
 public static class AgentCommandLine {
 	public static AgentCommandLineResult Parse(IReadOnlyList<string> args) {
@@ -52,6 +53,7 @@ public static class AgentCommandLine {
 		string? deviceName = null;
 		var once = false;
 		var allowHttp = false;
+		var recover = false;
 		for (var index = 1; index < args.Count; index++) {
 			var option = args[index];
 			if (option == "--once" && command == AgentCommand.Run) {
@@ -61,6 +63,11 @@ public static class AgentCommandLine {
 
 			if (option == "--allow-http" && command == AgentCommand.Pair) {
 				allowHttp = true;
+				continue;
+			}
+
+			if (option == "--recover" && command == AgentCommand.Pair) {
+				recover = true;
 				continue;
 			}
 
@@ -98,11 +105,15 @@ public static class AgentCommandLine {
 			}
 		}
 
-		if (command == AgentCommand.Pair && serverUri is null) {
+		if (recover && (serverUri is not null || deviceName is not null || allowHttp)) {
+			return Invalid("pair --recover uses the server, name and transport saved in the existing enrollment.");
+		}
+
+		if (command == AgentCommand.Pair && !recover && serverUri is null) {
 			return Invalid("pair requires --server.");
 		}
 
-		return new(command, configRoot, dataRoot, serverUri, deviceName, once, allowHttp);
+		return new(command, configRoot, dataRoot, serverUri, deviceName, once, allowHttp, Recover: recover);
 	}
 
 	private static AgentCommandLineResult Invalid(string error) =>

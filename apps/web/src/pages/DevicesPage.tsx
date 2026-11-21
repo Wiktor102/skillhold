@@ -18,6 +18,7 @@ import { ClientUpdates } from "../components/ClientUpdates";
 import { InstallInstructions } from "../components/InstallInstructions";
 
 const devicesQueryKey = ["devices"] as const;
+const credentialWarningMs = 7 * 24 * 60 * 60 * 1000;
 
 type DevicesPageProps = {
 	csrfToken: string | null;
@@ -91,10 +92,12 @@ function Capabilities({ capabilities }: { capabilities: string[] }) {
 
 function PairingCard({
 	pairing,
+	recoveryDevice,
 	action,
 	onAction
 }: {
 	pairing: PendingPairingSummary;
+	recoveryDevice?: DeviceSummary;
 	action: DeviceAction | undefined;
 	onAction: (nextAction: DeviceAction) => void;
 }) {
@@ -116,6 +119,12 @@ function PairingCard({
 				</span>
 			</div>
 
+			{pairing.recoverDeviceId && (
+				<p>
+					Credential recovery for {recoveryDevice?.name ?? pairing.recoverDeviceId}. Verify the code on that
+					computer before approving.
+				</p>
+			)}
 			<p className={styles.displayCode}>
 				<code>{pairing.displayCode}</code>
 			</p>
@@ -167,6 +176,8 @@ function DeviceCard({
 	const { isUnavailable } = useServerConnection();
 	const revoked = device.revokedAt !== null || reportedState === "revoked";
 	const revokePending = action?.type === "revoke" && action.id === device.deviceId;
+	const credentialExpiresAt = revoked ? null : (device.credentialExpiresAt ?? null);
+	const credentialRemaining = credentialExpiresAt === null ? Infinity : Date.parse(credentialExpiresAt) - observedAt;
 
 	return (
 		<article className={styles.card}>
@@ -183,8 +194,20 @@ function DeviceCard({
 				<Detail label="Enrolled">{formatDate(device.createdAt)}</Detail>
 				<Detail label="Last seen">{formatDate(device.lastSeenAt)}</Detail>
 				<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
+				{credentialExpiresAt && <Detail label="Credential expires">{formatDate(credentialExpiresAt)}</Detail>}
 				{revoked && <Detail label="Revoked">{formatDate(device.revokedAt)}</Detail>}
 			</dl>
+			{credentialRemaining <= 0 ? (
+				<p>
+					Device credential expired. On this computer, run{" "}
+					<code>
+						{device.platform.startsWith("win") ? "Skillhold.Agent.exe" : "skillhold-agent"} pair --recover
+					</code>{" "}
+					with its existing installation paths, then approve the recovery here. Pending edits stay queued.
+				</p>
+			) : credentialRemaining <= credentialWarningMs ? (
+				<p>Device credential expires soon. Keep this computer connected so it can renew.</p>
+			) : null}
 			<Capabilities capabilities={device.capabilities} />
 			<DeviceDeployments
 				deviceId={device.deviceId}
@@ -211,10 +234,12 @@ function DeviceCard({
 
 function PairingsSection({
 	pairings,
+	devices,
 	action,
 	onAction
 }: {
 	pairings: PendingPairingSummary[];
+	devices: DeviceSummary[];
 	action: DeviceAction | undefined;
 	onAction: (nextAction: DeviceAction) => void;
 }) {
@@ -227,7 +252,13 @@ function PairingsSection({
 			{pairings.length > 0 ? (
 				<div className={styles.cards}>
 					{pairings.map(pairing => (
-						<PairingCard action={action} key={pairing.pairingId} pairing={pairing} onAction={onAction} />
+						<PairingCard
+							action={action}
+							key={pairing.pairingId}
+							pairing={pairing}
+							recoveryDevice={devices.find(device => device.deviceId === pairing.recoverDeviceId)}
+							onAction={onAction}
+						/>
 					))}
 				</div>
 			) : (
@@ -378,6 +409,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			<PairingsSection
 				action={action}
 				pairings={devices.pairings}
+				devices={devices.devices}
 				onAction={nextAction => {
 					actionMutation.reset();
 					actionMutation.mutate(nextAction);

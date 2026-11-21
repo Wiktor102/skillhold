@@ -1036,6 +1036,8 @@ export interface components {
 			agentVersion: string;
 			protocol: components["schemas"]["ProtocolRange"];
 			capabilities: string[];
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		BeginPairingResponse: {
 			/** Format: uuid */
@@ -1046,6 +1048,8 @@ export interface components {
 			expiresAt: string;
 			/** Format: int32 */
 			negotiatedProtocol: number | string;
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		BootstrapResponse: {
 			serverVersion: string;
@@ -1232,12 +1236,16 @@ export interface components {
 			lastSeenAt: null | string;
 			/** Format: date-time */
 			revokedAt: null | string;
+			/** Format: date-time */
+			credentialExpiresAt?: null | string;
 		};
 		HeartbeatRequest: {
 			agentVersion: string;
 			protocol: components["schemas"]["ProtocolRange"];
 			capabilities: string[];
 			status: string;
+			/** Format: byte */
+			replacementCredentialHash?: null | string;
 		};
 		HeartbeatResponse: {
 			/** Format: uuid */
@@ -1246,6 +1254,10 @@ export interface components {
 			negotiatedProtocol: number | string;
 			/** Format: date-time */
 			serverTime: string;
+			/** Format: date-time */
+			credentialExpiresAt?: null | string;
+			/** Format: date-time */
+			credentialRenewAfter?: null | string;
 		};
 		ImportSkillArchiveRequest: {
 			/** Format: uuid */
@@ -1475,6 +1487,8 @@ export interface components {
 			/** Format: date-time */
 			expiresAt: string;
 			state: string;
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		ProtocolRange: {
 			/** Format: int32 */
@@ -2018,7 +2032,9 @@ export interface operations {
 	ClaimPairing: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header?: {
+				"X-Skillhold-Recovery-Credential"?: string;
+			};
 			path: {
 				pairingId: string;
 			};

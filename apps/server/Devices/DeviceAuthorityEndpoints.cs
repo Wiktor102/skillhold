@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -161,6 +162,7 @@ public static class DeviceAuthorityEndpointRouteBuilderExtensions {
 
 	private static async Task<IResult> ClaimPairingAsync(
 		Guid pairingId,
+		[FromHeader(Name = PairingHeaders.RecoveryCredential)] string? recoveryCredential,
 		HttpContext httpContext,
 		DeviceAuthorityService authority,
 		CancellationToken cancellationToken) {
@@ -171,7 +173,7 @@ public static class DeviceAuthorityEndpointRouteBuilderExtensions {
 		}
 
 		try {
-			return Results.Ok(await authority.ClaimPairingAsync(pairingId, pendingSecretHash, cancellationToken));
+			return Results.Ok(await authority.ClaimPairingAsync(pairingId, pendingSecretHash, recoveryCredential, cancellationToken));
 		} catch (DeviceAuthorityException exception) {
 			return Problem(exception);
 		}
