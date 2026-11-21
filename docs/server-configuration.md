@@ -60,10 +60,21 @@ Example reverse-proxy requirements:
 - set `X-Forwarded-Proto` to `https`;
 - preserve WebSocket upgrades for `/hubs/device-events`;
 - set request-body and connection limits for the configured library revision size;
-- do not log `Cookie`, `Authorization`, `X-CSRF-Token` or request bodies.
+- do not log `Cookie`, `Authorization`, `X-CSRF-Token`, `X-Skillhold-Recovery-Credential` or request bodies.
 
 ## Credential lifetime and rotation
 
 Browser sessions expire after eight hours by default. Device credentials expire after 90 days. Change these with `Authority__SessionHours` and `Authority__DeviceCredentialDays`. A device can rotate only its own credential. Rotation invalidates the old credential and closes connections authenticated with it. Owner revocation invalidates every credential and live connection for that device.
+
+With an updated server and companion, the background service renews its credential during its regular heartbeat. Renewal starts seven days before expiry, or when the last third of the credential's lifetime begins if that window is shorter. The service stages the replacement in its protected enrollment file before contacting the server, so it can resume if the response is lost or the process exits. Devices in the dashboard shows the expiry date. The dashboard and Windows Status both warn when expiry is within seven days.
+
+If a computer stays offline past expiry, recover it with the existing installation and data paths. Stop its background service, then run `skillhold-agent pair --recover` on that computer as the enrolled user. For a standard Linux user installation, stop and start `skillhold-agent.service` with `systemctl --user`. On a Windows MSIX installation, run the installed executable in PowerShell:
+
+```powershell
+$agent = Join-Path (Get-AppxPackage -Name Skillhold).InstallLocation 'Skillhold.Agent.exe'
+& $agent pair --recover
+```
+
+Use `Skillhold.Development` for the Development MSIX. If the installation has custom roots, pass its original `--config-root` and `--data-root` options. Match the displayed code to the recovery request in **Devices**, approve it, and start sync again. On Windows, use **Start sync for this session** in Status. Recovery keeps the device ID, cursors and pending outbox intact. A revoked device cannot use this flow.
 
 Pairing requests expire after ten minutes by default. The short display code helps the owner identify a request, but the requesting process must also retain its one-time high-entropy pending secret. Approval does not expose a device credential to the browser.

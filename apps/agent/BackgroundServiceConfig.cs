@@ -1,6 +1,7 @@
-using System.Text.Json;
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace Skillhold.Agent;
 
@@ -11,7 +12,8 @@ public sealed record BackgroundServiceConfig(
 	string Credential,
 	DateTimeOffset CredentialExpiresAt,
 	int ProtocolVersion,
-	bool AllowInsecureHttp = false);
+	bool AllowInsecureHttp = false,
+	string? PendingCredential = null);
 
 public static class BackgroundServiceConfigStore {
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
@@ -29,7 +31,7 @@ public static class BackgroundServiceConfigStore {
 			paths.ConfigPath,
 			FileMode.Open,
 			FileAccess.Read,
-			FileShare.Read,
+			FileShare.Read | FileShare.Delete,
 			16 * 1024,
 			FileOptions.Asynchronous | FileOptions.SequentialScan);
 		var stored = await JsonSerializer.DeserializeAsync<StoredBackgroundServiceConfig>(
@@ -47,13 +49,15 @@ public static class BackgroundServiceConfigStore {
 			UnprotectCredential(stored.Credential),
 			stored.CredentialExpiresAt,
 			stored.ProtocolVersion,
-			stored.AllowInsecureHttp);
+			stored.AllowInsecureHttp,
+			stored.PendingCredential is null ? null : UnprotectCredential(stored.PendingCredential));
 	}
 
 	public static async Task SaveAsync(
 		BackgroundServicePaths paths,
 		BackgroundServiceConfig config,
-		CancellationToken cancellationToken) {
+		CancellationToken cancellationToken,
+		bool overwrite = true) {
 		Directory.CreateDirectory(paths.ConfigRoot);
 		RestrictDirectory(paths.ConfigRoot);
 		var temporaryPath = $"{paths.ConfigPath}.tmp-{Guid.NewGuid():N}";
@@ -74,20 +78,30 @@ public static class BackgroundServiceConfigStore {
 						ProtectCredential(config.Credential),
 						config.CredentialExpiresAt,
 						config.ProtocolVersion,
-						config.AllowInsecureHttp),
+						config.AllowInsecureHttp,
+						config.PendingCredential is null ? null : ProtectCredential(config.PendingCredential)),
 					JsonOptions,
 					cancellationToken);
 				await output.FlushAsync(cancellationToken);
 			}
 
 			RestrictFile(temporaryPath);
-			File.Move(temporaryPath, paths.ConfigPath, overwrite: true);
+			File.Move(temporaryPath, paths.ConfigPath, overwrite);
 			RestrictFile(paths.ConfigPath);
 		} finally {
 			if (File.Exists(temporaryPath)) {
 				File.Delete(temporaryPath);
 			}
 		}
+	}
+
+	internal static async Task<BackgroundServiceConfig> StageCredentialAsync(
+		BackgroundServicePaths paths,
+		BackgroundServiceConfig config,
+		CancellationToken cancellationToken) {
+		var staged = config with { PendingCredential = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32)) };
+		await SaveAsync(paths, staged, cancellationToken);
+		return staged;
 	}
 
 	private static void RestrictDirectory(string path) {
@@ -143,5 +157,6 @@ public static class BackgroundServiceConfigStore {
 		string Credential,
 		DateTimeOffset CredentialExpiresAt,
 		int ProtocolVersion,
-		bool AllowInsecureHttp);
+		bool AllowInsecureHttp,
+		string? PendingCredential);
 }

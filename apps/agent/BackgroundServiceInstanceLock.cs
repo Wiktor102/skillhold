@@ -9,16 +9,20 @@ internal sealed class BackgroundServiceInstanceLock : IDisposable {
 		this.stream = stream;
 	}
 
-	public static BackgroundServiceInstanceLock Acquire(string stateRoot) {
-		Directory.CreateDirectory(stateRoot);
-		var path = Path.Combine(stateRoot, "background-service.lock");
+	public static BackgroundServiceInstanceLock Acquire(string stateRoot) =>
+		Acquire(stateRoot, "background-service.lock", "Another Skillhold background service is already using this state root.");
+
+	public static BackgroundServiceInstanceLock AcquireConfig(string configRoot) =>
+		Acquire(configRoot, "device.lock", "Another Skillhold background service or pairing command is already using this enrollment.");
+
+	private static BackgroundServiceInstanceLock Acquire(string root, string fileName, string message) {
+		Directory.CreateDirectory(root);
+		var path = Path.Combine(root, fileName);
 		FileStream stream;
 		try {
 			stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 		} catch (IOException exception) {
-			throw new IOException(
-				"Another Skillhold background service is already using this state root.",
-				exception);
+			throw new IOException(message, exception);
 		}
 
 		stream.SetLength(0);

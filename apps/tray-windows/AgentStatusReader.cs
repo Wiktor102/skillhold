@@ -105,10 +105,10 @@ internal sealed class AgentStatusReader {
 		if (exitCode != 0) return new("failed", "The background agent status check failed. Retry or repair this installation.", now, false);
 		var connection = FindStatus(text, "State:");
 		if (connection == "unpaired") return AgentStatusSnapshot.Unpaired(now);
-		if (connection is not ("connected" or "offline")) return AgentStatusSnapshot.Error(now, "The background agent returned no valid connection status. Refresh or repair this installation.");
+		if (connection is not ("connected" or "offline" or "authorization required")) return AgentStatusSnapshot.Error(now, "The background agent returned no valid connection status. Refresh or repair this installation.");
 		var running = FindStatus(text, "Background service:") == "running";
 		var reported = FindStatus(text, "Sync state:");
-		var state = connection == "offline" ? "offline" : !running ? "stopped" : reported switch {
+		var state = connection != "connected" ? connection : !running ? "stopped" : reported switch {
 			"pending" or "syncing" or "applied" or "conflict" or "failed" or "offline" => reported,
 			_ => "unknown"
 		};
@@ -120,8 +120,13 @@ internal sealed class AgentStatusReader {
 			"failed" => "Synchronization needs attention. Open the dashboard for delivery errors and retry guidance.",
 			"stopped" => "The server is reachable, but background sync is stopped. Start sync for this session.",
 			"offline" => "The server is unavailable. Local work remains queued. Check the connection and refresh.",
+			"authorization required" => "The server rejected this enrollment. Check Devices in the dashboard for credential expiry and recovery instructions. Local work remains queued.",
 			_ => "The agent is running, but recent sync progress is unavailable. Refresh or open the dashboard."
 		};
+		if (DateTimeOffset.TryParse(FindStatus(text, "Credential expires:"), out var expires)
+			&& expires > now && expires <= now.AddDays(7)) {
+			detail += $" The device credential expires {expires.ToLocalTime():g}. Keep this computer connected so it can renew.";
+		}
 		var counts = CountPrefixes
 			.Select(prefix => (Prefix: prefix, Value: FindStatus(text, prefix)))
 			.Where(item => int.TryParse(item.Value, out var count) && count >= 0)

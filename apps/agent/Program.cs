@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using Skillhold.Contracts.Transport;
 using Skillhold.SyncCore;
@@ -59,6 +60,7 @@ public static class Program {
 		Console.WriteLine();
 		Console.WriteLine("Common options: --config-root <path> --data-root <path>");
 		Console.WriteLine("Pair options: --server <url> [--name <name>] [--allow-http]");
+		Console.WriteLine("Use pair --recover to renew an expired enrollment with owner approval.");
 		Console.WriteLine("Run options: --once");
 		return 0;
 	}
@@ -70,32 +72,66 @@ public static class Program {
 	}
 
 	private static async Task<int> PairAsync(AgentCommandLineResult command) {
-		var serverUri = command.ServerUri!;
-		if (serverUri.Scheme != Uri.UriSchemeHttps && !command.AllowHttp) {
+		if (command.ServerUri is { Scheme: not "https" } && !command.AllowHttp) {
 			Console.Error.WriteLine("Pairing requires HTTPS. Use --allow-http only for a Development server.");
 			return 2;
 		}
 
 		var paths = BackgroundServicePaths.Resolve(command.ConfigRoot, command.DataRoot);
-		if (await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None) is not null) {
-			Console.Error.WriteLine("This config root is already paired. Remove the enrollment explicitly before pairing again.");
+		using var configLock = BackgroundServiceInstanceLock.AcquireConfig(paths.ConfigRoot);
+		using var instanceLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
+		var existing = await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None);
+		if (command.Recover != (existing is not null)) {
+			Console.Error.WriteLine(command.Recover
+				? "No existing enrollment to recover. Use 'skillhold-agent pair --server <url>' first."
+				: "This config root is already paired. Use 'skillhold-agent pair --recover' if its credential has expired.");
 			return 2;
 		}
 
+		var serverUri = existing?.ServerUri ?? command.ServerUri!;
+		var allowHttp = existing?.AllowInsecureHttp ?? command.AllowHttp;
+		if (existing is not null) EnsureAuthenticatedTransport(existing);
 		using var stopping = CreateConsoleCancellation();
 		using var publicClient = new BackgroundServiceApiClient(serverUri);
 		var bootstrap = await publicClient.GetBootstrapAsync(stopping.Token);
 		EnsureProtocolCompatible(bootstrap.Protocol);
 		EnsureDevelopmentTransport(serverUri, bootstrap);
-		var deviceName = command.DeviceName ?? Environment.MachineName;
+		if (existing is not null) {
+			using var enrolledClient = new BackgroundServiceApiClient(serverUri, existing.Credential);
+			if (existing.PendingCredential is { } pendingCredential) {
+				var pendingDevice = await CheckEnrollmentAsync(enrolledClient, stopping.Token, pendingCredential);
+				if (pendingDevice?.DeviceId == existing.DeviceId) {
+					await BackgroundServiceConfigStore.SaveAsync(paths, existing with {
+						Credential = pendingCredential,
+						CredentialExpiresAt = pendingDevice.CredentialExpiresAt ?? existing.CredentialExpiresAt,
+						PendingCredential = null,
+					}, stopping.Token);
+					Console.WriteLine("Recovered the credential already issued for this computer.");
+					return 0;
+				}
+			}
+
+			if (await CheckEnrollmentAsync(enrolledClient, stopping.Token) is not null) {
+				Console.WriteLine("The existing credential is still valid. Start the background service to resume sync.");
+				return 0;
+			}
+
+			existing = await BackgroundServiceConfigStore.StageCredentialAsync(paths, existing, stopping.Token);
+		}
+
+		var deviceName = existing?.DeviceName ?? command.DeviceName ?? Environment.MachineName;
 		var started = await publicClient.BeginPairingAsync(
 			new BeginPairingRequest(
 				deviceName,
 				RuntimeInformation.RuntimeIdentifier,
 				AgentVersion.Value,
 				SupportedProtocol,
-				Capabilities),
+				Capabilities,
+				existing?.DeviceId),
 			stopping.Token);
+		if (started.RecoverDeviceId != existing?.DeviceId) {
+			throw new InvalidDataException("This server does not support recovering an existing enrollment.");
+		}
 
 		Console.WriteLine($"Approval code: {started.DisplayCode}");
 		Console.WriteLine("Approve this computer in the Skillhold dashboard. Waiting for approval...");
@@ -114,7 +150,11 @@ public static class Program {
 			await Task.Delay(TimeSpan.FromSeconds(1), stopping.Token);
 		}
 
-		var claimed = await pendingClient.ClaimPairingAsync(started.PairingId, stopping.Token);
+		var claimed = await pendingClient.ClaimPairingAsync(started.PairingId, stopping.Token, existing?.PendingCredential);
+		if (existing is not null && (claimed.DeviceId != existing.DeviceId || claimed.Credential != existing.PendingCredential)) {
+			throw new InvalidDataException("The server did not recover this computer's enrollment.");
+		}
+
 		await BackgroundServiceConfigStore.SaveAsync(
 			paths,
 			new BackgroundServiceConfig(
@@ -124,14 +164,17 @@ public static class Program {
 				claimed.Credential,
 				claimed.CredentialExpiresAt,
 				claimed.NegotiatedProtocol,
-				command.AllowHttp),
-			stopping.Token);
+				allowHttp),
+			stopping.Token,
+			overwrite: existing is not null);
 		Console.WriteLine($"Paired as device {claimed.DeviceId:D}. Credential stored in the protected config root.");
 		return 0;
 	}
 
 	private static async Task<int> RunAsync(AgentCommandLineResult command) {
 		var paths = BackgroundServicePaths.Resolve(command.ConfigRoot, command.DataRoot);
+		using var configLock = BackgroundServiceInstanceLock.AcquireConfig(paths.ConfigRoot);
+		using var instanceLock = BackgroundServiceInstanceLock.Acquire(paths.StateRoot);
 		var config = await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None);
 		if (config is null) {
 			Console.Error.WriteLine("This config root is not paired. Run 'skillhold-agent pair --server <url>' first.");
@@ -162,11 +205,17 @@ public static class Program {
 		EnsureAuthenticatedTransport(config);
 
 		var connectionState = "offline";
+		var expiresAt = config.CredentialExpiresAt;
 		using var statusTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 		try {
 			using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-			_ = await api.GetDeploymentsAsync(statusTimeout.Token);
-			connectionState = "connected";
+			var device = await CheckEnrollmentAsync(api, statusTimeout.Token);
+			if (device is null && config.PendingCredential is { } pendingCredential) {
+				device = await CheckEnrollmentAsync(api, statusTimeout.Token, pendingCredential);
+			}
+
+			connectionState = device is not null ? "connected" : "authorization required";
+			expiresAt = device?.CredentialExpiresAt ?? expiresAt;
 		} catch (Exception exception) when (exception is HttpRequestException or BackgroundServiceApiException or TaskCanceledException or InvalidDataException) {
 			connectionState = "offline";
 		}
@@ -175,7 +224,10 @@ public static class Program {
 		Console.WriteLine($"Device: {config.DeviceName} ({config.DeviceId:D})");
 		Console.WriteLine($"Server: {config.ServerUri}");
 		Console.WriteLine($"Protocol: {config.ProtocolVersion}");
-		Console.WriteLine($"Credential expires: {config.CredentialExpiresAt:O}");
+		Console.WriteLine($"Credential expires: {expiresAt:O}");
+		if (connectionState == "authorization required") {
+			Console.WriteLine("If the credential expired, use 'skillhold-agent pair --recover' and approve recovery in Devices.");
+		}
 		Console.WriteLine($"Data root: {paths.DataRoot}");
 		Console.WriteLine($"State root: {paths.StateRoot}");
 		if (File.Exists(paths.StateDatabasePath)) {
@@ -211,6 +263,17 @@ public static class Program {
 		}
 
 		return 0;
+	}
+
+	private static async Task<DeviceSummaryResponse?> CheckEnrollmentAsync(
+		BackgroundServiceApiClient api,
+		CancellationToken cancellationToken,
+		string? credentialOverride = null) {
+		try {
+			return await api.GetCurrentDeviceAsync(cancellationToken, credentialOverride);
+		} catch (BackgroundServiceApiException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized) {
+			return null;
+		}
 	}
 
 	private static async Task<int> DiagnosticsAsync(AgentCommandLineResult command) {

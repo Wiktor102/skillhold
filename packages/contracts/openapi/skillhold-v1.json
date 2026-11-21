@@ -491,6 +491,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Skillhold-Recovery-Credential",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2119,6 +2126,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2153,6 +2167,13 @@
               "string"
             ],
             "format": "int32"
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2857,6 +2878,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "credentialExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -2883,6 +2911,13 @@
           },
           "status": {
             "type": "string"
+          },
+          "replacementCredentialHash": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
           }
         }
       },
@@ -2908,6 +2943,20 @@
           },
           "serverTime": {
             "type": "string",
+            "format": "date-time"
+          },
+          "credentialExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "credentialRenewAfter": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           }
         }
@@ -3747,6 +3796,13 @@
           },
           "state": {
             "type": "string"
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
