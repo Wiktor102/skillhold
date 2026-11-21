@@ -5,6 +5,49 @@ using Skillhold.Notifications;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class NotificationAgentIntegrationTests {
+	[Theory]
+	[InlineData(null, "Newly shared")]
+	[InlineData("Old name", "New name")]
+	public async Task ReceivingAgentNotifiesWithTheIncomingRevisionName(string? previousName, string incomingName) {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var source = await fixture.EnrollAsync("Source device");
+		var receiver = await fixture.EnrollAsync("Receiving device");
+		var paths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "config"), Path.Combine(fixture.Root, "data"));
+		using var sourceApi = fixture.CreateApi(source.Credential);
+		using var receiverApi = fixture.CreateApi(receiver.Credential);
+		await using var reconciler = new BackgroundServiceReconciler(paths, receiverApi, receiver.DeviceId);
+		var journal = reconciler.NotificationJournal;
+		Assert.Empty((await journal.GetDeliveryAsync(receiver.DeviceId)).Items);
+
+		var created = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
+			Guid.NewGuid(), Guid.NewGuid(), previousName ?? incomingName,
+			[new("SKILL.md", Convert.ToBase64String("fixture\n"u8.ToArray()))]), CancellationToken.None);
+		var incoming = created;
+		if (previousName is not null) {
+			await reconciler.ReconcileAsync(CancellationToken.None);
+			var initialDelivery = await journal.GetDeliveryAsync(receiver.DeviceId);
+			await journal.AcknowledgeAsync(receiver.DeviceId, initialDelivery.AcknowledgeThrough);
+			incoming = await fixture.SendDeviceAsync<RenameSkillRequest, LibraryMutationResponse>(
+				source.Credential, HttpMethod.Post, $"/api/devices/me/library/skills/{created.SkillId:D}/rename",
+				new(Guid.NewGuid(), created.RevisionId!.Value, incomingName));
+		}
+
+		var result = await reconciler.ReconcileAsync(CancellationToken.None);
+		Assert.Equal(1, result.AppliedChanges);
+		var state = Assert.Single(await reconciler.ListSkillStatesAsync(CancellationToken.None));
+		Assert.Equal(incoming.RevisionId, state.AppliedRevisionId?.Value);
+		Assert.Equal(incomingName, state.Name);
+
+		var delivery = await journal.GetDeliveryAsync(receiver.DeviceId);
+		var notification = Assert.Single(delivery.Items);
+		Assert.Equal(NotificationKind.SharedChange, notification.Kind);
+		var details = Assert.Single(notification.Sources);
+		Assert.Equal(source.DeviceId, details.SourceDeviceId);
+		Assert.Equal(incoming.SkillId, details.SkillId);
+		Assert.Equal(incoming.RevisionId, details.RevisionId);
+		Assert.Equal(incomingName, details.SkillName);
+	}
+
 	[Fact]
 	public async Task AgentRecordsExternalChangesForTheSourceAndOtherDeviceButSuppressesOwnerSuccess() {
 		var sourceDevice = Guid.NewGuid();
