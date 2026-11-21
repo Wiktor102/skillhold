@@ -10,16 +10,13 @@ internal static class TrayNotificationText {
 			_ => "See what changed in the web dashboard.",
 		};
 
-		if (item.Count != 1 || item.Sources.Count != 1) {
+		if (item.Count != 1 || item.Sources is not [var source]) {
 			return instruction;
 		}
 
-		var source = item.Sources[0];
-		var skillName = string.IsNullOrWhiteSpace(source.SkillName) ? null : source.SkillName;
-		var deviceName = string.IsNullOrWhiteSpace(source.SourceDeviceName) ? null : source.SourceDeviceName;
-		var context = (skillName, deviceName) switch {
-			(not null, not null) => $"{skillName} · {deviceName}",
-			_ => skillName ?? deviceName,
+		var context = (source.SkillName, source.SourceDeviceName) switch {
+			(string skillName, string deviceName) => $"{skillName} · {deviceName}",
+			_ => source.SkillName ?? source.SourceDeviceName,
 		};
 		return context is null ? instruction : $"{context}{Environment.NewLine}{instruction}";
 	}

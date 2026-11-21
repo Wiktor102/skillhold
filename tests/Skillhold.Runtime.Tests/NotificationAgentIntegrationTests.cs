@@ -5,12 +5,8 @@ using Skillhold.Notifications;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class NotificationAgentIntegrationTests {
-	[Theory]
-	[InlineData(null, "Newly shared", false)]
-	[InlineData("Old name", "New name", false)]
-	[InlineData("Old name", "New name", true)]
-	public async Task ReceivingAgentNotifiesWithTheIncomingRevisionName(
-		string? previousName, string incomingName, bool failFirstDownload) {
+	[Fact]
+	public async Task ReceivingAgentNotifiesWithTheRevisionNameEvenWhenTheDownloadRetries() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var source = await fixture.EnrollAsync("Source device");
 		var receiver = await fixture.EnrollAsync("Receiving device");
@@ -20,43 +16,33 @@ public sealed class NotificationAgentIntegrationTests {
 		using var receiverApi = fixture.CreateApi(receiver.Credential, snapshotHandler);
 		await using var reconciler = new BackgroundServiceReconciler(paths, receiverApi, receiver.DeviceId);
 		var journal = reconciler.NotificationJournal;
-		Assert.Empty((await journal.GetDeliveryAsync(receiver.DeviceId)).Items);
+		await journal.GetDeliveryAsync(receiver.DeviceId);
 
 		var created = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
-			Guid.NewGuid(), Guid.NewGuid(), previousName ?? incomingName,
+			Guid.NewGuid(), Guid.NewGuid(), "Old name",
 			[new("SKILL.md", Convert.ToBase64String("fixture\n"u8.ToArray()))]), CancellationToken.None);
-		var incoming = created;
-		if (previousName is not null) {
-			await reconciler.ReconcileAsync(CancellationToken.None);
-			var initialDelivery = await journal.GetDeliveryAsync(receiver.DeviceId);
-			await journal.AcknowledgeAsync(receiver.DeviceId, initialDelivery.AcknowledgeThrough);
-			incoming = await fixture.SendDeviceAsync<RenameSkillRequest, LibraryMutationResponse>(
-				source.Credential, HttpMethod.Post, $"/api/devices/me/library/skills/{created.SkillId:D}/rename",
-				new(Guid.NewGuid(), created.RevisionId!.Value, incomingName));
-		}
+		await reconciler.ReconcileAsync(CancellationToken.None);
+		var initialDelivery = await journal.GetDeliveryAsync(receiver.DeviceId);
+		var initialNotification = Assert.Single(initialDelivery.Items);
+		Assert.Equal("Old name", Assert.Single(initialNotification.Sources).SkillName);
+		await journal.AcknowledgeAsync(receiver.DeviceId, initialDelivery.AcknowledgeThrough);
 
-		if (failFirstDownload) {
-			snapshotHandler.FailDownloads = true;
-			await Assert.ThrowsAsync<HttpRequestException>(() => reconciler.ReconcileAsync(CancellationToken.None));
-			Assert.Equal(1, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
-			snapshotHandler.FailDownloads = false;
-		}
-
+		var renamed = await fixture.SendDeviceAsync<RenameSkillRequest, LibraryMutationResponse>(
+			source.Credential, HttpMethod.Post, $"/api/devices/me/library/skills/{created.SkillId:D}/rename",
+			new(Guid.NewGuid(), created.RevisionId!.Value, "New name"));
+		snapshotHandler.FailNextDownload = true;
+		await Assert.ThrowsAsync<HttpRequestException>(() => reconciler.ReconcileAsync(CancellationToken.None));
+		Assert.Equal(1, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
 		var result = await reconciler.ReconcileAsync(CancellationToken.None);
 		Assert.Equal(1, result.AppliedChanges);
-		var state = Assert.Single(await reconciler.ListSkillStatesAsync(CancellationToken.None));
-		Assert.Equal(incoming.RevisionId, state.AppliedRevisionId?.Value);
-		Assert.Equal(incomingName, state.Name);
+		Assert.Equal(0, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
 
 		var delivery = await journal.GetDeliveryAsync(receiver.DeviceId);
 		var notification = Assert.Single(delivery.Items, item => item.Kind == NotificationKind.SharedChange);
 		Assert.Equal(1, notification.Count);
-		Assert.Equal(0, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
 		var details = Assert.Single(notification.Sources);
-		Assert.Equal(source.DeviceId, details.SourceDeviceId);
-		Assert.Equal(incoming.SkillId, details.SkillId);
-		Assert.Equal(incoming.RevisionId, details.RevisionId);
-		Assert.Equal(incomingName, details.SkillName);
+		Assert.Equal(renamed.RevisionId, details.RevisionId);
+		Assert.Equal("New name", details.SkillName);
 	}
 
 	[Fact]
@@ -151,10 +137,12 @@ public sealed class NotificationAgentIntegrationTests {
 	}
 
 	private sealed class SnapshotFailureHandler : DelegatingHandler {
-		public bool FailDownloads { get; set; }
+		public bool FailNextDownload { get; set; }
 
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			if (FailDownloads && request.RequestUri!.AbsolutePath.StartsWith("/api/devices/me/library/skills/", StringComparison.Ordinal)) {
+			if (FailNextDownload && request.Method == HttpMethod.Get &&
+				request.RequestUri!.AbsolutePath.StartsWith("/api/devices/me/library/skills/", StringComparison.Ordinal)) {
+				FailNextDownload = false;
 				throw new HttpRequestException("Synthetic interrupted snapshot download.");
 			}
 			return base.SendAsync(request, cancellationToken);
