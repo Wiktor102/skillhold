@@ -78,7 +78,7 @@ public sealed class OwnedDeploymentEngine {
 			File.SetUnixFileMode(this.stateRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		registryPath = Path.Combine(this.stateRoot, "deployments.json");
 		journalPath = Path.Combine(this.stateRoot, "deployment-journal.json");
-		this.scanner = scanner ?? new LocalSkillScanner();
+		this.scanner = scanner ?? new LocalSkillScanner(new LocalSkillScannerOptions { AllowLinkedRoot = false });
 		this.crashPoint = crashPoint;
 	}
 
@@ -454,7 +454,7 @@ public sealed class OwnedDeploymentEngine {
 
 	private PortableSkillSnapshot Scan(StoredDeployment entry) {
 		if (entry.Markerless) {
-			var current = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false })
+			var current = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false, AllowLinkedRoot = false })
 				.Scan(entry.Path, new SkillId(entry.SkillId), entry.SnapshotName, new RevisionId(entry.AppliedRevision));
 			return PortableSkillSnapshot.Create(current.SkillId, current.RevisionId, current.Name, current.Files, entry.Scope);
 		}
@@ -467,7 +467,7 @@ public sealed class OwnedDeploymentEngine {
 
 	private static PortableSkillSnapshot ScanComplete(string path, PortableSkillSnapshot basis) {
 		AssertNoReparseAncestors(path);
-		var scanned = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false })
+		var scanned = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false, AllowLinkedRoot = false })
 			.Scan(path, basis.SkillId, basis.Name, basis.RevisionId);
 		return PortableSkillSnapshot.Create(basis.SkillId, basis.RevisionId, basis.Name, scanned.Files, basis.Scope);
 	}

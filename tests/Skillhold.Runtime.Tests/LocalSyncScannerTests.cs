@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Skillhold.Contracts;
 using Skillhold.SyncCore;
 
@@ -40,6 +41,85 @@ public sealed class LocalSyncScannerTests {
 			source.FullName,
 			SkillId.New(),
 			"invalid"));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ScanLinkedRootPreservesNestedBytes(bool chained) {
+		using var root = new TemporaryDirectory();
+		var target = Directory.CreateDirectory(System.IO.Path.Combine(root.Path, "target"));
+		var nested = Directory.CreateDirectory(System.IO.Path.Combine(target.FullName, "assets"));
+		byte[] raw = [0, 255, 13, 10, 1];
+		File.WriteAllBytes(System.IO.Path.Combine(nested.FullName, "data.bin"), raw);
+		var link = System.IO.Path.Combine(root.Path, "skill");
+		var destination = target.FullName;
+		if (chained) {
+			destination = System.IO.Path.Combine(root.Path, "intermediate");
+			CreateDirectoryLink(destination, target.FullName);
+		}
+		CreateDirectoryLink(link, destination);
+
+		var result = new LocalSkillScanner().ScanDetailed(link + System.IO.Path.DirectorySeparatorChar, SkillId.New());
+
+		Assert.Equal("skill", result.Snapshot.Name);
+		Assert.Single(result.Snapshot.Files);
+		Assert.Equal(raw, result.Snapshot.GetFile("assets/data.bin").Content.ToArray());
+		var strict = new LocalSkillScanner(new LocalSkillScannerOptions { AllowLinkedRoot = false });
+		var error = Assert.Throws<PortableLibraryValidationException>(() => strict.Scan(link, SkillId.New()));
+		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);
+	}
+
+	private static void CreateDirectoryLink(string link, string target) {
+		if (!OperatingSystem.IsWindows()) {
+			Directory.CreateSymbolicLink(link, target);
+			return;
+		}
+
+		using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c mklink /j \"{link}\" \"{target}\"") {
+			CreateNoWindow = true,
+			UseShellExecute = false,
+		})!;
+		Assert.True(process.WaitForExit(10_000), "Creating the test junction timed out.");
+		Assert.Equal(0, process.ExitCode);
+	}
+
+	[UnixTheory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ScanRejectsLinkedRootWithoutDirectoryTarget(bool fileTarget) {
+		using var root = new TemporaryDirectory();
+		var target = System.IO.Path.Combine(root.Path, "target");
+		if (fileTarget) {
+			File.WriteAllBytes(target, [1]);
+		}
+		var link = System.IO.Path.Combine(root.Path, "skill");
+		Directory.CreateSymbolicLink(link, target);
+
+		Assert.Throws<DirectoryNotFoundException>(() => new LocalSkillScanner().Scan(link, SkillId.New()));
+	}
+
+	[UnixTheory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ScanLinkedRootRejectsInteriorLinks(bool directory) {
+		using var root = new TemporaryDirectory();
+		var target = Directory.CreateDirectory(System.IO.Path.Combine(root.Path, "target"));
+		var outside = Directory.CreateDirectory(System.IO.Path.Combine(root.Path, "outside"));
+		var file = System.IO.Path.Combine(outside.FullName, "data.bin");
+		File.WriteAllBytes(file, [1, 2]);
+		var interior = System.IO.Path.Combine(target.FullName, "interior");
+		if (directory) {
+			Directory.CreateSymbolicLink(interior, outside.FullName);
+		} else {
+			File.CreateSymbolicLink(interior, file);
+		}
+		var link = System.IO.Path.Combine(root.Path, "skill");
+		Directory.CreateSymbolicLink(link, target.FullName);
+
+		var error = Assert.Throws<PortableLibraryValidationException>(() =>
+			new LocalSkillScanner().Scan(link, SkillId.New()));
+		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);
 	}
 
 	private sealed class TemporaryDirectory : IDisposable {

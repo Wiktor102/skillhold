@@ -204,6 +204,55 @@ public sealed class LocalSkillInventoryTests {
 	}
 
 	[UnixFact]
+	public void LinkedSkillRootCanBeReadAndPromotedWithoutChangingTheLink() {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("physical", "original\r\n");
+		var alias = Path.Combine(Path.GetDirectoryName(source)!, "alias");
+		Directory.CreateSymbolicLink(alias, source);
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(alias + Path.DirectorySeparatorChar, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		Assert.Equal(LocalSkillInventoryStatus.Available, item.Status);
+		Assert.Equal("alias", item.Name);
+		Assert.Null(item.Error);
+		var snapshot = inventory.Read(item.SkillId);
+		Assert.Equal("original\r\n"u8.ToArray(), snapshot.GetFile("SKILL.md").Content.ToArray());
+		var promoted = inventory.Promote(item.SkillId, snapshot.RevisionId, OperationId.New());
+		Assert.Equal("original\r\n"u8.ToArray(), promoted.Snapshot.GetFile("SKILL.md").Content.ToArray());
+		Assert.Throws<PortableLibraryValidationException>(() => inventory.Edit(item.SkillId, snapshot.RevisionId, OperationId.New(), snapshot));
+		Assert.Throws<PortableLibraryValidationException>(() => inventory.Delete(item.SkillId, snapshot.RevisionId, OperationId.New()));
+		Assert.Equal(snapshot.RevisionId, fixture.Open().Read(item.SkillId).RevisionId);
+		Assert.Equal(source, new DirectoryInfo(alias).LinkTarget);
+		Assert.Equal("original\r\n", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
+	[UnixFact]
+	public void LinkedInventoryStatePathsAreRejected() {
+		using var fixture = new Fixture();
+		var external = fixture.Skill("external", "external bytes");
+		Directory.CreateSymbolicLink(fixture.LocalRoot, external);
+		AssertLinkedStateRejected(fixture.Open);
+		Directory.Delete(fixture.LocalRoot);
+		Directory.CreateDirectory(fixture.LocalRoot);
+		foreach (var name in new[] { "content", "promotions" }) {
+			var path = Path.Combine(fixture.LocalRoot, name);
+			if (Directory.Exists(path)) Directory.Delete(path);
+			Directory.CreateSymbolicLink(path, external);
+			AssertLinkedStateRejected(fixture.Open);
+			Directory.Delete(path);
+		}
+
+		File.CreateSymbolicLink(Path.Combine(fixture.LocalRoot, "inventory.json"), Path.Combine(external, "SKILL.md"));
+		AssertLinkedStateRejected(fixture.Open);
+	}
+
+	private static void AssertLinkedStateRejected(Func<LocalSkillInventory> open) {
+		var error = Assert.Throws<PortableLibraryValidationException>(() => open());
+		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);
+	}
+
+	[UnixFact]
 	public void LinkedManagedSourceCannotBeReadEditedOrPromoted() {
 
 		using var fixture = new Fixture();

@@ -122,8 +122,11 @@ public sealed class LocalSkillInventory {
 				index.Entries.Add(key, entry);
 			}
 
-			if (firstForPath || entry.Status != LocalSkillInventoryStatus.Available)
+			// A directly discovered directory remains writable even when another target finds an alias first.
+			if (firstForPath || entry.Status != LocalSkillInventoryStatus.Available ||
+				key == DiscoveryPathKey(Path.TrimEndingDirectorySeparator(path))) {
 				entry.Directory = path;
+			}
 			if (firstForPath) {
 				entry.Origin = discovery.Origin;
 			}
@@ -251,6 +254,7 @@ public sealed class LocalSkillInventory {
 		} else if (entry.PendingEdit.OperationId != operationId.ToString() || entry.PendingEdit.Signature != signature) {
 			throw new InvalidOperationException("Retry the interrupted save before starting another edit.");
 		}
+		if (entry.Origin == LocalSkillOrigin.PersonalUnmanaged) RejectLinkedAncestors(entry.Directory);
 		var revision = DeriveRevisionId(operationId, "local-edit-revision");
 		var snapshot = PortableSkillSnapshot.Create(skillId, revision, proposed.Name,
 			proposed.Files, SkillScope.LocalOnly, limits);
@@ -284,6 +288,7 @@ public sealed class LocalSkillInventory {
 		var signature = $"promote:{skillId}:{expectedRevision}";
 		if (TryReplay(operationId, signature, out var replay)) {
 			var frozenPath = PromotionPath(operationId);
+			RejectLinkedAncestors(frozenPath);
 			var source = CopyAs(scanner.Scan(frozenPath, skillId, replay.ResultName,
 				expectedRevision), skillId, expectedRevision, SkillScope.LocalOnly);
 			if (!string.Equals(Fingerprint(source), replay.ResultFingerprint, StringComparison.Ordinal)) {
@@ -363,6 +368,8 @@ public sealed class LocalSkillInventory {
 			RefreshEntry(entry);
 			Save();
 			RequireRevision(entry, expectedRevision);
+			RejectLinkedAncestors(entry.Directory);
+			RejectLinkedAncestors(retained);
 			var snapshot = ScanCurrent(entry);
 			WriteContent(snapshot);
 			entry.PendingDeletion = new PendingPersonalDeletion(operationId.ToString(), signature);
@@ -446,7 +453,9 @@ public sealed class LocalSkillInventory {
 			Save();
 		} else {
 			var revision = new RevisionId(Guid.Parse(entry.PendingEdit.PreviousRevision));
-			previous = CopyAs(scanner.Scan(ContentPath(snapshot.SkillId, revision), snapshot.SkillId,
+			var previousPath = ContentPath(snapshot.SkillId, revision);
+			RejectLinkedAncestors(previousPath);
+			previous = CopyAs(scanner.Scan(previousPath, snapshot.SkillId,
 				entry.Name, revision), snapshot.SkillId, revision, SkillScope.LocalOnly);
 		}
 		if (Fingerprint(previous) != entry.Fingerprint)
@@ -536,7 +545,9 @@ public sealed class LocalSkillInventory {
 					if (pending.ProposedRevision is null || pending.ProposedName is null)
 						throw new InvalidDataException("This interrupted save needs its original request to recover.");
 					var revision = new RevisionId(Guid.Parse(pending.ProposedRevision));
-					var snapshot = CopyAs(scanner.Scan(ContentPath(id, revision), id, pending.ProposedName, revision),
+					var proposedPath = ContentPath(id, revision);
+					RejectLinkedAncestors(proposedPath);
+					var snapshot = CopyAs(scanner.Scan(proposedPath, id, pending.ProposedName, revision),
 						id, revision, SkillScope.LocalOnly);
 					var expected = new RevisionId(Guid.Parse(pending.PreviousRevision));
 					var signature = $"edit:{id}:{expected}:{Fingerprint(snapshot)}";
@@ -602,6 +613,7 @@ public sealed class LocalSkillInventory {
 
 		var id = new SkillId(Guid.Parse(entry.SkillId));
 		var revision = new RevisionId(Guid.Parse(entry.RevisionId));
+		RejectLinkedSourceAncestors(entry);
 		return CopyAs(scanner.Scan(entry.Directory, id, entry.Name, revision), id, revision, SkillScope.LocalOnly);
 	}
 
@@ -625,7 +637,7 @@ public sealed class LocalSkillInventory {
 		}
 
 		try {
-			RejectLinkedAncestors(entry.Directory);
+			RejectLinkedSourceAncestors(entry);
 			var id = new SkillId(Guid.Parse(entry.SkillId));
 			var revision = entry.RevisionId is null ? RevisionId.New() : new RevisionId(Guid.Parse(entry.RevisionId));
 			var scanned = scanner.Scan(entry.Directory, id, entry.Name, revision);
@@ -655,7 +667,7 @@ public sealed class LocalSkillInventory {
 	}
 
 	private string WriteContentAt(PortableSkillSnapshot snapshot, string directory) {
-		RejectLinkedAncestors(Path.GetDirectoryName(directory)!);
+		RejectLinkedAncestors(directory);
 		if (Directory.Exists(directory)) {
 			var existing = scanner.Scan(directory, snapshot.SkillId, snapshot.Name, snapshot.RevisionId);
 			if (Fingerprint(existing) != Fingerprint(snapshot)) {
@@ -768,7 +780,8 @@ public sealed class LocalSkillInventory {
 	private static RevisionId DeriveRevisionId(OperationId operation, string label) =>
 		new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(label + operation))[..16]));
 
-	private static string DiscoveryKey(string path) => "discovery:" + NormalizeDiscoveryPath(TargetDiscovery.ComparablePath(path));
+	private static string DiscoveryKey(string path) => DiscoveryPathKey(TargetDiscovery.ComparablePath(path));
+	private static string DiscoveryPathKey(string path) => "discovery:" + NormalizeDiscoveryPath(path);
 	private static string ManagedKey(SkillId id) => "managed:" + id;
 	private string ContentPath(SkillId id, RevisionId revision) =>
 		Path.Combine(contentRoot, id.ToString(), revision.ToString());
@@ -786,8 +799,12 @@ public sealed class LocalSkillInventory {
 		string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
 			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-	private static void RejectLinkedAncestors(string path) {
-		string? current = Path.GetFullPath(path);
+	private static void RejectLinkedSourceAncestors(InventoryEntry entry) =>
+		RejectLinkedAncestors(entry.Directory, includeLeaf: entry.Origin == LocalSkillOrigin.Managed);
+
+	private static void RejectLinkedAncestors(string path, bool includeLeaf = true) {
+		var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+		var current = includeLeaf ? fullPath : Path.GetDirectoryName(fullPath);
 		while (current is not null) {
 			if (File.Exists(current) || Directory.Exists(current)) {
 				if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) {
