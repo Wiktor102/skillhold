@@ -17,7 +17,7 @@ permissions:
 
 jobs:
     prepare:
-        runs-on: windows-latest
+        runs-on: blacksmith-4vcpu-windows-2025
         environment: ${{ inputs.production && 'release-signing' || 'release-fixtures' }}
         timeout-minutes: 45
         steps:

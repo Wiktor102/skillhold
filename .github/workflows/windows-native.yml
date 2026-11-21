@@ -17,7 +17,7 @@ concurrency:
 jobs:
     windows-native:
         name: WinUI XAML, signed MSIX and native activation
-        runs-on: windows-latest
+        runs-on: blacksmith-4vcpu-windows-2025
         timeout-minutes: 35
         steps:
             - name: Check out source

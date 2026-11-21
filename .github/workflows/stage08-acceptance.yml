@@ -21,7 +21,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-latest, windows-latest]
+                os: [blacksmith-4vcpu-ubuntu-2404, blacksmith-4vcpu-windows-2025]
         steps:
             - uses: actions/checkout@v4
             - uses: actions/setup-dotnet@v4
@@ -48,11 +48,11 @@ jobs:
 
     browser:
         name: Real dashboard keyboard and dirty-draft acceptance
-        # Playwright 1.58.2 supports Ubuntu 24.04, not the moving latest image.
-        runs-on: ubuntu-24.04
+        # Playwright 1.58.2 supports Ubuntu 24.04.
+        runs-on: blacksmith-4vcpu-ubuntu-2404
         timeout-minutes: 20
         steps:
-            - uses: actions/checkout@v4
+            - uses: useblacksmith/checkout@v1
             - uses: pnpm/action-setup@v4
               with:
                   version: 11.9.0
