@@ -104,7 +104,7 @@ export function SkillFilesEditor({
 		};
 	}, [editSessionKey, readOnly, saving]);
 	const [selected, setSelected] = useState("SKILL.md");
-	const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+	const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
 	const [preview, setPreview] = useState(false);
 	const [actionsOpen, setActionsOpen] = useState(false);
 	const [path, setPath] = useState("");
@@ -114,7 +114,10 @@ export function SkillFilesEditor({
 	const actionsId = useId();
 	const railId = useId();
 	const folderUploadHelpId = useId();
-	const file = files.find(item => item.relativePath === selected) ?? files[0];
+	const file =
+		files.find(item => item.relativePath === selected) ??
+		files.find(item => item.relativePath === "SKILL.md") ??
+		files[0];
 	const text = file ? decodeText(file) : null;
 	const fileTree = buildFileTree(files);
 	useEffect(() => {
@@ -153,11 +156,9 @@ export function SkillFilesEditor({
 	function selectFile(path: string) {
 		setSelected(path);
 		const ancestors = parentFolderPaths(path);
-		setCollapsedFolders(previous => {
-			const next = new Set(previous);
-			let changed = false;
-			for (const folder of ancestors) changed = next.delete(folder) || changed;
-			return changed ? next : previous;
+		setExpandedFolders(previous => {
+			if (ancestors.every(folder => previous.has(folder))) return previous;
+			return new Set([...previous, ...ancestors]);
 		});
 	}
 	function add(next: LibraryFileInput) {
@@ -212,56 +213,64 @@ export function SkillFilesEditor({
 			if (active()) setError("Could not read the uploaded files. Try again.");
 		}
 	}
-	function fileItem(item: LibraryFileInput) {
+	function fileItem(item: LibraryFileInput, paddingInlineStart: string) {
 		return (
 			<li key={item.relativePath}>
 				<button
 					type="button"
-					className={file === item ? styles.activeFile : undefined}
+					style={{ paddingInlineStart }}
 					aria-label={item.relativePath}
 					aria-pressed={file === item}
 					title={item.relativePath}
 					onClick={() => selectFile(item.relativePath)}
 				>
-					{item.relativePath.split("/").at(-1)}
+					<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+						<path d="M9 1.5H3.5v13h9v-9L9 1.5Z M9 1.5v4h3.5" />
+					</svg>
+					<span className={styles.fileName}>{item.relativePath.split("/").at(-1)}</span>
 				</button>
 			</li>
 		);
 	}
 	let folderIndex = 0;
-	function renderTree(nodes: FileTreeNode[]): ReactElement[] {
+	function renderTree(nodes: FileTreeNode[], depth = 0): ReactElement[] {
+		// Cap indentation so deeply nested paths still fit in the explorer.
+		const paddingInlineStart = `calc(0.4rem + ${Math.min(depth, 4) * 0.75}rem)`;
 		return nodes.map(node => {
-			if (node.kind === "file") return fileItem(node.file);
+			if (node.kind === "file") return fileItem(node.file, paddingInlineStart);
 			const id = `${railId}-${folderIndex++}`;
-			const collapsed = collapsedFolders.has(node.path);
+			const expanded = expandedFolders.has(node.path);
 			return (
 				<li key={node.path}>
 					<button
 						type="button"
-						className={styles.folderToggle}
+						style={{ paddingInlineStart }}
 						aria-label={`Folder ${node.path}, ${node.fileCount} ${node.fileCount === 1 ? "file" : "files"}`}
-						aria-expanded={!collapsed}
+						aria-expanded={expanded}
 						aria-controls={id}
 						title={node.path}
 						onClick={() =>
-							setCollapsedFolders(previous => {
+							setExpandedFolders(previous => {
 								const next = new Set(previous);
-								if (collapsed) next.delete(node.path);
+								if (previous.has(node.path)) next.delete(node.path);
 								else next.add(node.path);
 								return next;
 							})
 						}
 					>
-						<span className={styles.folderChevron} aria-hidden="true">
-							›
-						</span>
-						<span className={styles.folderName}>{node.name}/</span>
+						<svg className={styles.folderChevron} aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+							<path d="m6 4 4 4-4 4" />
+						</svg>
+						<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+							<path d="M1.5 4V2.5h4l1.5 2h7.5v9h-13V4Z" />
+						</svg>
+						<span className={styles.fileName}>{node.name}</span>
 						<span className={styles.folderCount} aria-hidden="true">
 							{node.fileCount}
 						</span>
 					</button>
-					<ul id={id} className={styles.folderFiles} hidden={collapsed}>
-						{renderTree(node.children)}
+					<ul id={id} hidden={!expanded}>
+						{renderTree(node.children, depth + 1)}
 					</ul>
 				</li>
 			);
@@ -280,14 +289,6 @@ export function SkillFilesEditor({
 	return (
 		<section className={styles.editor} aria-label="Skill files">
 			<aside className={styles.files}>
-				<label className={styles.field}>
-					File
-					<select value={file?.relativePath ?? ""} onChange={event => selectFile(event.target.value)}>
-						{files.map(item => (
-							<option key={item.relativePath}>{item.relativePath}</option>
-						))}
-					</select>
-				</label>
 				<ul className={styles.rail} aria-label="Files and folders">
 					{renderTree(fileTree)}
 				</ul>

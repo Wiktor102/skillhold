@@ -24,6 +24,32 @@ function upload(file: File) {
 	fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: [file] } });
 }
 
+it("opens on SKILL.md and lets users browse nested files through collapsed folders", async () => {
+	render(
+		<SkillFilesEditor
+			files={[textFile("references/examples/usage.md", "example"), textFile("SKILL.md", "entry")]}
+			onChange={vi.fn()}
+			readOnly
+		/>
+	);
+	expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "SKILL.md" })).toHaveAttribute("aria-pressed", "true");
+	const references = screen.getByRole("button", { name: /^Folder references,/ });
+	expect(references).toHaveAttribute("aria-expanded", "false");
+	expect(screen.queryByRole("button", { name: /^Folder references\/examples,/ })).not.toBeInTheDocument();
+	fireEvent.click(references);
+	const examples = screen.getByRole("button", { name: /^Folder references\/examples,/ });
+	expect(examples).toHaveAttribute("aria-expanded", "false");
+	fireEvent.click(examples);
+	const usage = screen.getByRole("button", { name: "references/examples/usage.md" });
+	fireEvent.click(usage);
+	expect(usage).toHaveAttribute("aria-pressed", "true");
+	expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue("example");
+	fireEvent.click(references);
+	expect(screen.queryByRole("button", { name: "references/examples/usage.md" })).not.toBeInTheDocument();
+	expect(screen.getByRole("textbox", { name: "Code" })).toHaveValue("example");
+});
+
 it("merges overlapping uploads with current text, renamed paths, removals and executable flags", async () => {
 	const first = deferredFile("first.bin");
 	const second = deferredFile("second.bin");

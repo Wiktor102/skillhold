@@ -64,13 +64,13 @@ try {
 	await page.getByLabel("Owner password").fill(runtime.password);
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
-	await page.getByRole("link", { name: /local-fixture · Only on Fixture A/ }).waitFor();
-	await page.getByRole("link", { name: /local-fixture · Only on Fixture B/ }).waitFor();
-	await page.getByRole("link", { name: /browser-builtin · Built-in · Codex/ }).waitFor({ timeout: 75_000 });
+	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).waitFor();
+	await page.getByRole("link", { name: /local-fixture.*Only on Fixture B/ }).waitFor();
+	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).waitFor({ timeout: 75_000 });
 	await page.screenshot({ path: join(evidence, "library.png"), fullPage: true });
 	console.log("Unified library shows independent same-name locals and Codex built-ins");
 
-	await page.getByRole("link", { name: /browser-builtin · Built-in · Codex/ }).click();
+	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).click();
 	await page.locator(".cm-content").waitFor();
 	assert.match(await page.locator(".cm-content").innerText(), /Synthetic Codex built-in/);
 	assert.equal(await page.getByRole("button", { name: /Share across|Save on|Delete from/ }).count(), 0);
@@ -78,8 +78,8 @@ try {
 	console.log("Built-in read succeeds with no mutation controls");
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
-	await page.getByRole("link", { name: /local-fixture · Only on Fixture A/ }).click();
-	await page.getByRole("region", { name: "Skill files", exact: true }).getByRole("combobox").selectOption("notes.txt");
+	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).click();
+	await page.getByRole("button", { name: "notes.txt", exact: true }).click();
 	await page.locator(".cm-content").fill("Private supporting text edited in browser\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await page.getByText("Saved on this computer.", { exact: false }).waitFor();

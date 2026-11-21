@@ -169,7 +169,7 @@ try {
 		await assertContrast(page.getByRole("button", { name: "Save", exact: true }), `${colorScheme} primary button`);
 		await assertContrast(editor, `${colorScheme} editor canvas`);
 	}
-	await page.getByRole("combobox").selectOption("example.js");
+	await page.getByRole("button", { name: "example.js", exact: true }).click();
 	const syntaxEditor = page.getByRole("textbox", { name: "Edit example.js", exact: true });
 	await syntaxEditor.waitFor();
 	const syntaxBytes = await syntaxEditor.innerText();
@@ -192,7 +192,7 @@ try {
 		assert.equal(await syntaxEditor.evaluate(node => node === window.acceptanceEditor), true);
 		await page.screenshot({ path: join(evidence, `editor-syntax-${colorScheme}-desktop.png`), fullPage: true });
 	}
-	await page.getByRole("combobox").selectOption("SKILL.md");
+	await page.getByRole("button", { name: "SKILL.md", exact: true }).click();
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
@@ -202,7 +202,7 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await context.setOffline(false);
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	await refresh.click();
 	await page.getByText("Newer version on the server.", { exact: true }).waitFor();
 	await editor.focus();
 	const logout = await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } });

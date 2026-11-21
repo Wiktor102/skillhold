@@ -29,13 +29,16 @@
 	font-weight: 600;
 }
 
-.rail {
+.rail,
+.rail ul {
 	list-style: none;
 	margin: 0;
 	padding: 0;
+}
+
+.rail {
 	display: flex;
 	flex-direction: column;
-	gap: 0.35rem;
 	flex: 1 1 auto;
 	min-height: 8rem;
 	overflow-y: auto;
@@ -43,77 +46,73 @@
 	scrollbar-gutter: stable;
 }
 
-.rail button {
+.editor .rail button {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
 	width: 100%;
-	text-align: left;
-	overflow-wrap: anywhere;
-	font: inherit;
-	font-size: 0.85rem;
-	font-weight: 600;
-	color: var(--ink);
-	background: var(--card);
-	border: 1px solid var(--line);
-	border-radius: var(--radius-sm);
-	padding: 0.45rem 0.6rem;
+	min-height: 1.9rem;
+	padding: 0.25rem 0.4rem;
+	border: 0;
+	border-radius: calc(var(--radius-sm) / 2);
+	background: transparent;
+	text-align: start;
+	font-size: 0.8rem;
+	line-height: 1.4;
 	cursor: pointer;
 }
 
-.rail button:hover {
-	border-color: var(--ink);
+.editor .rail button:hover {
+	background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
-.rail .folderToggle {
-	display: flex;
-	align-items: center;
-	gap: 0.4rem;
-	background: transparent;
-	border-color: transparent;
+.editor .rail button[aria-pressed="true"] {
+	background: color-mix(in srgb, var(--brand) 18%, transparent);
+	font-weight: 600;
 }
 
-.folderChevron {
+.rail button[aria-pressed="true"] > svg {
+	color: var(--brand);
+}
+
+.editor .rail button:focus-visible {
+	outline-width: 2px;
+	outline-offset: -2px;
+}
+
+.rail button > svg {
+	width: 1rem;
+	height: 1rem;
 	flex: 0 0 auto;
-	font-size: 1.15rem;
-	line-height: 1;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	color: var(--ink-soft);
 }
 
-.folderToggle[aria-expanded="true"] .folderChevron {
+.rail button[aria-pressed] > svg {
+	margin-inline-start: 1.35rem;
+}
+
+.rail button[aria-expanded="true"] .folderChevron {
 	transform: rotate(90deg);
 }
 
-.folderName {
+.fileName {
 	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .folderCount {
 	margin-inline-start: auto;
+	padding-inline-start: 0.25rem;
 	color: var(--ink-soft);
-	font-size: 0.75rem;
-}
-
-.folderFiles {
-	list-style: none;
-	margin: 0.35rem 0 0 0.35rem;
-	padding: 0 0 0 0.65rem;
-	display: flex;
-	flex-direction: column;
-	gap: 0.35rem;
-	border-inline-start: 1px solid var(--line);
-}
-
-.folderFiles[hidden] {
-	display: none;
-}
-
-.activeFile {
-	background: var(--pine) !important;
-	border-color: var(--ink) !important;
-	color: var(--pine-ink) !important;
-}
-
-.files button[aria-pressed="true"] {
-	background: var(--pine);
-	border-color: var(--ink);
-	color: var(--pine-ink);
+	font-size: 0.7rem;
+	font-variant-numeric: tabular-nums;
 }
 
 .miniForm {
@@ -207,21 +206,6 @@
 	color: var(--ink);
 }
 
-.check {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	font-size: 0.85rem;
-	font-weight: 600;
-	color: var(--ink-soft);
-}
-
-.check input {
-	width: 1rem;
-	height: 1rem;
-	accent-color: var(--pine);
-}
-
 .content article,
 .binary,
 .empty {
@@ -254,15 +238,13 @@
 }
 
 .editor button:focus-visible,
-.editor input:focus-visible,
-.editor select:focus-visible {
+.editor input:focus-visible {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
 
 .editor button,
-.editor input,
-.editor select {
+.editor input {
 	font: inherit;
 	color: var(--ink);
 	background: var(--card);
@@ -270,10 +252,6 @@
 	border-radius: var(--radius-sm);
 	padding: 0.45rem 0.55rem;
 	min-width: 0;
-}
-
-.rail button {
-	border-radius: var(--radius-sm);
 }
 
 .editor input[type="file"] {

@@ -440,3 +440,23 @@ One acceptance attempt timed out during the first lazy editor import while
 running alongside the build. Its initial-load wait now permits five seconds;
 recovery and draft assertions are unchanged. The final complete suite passed.
 No .NET tests were needed for these web-only changes.
+
+## Compact skill file explorer, 2026-11-20
+
+[PR #33](https://github.com/Wiktor102/skills-sync/pull/33) started at
+`a217d4d4a5f4f5a405f162f925f54af850a7ae4c` and was rebased onto
+`d3b70400fb584addfb889ad5407fd399391b485b` on main. The Stage 08 browser test
+keeps the base branch's offline Refresh assertion and selects files in the tree.
+A GPT-6.1-Sol worker at low reasoning effort owned the UI. The coordinator capped
+indentation, polished the orange selection and verified the combined changes.
+
+The explorer replaces the dropdown and starts on `SKILL.md` with folders closed.
+Add, rename and upload reveal the affected file. Chromium verified keyboard
+disclosure and selection, both themes, and a nested save at 390 px. Equal-size
+captures show the synthetic skill [before](../evidence/file-explorer/before.png)
+and [after](../evidence/file-explorer/after.png).
+
+All 185 web tests, the web build, lint, formatting and the Stage 08 browser
+suite passed. The stopped-sharing, skill-library and sharing-conversion
+scripts reached their editor checks and later timed out waiting for a Devices
+link, a Ready status and a shared Library row, respectively.
