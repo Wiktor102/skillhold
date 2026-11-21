@@ -6,15 +6,18 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class NotificationAgentIntegrationTests {
 	[Theory]
-	[InlineData(null, "Newly shared")]
-	[InlineData("Old name", "New name")]
-	public async Task ReceivingAgentNotifiesWithTheIncomingRevisionName(string? previousName, string incomingName) {
+	[InlineData(null, "Newly shared", false)]
+	[InlineData("Old name", "New name", false)]
+	[InlineData("Old name", "New name", true)]
+	public async Task ReceivingAgentNotifiesWithTheIncomingRevisionName(
+		string? previousName, string incomingName, bool failFirstDownload) {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var source = await fixture.EnrollAsync("Source device");
 		var receiver = await fixture.EnrollAsync("Receiving device");
 		var paths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "config"), Path.Combine(fixture.Root, "data"));
 		using var sourceApi = fixture.CreateApi(source.Credential);
-		using var receiverApi = fixture.CreateApi(receiver.Credential);
+		var snapshotHandler = new SnapshotFailureHandler();
+		using var receiverApi = fixture.CreateApi(receiver.Credential, snapshotHandler);
 		await using var reconciler = new BackgroundServiceReconciler(paths, receiverApi, receiver.DeviceId);
 		var journal = reconciler.NotificationJournal;
 		Assert.Empty((await journal.GetDeliveryAsync(receiver.DeviceId)).Items);
@@ -32,6 +35,13 @@ public sealed class NotificationAgentIntegrationTests {
 				new(Guid.NewGuid(), created.RevisionId!.Value, incomingName));
 		}
 
+		if (failFirstDownload) {
+			snapshotHandler.FailDownloads = true;
+			await Assert.ThrowsAsync<HttpRequestException>(() => reconciler.ReconcileAsync(CancellationToken.None));
+			Assert.Equal(1, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
+			snapshotHandler.FailDownloads = false;
+		}
+
 		var result = await reconciler.ReconcileAsync(CancellationToken.None);
 		Assert.Equal(1, result.AppliedChanges);
 		var state = Assert.Single(await reconciler.ListSkillStatesAsync(CancellationToken.None));
@@ -39,8 +49,9 @@ public sealed class NotificationAgentIntegrationTests {
 		Assert.Equal(incomingName, state.Name);
 
 		var delivery = await journal.GetDeliveryAsync(receiver.DeviceId);
-		var notification = Assert.Single(delivery.Items);
-		Assert.Equal(NotificationKind.SharedChange, notification.Kind);
+		var notification = Assert.Single(delivery.Items, item => item.Kind == NotificationKind.SharedChange);
+		Assert.Equal(1, notification.Count);
+		Assert.Equal(0, (await journal.GetStatusAsync(receiver.DeviceId)).UnresolvedCount);
 		var details = Assert.Single(notification.Sources);
 		Assert.Equal(source.DeviceId, details.SourceDeviceId);
 		Assert.Equal(incoming.SkillId, details.SkillId);
@@ -136,6 +147,17 @@ public sealed class NotificationAgentIntegrationTests {
 			await Reconciler.DisposeAsync();
 			Api.Dispose();
 			if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+		}
+	}
+
+	private sealed class SnapshotFailureHandler : DelegatingHandler {
+		public bool FailDownloads { get; set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (FailDownloads && request.RequestUri!.AbsolutePath.StartsWith("/api/devices/me/library/skills/", StringComparison.Ordinal)) {
+				throw new HttpRequestException("Synthetic interrupted snapshot download.");
+			}
+			return base.SendAsync(request, cancellationToken);
 		}
 	}
 

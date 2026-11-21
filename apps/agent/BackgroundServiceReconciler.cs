@@ -593,6 +593,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 					continue;
 				}
 
+				await RecordLibraryNotificationAsync(change, conflict: false, cancellationToken);
 				(bool Applied, bool Conflict) changed;
 				try {
 					changed = await ApplyRemoteChangeAsync(change, cancellationToken);
@@ -656,8 +657,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	internal async Task RecordLibraryNotificationAsync(
 		LibraryChange change,
 		bool conflict,
-		CancellationToken cancellationToken,
-		string? incomingName = null) {
+		CancellationToken cancellationToken) {
 		var sourceDeviceId = ParseSourceDeviceId(change.Source);
 		var isWebEditor = string.Equals(change.Source, "owner", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(change.Source, "path-import", StringComparison.OrdinalIgnoreCase) ||
@@ -666,7 +666,6 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 		var origin = sourceDeviceId is not null
 			? NotificationOrigin.ExternalDevice
 			: isWebEditor ? NotificationOrigin.WebEditor : NotificationOrigin.Unknown;
-		var skillName = incomingName ?? (await database.GetSkillStateAsync(new SkillId(change.SkillId), cancellationToken))?.Name;
 		await notifications.AppendAsync(new NotificationEvent(
 			conflict && change.ConflictId is { } conflictId
 				? $"conflict:{conflictId:D}"
@@ -676,7 +675,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 			sourceDeviceId,
 			sourceDeviceId.HasValue && sourceDeviceId == deviceId ? deviceName : null,
 			change.SkillId,
-			skillName,
+			change.SkillName,
 			change.RevisionId,
 			conflict ? change.ConflictId ?? change.SkillId : change.SkillId,
 			conflict ? "revision_conflict" : null,
@@ -699,42 +698,32 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 		var skillId = new SkillId(change.SkillId);
 		var revisionId = new RevisionId(change.RevisionId);
 		var state = await database.GetSkillStateAsync(skillId, cancellationToken);
-		bool resolvingConflict;
-		LocalOutboxEntry? conflictedOperation;
-		DeviceLibrarySnapshotResponse downloaded;
-		string? incomingName = null;
-		try {
-			resolvingConflict = state?.ConflictId is not null && change.Kind == "conflict-resolved" &&
-				change.ConflictId is { } conflictId &&
-				string.Equals(state.ConflictId, conflictId.ToString("D"), StringComparison.OrdinalIgnoreCase);
-			if (state?.ConflictId is not null && !resolvingConflict) {
-				return (false, true);
-			}
+		var resolvingConflict = state?.ConflictId is not null && change.Kind == "conflict-resolved" &&
+			change.ConflictId is { } conflictId &&
+			string.Equals(state.ConflictId, conflictId.ToString("D"), StringComparison.OrdinalIgnoreCase);
+		if (state?.ConflictId is not null && !resolvingConflict) {
+			return (false, true);
+		}
 
-			if (state?.IsDirty == true && !resolvingConflict) {
+		if (state?.IsDirty == true && !resolvingConflict) {
+			return (false, false);
+		}
+
+		var conflictedOperation = resolvingConflict
+			? (await database.ListOutstandingOutboxAsync(cancellationToken))
+				.FirstOrDefault(entry => entry.SkillId == skillId && entry.State == LocalOutboxState.Conflict)
+			: null;
+		if (resolvingConflict && conflictedOperation is null) {
+			// A prior run may have applied the resolution before advancing its cursor.
+			resolvingConflict = false;
+			if (state?.IsDirty == true) {
 				return (false, false);
 			}
+		}
 
-			conflictedOperation = resolvingConflict
-				? (await database.ListOutstandingOutboxAsync(cancellationToken))
-					.FirstOrDefault(entry => entry.SkillId == skillId && entry.State == LocalOutboxState.Conflict)
-				: null;
-			if (resolvingConflict && conflictedOperation is null) {
-				// A prior run may have applied the resolution before advancing its cursor.
-				resolvingConflict = false;
-				if (state?.IsDirty == true) {
-					return (false, false);
-				}
-			}
-
-			downloaded = await api.DownloadSnapshotAsync(change.SkillId, change.RevisionId, cancellationToken);
-			if (downloaded.SkillId != change.SkillId || downloaded.RevisionId != change.RevisionId) {
-				throw new InvalidDataException("The downloaded snapshot identity does not match the requested change.");
-			}
-			incomingName = downloaded.Name;
-		} finally {
-			// Record the library event before materialization, even when the snapshot is unavailable.
-			await RecordLibraryNotificationAsync(change, conflict: false, cancellationToken, incomingName);
+		var downloaded = await api.DownloadSnapshotAsync(change.SkillId, change.RevisionId, cancellationToken);
+		if (downloaded.SkillId != change.SkillId || downloaded.RevisionId != change.RevisionId) {
+			throw new InvalidDataException("The downloaded snapshot identity does not match the requested change.");
 		}
 
 		var workingDirectory = state?.WorkingDirectory ?? WorkingPath(downloaded.Name, skillId);
