@@ -367,13 +367,7 @@
 		max-block-size: min(34vh, 14rem);
 	}
 	.content {
-		/* The details panel sizes to its rows; only the code pane is fixed so
-		the page scrolls instead of overlapping the panes. */
-		block-size: auto;
-	}
-	.codePane {
-		flex: none;
-		block-size: 24rem;
+		block-size: min(max(62vh, 20rem), 32rem);
 	}
 }
 
