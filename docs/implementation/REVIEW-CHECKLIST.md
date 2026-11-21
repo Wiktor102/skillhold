@@ -68,7 +68,7 @@ existing native-platform gates above.
 - [ ] The server-driven `DEV` pill sits above sign-out and stays absent outside Development.
 - [ ] Native Windows installation requires no PowerShell prerequisite; package-format evidence, numeric version mapping and development certificate steps are documented.
 - [ ] Chosen Windows lifecycle/update mechanisms preserve credentials, pending edits and skill data through install, repair, update/recovery and uninstall.
-- [ ] Stage 10A pairing/status UI preserves startup choice, Windows 10 support, separate-agent lifetime, notifications/cold activation and retained roots; light/dark/high contrast, keyboard/focus/DPI and native install/update evidence are recorded or explicitly unverified.
+- [ ] Stage 10A pairing/status UI preserves startup choice, targets Windows 11 (Windows 10 out of scope), separate-agent lifetime, notifications/cold activation and retained roots; light/dark/high contrast, keyboard/focus/DPI and native install/update evidence are recorded or explicitly unverified.
 - [ ] Docker/Compose hosts only API/dashboard; native companions remain separately installed.
 - [ ] Non-root deployment, complete persistent storage, controlled bootstrap, health and trusted HTTPS/proxy configuration are demonstrated.
 - [ ] Container restart/recreation, upgrade, stopped-server backup and protected historical restore preserve the documented data/authority policy.
