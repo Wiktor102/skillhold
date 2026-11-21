@@ -196,7 +196,9 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
-	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+	await page.waitForFunction(button => button.disabled, await refresh.elementHandle());
+	assert.equal(await refresh.isDisabled(), true);
 	assert.equal(await editor.innerText(), draft);
 	await context.setOffline(false);
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -252,7 +254,7 @@ try {
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	assert.deepEqual(errors, []);
 	console.log(
-		"Real dirty bytes survived remote revision, blocked navigation, offline refresh, session expiry/login, conflict save and reload; keyboard focus and dark desktop/narrow checks passed."
+		"Real dirty bytes survived remote revision, blocked navigation, disabled refresh while offline, session expiry/login, conflict save and reload; keyboard focus and dark desktop/narrow checks passed."
 	);
 } finally {
 	await browser?.close();
