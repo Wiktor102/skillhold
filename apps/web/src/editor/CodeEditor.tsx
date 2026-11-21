@@ -6,6 +6,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
+import { skillFrontmatter } from "./skillFrontmatter";
 
 const studioTheme = EditorView.theme(
 	{
@@ -54,13 +55,15 @@ export default function CodeEditor({
 	readOnly,
 	extension,
 	onChange,
-	label
+	label,
+	inlineFrontmatter = false
 }: {
 	value: string;
 	readOnly: boolean;
 	extension?: string;
 	onChange: (value: string) => void;
 	label: string;
+	inlineFrontmatter?: boolean;
 }) {
 	const extensions = useMemo(() => {
 		const language =
@@ -80,9 +83,10 @@ export default function CodeEditor({
 			language,
 			studioHighlighting,
 			EditorView.lineWrapping,
-			EditorView.contentAttributes.of({ "aria-label": label })
+			EditorView.contentAttributes.of({ "aria-label": label }),
+			...(inlineFrontmatter ? [skillFrontmatter({ readOnly })] : [])
 		].flat();
-	}, [extension, label]);
+	}, [extension, label, inlineFrontmatter, readOnly]);
 	return (
 		<CodeMirror
 			value={value}

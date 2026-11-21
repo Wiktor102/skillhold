@@ -1,8 +1,6 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
-import { replaceFrontmatterBody, splitFrontmatter } from "../editor/frontmatter";
-import { FrontmatterEditor } from "./FrontmatterEditor";
 import styles from "./SkillFilesEditor.module.css";
 const CodeEditor = lazy(() => import("../editor/CodeEditor"));
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
@@ -121,16 +119,9 @@ export function SkillFilesEditor({
 		files.find(item => item.relativePath === "SKILL.md") ??
 		files[0];
 	const text = file ? decodeText(file) : null;
+	// SKILL.md files edit frontmatter inline in the shared Markdown editor:
+	// one document, subtle key tinting, Tab stops and key completion.
 	const isSkillFile = file?.relativePath.split("/").at(-1) === "SKILL.md";
-	const frontmatter = useMemo(() => (text !== null ? splitFrontmatter(text) : null), [text]);
-	// The details panel owns the frontmatter block; the code and preview panes
-	// show only the Markdown body so the two never fight over the same lines.
-	const body = frontmatter?.hasBlock ? frontmatter.body.replace(/\r\n/g, "\n") : text;
-	function changeBody(nextBody: string) {
-		if (!file || frontmatter === null) return;
-		const next = frontmatter.hasBlock ? replaceFrontmatterBody(frontmatter, nextBody) : nextBody;
-		changeFiles(files.map(item => (item === file ? updateText(item, next) : item)));
-	}
 	const fileTree = buildFileTree(files);
 	useEffect(() => {
 		if (!actionsOpen) return;
@@ -498,15 +489,6 @@ export function SkillFilesEditor({
 								)}
 							</div>
 						</div>
-						{file && isSkillFile && text !== null && (
-							<FrontmatterEditor
-								text={text}
-								readOnly={readOnly}
-								onChange={value =>
-									changeFiles(files.map(item => (item === file ? updateText(item, value) : item)))
-								}
-							/>
-						)}
 						{text === null ? (
 							<p className={styles.binary}>
 								Binary file, {fileBytes(file).length} bytes. Download to inspect it.
@@ -514,16 +496,21 @@ export function SkillFilesEditor({
 						) : (
 							<Suspense fallback={<p>Loading editor…</p>}>
 								{preview && extension === "md" ? (
-									<MarkdownPreview text={body ?? ""} />
+									<MarkdownPreview text={text} />
 								) : (
 									<div className={styles.codePane}>
 										<CodeEditor
 											key={file.relativePath}
-											value={body ?? ""}
+											value={text}
 											readOnly={readOnly}
 											extension={extension}
-											onChange={value => changeBody(value)}
+											onChange={value =>
+												changeFiles(
+													files.map(item => (item === file ? updateText(item, value) : item))
+												)
+											}
 											label={`Edit ${file.relativePath}`}
+											inlineFrontmatter={isSkillFile}
 										/>
 									</div>
 								)}
