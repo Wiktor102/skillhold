@@ -45,20 +45,16 @@ jobs:
               run: pnpm dev:packages
             - name: Download through Vite, approve pairing and reconnect disposable clients
               run: python tests/end-to-end/stage09-process-check.py --refresh-packages
-            - name: Cache pinned Playwright browsers
-              uses: actions/cache@v4
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: playwright-browsers-1.58.2-${{ runner.os }}
-            - name: Install isolated pinned browser tooling
+            - name: Install isolated pinned Playwright driver
               timeout-minutes: 8
               run: |
                   npm install --prefix "$RUNNER_TEMP/skillhold-browser" --no-audit --no-fund playwright@1.58.2
-                  node "$RUNNER_TEMP/skillhold-browser/node_modules/playwright/cli.js" install --with-deps chromium
+                  test -x /usr/bin/google-chrome || { echo 'Preinstalled Chrome is missing from the runner image.'; exit 1; }
             - name: Verify Development onboarding and production DEV absence
               env:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/skillhold-browser/node_modules/playwright/index.mjs
                   EVIDENCE_DIR: ${{ runner.temp }}/skillhold-stage09-browser-evidence
+                  CHROMIUM_PATH: /usr/bin/google-chrome
               run: node tests/end-to-end/stage09-browser-check.mjs
             - uses: actions/upload-artifact@v4
               if: success()
