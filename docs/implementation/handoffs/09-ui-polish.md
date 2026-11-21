@@ -477,9 +477,10 @@ the implementation stage status unchanged.
 
 ## Inline SKILL.md frontmatter editor, 2026-11-21
 
-Branch `t3/inline-skill-frontmatter` targets `main` directly with no pending
-parent or stack. No implementation stage changes state; native and production
-acceptance gates remain open.
+Branch `t3/inline-skill-frontmatter-editor` targets `main` directly with no
+pending parent or stack in [PR #38](https://github.com/Wiktor102/skills-sync/pull/38).
+No implementation stage changes state; native and production acceptance gates
+remain open.
 
 The skill editor now shows editable key/value rows between `---` delimiters
 directly above the Markdown body for `SKILL.md` files. A minimal skill is four
