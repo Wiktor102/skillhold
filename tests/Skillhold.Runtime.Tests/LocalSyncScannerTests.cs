@@ -26,7 +26,7 @@ public sealed class LocalSyncScannerTests {
 		Assert.Equal(3, result.ExcludedMetadataPaths.Count);
 	}
 
-	[Theory]
+	[UnixTheory]
 	[InlineData("name:stream")]
 	public void ScanRejectsInvalidPortablePaths(string relativePath) {
 
@@ -43,7 +43,7 @@ public sealed class LocalSyncScannerTests {
 			"invalid"));
 	}
 
-	[UnixTheory]
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public void ScanLinkedRootPreservesNestedBytes(bool chained) {
