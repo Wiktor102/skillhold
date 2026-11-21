@@ -29,12 +29,25 @@ jobs:
             - name: Check out source
               uses: actions/checkout@v4
 
+            - name: Use runner storage for Windows temporary files and NuGet packages
+              if: runner.os == 'Windows'
+              run: |
+                  # The hosted Windows runner's temp storage is on the workspace drive.
+                  $scratch = Join-Path $env:RUNNER_TEMP 'skillhold-portable'
+                  New-Item -ItemType Directory -Path $scratch | Out-Null
+                  "TEMP=$scratch" >> $env:GITHUB_ENV
+                  "TMP=$scratch" >> $env:GITHUB_ENV
+                  "NUGET_PACKAGES=$(Join-Path $env:RUNNER_TEMP 'skillhold-nuget')" >> $env:GITHUB_ENV
+
             - name: Set up .NET SDK
               uses: actions/setup-dotnet@v4
               with:
                   dotnet-version: 10.0.112
+                  cache: ${{ runner.os == 'Windows' }}
+                  cache-dependency-path: "**/packages.lock.json"
 
             - name: Set up Node.js for the formatting helper
+              if: runner.os == 'Linux'
               uses: actions/setup-node@v4
               with:
                   node-version-file: .node-version
@@ -52,22 +65,8 @@ jobs:
               run: dotnet test Skillhold.sln --configuration Release --no-build --no-restore --verbosity normal
 
             - name: Check C# formatting
+              if: runner.os == 'Linux'
               run: node scripts/format-dotnet.mjs --check
-
-            - name: Set up pnpm for Windows commit-hook tests
-              if: runner.os == 'Windows'
-              uses: pnpm/action-setup@v4
-              with:
-                  version: 11.9.0
-                  run_install: false
-
-            - name: Install commit-hook dependencies on Windows
-              if: runner.os == 'Windows'
-              run: pnpm install --frozen-lockfile
-
-            - name: Test commit formatting hook on Windows
-              if: runner.os == 'Windows'
-              run: pnpm test:format-hook
 
     windows-tray:
         name: Windows tray (isolated project check)
@@ -87,3 +86,23 @@ jobs:
 
             - name: Compile and publish real XAML and PRI resources
               run: dotnet publish apps/tray-windows/Skillhold.Tray.csproj --configuration Release -r win-x64 --self-contained true --no-restore -o "${{ runner.temp }}/skillhold-tray" -bl:"${{ runner.temp }}/skillhold-tray.binlog"
+
+            - name: Set up Node.js for the Windows formatting checks
+              uses: actions/setup-node@v4
+              with:
+                  node-version-file: .node-version
+
+            - name: Check C# formatting
+              run: node scripts/format-dotnet.mjs --check
+
+            - name: Set up pnpm for Windows commit-hook tests
+              uses: pnpm/action-setup@v4
+              with:
+                  version: 11.9.0
+                  run_install: false
+
+            - name: Install commit-hook dependencies on Windows
+              run: pnpm --filter skillhold install --frozen-lockfile --store-dir "$env:RUNNER_TEMP/pnpm-store"
+
+            - name: Test commit formatting hook on Windows
+              run: pnpm test:format-hook

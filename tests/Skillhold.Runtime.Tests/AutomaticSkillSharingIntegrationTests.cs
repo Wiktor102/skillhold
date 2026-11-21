@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
-using Skillhold.Agent;
 using Skillhold.AgentAdapters;
 using Skillhold.Contracts.Transport;
 using static Skillhold.Runtime.Tests.ImportDeploymentTestSupport;
 
 namespace Skillhold.Runtime.Tests;
+
+using Agent = ImportDeploymentTestSupport.DeploymentTestAgent;
 
 public sealed class AutomaticSkillSharingIntegrationTests {
 	[Fact]
@@ -841,41 +842,6 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		await fixture.SendOwnerMutationAsync<DeviceSkillActionRequest, DeploymentSelection>(
 			$"/api/devices/{agent.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action",
 			new(Guid.NewGuid(), desired.OperationId, action, shared.RevisionId!.Value, local?.RevisionId, local?.SkillId));
-	}
-
-	private sealed class Agent : IAsyncDisposable {
-		private readonly TargetDiscoveryOptions options;
-		private Agent(Guid deviceId, BackgroundServicePaths paths, TargetDiscoveryOptions options, string home,
-			BackgroundServiceApiClient api) {
-			DeviceId = deviceId; Paths = paths; this.options = options; Home = home; Api = api;
-			Sync = new(paths, api); Coordinator = new(paths, api, Sync, options);
-		}
-		public Guid DeviceId { get; }
-		public BackgroundServicePaths Paths { get; }
-		public string Home { get; }
-		public BackgroundServiceApiClient Api { get; }
-		public BackgroundServiceReconciler Sync { get; private set; }
-		public DeploymentCoordinator Coordinator { get; private set; }
-		public string Directory(string name) => Path.Combine(Home, ".agents", "skills", name);
-		public string File(string name, string relative = "SKILL.md") => Path.Combine(Directory(name), relative);
-		public static async Task<Agent> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, string name,
-			DelegatingHandler? handler = null) {
-			var enrolled = await fixture.EnrollAsync(name);
-			var (paths, options, home) = IsolatedAgent(fixture.Root);
-			System.IO.Directory.Delete(Path.Combine(home, ".codex"));
-			System.IO.Directory.Delete(Path.Combine(home, ".cursor"));
-			return new(enrolled.DeviceId, paths, options, home, fixture.CreateApi(enrolled.Credential, handler));
-		}
-		public async Task CycleAsync() {
-			await Coordinator.CaptureAsync(CancellationToken.None);
-			_ = await Sync.ReconcileAsync(CancellationToken.None);
-			await Coordinator.ReconcileAsync(CancellationToken.None);
-		}
-		public async Task RestartAsync() {
-			await Sync.DisposeAsync();
-			Sync = new(Paths, Api); Coordinator = new(Paths, Api, Sync, options);
-		}
-		public async ValueTask DisposeAsync() { await Sync.DisposeAsync(); Api.Dispose(); }
 	}
 
 	private sealed class PromotionPullFailureHandler : DelegatingHandler {
