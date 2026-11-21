@@ -1,12 +1,14 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Text.Json;
 using Skillhold.Notifications;
+using Xunit.Abstractions;
 
 namespace Skillhold.Runtime.Tests;
 
-public sealed class NotificationPipeTests {
+public sealed class NotificationPipeTests(ITestOutputHelper output) {
 	[Fact]
 	public async Task ProductionStreamsRestrictAccessToCurrentUser() {
 		var device = Guid.NewGuid();
@@ -139,14 +141,16 @@ public sealed class NotificationPipeTests {
 		await using var journal = new NotificationJournal(Path.Combine(root, "notifications.sqlite3"));
 		await journal.InitializeAsync();
 
+		var timer = Stopwatch.StartNew();
 		// Thirty-two failure codes with thirty-two source rows each exercise
 		// the full grouped metadata shape. Names and codes are bounded by the
 		// journal but deliberately use multi-byte characters so a 32-item
 		// response exceeds the 128 KiB pipe frame limit.
+		var notifications = new List<NotificationEvent>(32 * 32);
 		for (var codeIndex = 0; codeIndex < 32; codeIndex++) {
 			var code = new string('界', 150) + $"{codeIndex:D2}";
 			for (var sourceIndex = 0; sourceIndex < 32; sourceIndex++) {
-				await journal.AppendAsync(new NotificationEvent(
+				notifications.Add(new NotificationEvent(
 					$"large-pipe-{codeIndex:D2}-{sourceIndex:D2}",
 					NotificationKind.Failure,
 					NotificationOrigin.BackgroundService,
@@ -159,12 +163,15 @@ public sealed class NotificationPipeTests {
 					EntityId: Guid.NewGuid()));
 			}
 		}
+		await journal.AppendBatchAsync(notifications);
 
 		using var stop = new CancellationTokenSource();
 		await using var server = new NotificationPipeServer(journal, device);
 		var serverTask = server.StartAsync(stop.Token);
 		var client = new NotificationPipeClient(device);
 		const string trayInstanceId = "tray-large-frame";
+		var setupElapsed = timer.Elapsed;
+		timer.Restart();
 
 		try {
 			var delivery = await FetchEventuallyAsync(client, trayInstanceId, serverTask);
@@ -194,6 +201,8 @@ public sealed class NotificationPipeTests {
 			var complete = await FetchEventuallyAsync(client, trayInstanceId, serverTask);
 			Assert.Empty(complete.Items);
 			Assert.False(complete.HasMore);
+			Assert.Equal(32 * 32, complete.Cursor);
+			output.WriteLine($"Setup {setupElapsed.TotalMilliseconds:F1} ms, delivery {timer.Elapsed.TotalMilliseconds:F1} ms");
 		} finally {
 			stop.Cancel();
 			await server.DisposeAsync();

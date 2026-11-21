@@ -96,12 +96,27 @@ public sealed class NotificationJournal : IAsyncDisposable {
 	public Task<NotificationAppendResult> AppendEpisodeAsync(NotificationEvent notification,
 		CancellationToken cancellationToken = default) => AppendCoreAsync(notification, true, cancellationToken);
 
+	internal async Task AppendBatchAsync(
+		IEnumerable<NotificationEvent> notifications,
+		CancellationToken cancellationToken = default) {
+		ArgumentNullException.ThrowIfNull(notifications);
+		await EnsureInitializedAsync(cancellationToken);
+		await using var connection = await OpenConnectionAsync(cancellationToken);
+		await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+		foreach (var notification in notifications) {
+			cancellationToken.ThrowIfCancellationRequested();
+			await AppendCoreAsync(notification, false, cancellationToken, transaction);
+		}
+		await transaction.CommitAsync(cancellationToken);
+	}
+
 	private async Task<NotificationAppendResult> AppendCoreAsync(
 		NotificationEvent notification,
 		bool trackEntityEpisode,
-		CancellationToken cancellationToken) {
+		CancellationToken cancellationToken,
+		SqliteTransaction? batchTransaction = null) {
 		ArgumentNullException.ThrowIfNull(notification);
-		await EnsureInitializedAsync(cancellationToken);
+		if (batchTransaction is null) await EnsureInitializedAsync(cancellationToken);
 		var sourceEventId = NormalizeRequired(notification.SourceEventId, MaximumSourceEventIdLength,
 			nameof(notification.SourceEventId));
 
@@ -113,16 +128,29 @@ public sealed class NotificationJournal : IAsyncDisposable {
 			return new(false, null, sourceEventId);
 		}
 
-		var kind = notification.Kind.ToString();
-		var origin = notification.Origin.ToString();
 		var occurredAt = (notification.OccurredAt ?? clock.GetUtcNow()).ToUniversalTime().ToString("O");
-		var sourceDeviceName = NormalizeOptional(notification.SourceDeviceName, MaximumTextLength);
-		var skillName = NormalizeOptional(notification.SkillName, MaximumTextLength);
-		var code = NormalizeOptional(notification.Code, MaximumTextLength);
-		var entityId = notification.EntityId ?? notification.SkillId;
+		if (batchTransaction is not null) {
+			return await AppendInTransactionAsync(notification, sourceEventId, occurredAt, trackEntityEpisode,
+				batchTransaction, cancellationToken);
+		}
 
 		await using var connection = await OpenConnectionAsync(cancellationToken);
 		await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+		var result = await AppendInTransactionAsync(notification, sourceEventId, occurredAt, trackEntityEpisode,
+			transaction, cancellationToken);
+		await transaction.CommitAsync(cancellationToken);
+		return result;
+	}
+
+	private static async Task<NotificationAppendResult> AppendInTransactionAsync(
+		NotificationEvent notification,
+		string sourceEventId,
+		string occurredAt,
+		bool trackEntityEpisode,
+		SqliteTransaction transaction,
+		CancellationToken cancellationToken) {
+		var connection = transaction.Connection!;
+		var entityId = notification.EntityId ?? notification.SkillId;
 
 		if (trackEntityEpisode && entityId is Guid episodeEntity) {
 			await using var episode = connection.CreateCommand();
@@ -151,7 +179,6 @@ public sealed class NotificationJournal : IAsyncDisposable {
 			existing.CommandText = "SELECT first_sequence FROM notification_event_ids WHERE source_event_id = $sourceEventId;";
 			AddText(existing, "$sourceEventId", sourceEventId);
 			var existingSequence = ScalarLongAsyncResult(await existing.ExecuteScalarAsync(cancellationToken));
-			await transaction.CommitAsync(cancellationToken);
 			return new(false, existingSequence == 0 ? null : existingSequence, sourceEventId);
 		}
 
@@ -168,15 +195,15 @@ public sealed class NotificationJournal : IAsyncDisposable {
                     $entityId, $code, $occurredAt, $resolvedAt);
                 """;
 			AddText(insert, "$sourceEventId", sourceEventId);
-			AddText(insert, "$kind", kind);
-			AddText(insert, "$origin", origin);
+			AddText(insert, "$kind", notification.Kind.ToString());
+			AddText(insert, "$origin", notification.Origin.ToString());
 			AddGuid(insert, "$sourceDeviceId", notification.SourceDeviceId);
-			AddText(insert, "$sourceDeviceName", sourceDeviceName);
+			AddText(insert, "$sourceDeviceName", NormalizeOptional(notification.SourceDeviceName, MaximumTextLength));
 			AddGuid(insert, "$skillId", notification.SkillId);
-			AddText(insert, "$skillName", skillName);
+			AddText(insert, "$skillName", NormalizeOptional(notification.SkillName, MaximumTextLength));
 			AddGuid(insert, "$revisionId", notification.RevisionId);
 			AddGuid(insert, "$entityId", entityId);
-			AddText(insert, "$code", code);
+			AddText(insert, "$code", NormalizeOptional(notification.Code, MaximumTextLength));
 			AddText(insert, "$occurredAt", occurredAt);
 			AddText(insert, "$resolvedAt", notification.Resolved ? occurredAt : null);
 			inserted = await insert.ExecuteNonQueryAsync(cancellationToken) != 0;
@@ -198,7 +225,6 @@ public sealed class NotificationJournal : IAsyncDisposable {
 			await updateTombstone.ExecuteNonQueryAsync(cancellationToken);
 		}
 
-		await transaction.CommitAsync(cancellationToken);
 		return new(inserted, sequence, sourceEventId);
 	}
 

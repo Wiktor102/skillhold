@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using Skillhold.Notifications;
+using Xunit.Abstractions;
 
 namespace Skillhold.Runtime.Tests;
 
-public sealed class NotificationJournalTests {
+public sealed class NotificationJournalTests(ITestOutputHelper output) {
 	[Fact]
 	public async Task CompletedOperationsReleaseDatabaseHandlesAndRetainDurableState() {
 		await using var fixture = await Fixture.CreateAsync();
@@ -174,12 +176,13 @@ public sealed class NotificationJournalTests {
 	public async Task LargeUnresolvedBacklogUsesOneBoundedCatchupSummary() {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = Guid.NewGuid();
-		for (var index = 0; index < 2049; index++) {
-			await fixture.Journal.AppendAsync(new NotificationEvent(
-				$"large-failure-{index}", NotificationKind.Failure, NotificationOrigin.BackgroundService,
-				Code: "delivery_failed", EntityId: Guid.NewGuid()));
-		}
+		var timer = Stopwatch.StartNew();
+		await fixture.Journal.AppendBatchAsync(Enumerable.Range(0, 2049).Select(index => new NotificationEvent(
+			$"large-failure-{index}", NotificationKind.Failure, NotificationOrigin.BackgroundService,
+			Code: "delivery_failed", EntityId: Guid.NewGuid())));
 
+		var setupElapsed = timer.Elapsed;
+		timer.Restart();
 		var cursor = 0L;
 		while (true) {
 			var page = await fixture.Journal.GetDeliveryAsync(device);
@@ -191,12 +194,14 @@ public sealed class NotificationJournalTests {
 			await fixture.Journal.AcknowledgeAsync(device, cursor);
 		}
 
+		Assert.Equal(2049, cursor);
 		var returning = await fixture.Journal.GetDeliveryAsync(device, new(IsReturning: true));
 
 		var summary = Assert.Single(returning.Items);
 		Assert.Equal(NotificationKind.Failure, summary.Kind);
 		Assert.Equal(2049, summary.Count);
 		Assert.False(returning.HasMore);
+		output.WriteLine($"Setup {setupElapsed.TotalMilliseconds:F1} ms, delivery {timer.Elapsed.TotalMilliseconds:F1} ms");
 	}
 
 	[Fact]
@@ -241,14 +246,17 @@ public sealed class NotificationJournalTests {
 	public async Task ReturningBacklogAggregatesWholeRangeAndHistoricalAlertsOnce() {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = Guid.NewGuid();
+		var timer = Stopwatch.StartNew();
 		await fixture.Journal.AppendAsync(new NotificationEvent("old-alert", NotificationKind.Failure, Code: "old"));
 		await fixture.Journal.AcknowledgeAsync(device, 1);
-		for (var index = 0; index < 2049; index++)
-			await fixture.Journal.AppendAsync(new NotificationEvent($"routine-{index}", NotificationKind.SharedChange,
-				SourceDeviceId: Guid.NewGuid(), SourceDeviceName: new string('s', 160),
-				SkillId: Guid.NewGuid(), SkillName: new string('n', 160), RevisionId: Guid.NewGuid()));
+		await fixture.Journal.AppendBatchAsync(Enumerable.Range(0, 2049).Select(index => new NotificationEvent(
+			$"routine-{index}", NotificationKind.SharedChange,
+			SourceDeviceId: Guid.NewGuid(), SourceDeviceName: new string('s', 160),
+			SkillId: Guid.NewGuid(), SkillName: new string('n', 160), RevisionId: Guid.NewGuid())));
 		await fixture.Journal.AppendAsync(new NotificationEvent("new-alert", NotificationKind.Failure, Code: "new"));
 		await fixture.Journal.AppendAsync(new NotificationEvent("new-conflict", NotificationKind.Conflict, Code: "conflict"));
+		var setupElapsed = timer.Elapsed;
+		timer.Restart();
 		var options = new NotificationFetchOptions(IsReturning: true, MaximumItems: 1);
 		var delivery = await fixture.Journal.GetDeliveryAsync(device, options);
 		Assert.True(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(delivery).Length < 65536);
@@ -263,6 +271,27 @@ public sealed class NotificationJournalTests {
 		Assert.Equal(delivery.Items.Select(item => (item.Kind, item.Count)), retry.Items.Select(item => (item.Kind, item.Count)));
 		await fixture.Journal.AcknowledgeAsync(device, delivery.AcknowledgeThrough);
 		Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
+		output.WriteLine($"Setup {setupElapsed.TotalMilliseconds:F1} ms, delivery {timer.Elapsed.TotalMilliseconds:F1} ms");
+
+		// The acknowledgement prunes routine rows. A single append still finds the batch's tombstone.
+		var replay = await fixture.Journal.AppendAsync(new NotificationEvent(" routine-0 ", NotificationKind.SharedChange));
+		Assert.False(replay.Published);
+		Assert.Equal(2, replay.Sequence);
+		Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
+	}
+
+	[Fact]
+	public async Task FailedBatchRollsBackEventsAndSourceIds() {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = Guid.NewGuid();
+		var first = new NotificationEvent("batch-event", NotificationKind.Failure);
+		var invalid = first with { SourceEventId = " " };
+
+		await Assert.ThrowsAsync<ArgumentException>(() => fixture.Journal.AppendBatchAsync([first, invalid]));
+		Assert.Empty((await fixture.Journal.GetDeliveryAsync(device)).Items);
+		var retry = await fixture.Journal.AppendAsync(first);
+		Assert.True(retry.Published);
+		Assert.Equal(1, retry.Sequence);
 	}
 
 	private sealed class Fixture : IAsyncDisposable {
