@@ -51,7 +51,7 @@ Opening a stage PR is part of its task. Merging, publishing releases, deploying 
 - React, TypeScript, Vite, React Router, TanStack Query, custom CSS/CSS Modules.
 - CodeMirror 6 editing; react-markdown, remark-gfm and Shiki preview.
 - C#/.NET 10 LTS for server, agent, shared libraries, Windows tray and updater.
-- Stage 10A migrates the two WinForms companion windows toward WinUI 3, with a bounded tray/lifetime decision. Keep the separate background agent, Windows 10 minimum and web-owned skill management.
+- Stage 10A migrates the two WinForms companion windows toward WinUI 3, with a bounded tray/lifetime decision. Keep the separate background agent, Windows 11 target (Windows 10 out of scope) and web-owned skill management.
 - ASP.NET Core, SQLite, ordinary files, immutable snapshots, HTTP and SignalR.
 - Linux server through existing VPN/LAN, HTTPS and authentication; Docker/Compose becomes the easy self-hosting path in Stage 11.
 - Personal/global skills only; machine-local skills supported; project skills excluded.

@@ -138,8 +138,8 @@ startup and restrictions, and mark unavailable native checks `UNVERIFIED`.
 See the [handoff](handoffs/10a.md#remaining-gates) for the status of individual
 checks.
 
-- Verify dependency loading and signed installation on clean Windows 10 build
-  19041 and Windows 11 images.
+- Verify dependency loading and signed installation on clean Windows 11 images
+  (Windows 10 out of scope).
 - Both windows in light/dark/high contrast, keyboard-only pairing and tray
   actions, tab order/access keys/focus restoration, accessible names and Narrator.
   Capture screenshots at 100/150/200% DPI, text scaling, mixed-DPI monitor moves,

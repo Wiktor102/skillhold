@@ -1,12 +1,12 @@
 # Implementation progress
 
-Updated 2026-10-25. Stage 10 is merged in
+Updated 2026-11-21. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
-Stage 10A is implemented in draft [PR #24](https://github.com/Wiktor102/skills-sync/pull/24),
-with local Windows build, publish and compiled-resource checks now passing. Native desktop and production
-acceptance gates remain open.
+Stage 10A is merged in [PR #24](https://github.com/Wiktor102/skills-sync/pull/24)
+at `06e6897e2bbb590c796c6d6f21bb29c2ead70cb1`.
+Native desktop and production acceptance gates remain open.
 
 | Stage | Current state                                                      | Historical evidence                                         |
 | ----- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -23,7 +23,7 @@ acceptance gates remain open.
 | 08    | Release candidate prepared; native and production gates remain     | [Handoff](handoffs/08.md)                                   |
 | 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
 | 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
-| 10A   | Draft PR #24; local Windows build/publish pass; desktop gates open | [Handoff](handoffs/10a.md)                                  |
+| 10A   | Merged, PR #24; native gates remain; Win10 validation out of scope | [Handoff](handoffs/10a.md)                                  |
 | 11    | Planned; not started                                               | [Docker hosting plan](prompts/11-docker-hosting.md)         |
 | 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
 
@@ -49,7 +49,7 @@ changes no implementation stage state or native/production acceptance gate.
 installation and before Stage 11 Docker hosting. Stages 11 and 12 keep their
 numbers. It migrates the two WinForms pairing and status/preferences windows
 toward WinUI 3, preserving the separate sync agent, visible pairing startup
-choice, current Windows 10 minimum, notifications and native update/trust rules.
+choice, Windows 11 target (Windows 10 out of scope), notifications and native update/trust rules.
 The web dashboard retains skill management. The [stage handoff](handoffs/10a.md)
 records the WinUI migration, direct Win32 tray decision, accurate sync status,
 delegation and reviews. Local acceptance passed 534 runtime, 136 web and 70 tray
@@ -58,7 +58,7 @@ fixtures. PR #24 targets the planning commit
 `0341fd18515c1397ced2ed4832a246532844c37d` on `main` directly. Initial implementation
 head was `22be3642f99f68638db4f24d6439d280e948603e`. GitHub Actions refused all jobs
 before execution because account payments or spending limits require attention.
-The PR stays draft until Windows XAML/publish/package/process checks run. Native
+The PR stayed draft at that checkpoint until Windows XAML/publish/package/process checks ran. Native
 desktop and production acceptance gates remain open.
 
 A subsequent full independent review inspected all 54 changed files at
@@ -100,8 +100,8 @@ passed actual installed root WinUI/resources, ordinary/concurrent routing, genui
 warm/cold COM callbacks, synthetic installed-agent sync, manual Quit with continued
 sync by the original agent, and version 7-to-8 retained-state replacement/uninstall.
 The native COM trial also exposed and fixed Windows' `-Embedding` argument handling;
-all 103 tray tests pass. Windows 10, genuine sign-in/notification clicks and remaining
-desktop/production gates stay unverified. Temporary machine trust was removed.
+all 103 tray tests pass. Genuine sign-in/notification clicks and remaining
+desktop/production gates stay unverified; Windows 10 is out of scope. Temporary machine trust was removed.
 Automatic execution review blocked private signer/key cleanup; exact retained items
 and manual cleanup commands remain in the local evidence folder. No blocked deletion
 was retried. The handoff and PR comments record detailed results and limits.
@@ -118,7 +118,7 @@ suites, fresh real WinUI publish and MakePri resource validation pass. The
 [handoff](handoffs/10a.md#remaining-windows-test-correction-2026-10-23) records the
 exact base, new evidence and scope. Installed GUI retesting requires new explicit
 public-trust approval; no further desktop gate is closed. The old private signing
-cleanup policy block remains unresolved and was not retried. PR #24 stays draft.
+cleanup policy block remains unresolved and was not retried. PR #24 stayed draft at this checkpoint.
 
 After exact new public-trust approval, installed Development `1.7.0.8` passed
 unpaired address/HTTP validation, connection-error/retry handling, actual source
@@ -130,11 +130,13 @@ unpaired GUI checks. Full accessibility and remaining native/production gates
 stay open. Automatic review blocked cleanup of two new nonsecret activation
 files; they remain with guarded manual steps, in addition to the older private
 signing cleanup limit. The handoff and new local GUI report retain exact results,
-harness failures, cleanup recovery and restrictions. PR #24 remains draft.
+harness failures, cleanup recovery and restrictions. PR #24 remained draft at this checkpoint.
 
-The 2026-11-20/21 Windows 11 26H2 run (build 26300.9974; fixture baseline 1.7.0.65535, staged update 1.7.1.65535; source head `c140929`) verified a subset of desktop gates. Warm plus cold genuine conflict-toast clicks both bring Status forward (cold-click foreground fix `8a898e5` plus `c140929` refactor). A download fault reported `native-release-verification-failed` on the dashboard and local journal with the package staying at baseline; an induced post-deployment failure recorded `msix-repair-required`, and signed App Installer reinstall restored the same enrollment, preferences, targets and sentinel hashes with working sync. StartupTask enabled/disabled verified across real sign-outs/sign-ins with the preference restored to enabled. An offline edit synced (Pending to Succeeded) after the authority returned but before the updater ran. Full detail is in the git-ignored `.artifacts/windows-acceptance/pr24-c140929/results.md` and the PR #24 comments dated 2026-11-21, which already reflect this state. Still open: a pending edit carried through an update failure, dashboard repair guidance while the client is down, VM cleanup (one disposable scheduled task may remain; final cert/task verification needs a private sign-in), and the broader Stage 10A gates in the [stage prompt](prompts/10a-windows-ui.md). The [handoff](handoffs/10a.md#windows-11-26h2-acceptance-2026-11-21) records the exact scope and limits.
+The 2026-11-20/21 Windows 11 26H2 run (build 26300.9974; fixture baseline 1.7.0.65535, staged update 1.7.1.65535; source head `c140929`) verified a subset of desktop gates. Warm plus cold genuine conflict-toast clicks both bring Status forward (cold-click foreground fix `8a898e5` plus `c140929` refactor). A download fault reported `native-release-verification-failed` on the dashboard and local journal with the package staying at baseline; an induced post-deployment failure recorded `msix-repair-required`, and signed App Installer reinstall restored the same enrollment, preferences, targets and sentinel hashes with working sync. StartupTask enabled/disabled verified across real sign-outs/sign-ins with the preference restored to enabled. An offline edit synced (Pending to Succeeded) after the authority returned but before the updater ran. Full detail is in the git-ignored `.artifacts/windows-acceptance/pr24-c140929/results.md` and the PR #24 comments dated 2026-11-21, which already reflect this state. Still open: the [pending-edit follow-up](handoffs/10a.md#pending-edit-through-update-failure-follow-up), the dashboard repair-message defect ([issue #36](https://github.com/Wiktor102/skills-sync/issues/36)), VM cleanup (one disposable scheduled task may remain; final cert/task verification needs a private sign-in), and the broader Stage 10A gates in the [stage prompt](prompts/10a-windows-ui.md). The [handoff](handoffs/10a.md#windows-11-26h2-acceptance-2026-11-21) records the exact scope and limits.
 
 Local checks re-run on `c140929` all pass with zero new decisions: `pnpm api:check`, `contracts:check`, `lint`, `format:web:check`, `format:dotnet:check`, `build:web`, `test:web` (30 files / 184 tests), `dotnet restore` plus `build` (0 warnings/errors, OpenAPI drift clean), `dotnet test` (532 total: 503 pass, 29 Unix-only skips, 0 fail), WinUI tray restore plus publish with real XAML/PRI, `format-hook` (8 pass / 2 conditional skips), `dev-packages` (6/6). Provenance: this machine carries .NET SDK 10.0.112 installed user-locally at `C:\Users\wikto\.dotnet` (not on PATH by default; prefix PATH with it for `dotnet` commands).
+
+PR #24 merged into `main` at `06e6897e2bbb590c796c6d6f21bb29c2ead70cb1` on 2026-11-21. On the same day the owner decided Windows 10 is out of scope for Stage 10A validation (Microsoft has ended Windows 10 support); Windows 11 is the validation target, with no minimum-OS or installer change — project and package metadata stay as built. The [stage prompt](prompts/10a-windows-ui.md), [SHARED-BRIEF](SHARED-BRIEF.md), [REVIEW-CHECKLIST](REVIEW-CHECKLIST.md), [README](README.md), [LAUNCH-PROMPTS](LAUNCH-PROMPTS.md) and [stage acceptance](stage10a-windows.md) now target Windows 11 only. Dated "draft" language earlier in this section is historical; it describes the PR state at each checkpoint. The merge closes no native or release gate: the follow-ups above stay open into Stage 11.
 
 The specification was drafted on `main` at
 `08c1101f8a0e7bd4ead92dcbdb94406765ec948b`, using Stage 10 source/handoff at

@@ -62,11 +62,10 @@ design evidence, not a passed native experiment.
   duplicate icons, brokers or agent launches. Retain same-user isolation and
   explicit installation context. Follow [AppInstance guidance](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/applifecycle/applifecycle-instancing)
   without blocking the UI dispatcher or losing activation during startup/exit.
-- Preserve Windows x64 and the Stage 10 Windows 10 build 19041 minimum in both
-  project and package metadata. WinUI's Windows 11 appearance does not require
-  dropping Windows 10. Pin a compatible stable App SDK/toolchain and guard newer
-  visual APIs with working fallbacks. Microsoft documents [Windows 10 support](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/).
-  Any proposed support reduction needs an explicit decision and user approval.
+- Target Windows 11 x64; Windows 10 is explicitly out of scope per the
+  2026-11-21 owner decision (Microsoft has ended Windows 10 support).
+  Pin a compatible stable App SDK/toolchain and guard newer
+  visual APIs with working fallbacks.
 - Keep Stage 10's full-trust MSIX identity, publisher, entry points and isolated
   agent/UI/updater payloads. Verify XAML resources and App SDK dependencies on a
   clean VM. Packaging and runtime deployment are separate choices in Microsoft's
@@ -125,7 +124,7 @@ diff and runs final acceptance. No generated output is edited by hand.
   resources, publish and MSIX signing/packing belong in Windows jobs, not the
   portable solution or Linux jobs. Do not bypass XAML compilation and call that
   a successful Windows build.
-- On disposable Windows 11 and the retained Windows 10 baseline, inspect both
+- On disposable Windows 11, inspect both
   windows in light, dark and high contrast. Record screenshots, keyboard-only
   pairing/tray actions, tab order, mnemonics, focus restoration, accessible names
   and Narrator output. Check text scaling, 100/150/200% DPI, mixed-DPI monitor
