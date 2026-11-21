@@ -20,7 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(*args):
-    subprocess.run(args, cwd=ROOT, check=True)
+    # Windows CreateProcess only probes for .exe, so a bare PATHEXT shim name
+    # such as pnpm (pnpm.CMD) fails without shell=True. Resolve it first.
+    executable = shutil.which(args[0]) or args[0]
+    subprocess.run((executable, *args[1:]), cwd=ROOT, check=True)
 
 
 def publish(project, destination, runtime, version):
