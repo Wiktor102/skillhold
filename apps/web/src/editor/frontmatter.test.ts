@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
 	FRONTMATTER_SUGGESTIONS,
 	NESTED_METADATA_SUGGESTIONS,
+	findFrontmatterClose,
 	isFrontmatterDelimiter,
 	isValidFrontmatterKey,
-	splitFrontmatter
+	splitFrontmatter,
+	validateSkillName
 } from "./frontmatter";
 
 describe("splitFrontmatter", () => {
@@ -43,6 +45,65 @@ describe("splitFrontmatter", () => {
 		expect(split.bom).toBe("﻿");
 		expect(split.body).toBe("Body\r\n");
 	});
+
+	it("does not truncate on --- inside a literal block scalar", () => {
+		const text =
+			"---\ndescription: |\n  Release notes for:\n  ---\n  - fix a\n  - fix b\nname: release-notes\n---\nBody\n";
+		const split = splitFrontmatter(text);
+		expect(split.closed).toBe(true);
+		expect(split.blockLines).toEqual([
+			"description: |",
+			"  Release notes for:",
+			"  ---",
+			"  - fix a",
+			"  - fix b",
+			"name: release-notes"
+		]);
+		expect(split.body).toBe("Body\n");
+	});
+});
+
+describe("findFrontmatterClose", () => {
+	it("closes at the first top-level delimiter", () => {
+		expect(findFrontmatterClose(["---", "name: demo", "---", "Body"])).toBe(2);
+		expect(findFrontmatterClose(["---", "name: demo", "...", "Body"])).toBe(2);
+		expect(findFrontmatterClose(["# Body"])).toBe(-1);
+	});
+
+	it("skips delimiters inside literal and folded block scalars", () => {
+		const lines = [
+			"---",
+			"description: |",
+			"  Release notes for:",
+			"  ---",
+			"  - fix a",
+			"  - fix b",
+			"name: release-notes",
+			"---",
+			"Body"
+		];
+		expect(findFrontmatterClose(lines)).toBe(7);
+	});
+
+	it("honours folded markers, chomping variants and trailing comments", () => {
+		expect(findFrontmatterClose(["---", "description: >", "  wrapped", "---", "Body"])).toBe(3);
+		expect(findFrontmatterClose(["---", "description: |- # note", "  ---", "---", "Body"])).toBe(3);
+		expect(findFrontmatterClose(["---", "description: |+2", "  ---", "---", "Body"])).toBe(3);
+	});
+
+	it("resumes delimiter detection after the scalar dedents", () => {
+		const lines = ["---", "description: |", "  kept", "name: demo", "...", "Body"];
+		expect(findFrontmatterClose(lines)).toBe(4);
+	});
+
+	it("keeps blank lines inside the scalar without closing", () => {
+		const lines = ["---", "description: |", "  kept", "", "  more", "---", "Body"];
+		expect(findFrontmatterClose(lines)).toBe(5);
+	});
+
+	it("still closes on unindented delimiters", () => {
+		expect(findFrontmatterClose(["---", "description: |", "  kept", "---", "Body"])).toBe(3);
+	});
 });
 
 describe("isFrontmatterDelimiter", () => {
@@ -51,6 +112,34 @@ describe("isFrontmatterDelimiter", () => {
 		expect(isFrontmatterDelimiter("  ...  ")).toBe(true);
 		expect(isFrontmatterDelimiter("----")).toBe(false);
 		expect(isFrontmatterDelimiter("name: x")).toBe(false);
+	});
+});
+
+describe("validateSkillName", () => {
+	it("accepts spec-valid slugs", () => {
+		expect(validateSkillName("release-notes")).toBeNull();
+		expect(validateSkillName("skill2go")).toBeNull();
+		expect(validateSkillName("a")).toBeNull();
+		expect(validateSkillName("")).toBeNull();
+		expect(validateSkillName("  spaced  ")).toBeNull();
+		expect(validateSkillName('"quoted-slug"')).toBeNull();
+		expect(validateSkillName("'quoted-slug'")).toBeNull();
+	});
+
+	it("rejects characters outside lowercase letters, digits and hyphens", () => {
+		expect(validateSkillName("Release-Notes")).toContain("lowercase");
+		expect(validateSkillName("my_skill")).toContain("lowercase");
+		expect(validateSkillName("my.skill")).toContain("lowercase");
+		expect(validateSkillName("my skill")).toContain("lowercase");
+		expect(validateSkillName('"My Skill"')).toContain("lowercase");
+	});
+
+	it("rejects edge hyphens, doublings and overlength names", () => {
+		expect(validateSkillName("-leading")).toContain("must not start or end");
+		expect(validateSkillName("trailing-")).toContain("must not start or end");
+		expect(validateSkillName("double--hyphen")).toContain("consecutive");
+		expect(validateSkillName("x".repeat(65))).toContain("64 characters");
+		expect(validateSkillName("x".repeat(64))).toBeNull();
 	});
 });
 

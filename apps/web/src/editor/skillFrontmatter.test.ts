@@ -58,6 +58,14 @@ describe("mapFrontmatter", () => {
 		expect(map.keys).toHaveLength(1);
 		expect(map.valueStarts).toEqual([]);
 	});
+
+	it("keeps scalar content, including inner --- lines, inside the block", () => {
+		const text = "---\ndescription: |\n  Release notes for:\n  ---\n  - fix a\nname: release-notes\n---\nBody\n";
+		const map = mapFrontmatter(text);
+		expect(map.closed).toBe(true);
+		expect(map.bodyStart).toBe(text.indexOf("Body"));
+		expect(map.valueStarts).toEqual([62]);
+	});
 });
 
 describe("Tab stops", () => {
@@ -185,6 +193,28 @@ describe("decorationSpans", () => {
 		const idle = decorationSpans(MOCKUP, { readOnly: false, cursor: null });
 		expect(idle.filter(span => span.kind === "val")).toHaveLength(2);
 		expect(idle.some(span => span.kind === "val-active")).toBe(false);
+	});
+
+	it("flags an invalid skill name with a soft warning", () => {
+		const spans = decorationSpans("---\nname: Release Notes\ndescription: hi\n---\nBody\n", {
+			readOnly: false,
+			cursor: null
+		});
+		const warn = spans.filter(span => span.kind === "name-warn");
+		expect(warn).toHaveLength(1);
+		expect(warn[0].title).toContain("lowercase");
+		expect(spans.filter(span => span.kind === "val-active")).toHaveLength(0);
+	});
+
+	it("leaves valid and nested names untinted by the warning", () => {
+		const good = decorationSpans(MOCKUP, { readOnly: false, cursor: null });
+		expect(good.some(span => span.kind === "name-warn")).toBe(false);
+		const nested = decorationSpans("---\nmetadata:\n  name: Whatever\n---\nBody\n", {
+			readOnly: false,
+			cursor: null
+		});
+		expect(nested.some(span => span.kind === "name-warn")).toBe(false);
+		expect(nested.filter(span => span.kind === "val")).toHaveLength(1);
 	});
 
 	it("omits the affordance when read-only or unclosed", () => {

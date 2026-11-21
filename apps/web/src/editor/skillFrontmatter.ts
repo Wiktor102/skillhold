@@ -22,13 +22,18 @@ import {
 	FRONTMATTER_SUGGESTIONS,
 	NESTED_METADATA_SUGGESTIONS,
 	NESTED_PATTERN,
-	isFrontmatterDelimiter,
-	splitFrontmatter
+	findFrontmatterClose,
+	splitFrontmatter,
+	validateSkillName
 } from "./frontmatter";
 
 export interface FrontmatterSpan {
 	from: number;
 	to: number;
+	/** Field key for value spans, so the skill name can warn softly. */
+	key?: string;
+	/** Whether the value sits at the block top level (not nested). */
+	topLevel?: boolean;
 }
 
 export interface FrontmatterMap {
@@ -63,9 +68,12 @@ const EMPTY_MAP: FrontmatterMap = {
 };
 
 function valueSpanOnLine(line: string, lineStart: number): FrontmatterSpan | null {
-	const field = FIELD_PATTERN.exec(line) ?? NESTED_PATTERN.exec(line);
-	if (!field) return null;
-	const rest = field[field.length - 1];
+	const field = FIELD_PATTERN.exec(line);
+	const nested = field ? null : NESTED_PATTERN.exec(line);
+	const match = field ?? nested;
+	if (!match) return null;
+	const key = field ? field[1] : nested![2];
+	const rest = match[match.length - 1];
 	// Literal and folded markers own the following lines; leave them alone.
 	if (/^\s*[|>]\s*(#.*)?$/.test(rest)) return null;
 	const colon = line.indexOf(":");
@@ -77,28 +85,28 @@ function valueSpanOnLine(line: string, lineStart: number): FrontmatterSpan | nul
 	while (to > from && (line[to - lineStart - 1] === " " || line[to - lineStart - 1] === "\t")) {
 		to--;
 	}
-	return { from, to };
+	return { from, to, key, topLevel: field !== null };
 }
 
-function keySpanOnLine(line: string, lineStart: number): FrontmatterSpan | null {
+function keySpanOnLine(line: string, lineStart: number): (FrontmatterSpan & { key: string }) | null {
 	const field = FIELD_PATTERN.exec(line);
-	if (field) return { from: lineStart, to: lineStart + field[1].length };
+	if (field) return { from: lineStart, to: lineStart + field[1].length, key: field[1] };
 	const nested = NESTED_PATTERN.exec(line);
-	if (nested) return { from: lineStart + nested[1].length, to: lineStart + nested[1].length + nested[2].length };
+	if (nested) {
+		return {
+			from: lineStart + nested[1].length,
+			to: lineStart + nested[1].length + nested[2].length,
+			key: nested[2]
+		};
+	}
 	return null;
 }
 
 /** Locate keys, delimiters, Tab stops and the body entry of a document. */
 export function mapFrontmatter(text: string): FrontmatterMap {
 	const lines = text.split("\n");
-	if (lines.length === 0 || lines[0].trim() !== "---") return EMPTY_MAP;
-	let closingIndex = -1;
-	for (let index = 1; index < lines.length; index++) {
-		if (isFrontmatterDelimiter(lines[index])) {
-			closingIndex = index;
-			break;
-		}
-	}
+	const closingIndex = findFrontmatterClose(lines);
+	if (closingIndex < 0 && (lines.length === 0 || lines[0].trim() !== "---")) return EMPTY_MAP;
 	const closed = closingIndex >= 0;
 	const blockEnd = closed ? closingIndex : lines.length;
 	const keys: FrontmatterSpan[] = [];
@@ -192,13 +200,7 @@ export interface FieldCompletionTarget {
 export function fieldCompletionTarget(text: string, lineNumber: number, column: number): FieldCompletionTarget | null {
 	const lines = text.split("\n");
 	if (lines.length === 0 || lines[0].trim() !== "---") return null;
-	let closingIndex = -1;
-	for (let index = 1; index < lines.length; index++) {
-		if (isFrontmatterDelimiter(lines[index])) {
-			closingIndex = index;
-			break;
-		}
-	}
+	const closingIndex = findFrontmatterClose(lines);
 	const blockEnd = closingIndex >= 0 ? closingIndex : lines.length;
 	const row = lineNumber - 1;
 	if (row < 1 || row >= blockEnd) return null;
@@ -309,12 +311,13 @@ function focusAddButton(view: EditorView): boolean {
 	return false;
 }
 
-export type FrontmatterDecorationKind = "key" | "delim" | "val" | "val-active" | "add" | "managed";
+export type FrontmatterDecorationKind = "key" | "delim" | "val" | "val-active" | "name-warn" | "add" | "managed";
 
 export interface FrontmatterDecorationSpan {
 	from: number;
 	to: number;
 	kind: FrontmatterDecorationKind;
+	title?: string;
 }
 
 export interface DecorationOptions {
@@ -344,6 +347,13 @@ export function decorationSpans(text: string, options: DecorationOptions): Front
 	for (const span of map.delims) spans.push({ from: span.from, to: span.to, kind: "delim" });
 	for (const span of map.values) {
 		if (span.from === span.to) continue;
+		if (span.topLevel && span.key?.toLowerCase() === "name") {
+			const warning = validateSkillName(text.slice(span.from, span.to));
+			if (warning) {
+				spans.push({ from: span.from, to: span.to, kind: "name-warn", title: warning });
+				continue;
+			}
+		}
 		const active = options.cursor !== null && span.from <= options.cursor && options.cursor <= span.to;
 		spans.push({ from: span.from, to: span.to, kind: active ? "val-active" : "val" });
 	}
@@ -372,9 +382,14 @@ function buildFrontmatterDecorations(view: EditorView, readOnly: boolean): Decor
 						? Decoration.mark({ class: "skfm-val" })
 						: span.kind === "val-active"
 							? Decoration.mark({ class: "skfm-val skfm-val-active" })
-							: span.kind === "managed"
-								? Decoration.line({ class: "skfm-managed" })
-								: Decoration.widget({ widget: new AddFieldWidget(), side: 1 });
+							: span.kind === "name-warn"
+								? Decoration.mark({
+										class: "skfm-name-warn",
+										attributes: { title: span.title ?? "Skill name is invalid." }
+									})
+								: span.kind === "managed"
+									? Decoration.line({ class: "skfm-managed" })
+									: Decoration.widget({ widget: new AddFieldWidget(), side: 1 });
 		builder.add(span.from, span.to, decoration);
 	}
 	return builder.finish();
@@ -400,6 +415,17 @@ const frontmatterTheme = EditorView.theme({
 		textDecoration: "underline",
 		textDecorationColor: "color-mix(in srgb, var(--brand) 65%, transparent)",
 		textUnderlineOffset: "2px"
+	},
+	".cm-content .skfm-name-warn": {
+		backgroundColor: "color-mix(in srgb, var(--sun) 30%, transparent)",
+		borderRadius: "3px",
+		padding: "0 1px",
+		textDecoration: "underline dotted",
+		textDecorationColor: "var(--sun-ink)",
+		textUnderlineOffset: "2px"
+	},
+	".cm-content .skfm-name-warn:hover": {
+		backgroundColor: "color-mix(in srgb, var(--sun) 45%, transparent)"
 	},
 	".cm-content button.skfm-add": {
 		color: "var(--ink-soft)",

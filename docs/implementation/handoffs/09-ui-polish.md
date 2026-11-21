@@ -521,6 +521,38 @@ save/reload round-trip and zero horizontal overflow at 390 CSS pixels.
 Evidence under `docs/implementation/evidence/skill-frontmatter`: the full
 editor at rest (`frontmatter-editor.png`), the open completion
 (`frontmatter-complete.png`) and the narrow page (`frontmatter-narrow.png`).
+
+## Review follow-ups on PR #38, 2026-11-21
+
+The owner reviewed the inline revision (read-only comment plus two
+unresolved threads, both confined to `frontmatter.ts`) and both are
+addressed on the same branch.
+
+Block-scalar truncation: `findFrontmatterClose` now tracks literal/folded
+block scalars (`|`, `>`, chomping and indent variants, trailing comments)
+and skips delimiters until indentation returns to the header level, so an
+inner `---` stays content. Blank lines never end the scalar. The shared
+finder backs `splitFrontmatter`, the extension map and completion targeting
+alike; quoted multiline scalars remain out of scope by design. New tests pin
+the reviewer's exact truncation example plus chomping, `...`, dedent
+resume, blanks-in-scalar and the unindented close.
+
+Skill-name validation: `validateSkillName` enforces the Agent Skills slug
+rules (lowercase/digits/hyphens, 1-64 chars, no edge or double hyphens,
+quote-aware) and the extension surfaces failures as a soft inline warning
+on the name value — amber tint with dotted underline and the rule as a
+tooltip — without blocking edits. Other keys keep the charset check. The
+parent-directory match is deliberately out of scope: the editor owns file
+content, not the directory the skill was discovered in; that check belongs
+where name and directory meet (creation/sharing), noted as a follow-up.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite
+(57 editor tests), production build, workspace lint, full `format:check`,
+`api:check` and `git diff --check` pass; no .NET changes, so no .NET suite.
+Standalone Chromium re-verified the full flow plus the warning state
+(deliberate invalid slug flags with its message, editing otherwise
+unaffected) with no page errors, and the PR keeps resting, focus,
+completion, warning and narrow captures.
 The temporary harness page and its check script were removed; only the
 screenshots remain. The full server/companion harness was not executed
 here.
@@ -558,3 +590,35 @@ click-at-character edits, prefix and nested completion, save/reload and the
 (`frontmatter-editor.png`), keyboard focus on the affordance
 (`frontmatter-focus.png`), the open completion (`frontmatter-complete.png`)
 and the narrow page (`frontmatter-narrow.png`).
+
+## Review follow-ups on PR #38, 2026-11-21
+
+The owner reviewed the inline revision (read-only comment plus two
+unresolved threads, both confined to `frontmatter.ts`) and both are
+addressed on the same branch.
+
+Block-scalar truncation: `findFrontmatterClose` now tracks literal/folded
+block scalars (`|`, `>`, chomping and indent variants, trailing comments)
+and skips delimiters until indentation returns to the header level, so an
+inner `---` stays content. Blank lines never end the scalar. The shared
+finder backs `splitFrontmatter`, the extension map and completion targeting
+alike; quoted multiline scalars remain out of scope by design. New tests pin
+the reviewer's exact truncation example plus chomping, `...`, dedent
+resume, blanks-in-scalar and the unindented close.
+
+Skill-name validation: `validateSkillName` enforces the Agent Skills slug
+rules (lowercase/digits/hyphens, 1-64 chars, no edge or double hyphens,
+quote-aware) and the extension surfaces failures as a soft inline warning
+on the name value — amber tint with dotted underline and the rule as a
+tooltip — without blocking edits. Other keys keep the charset check. The
+parent-directory match is deliberately out of scope: the editor owns file
+content, not the directory the skill was discovered in; that check belongs
+where name and directory meet (creation/sharing), noted as a follow-up.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite
+(57 editor tests), production build, workspace lint, full `format:check`,
+`api:check` and `git diff --check` pass; no .NET changes, so no .NET suite.
+Standalone Chromium re-verified the full flow plus the warning state
+(deliberate invalid slug flags with its message, editing otherwise
+unaffected) with no page errors, and the PR keeps resting, focus,
+completion, warning and narrow captures.
