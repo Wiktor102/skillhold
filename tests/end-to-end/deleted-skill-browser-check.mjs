@@ -85,7 +85,6 @@ try {
 	await page.getByRole("heading", { name: "deleted-edits", exact: true }).waitFor();
 	await page.getByRole("region", { name: "Computer delivery for deleted-edits" }).waitFor();
 	assert.equal(await page.getByRole("button", { name: "Use this computer's version everywhere", exact: true }).count(), 0);
-	await page.getByRole("button", { name: "Details for Fixture A", exact: true }).click();
 	await page.getByLabel("Skill actions for Fixture A", { exact: true }).click();
 	await page.screenshot({ path: join(evidence, "deleted-dirty-desktop.png"), fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
@@ -94,7 +93,6 @@ try {
 	await page.getByRole("button", { name: "Keep this computer's version", exact: true }).first().click();
 	await until(() => status(runtime.devices[0], "local"), "keep-local resolution");
 	await page.reload();
-	await page.getByRole("button", { name: "Details for Fixture B", exact: true }).click();
 	await page.getByLabel("Skill actions for Fixture B", { exact: true }).click();
 	await page.getByRole("button", { name: "Discard this computer's version", exact: true }).click();
 	await until(() => status(runtime.devices[1], "disabled"), "discard-local resolution");

@@ -38,3 +38,19 @@ The editor's Save and Discard controls appear with an unsaved draft.
   the [stopped skill at 390 pixels](../evidence/skill-details-redesign/unshared-mobile.png)
   and [Actions at 320 pixels](../evidence/skill-details-redesign/narrow-actions.png).
   Chromium confirmed the desktop sidebar stays pinned during document scroll.
+
+## Computer row follow-up
+
+The follow-up starts at `ef50e5b` on the existing PR branch. Its merge base
+with `origin/main` is `5a837a337020fac3604c1f8628019677a01f3987`.
+
+The row Actions button opens the computer's commands directly. The folder
+icon shows the reported directories on hover, keyboard focus, or tap. Both
+popovers leave the rows in place. Last-seen time appears under connection,
+and delivery codes remain available from the corresponding status.
+
+Chromium used a disposable server and synthetic computer reports to check
+hover, pointer movement into the folder popover, keyboard dismissal, row
+geometry and touch at 320 px. The captures show the [desktop folder popover](../evidence/skill-details-redesign/computer-folders-desktop.png)
+and [narrow row Actions](../evidence/skill-details-redesign/computer-actions-narrow.png).
+The web build, lint and tests passed. No stage state changed.

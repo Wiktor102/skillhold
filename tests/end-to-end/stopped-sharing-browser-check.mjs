@@ -102,7 +102,6 @@ try {
 	});
 	for (const device of [a, b]) await until(() => status(device, shared.skillId, "applied"), "exception fixture delivery");
 	await page.goto(`${runtime.web}/skills/${shared.skillId}`);
-	await page.getByRole("button", { name: "Details for Fixture B", exact: true }).click();
 	await page.getByLabel("Skill actions for Fixture B", { exact: true }).click();
 	await page.getByRole("button", { name: "Keep a local version on this computer", exact: true }).click();
 	await until(() => status(b, shared.skillId, "local"), "local exception");

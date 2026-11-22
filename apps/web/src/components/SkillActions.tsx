@@ -10,6 +10,24 @@ export function SkillActions({
 	label?: string;
 	text?: string;
 }) {
+	return (
+		<SkillPopover label={label} triggerContent={text}>
+			{children}
+		</SkillPopover>
+	);
+}
+
+export function SkillPopover({
+	children,
+	label,
+	triggerContent,
+	hover = false
+}: {
+	children: ReactNode;
+	label: string;
+	triggerContent: ReactNode;
+	hover?: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -36,7 +54,18 @@ export function SkillActions({
 	return (
 		<div
 			ref={root}
-			className={styles.root}
+			className={hover ? `${styles.root} ${styles.information}` : styles.root}
+			onPointerEnter={event => {
+				if (hover && event.pointerType === "mouse") setOpen(true);
+			}}
+			onPointerLeave={event => {
+				if (hover && event.pointerType === "mouse" && !event.currentTarget.querySelector(":focus-visible"))
+					setOpen(false);
+			}}
+			onFocus={event => {
+				if (hover && !event.currentTarget.contains(event.relatedTarget) && event.target.matches(":focus-visible"))
+					setOpen(true);
+			}}
 			onBlur={event => {
 				if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
 			}}
@@ -48,9 +77,9 @@ export function SkillActions({
 				aria-label={label}
 				aria-expanded={open}
 				aria-controls={id}
-				onClick={() => setOpen(value => !value)}
+				onClick={() => setOpen(value => hover || !value)}
 			>
-				{text}
+				{triggerContent}
 			</button>
 			{open && (
 				<div

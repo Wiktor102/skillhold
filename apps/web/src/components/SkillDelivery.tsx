@@ -1,5 +1,5 @@
 import { deploymentNeedsAttention } from "../api/deploymentStatus";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
@@ -8,7 +8,7 @@ import { newOperationId } from "../api/operationId";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "./lastSeenLabel";
-import { SkillActions } from "./SkillActions";
+import { SkillActions, SkillPopover } from "./SkillActions";
 import styles from "./SkillDelivery.module.css";
 
 export function SkillDelivery({
@@ -36,8 +36,6 @@ export function SkillDelivery({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
 	const [pending, setPending] = useState<Parameters<typeof skillDeviceAction> | null>(null);
-	const [expanded, setExpanded] = useState<string[]>([]);
-	const detailsId = useId();
 	const shareableCopies = choosingComputer
 		? computers.flatMap(({ device, inventory }) =>
 				(inventory.data?.localSkills ?? [])
@@ -171,8 +169,16 @@ export function SkillDelivery({
 						observed.status !== "offline" &&
 						observed.status !== "pending" &&
 						connection !== "Online";
-					const open = expanded.includes(device.deviceId);
-					const rowDetailsId = `${detailsId}-${device.deviceId}`;
+					const folders = state?.localSkills.filter(item => item.sharedSkillId === skillId && item.location);
+					const originals = folders?.filter(item => item.relationship === "source");
+					const canViewLocal = (separate || attention) && local;
+					const canManage =
+						state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local);
+					const deliveryLabel = separate
+						? "Using a computer-specific version"
+						: lastReported
+							? `Last reported: ${delivery}`
+							: delivery;
 					function act(action: string) {
 						if (
 							isUnavailable ||
@@ -215,10 +221,48 @@ export function SkillDelivery({
 					return (
 						<li className={styles.row} key={device.deviceId}>
 							<div className={styles.columns}>
-								<strong className={styles.computerName}>{device.name}</strong>
+								<div className={styles.computerName}>
+									<strong>{device.name}</strong>
+									<SkillPopover
+										hover
+										label={`Skill folders for ${device.name}`}
+										triggerContent={
+											<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+											</svg>
+										}
+									>
+										<dl className={styles.folders}>
+											<div>
+												<dt>Shared skills directory</dt>
+												<dd>
+													<code>
+														{state?.targets.find(target => target.targetId === "agents")
+															?.deploymentRoot ?? "HOME/.agents/skills"}
+													</code>
+												</dd>
+											</div>
+											{folders?.map(item => (
+												<div key={item.skillId}>
+													<dt>
+														{item.relationship === "source"
+															? "Original skill folder"
+															: "Skill folder on this computer"}
+													</dt>
+													<dd>
+														<code>{item.location}</code>
+													</dd>
+												</div>
+											))}
+										</dl>
+									</SkillPopover>
+								</div>
 								<span className={styles.field}>
 									<span className={styles.fieldLabel}>Connection</span>
 									<span>{connection}</span>
+									{connection !== "Online" && device.lastSeenAt && (
+										<span className={styles.lastSeen}>{lastSeenLabel(device.lastSeenAt)}</span>
+									)}
 								</span>
 								<div className={styles.field}>
 									<span className={styles.fieldLabel}>Skill delivery</span>
@@ -227,14 +271,22 @@ export function SkillDelivery({
 											Could not load delivery.{" "}
 											<button onClick={() => void inventory.refetch()}>Retry</button>
 										</span>
+									) : observed?.errorCode ? (
+										<div className={styles.deliveryDetails}>
+											<SkillPopover
+												hover
+												label={`${deliveryLabel}. Delivery details for ${device.name}`}
+												triggerContent={
+													<span className={styles.deliveryStatus}>{deliveryLabel}</span>
+												}
+											>
+												<p>
+													Delivery code: <code>{observed.errorCode}</code>
+												</p>
+											</SkillPopover>
+										</div>
 									) : (
-										<span className={styles.deliveryStatus}>
-											{separate
-												? "Using a computer-specific version"
-												: lastReported
-													? `Last reported: ${delivery}`
-													: delivery}
-										</span>
+										<span className={styles.deliveryStatus}>{deliveryLabel}</span>
 									)}
 									{attention && (
 										<span role="status" className={styles.attention}>
@@ -242,89 +294,33 @@ export function SkillDelivery({
 										</span>
 									)}
 								</div>
-								<button
-									type="button"
-									className={styles.detailsButton}
-									aria-label={`Details for ${device.name}`}
-									aria-expanded={open}
-									aria-controls={rowDetailsId}
-									onClick={() =>
-										setExpanded(ids =>
-											open ? ids.filter(id => id !== device.deviceId) : [...ids, device.deviceId]
-										)
-									}
-								>
-									Details
-									<span aria-hidden="true">{open ? "\u25B4" : "\u25BE"}</span>
-								</button>
-							</div>
-							<div id={rowDetailsId} className={styles.details} hidden={!open}>
-								{connection !== "Online" && device.lastSeenAt && <p>{lastSeenLabel(device.lastSeenAt)}</p>}
-
-								<p>
-									Shared skills directory:{" "}
-									<code>
-										{state?.targets.find(target => target.targetId === "agents")?.deploymentRoot ??
-											"HOME/.agents/skills"}
-									</code>
-								</p>
-								{state?.localSkills
-									.filter(item => item.sharedSkillId === skillId && item.location)
-									.map(item => (
-										<p key={item.skillId}>
-											{item.relationship === "source"
-												? "Original skill folder"
-												: "Skill folder on this computer"}
-											: <code>{item.location}</code>
-											{item.relationship === "source" && (
-												<>
-													{" "}
-													<Link to={`/devices/${device.deviceId}/local/${item.skillId}`}>
-														Read or edit the original on this computer
-													</Link>
-												</>
+								{(canManage || canViewLocal || !!originals?.length) && (
+									<div className={styles.rowActions}>
+										<SkillActions label={`Skill actions for ${device.name}`} text="Actions">
+											{canManage && !separate && (
+												<button
+													disabled={isUnavailable || busy || !!pending || !csrfToken}
+													onClick={() => act("keep-local")}
+												>
+													{attention
+														? "Keep this computer's version"
+														: "Keep a local version on this computer"}
+												</button>
 											)}
-										</p>
-									))}
-								{observed?.errorCode && (
-									<p>
-										Delivery code: <code>{observed.errorCode}</code>
-									</p>
-								)}
-								{(separate || attention) && local && (
-									<p>
-										<Link to={`/devices/${device.deviceId}/local/${local.skillId}`}>
-											{separate ? "View computer-specific skill" : "Read computer version"}
-										</Link>
-									</p>
-								)}
-								{state &&
-									(!isDeleted || (attention && local && !separate)) &&
-									(!sharingStopped || local) && (
-										<div className={styles.rowActions}>
-											<SkillActions label={`Skill actions for ${device.name}`}>
-												{!separate && (
-													<button
-														disabled={isUnavailable || busy || !!pending || !csrfToken}
-														onClick={() => act("keep-local")}
-													>
-														{attention
-															? "Keep this computer's version"
-															: "Keep a local version on this computer"}
-													</button>
-												)}
-												{(isDeleted || sharingStopped || separate || attention) && (
-													<button
-														disabled={isUnavailable || busy || !!pending || !csrfToken}
-														data-danger={isDeleted || undefined}
-														onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
-													>
-														{isDeleted
-															? "Discard this computer's version"
-															: "Use shared version"}
-													</button>
-												)}
-												{!sharingStopped && !isDeleted && (separate || attention) && local && (
+											{canManage && (isDeleted || sharingStopped || separate || attention) && (
+												<button
+													disabled={isUnavailable || busy || !!pending || !csrfToken}
+													data-danger={isDeleted || undefined}
+													onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
+												>
+													{isDeleted ? "Discard this computer's version" : "Use shared version"}
+												</button>
+											)}
+											{canManage &&
+												!sharingStopped &&
+												!isDeleted &&
+												(separate || attention) &&
+												local && (
 													<button
 														disabled={isUnavailable || busy || !!pending || !csrfToken}
 														onClick={() => act("use-local-everywhere")}
@@ -332,9 +328,22 @@ export function SkillDelivery({
 														Use this computer's version everywhere
 													</button>
 												)}
-											</SkillActions>
-										</div>
-									)}
+											{canViewLocal && (
+												<Link to={`/devices/${device.deviceId}/local/${canViewLocal.skillId}`}>
+													{separate ? "View computer-specific skill" : "Read computer version"}
+												</Link>
+											)}
+											{originals?.map(item => (
+												<Link
+													key={item.skillId}
+													to={`/devices/${device.deviceId}/local/${item.skillId}`}
+												>
+													Read or edit the original on this computer
+												</Link>
+											))}
+										</SkillActions>
+									</div>
+								)}
 							</div>
 						</li>
 					);

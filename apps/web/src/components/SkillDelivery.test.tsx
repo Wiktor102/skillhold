@@ -10,7 +10,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("shows connection separately from delivery and confines details and actions to their computer", async () => {
+it("opens folders and actions directly from their computer row", async () => {
 	const reports = {
 		laptop: new Date().toISOString(),
 		desktop: "2020-01-01T00:00:00Z",
@@ -60,20 +60,28 @@ it("shows connection separately from delivery and confines details and actions t
 	);
 	await screen.findByText("applied", { exact: true });
 	const user = userEvent.setup();
-	const laptopDetails = screen.getByRole("button", { name: "Details for Laptop" });
-	const desktopDetails = screen.getByRole("button", { name: "Details for Desktop" });
+	const laptopFolder = screen.getByRole("button", { name: "Skill folders for Laptop" });
+	const desktopFolder = screen.getByRole("button", { name: "Skill folders for Desktop" });
 	const spareRow = screen.getByText("Spare", { exact: true }).closest("li")!;
-	expect(within(laptopDetails.closest("li")!).getByText("Online", { exact: true })).toBeInTheDocument();
-	expect(within(desktopDetails.closest("li")!).getByText("Offline", { exact: true })).toBeInTheDocument();
+	expect(within(laptopFolder.closest("li")!).getByText("Online", { exact: true })).toBeInTheDocument();
+	expect(within(desktopFolder.closest("li")!).getByText("Offline", { exact: true })).toBeInTheDocument();
 	expect(within(spareRow).getByText("Unknown", { exact: true })).toBeInTheDocument();
 	expect(within(spareRow).getByText("Pending delivery check", { exact: true })).toBeInTheDocument();
-	laptopDetails.focus();
-	await user.keyboard("{Enter}");
-	expect(laptopDetails).toHaveAttribute("aria-expanded", "true");
-	expect(desktopDetails).toHaveAttribute("aria-expanded", "false");
+	await user.hover(laptopFolder);
+	expect(laptopFolder).toHaveAttribute("aria-expanded", "true");
+	expect(desktopFolder).toHaveAttribute("aria-expanded", "false");
 	expect(screen.getByText("/fixture/laptop/skills")).toBeVisible();
-	expect(screen.getByText("/fixture/desktop/skills")).not.toBeVisible();
+	expect(screen.queryByText("/fixture/desktop/skills")).not.toBeInTheDocument();
+	await user.unhover(laptopFolder);
+	expect(screen.queryByText("/fixture/laptop/skills")).not.toBeInTheDocument();
+	await user.tab();
+	expect(laptopFolder).toHaveFocus();
+	expect(screen.getByText("/fixture/laptop/skills")).toBeVisible();
+	await user.keyboard("{Escape}");
+	expect(laptopFolder).toHaveFocus();
+	expect(screen.queryByText("/fixture/laptop/skills")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Skill actions for Laptop" }));
+	expect(screen.queryByText("/fixture/laptop/skills")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Keep a local version on this computer" }));
 	const write = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
 	expect(write?.[0]).toBe("/api/devices/laptop/deployment/skills/shared/action");
@@ -163,15 +171,15 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 		</QueryClientProvider>
 	);
 	await screen.findByText("Needs attention");
-	expect(screen.getByText("/fixture/.claude/skills/foo")).not.toBeVisible();
-	expect(screen.getByText("HOME/.agents/skills")).not.toBeVisible();
-	await userEvent.click(screen.getByRole("button", { name: "Details for Laptop" }));
+	expect(screen.queryByText("/fixture/.claude/skills/foo")).not.toBeInTheDocument();
+	expect(screen.queryByText("HOME/.agents/skills")).not.toBeInTheDocument();
+	await userEvent.click(screen.getByRole("button", { name: "Skill folders for Laptop" }));
 	expect(screen.getByText("/fixture/.claude/skills/foo")).toBeVisible();
+	await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
 	expect(screen.getByRole("link", { name: "Read or edit the original on this computer" })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/unrelated"
 	);
-	await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
 	expect(screen.getByRole("button", { name: "Keep this computer's version" })).toBeInTheDocument();
 	if (sharingStopped || isDeleted) {
 		expect(
@@ -284,17 +292,18 @@ it.each(["revision_pending", "publishing_local_version"])(
 		);
 		await screen.findByText("pending");
 		expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
-		expect(screen.getByText(errorCode)).not.toBeVisible();
-		await userEvent.click(screen.getByRole("button", { name: "Details for Laptop" }));
+		expect(screen.queryByText(errorCode)).not.toBeInTheDocument();
+		await userEvent.hover(screen.getByRole("button", { name: /Delivery details for Laptop/ }));
 		expect(screen.getByText(errorCode)).toBeVisible();
-		expect(screen.getByText(/Shared skills directory:/)).toHaveTextContent("/fixture/.agents/skills");
-		expect(screen.getByText(/Original skill folder:/)).toHaveTextContent("/fixture/.claude/skills/original-folder");
+		await userEvent.click(screen.getByRole("button", { name: "Skill folders for Laptop" }));
+		expect(screen.getByText("/fixture/.agents/skills")).toBeVisible();
+		expect(screen.getByText("/fixture/.claude/skills/original-folder")).toBeVisible();
 		expect(screen.queryByText("/fixture/.agents/skills/foo")).not.toBeInTheDocument();
+		await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
 		expect(screen.getByRole("link", { name: "Read or edit the original on this computer" })).toHaveAttribute(
 			"href",
 			"/devices/laptop/local/unrelated"
 		);
-		await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
 		expect(screen.getByRole("button", { name: "Keep a local version on this computer" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Use shared version" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();

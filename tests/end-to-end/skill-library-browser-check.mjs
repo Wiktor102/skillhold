@@ -57,7 +57,6 @@ async function waitStatus(id, status) {
 	);
 }
 async function menuFor(name) {
-	await page.getByRole("button", { name: `Details for ${name}`, exact: true }).click();
 	await page.getByLabel(`Skill actions for ${name}`, { exact: true }).click();
 }
 try {
