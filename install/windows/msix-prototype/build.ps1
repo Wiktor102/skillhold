@@ -6,7 +6,7 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$PackageVersion = '1.7.0.1'
 )
 $ErrorActionPreference = 'Stop'
-if ($env:OS -ne 'Windows_NT') { throw 'Build this prototype on Windows with the Windows SDK and .NET 10.0.112.' }
+if ($env:OS -ne 'Windows_NT') { throw 'Build this prototype on Windows with the Windows SDK and .NET 10.0.404.' }
 $payload = (Resolve-Path -LiteralPath $PayloadRoot).Path
 $output = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $output) { throw 'Use a fresh disposable output directory.' }

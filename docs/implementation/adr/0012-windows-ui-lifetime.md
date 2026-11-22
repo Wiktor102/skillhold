@@ -115,8 +115,9 @@ Pin `Microsoft.WindowsAppSDK` **2.5.1**, matching the current tray. Microsoft's
 [current stable downloads](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads)
 list 2.5.1 dated 2026-09-16; the linked
 [stable release notes](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-notes/windows-app-sdk-2-0?pivots=stable)
-confirm the version and XAML fixes. Keep .NET SDK 10.0.112, Windows x64,
-`net10.0-windows10.0.19041.0` and SupportedOSPlatformVersion 10.0.19041.0.
+confirm the version and XAML fixes. Use the [.NET SDK pin](../../../global.json),
+Windows x64, `net10.0-windows10.0.19041.0`, and SupportedOSPlatformVersion
+10.0.19041.0.
 Recommend Windows SDK 10.0.26100.0 with matching Visual Studio WinUI C# XAML tools
 for the native job. Native restore/build must confirm this combination before
 migration acceptance; do not claim a successful toolchain from Linux. The

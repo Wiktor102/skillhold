@@ -42,7 +42,7 @@ jobs:
             - name: Set up .NET SDK
               uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: 10.0.112
+                  dotnet-version: 10.0.404
                   cache: ${{ runner.os == 'Windows' }}
                   cache-dependency-path: "**/packages.lock.json"
 
@@ -79,7 +79,7 @@ jobs:
             - name: Set up .NET SDK
               uses: actions/setup-dotnet@v6
               with:
-                  dotnet-version: 10.0.112
+                  dotnet-version: 10.0.404
 
             - name: Restore the native WinUI project
               run: dotnet restore apps/tray-windows/Skillhold.Tray.csproj -r win-x64 -p:NuGetLockFilePath=packages.release.lock.json -p:RestoreLockedMode=false
