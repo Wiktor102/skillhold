@@ -6,7 +6,7 @@ for observed results and open acceptance gates.
 
 ## Build and payload
 
-Use .NET 10.0.112, Windows x64, Windows SDK 10.0.26100 with MakePri, MakeAppx
+Use .NET 10.0.404, Windows x64, Windows SDK 10.0.26100 with MakePri, MakeAppx
 and SignTool, and Visual Studio WinUI C# XAML tools. Windows App SDK stays at
 2.5.1. `Skillhold.Tray.csproj` uses real `UseWinUI=true`, App.xaml compilation,
 self-contained .NET and App SDK deployment. Custom Program owns STA startup

@@ -9,7 +9,7 @@ The synthetic startup checkbox changes no Windows setting.
 
 ## Build and run on disposable Windows x64
 
-Use the repository's .NET SDK 10.0.112, Visual Studio Windows application development
+Use the repository's .NET SDK 10.0.404, Visual Studio Windows application development
 build tools and Windows SDK 10.0.26100.0. Both project target and supported OS
 minimum stay 10.0.19041.0. App SDK is pinned to stable 2.5.1. Install the matching
 WinUI C# XAML build tooling; a .NET-only Linux cross-build is insufficient.

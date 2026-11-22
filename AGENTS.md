@@ -16,7 +16,7 @@ Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the prev
 - `pnpm api:check` checks the committed generated API types for drift.
 
 Use Node 26.12.1 and pnpm 11.9.0 as pinned in `.node-version` and `package.json`,
-and .NET SDK 10.0.112 as selected by `global.json`. `pnpm-workspace.yaml` enables
+and .NET SDK 10.0.404 as selected by `global.json`. `pnpm-workspace.yaml` enables
 strict engine checks.
 
 `pnpm install` and `pnpm restore` install the obligatory Husky pre-commit hook.
