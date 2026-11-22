@@ -187,3 +187,33 @@
 	outline: 2px solid var(--sky);
 	outline-offset: -2px;
 }
+
+.compact .trigger {
+	min-width: 1.9rem;
+	min-height: 1.9rem;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
+	color: var(--ink-soft);
+	font-size: 1.3rem;
+	font-weight: 400;
+	line-height: 1;
+}
+
+.compact .trigger:is(:hover, [aria-expanded="true"]) {
+	background: var(--card);
+	color: var(--ink);
+	border-color: var(--line-strong);
+}
+
+.compact .dropdown {
+	width: 11.75rem;
+}
+
+.compact .dropdown > button {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.5rem 0.65rem;
+	font-size: 0.82rem;
+}

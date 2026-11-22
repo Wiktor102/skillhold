@@ -658,3 +658,33 @@ matched the committed versions.
 Lint and all 232 web tests passed. The web suite used
 `pnpm test:web --maxWorkers=1` after parallel runs timed out on UI queries.
 Validation covered the Linux workspace build and web tests.
+
+## Compact skill file controls, 2026-11-22
+
+The Files row puts a small add menu above the file tree. Text-file creation
+and rename share a file path dialog. Rename is in File options for supporting
+files. The upload actions use the existing file and folder pickers.
+
+Branch `t3/compact-skill-file-controls` starts at PR #38 head
+`70026b76dde0d363404cb9c190b3004232379669`. Its GitHub base is
+`t3/inline-skill-frontmatter-editor`. No implementation stage changed state.
+
+Chromium against an isolated server verified keyboard focus and dismissal,
+nested creation and rename, duplicate path errors, multiple file uploads,
+nested folder uploads, read-only controls, and the 320-pixel layout. The
+saved server revision preserved the uploaded paths, binary bytes, and
+executable flag. Preview, download, and removal also passed. Local web build,
+lint, typecheck, and 38 focused tests passed. GitHub Actions was skipped.
+
+The same synthetic skill appears in the [before screenshot](../evidence/skill-file-controls/before.png),
+[after screenshot](../evidence/skill-file-controls/after.png), and
+[open add menu screenshot](../evidence/skill-file-controls/add-menu.png).
+
+PR [#44](https://github.com/Wiktor102/skills-sync/pull/44) was rebased from
+`79b7be6accdacdfd6bb194290e83025ecbe76154` onto PR #38 head
+`b0d71b0c1a44ecaefe72019ee6409157ed8accc0`. Only the compact file-controls
+commit was replayed. The shared popover keeps hover and keyboard behavior
+for computer details and passes compact styling to the Add files button.
+The full web and portable .NET build, lint, generated API check, and all 232
+web tests passed. Browser and native acceptance were outside this
+rebase check. The commit retains its original `[skip ci]` marker.

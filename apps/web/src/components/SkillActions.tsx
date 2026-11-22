@@ -4,22 +4,27 @@ import styles from "./SkillActions.module.css";
 export function SkillActions({
 	children,
 	label = "Skill actions",
-	text
+	text,
+	compact = false
 }: {
 	children: ReactNode;
 	label?: string;
 	text?: string;
+	compact?: boolean;
 }) {
 	return (
 		<SkillPopover
 			label={label}
+			compact={compact}
 			triggerContent={
 				<>
-					<svg className={styles.actionsIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-						<circle cx="5" cy="12" r="2" />
-						<circle cx="12" cy="12" r="2" />
-						<circle cx="19" cy="12" r="2" />
-					</svg>
+					{!compact && (
+						<svg className={styles.actionsIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+							<circle cx="5" cy="12" r="2" />
+							<circle cx="12" cy="12" r="2" />
+							<circle cx="19" cy="12" r="2" />
+						</svg>
+					)}
 					{text}
 				</>
 			}
@@ -33,12 +38,14 @@ export function SkillPopover({
 	children,
 	label,
 	triggerContent,
-	hover = false
+	hover = false,
+	compact = false
 }: {
 	children: ReactNode;
 	label: string;
 	triggerContent: ReactNode;
 	hover?: boolean;
+	compact?: boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
@@ -66,7 +73,7 @@ export function SkillPopover({
 	return (
 		<div
 			ref={root}
-			className={hover ? `${styles.root} ${styles.information}` : styles.root}
+			className={`${styles.root}${hover ? ` ${styles.information}` : ""}${compact ? ` ${styles.compact}` : ""}`}
 			onPointerEnter={event => {
 				if (hover && event.pointerType === "mouse") setOpen(true);
 			}}
@@ -87,6 +94,7 @@ export function SkillPopover({
 				type="button"
 				className={styles.trigger}
 				aria-label={label}
+				title={compact ? label : undefined}
 				aria-expanded={open}
 				aria-controls={id}
 				onClick={() => setOpen(value => hover || !value)}

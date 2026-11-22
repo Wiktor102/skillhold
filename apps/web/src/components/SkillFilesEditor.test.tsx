@@ -24,6 +24,19 @@ function upload(file: File) {
 	fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: [file] } });
 }
 
+it("opens file creation and upload actions from the compact Add files button", async () => {
+	render(<SkillFilesEditor files={[textFile("SKILL.md", "entry")]} onChange={vi.fn()} />);
+	await screen.findByRole("textbox", { name: "Code" });
+	const addFiles = screen.getByRole("button", { name: "Add files" });
+	expect(addFiles).toHaveAttribute("title", "Add files");
+	expect(addFiles).toHaveAttribute("aria-expanded", "false");
+	fireEvent.click(addFiles);
+	expect(addFiles).toHaveAttribute("aria-expanded", "true");
+	expect(screen.getByRole("button", { name: "New text file…" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Upload files…" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Upload folder…" })).toBeVisible();
+});
+
 it("opens on SKILL.md and lets users browse nested files through collapsed folders", async () => {
 	render(
 		<SkillFilesEditor
@@ -114,8 +127,34 @@ it("merges overlapping uploads with current text, renamed paths, removals and ex
 	upload(second.file);
 	fireEvent.change(editor, { target: { value: "edited" } });
 	fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
-	fireEvent.change(screen.getByLabelText("File path"), { target: { value: "renamed.txt" } });
-	fireEvent.click(screen.getByRole("button", { name: "Rename file" }));
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
+	const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+	const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");
+	Object.defineProperties(HTMLDialogElement.prototype, {
+		showModal: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.setAttribute("open", "");
+			}
+		},
+		close: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.removeAttribute("open");
+				fireEvent(this, new Event("close"));
+			}
+		}
+	});
+	try {
+		fireEvent.click(screen.getByRole("button", { name: "Rename file…" }));
+		fireEvent.change(screen.getByLabelText("File path"), { target: { value: "renamed.txt" } });
+		fireEvent.click(screen.getByRole("button", { name: "Rename file" }));
+	} finally {
+		if (showModal) Object.defineProperty(HTMLDialogElement.prototype, "showModal", showModal);
+		else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+		if (close) Object.defineProperty(HTMLDialogElement.prototype, "close", close);
+		else Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+	}
 	fireEvent.click(screen.getByRole("button", { name: "File options" }));
 	fireEvent.click(screen.getByLabelText("Executable"));
 	fireEvent.click(screen.getByRole("button", { name: "File options" }));
