@@ -196,13 +196,24 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
+	const actions = page.getByRole("button", { name: "Actions", exact: true });
+	await actions.click();
 	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-	await page.waitForFunction(button => button.disabled, await refresh.elementHandle());
-	assert.equal(await refresh.isDisabled(), true);
+	await refresh.and(page.locator(":disabled")).waitFor();
 	assert.equal(await editor.innerText(), draft);
+	await page.keyboard.press("Escape");
+	await refresh.waitFor({ state: "hidden" });
+	assert.equal(await actions.evaluate(node => node === document.activeElement), true);
 	await context.setOffline(false);
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await actions.click();
+	await refresh.and(page.locator(":enabled")).waitFor();
+	const refreshed = page.waitForResponse(
+		response =>
+			response.url() === `${url}/api/library/skills/${created.skillId}` && response.request().method() === "GET"
+	);
 	await refresh.click();
+	assert.ok((await refreshed).ok());
 	await page.getByText("Newer version on the server.", { exact: true }).waitFor();
 	await editor.focus();
 	const logout = await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } });
