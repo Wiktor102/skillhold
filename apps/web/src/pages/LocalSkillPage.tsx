@@ -12,7 +12,7 @@ import { lastSeenLabel } from "../components/lastSeenLabel";
 import { LibraryBackLink } from "../components/LibraryBackLink";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./LocalSkillPage.module.css";
-import { LocalSkillMenu } from "./LocalSkillMenu";
+import { SkillActions } from "../components/SkillActions";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
@@ -76,6 +76,7 @@ function LocalSkillSession({
 	const personal = skill?.kind === "personal" || skill?.kind === "managed";
 	const alias = skill?.relationship === "alias";
 	const editable = personal && !following && !alias && sharingSkillId === null;
+	const canStartSharing = editable && (!skill?.sharedSkillId || canReshare);
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
 	const online = !isUnavailable && owner !== undefined && !revoked && deviceOnline(inventory.data);
@@ -146,7 +147,7 @@ function LocalSkillSession({
 	}, [hasSkill, online, csrfToken, inventoryRevision, skillId, execute]);
 	function command(action: string) {
 		if (!csrfToken || !online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
-		if (action === "promote" && (!editable || dirty || (skill?.sharedSkillId && !canReshare))) return;
+		if (action === "promote" && (!canStartSharing || dirty)) return;
 		void execute({
 			operationId: newOperationId(),
 			skillId,
@@ -172,7 +173,7 @@ function LocalSkillSession({
 						{following
 							? "Shared delivery on this computer"
 							: personal
-								? `Only on ${owner?.name ?? "this computer"}`
+								? `Not shared · Only on ${owner?.name ?? "this computer"}`
 								: skill
 									? builtinLabel(skill)
 									: "Built-in"}
@@ -188,6 +189,24 @@ function LocalSkillSession({
 						>
 							{files ? "Reload from computer" : "Read from computer"}
 						</button>
+						{(canStartSharing || sharingSkillId) && (
+							<button
+								className={styles.primaryButton}
+								type="button"
+								disabled={
+									!canStartSharing ||
+									!csrfToken ||
+									!online ||
+									busy ||
+									dirty ||
+									!skill.revisionId ||
+									pending !== null
+								}
+								onClick={() => command("promote")}
+							>
+								{sharingSkillId ? "Publishing…" : "Start sharing"}
+							</button>
+						)}
 					</div>
 				)}
 			</header>
@@ -389,22 +408,13 @@ function LocalSkillSession({
 						)}
 					</details>
 					{skill && editable && (
-						<LocalSkillMenu>
+						<SkillActions>
 							{skill.sharedSkillId && !canReshare ? (
 								<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
-							) : (
-								<button
-									type="button"
-									disabled={
-										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
-									}
-									onClick={() => command("promote")}
-								>
-									Share across computers
-								</button>
-							)}
+							) : null}
 							<button
 								type="button"
+								data-danger
 								disabled={!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null}
 								onClick={() => {
 									if (window.confirm("Delete this skill from this computer?")) command("delete");
@@ -412,7 +422,7 @@ function LocalSkillSession({
 							>
 								Delete from this computer
 							</button>
-						</LocalSkillMenu>
+						</SkillActions>
 					)}
 				</div>
 			)}

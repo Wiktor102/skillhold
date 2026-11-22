@@ -57,6 +57,7 @@ async function waitStatus(id, status) {
 	);
 }
 async function menuFor(name) {
+	await page.getByRole("button", { name: `Details for ${name}`, exact: true }).click();
 	await page.getByLabel(`Skill actions for ${name}`, { exact: true }).click();
 }
 try {
@@ -73,7 +74,7 @@ try {
 	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).click();
 	await page.locator(".cm-content").waitFor();
 	assert.match(await page.locator(".cm-content").innerText(), /Synthetic Codex built-in/);
-	assert.equal(await page.getByRole("button", { name: /Share across|Save on|Delete from/ }).count(), 0);
+	assert.equal(await page.getByRole("button", { name: /Start sharing|Save on|Delete from/ }).count(), 0);
 	assert.equal(await page.locator(".cm-content[contenteditable=true]").count(), 0);
 	console.log("Built-in read succeeds with no mutation controls");
 
@@ -149,7 +150,6 @@ try {
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
 	await page.screenshot({ path: join(evidence, "narrow-skill.png"), fullPage: true });
 	await page.setViewportSize({ width: 1280, height: 900 });
-	await page.getByLabel("Skill actions", { exact: true }).click();
 	await page.getByRole("button", { name: "Stop sharing…", exact: true }).click();
 	await page.getByRole("dialog", { name: "Stop sharing this skill?", exact: true }).waitFor();
 	await page

@@ -62,11 +62,13 @@ try {
 	await until(async () => (await state(a)).localSkills.some(item => item.name === name), "personal discovery");
 	const personal = (await state(a)).localSkills.find(item => item.name === name);
 	await page.goto(`${runtime.web}/devices/${a.deviceId}/local/${personal.skillId}`);
-	await page.getByLabel("Skill actions", { exact: true }).click();
 	const responsePromise = page.waitForResponse(
-		response => response.url().endsWith("/local-commands") && response.request().method() === "POST"
+		response =>
+			response.url().endsWith("/local-commands") &&
+			response.request().method() === "POST" &&
+			response.request().postDataJSON().action === "promote"
 	);
-	await page.getByRole("button", { name: "Share across computers", exact: true }).click();
+	await page.getByRole("button", { name: "Start sharing", exact: true }).click();
 	const response = await responsePromise;
 	const request = response.request().postDataJSON();
 	const shared = await response.json();

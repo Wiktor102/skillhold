@@ -1,0 +1,143 @@
+.panel {
+	min-width: 0;
+	padding: 0.9rem 1.15rem;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius);
+	background: var(--card);
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+}
+
+.panel h2 {
+	margin: 0 0 0.6rem;
+	font-family: var(--font-display);
+	font-size: 1.25rem;
+}
+
+.computers {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.5fr) 6rem;
+	align-items: center;
+	gap: 0.4rem 1rem;
+	padding: 0.55rem 0;
+}
+
+.columnHeadings {
+	color: var(--ink-soft);
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+.row {
+	border-top: 1px solid var(--line);
+}
+
+.fieldLabel {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.deliveryStatus::first-letter {
+	text-transform: uppercase;
+}
+
+.deliveryStatus,
+.attention {
+	display: block;
+}
+
+.attention {
+	color: var(--berry);
+	font-size: 0.8rem;
+}
+
+.detailsButton {
+	justify-self: end;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding: 0.4rem 0.6rem;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+	background: transparent;
+	color: var(--ink);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.detailsButton:hover,
+.detailsButton[aria-expanded="true"] {
+	background: var(--paper-deep);
+}
+
+.details {
+	margin-bottom: 0.55rem;
+	padding: 0.7rem 0.85rem;
+	border-radius: var(--radius-sm);
+	background: var(--paper);
+	color: var(--ink-soft);
+}
+
+.details p {
+	margin: 0 0 0.4rem;
+}
+
+.details p:last-child {
+	margin-bottom: 0;
+}
+
+.rowActions {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.shareCopies {
+	border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 600px) {
+	.columnHeadings {
+		display: none;
+	}
+
+	.columns {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+	}
+
+	.computerName {
+		grid-column: 1;
+		grid-row: 1;
+	}
+
+	.detailsButton {
+		grid-column: 2;
+		grid-row: 1;
+	}
+
+	.field {
+		align-self: start;
+	}
+
+	.fieldLabel {
+		position: static;
+		display: block;
+		width: auto;
+		height: auto;
+		overflow: visible;
+		clip-path: none;
+		white-space: normal;
+		color: var(--ink-soft);
+		font-size: 0.8rem;
+	}
+}

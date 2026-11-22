@@ -121,8 +121,7 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 		</QueryClientProvider>
 	);
 	expect(await screen.findByRole("button", { name: "Read from computer" })).toBeDisabled();
-	await userEvent.click(screen.getByText("•••"));
-	expect(screen.getByRole("button", { name: "Share across computers" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Start sharing" })).toBeDisabled();
 	expect(await screen.findByText("This device is revoked. Local actions are unavailable.")).toBeInTheDocument();
 });
 
@@ -224,7 +223,7 @@ it("links an associated local version to sharing without offering duplicate prom
 	await screen.findByRole("textbox", { name: "Skill name" });
 	await userEvent.click(screen.getByLabelText("Skill actions"));
 	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveAttribute("href", "/skills/shared");
-	expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Start sharing" })).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Delete from this computer" })).toBeEnabled();
 	const user = userEvent.setup();
 	const trigger = screen.getByRole("button", { name: "Skill actions" });
@@ -288,8 +287,7 @@ it("waits for publication before opening the shared identity returned by sharing
 		</QueryClientProvider>
 	);
 	await screen.findByRole("textbox", { name: "Skill name" });
-	await userEvent.click(screen.getByLabelText("Skill actions"));
-	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
+	await userEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 	await screen.findByText(/Sharing queued/);
 	expect(screen.queryByRole("heading", { name: "Shared notes" })).not.toBeInTheDocument();
 	expect(commands.map(command => command.action)).toEqual(["read", "promote"]);
@@ -333,8 +331,7 @@ it("keeps failed sharing on the local route and retries the same operation", asy
 		</QueryClientProvider>
 	);
 	await screen.findByRole("textbox", { name: "Skill name" });
-	await userEvent.click(screen.getByLabelText("Skill actions"));
-	await userEvent.click(screen.getByRole("button", { name: "Share across computers" }));
+	await userEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 	await screen.findByRole("alert");
 	expect(screen.getByRole("heading", { name: "notes" })).toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
@@ -460,13 +457,13 @@ it.each([
 		);
 
 		await screen.findByText("Local editor");
-		await userEvent.click(screen.getByLabelText("Skill actions"));
 		if (isDeleted) {
+			await userEvent.click(screen.getByLabelText("Skill actions"));
 			expect(screen.getByRole("link", { name: "Manage sharing" })).toBeInTheDocument();
-			expect(screen.queryByRole("button", { name: "Share across computers" })).not.toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: "Start sharing" })).not.toBeInTheDocument();
 			return;
 		}
-		await userEvent.click(await screen.findByRole("button", { name: "Share across computers" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Start sharing" }));
 		await screen.findByText(/Sharing queued/);
 		expect(commands[1]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "read-revision" });
 		expect(screen.queryByRole("link", { name: "Manage sharing" })).not.toBeInTheDocument();

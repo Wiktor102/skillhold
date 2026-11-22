@@ -2,6 +2,7 @@
 	max-width: 90rem;
 	margin: 0 auto;
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1rem;
 }
 
@@ -36,6 +37,21 @@
 	overflow-wrap: anywhere;
 }
 
+.detailHeader {
+	padding: 0.9rem 1.15rem;
+}
+
+.detailTitle {
+	flex: 1 1 14rem;
+	min-width: 0;
+}
+
+.sharingStatus {
+	margin: 0.25rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+}
+
 .statusPill {
 	display: inline-block;
 	border: 2px solid var(--ink);
@@ -55,17 +71,16 @@
 	color: var(--sun-ink);
 }
 
-.statusDeleted {
-	background: var(--berry);
-	border-color: var(--ink);
-	color: var(--berry-ink);
-}
-
 .actions {
 	display: flex;
 	align-items: center;
 	gap: 0.6rem;
 	flex-wrap: wrap;
+}
+
+.detailHeader .actions {
+	justify-content: flex-end;
+	margin-inline-start: auto;
 }
 
 .ghost {
@@ -109,7 +124,8 @@ a.ghost {
 	padding: 1.1rem 1.25rem;
 }
 
-.controls label {
+.controls label,
+.renameForm label {
 	display: grid;
 	gap: 0.4rem;
 	flex: 1;
@@ -118,7 +134,8 @@ a.ghost {
 	font-size: 0.85rem;
 }
 
-.controls input {
+.controls input,
+.renameForm input {
 	min-height: 2.75rem;
 	font: inherit;
 	font-size: 1rem;
@@ -163,21 +180,24 @@ a.ghost {
 	cursor: not-allowed;
 }
 
-:global(.skill-action-menu) > .danger {
-	font: inherit;
-	font-weight: 700;
-	font-size: 0.9rem;
-	color: var(--berry-ink);
-	background: var(--berry);
-	border: 1px solid var(--ink);
-	border-radius: var(--radius-sm);
-	padding: 0.55rem 0.95rem;
-	cursor: pointer;
+.renameForm h2 {
+	margin: 0;
+	font-family: var(--font-display);
+	font-size: 1.5rem;
 }
 
-.danger:disabled {
-	opacity: 0.55;
-	cursor: not-allowed;
+.editorSection {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.6rem;
+}
+
+.editorActions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 0.6rem;
 }
 
 .notice {
@@ -289,6 +309,10 @@ a.ghost {
 	.header {
 		align-items: flex-start;
 		flex-direction: column;
+	}
+	.detailTitle {
+		flex-basis: auto;
+		max-width: 100%;
 	}
 }
 

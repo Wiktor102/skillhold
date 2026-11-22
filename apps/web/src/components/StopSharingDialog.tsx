@@ -33,6 +33,10 @@ export function StopSharingDialog({
 	useEffect(() => {
 		dialog.current?.showModal();
 	}, []);
+	function close() {
+		dialog.current?.close();
+		onClose();
+	}
 	async function submit() {
 		if (isUnavailable || busy || (retention === "keep-one" && !deviceId)) return;
 		const key = JSON.stringify([retention, deviceId, revisionId]);
@@ -55,7 +59,7 @@ export function StopSharingDialog({
 				client.invalidateQueries({ queryKey: ["deployment"] })
 			]);
 			onStopped();
-			onClose();
+			close();
 		} catch (error) {
 			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
@@ -69,8 +73,8 @@ export function StopSharingDialog({
 			ref={dialog}
 			aria-labelledby="stop-sharing-title"
 			onCancel={event => {
-				if (busy) event.preventDefault();
-				else onClose();
+				event.preventDefault();
+				if (!busy) close();
 			}}
 		>
 			<form
@@ -116,8 +120,10 @@ export function StopSharingDialog({
 					</p>
 				)}
 				<p>
-					Computer-specific versions stay separate. Offline computers apply the change when they reconnect. Unsent
-					edits need attention before any copy is removed.
+					{retention === "keep-all"
+						? "Existing shared copies become independent and stop receiving updates."
+						: "The selected computer keeps an independent copy. Other computers remove their shared copies once any unsent edits are resolved."}{" "}
+					Computer-specific versions stay separate. Offline computers apply the change when they reconnect.
 				</p>
 				{!!error && (!isNetworkError(error) || !isUnavailable) && (
 					<p role="alert">
@@ -127,7 +133,7 @@ export function StopSharingDialog({
 					</p>
 				)}
 				<div className="dialog-actions">
-					<button type="button" disabled={busy} onClick={onClose}>
+					<button type="button" disabled={busy} onClick={close}>
 						Cancel
 					</button>
 					<button disabled={isUnavailable || busy || (retention === "keep-one" && !deviceId)}>

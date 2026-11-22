@@ -1,7 +1,15 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import styles from "./LocalSkillMenu.module.css";
+import styles from "./SkillActions.module.css";
 
-export function LocalSkillMenu({ children }: { children: ReactNode }) {
+export function SkillActions({
+	children,
+	label = "Skill actions",
+	text = "•••"
+}: {
+	children: ReactNode;
+	label?: string;
+	text?: string;
+}) {
 	const [open, setOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -12,7 +20,7 @@ export function LocalSkillMenu({ children }: { children: ReactNode }) {
 			if (!root.current?.contains(event.target as Node)) setOpen(false);
 		}
 		function escape(event: KeyboardEvent) {
-			if (event.key === "Escape") {
+			if (!event.defaultPrevented && event.key === "Escape") {
 				event.preventDefault();
 				setOpen(false);
 				trigger.current?.focus();
@@ -37,12 +45,12 @@ export function LocalSkillMenu({ children }: { children: ReactNode }) {
 				ref={trigger}
 				type="button"
 				className={styles.trigger}
-				aria-label="Skill actions"
+				aria-label={label}
 				aria-expanded={open}
 				aria-controls={id}
 				onClick={() => setOpen(value => !value)}
 			>
-				•••
+				{text}
 			</button>
 			{open && (
 				<div

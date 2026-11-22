@@ -6,14 +6,16 @@
 .trigger {
 	display: grid;
 	place-items: center;
-	width: 2.5rem;
-	height: 2.5rem;
-	padding: 0;
+	min-width: 2.5rem;
+	min-height: 2.5rem;
+	padding: 0.45rem 0.75rem;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
 	background: var(--card);
 	color: var(--ink);
 	font: inherit;
+	font-size: 0.9rem;
+	font-weight: 600;
 	cursor: pointer;
 }
 
@@ -54,22 +56,22 @@
 	cursor: pointer;
 }
 
-.dropdown > :last-child {
+.dropdown > [data-danger] {
 	border-top: 1px solid var(--line);
 	color: var(--berry);
 }
 
-.dropdown > :hover:not(:disabled) {
+.dropdown > :hover:not(:disabled, [aria-disabled="true"]) {
 	background: var(--paper-deep);
 }
 
-.dropdown > :disabled {
+.dropdown > :is(:disabled, [aria-disabled="true"]) {
 	opacity: 0.55;
 	cursor: default;
 }
 
-.trigger:focus-visible,
-.dropdown > :focus-visible {
+.root .trigger:focus-visible,
+.root .dropdown > :focus-visible {
 	outline: 2px solid var(--sky);
 	outline-offset: -2px;
 }
