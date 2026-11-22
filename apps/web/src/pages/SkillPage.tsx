@@ -266,15 +266,27 @@ function SkillEditor({
 							disabled={!canRename}
 							onClick={() => current && setRename({ name: current.name, version: current })}
 						>
+							<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="m15 5 4 4M4 20l4-1 12-12a2.83 2.83 0 0 0-4-4L4 15l-1 5h1Z" />
+							</svg>
 							Rename
 						</button>
 						<a href={isUnavailable ? undefined : exportUrl(skillId)} aria-disabled={isUnavailable || undefined}>
+							<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" />
+							</svg>
 							Export ZIP
 						</a>
 						<button onClick={() => setShowHistory(value => !value)} aria-expanded={showHistory}>
+							<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M3 5v5h5M3.5 10a8.5 8.5 0 1 1 1.4 7M12 7.5V12l3 2" />
+							</svg>
 							History
 						</button>
 						<button disabled={isUnavailable || busy} onClick={() => void detail.refetch()}>
+							<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M21 4v6h-6M3 20v-6h6M20.7 10a9 9 0 0 0-15-4.7L3.5 8m-.2 6a9 9 0 0 0 15 4.7l2.2-2.7" />
+							</svg>
 							Refresh
 						</button>
 						{skill && isShared && !isDeleted && (
@@ -290,6 +302,9 @@ function SkillEditor({
 										void mutate("delete");
 								}}
 							>
+								<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+									<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />
+								</svg>
 								Delete shared skill…
 							</button>
 						)}
