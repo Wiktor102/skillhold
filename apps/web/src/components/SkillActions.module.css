@@ -97,13 +97,23 @@
 }
 
 .information .dropdown {
-	inset-block-start: 100%;
+	inset-block-start: calc(100% + var(--skill-info-gap, 0px));
 	inset-inline-start: var(--skill-info-start, auto);
 	inset-inline-end: var(--skill-info-end, 0);
 	width: max-content;
 	max-width: min(21rem, calc(100vw - 4rem));
 	padding: 0.65rem 0.8rem;
 	overflow-wrap: anywhere;
+}
+
+/* Keep the popover open while the pointer crosses the space below its trigger. */
+.information:has(.trigger[aria-expanded="true"])::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 100%;
+	inset-inline: 0;
+	z-index: 20;
+	block-size: var(--skill-info-gap, 0px);
 }
 
 .information .dropdown p {
