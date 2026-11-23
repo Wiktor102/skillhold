@@ -192,7 +192,6 @@
 	min-width: 1.9rem;
 	min-height: 1.9rem;
 	padding: 0;
-	border-color: transparent;
 	background: transparent;
 	color: var(--ink-soft);
 	font-size: 1.3rem;
@@ -203,7 +202,16 @@
 .compact .trigger:is(:hover, [aria-expanded="true"]) {
 	background: var(--card);
 	color: var(--ink);
-	border-color: var(--line-strong);
+	border-color: color-mix(in srgb, var(--brand) 55%, var(--line-strong));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.compact .trigger {
+		transition:
+			background-color 150ms ease-out,
+			border-color 150ms ease-out,
+			color 150ms ease-out;
+	}
 }
 
 .compact .dropdown {

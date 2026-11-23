@@ -688,3 +688,9 @@ for computer details and passes compact styling to the Add files button.
 The full web and portable .NET build, lint, generated API check, and all 232
 web tests passed. Browser and native acceptance were outside this
 rebase check. The commit retains its original `[skip ci]` marker.
+
+PR #44 was rebased again from `9b233807978538eed8d548bb12492b6e33b934c8`
+onto PR #38 head `188fb6536598a3e36b5321ac6004c7fe87b259e3`. The editor
+retains the base branch's body-only SKILL.md preview and this branch's file
+menu and dialogs. The local web and portable .NET build and all 13
+SkillFilesEditor tests passed. GitHub Actions was skipped.
