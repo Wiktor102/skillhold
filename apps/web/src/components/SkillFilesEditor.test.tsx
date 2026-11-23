@@ -73,9 +73,26 @@ it("edits SKILL.md as one document with frontmatter and body together", async ()
 	expect(screen.queryByLabelText("Frontmatter name")).not.toBeInTheDocument();
 	const editor = await screen.findByRole("textbox", { name: "Code" });
 	expect(editor).toHaveValue("---\nname: demo\n# kept\ndescription: does things\n---\n\n# Body\n");
-	fireEvent.change(editor, { target: { value: "---\nname: demo\n# kept\ndescription: edited\n---\n\n# Body\n" } });
-	expect(decodeText(latest[0])).toBe("---\nname: demo\n# kept\ndescription: edited\n---\n\n# Body\n");
-	expect(onChange).toHaveBeenCalled();
+	const draft = "---\nname: demo\n# kept\ndescription: |\n  edited\n  ---\n---\n\n# Draft body\n";
+	fireEvent.change(editor, { target: { value: draft } });
+	expect(decodeText(latest[0])).toBe(draft);
+	const preview = screen.getByRole("button", { name: "Preview" });
+	fireEvent.click(preview);
+	expect(await screen.findByRole("heading", { name: "Draft body", level: 1 })).toBeInTheDocument();
+	expect(screen.getByRole("article", { name: "Markdown preview" })).not.toHaveTextContent("name: demo");
+	fireEvent.click(preview);
+	expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue(draft);
+	expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it("explains unclosed SKILL.md frontmatter while still rendering supporting Markdown", async () => {
+	const draft = "---\nname: demo\n\n# Draft body\n";
+	render(<SkillFilesEditor files={[textFile("SKILL.md", draft), textFile("notes.md", draft)]} onChange={vi.fn()} />);
+	fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+	expect(screen.getByRole("status")).toHaveTextContent("Close the front matter in the editor to see the preview.");
+	fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
+	expect(await screen.findByRole("heading", { name: "Draft body", level: 1 })).toBeInTheDocument();
+	expect(screen.getByRole("article", { name: "Markdown preview" })).toHaveTextContent("name: demo");
 });
 
 it("merges overlapping uploads with current text, renamed paths, removals and executable flags", async () => {

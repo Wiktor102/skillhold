@@ -622,3 +622,19 @@ Standalone Chromium re-verified the full flow plus the warning state
 (deliberate invalid slug flags with its message, editing otherwise
 unaffected) with no page errors, and the PR keeps resting, focus,
 completion, warning and narrow captures.
+
+## SKILL.md preview follow-up on PR #38
+
+The follow-up starts at `b0d71b0c1a44ecaefe72019ee6409157ed8accc0` on the
+existing PR branch. The PR targets `t3/redesign-skill-details` at
+`b21d749ff15ddfbdc1844aeff446ebd2d39098f6`, which is also the merge base.
+
+Preview now renders the body of a skill with closed front matter, using the
+same block boundaries as the editor. An unclosed block shows a prompt to close
+it in the editor. Preview uses the unsaved draft, and supporting Markdown
+continues to render as before.
+
+All 232 web tests, the web build and workspace lint passed. A focused Chromium
+check at 390 px with synthetic files verified the body-only preview, the
+unclosed-block message, switching back to the unsaved draft, and rendering a
+supporting Markdown file. No implementation stage changed state.

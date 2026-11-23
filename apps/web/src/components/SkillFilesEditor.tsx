@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
+import { splitFrontmatter } from "../editor/frontmatter";
 import styles from "./SkillFilesEditor.module.css";
 const CodeEditor = lazy(() => import("../editor/CodeEditor"));
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
@@ -122,6 +123,7 @@ export function SkillFilesEditor({
 	// SKILL.md files edit frontmatter inline in the shared Markdown editor:
 	// one document, subtle key tinting, Tab stops and key completion.
 	const isSkillFile = file?.relativePath.split("/").at(-1) === "SKILL.md";
+	const previewFrontmatter = preview && isSkillFile && text !== null ? splitFrontmatter(text) : null;
 	const fileTree = buildFileTree(files);
 	useEffect(() => {
 		if (!actionsOpen) return;
@@ -496,7 +498,13 @@ export function SkillFilesEditor({
 						) : (
 							<Suspense fallback={<p>Loading editor…</p>}>
 								{preview && extension === "md" ? (
-									<MarkdownPreview text={text} />
+									previewFrontmatter?.hasBlock && !previewFrontmatter.closed ? (
+										<p className={styles.empty} role="status">
+											Close the front matter in the editor to see the preview.
+										</p>
+									) : (
+										<MarkdownPreview text={previewFrontmatter?.body ?? text} />
+									)
 								) : (
 									<div className={styles.codePane}>
 										<CodeEditor
