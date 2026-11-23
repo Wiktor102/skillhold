@@ -41,12 +41,11 @@
 .computerName {
 	--skill-info-start: 0;
 	--skill-info-end: auto;
-	--skill-info-trigger-padding: 0.4rem;
 	--skill-info-trigger-color: var(--ink-soft);
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 0.35rem;
+	gap: 0.125rem;
 }
 
 .computerName strong {

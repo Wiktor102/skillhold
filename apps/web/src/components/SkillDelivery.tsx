@@ -228,7 +228,7 @@ export function SkillDelivery({
 										label={`Skill folders for ${device.name}`}
 										triggerContent={
 											<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
 											</svg>
 										}
 									>

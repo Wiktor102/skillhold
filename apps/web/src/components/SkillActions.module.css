@@ -35,7 +35,7 @@
 	display: inline-flex;
 	min-width: 0;
 	min-height: 0;
-	padding: var(--skill-info-trigger-padding, 0);
+	padding: 0;
 	border-color: transparent;
 	background: transparent;
 	color: var(--skill-info-trigger-color, var(--ink));
@@ -49,14 +49,35 @@
 	color: var(--ink);
 }
 
+.information .trigger:has(> svg) {
+	display: grid;
+	place-items: center;
+	width: 2rem;
+	height: 2rem;
+	border-radius: 0.5rem;
+}
+
+.information .trigger:has(> svg):is(:hover, [aria-expanded="true"]) {
+	border-color: transparent;
+	background: color-mix(in srgb, var(--ink) 8%, var(--card));
+}
+
 .information .trigger > svg {
-	width: 1rem;
-	height: 1rem;
+	display: block;
+	width: 1.125rem;
+	height: 1.125rem;
 	fill: none;
 	stroke: currentColor;
 	stroke-width: 1.6;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+@media (pointer: coarse) {
+	.information .trigger:has(> svg) {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
 }
 
 .dropdown {
