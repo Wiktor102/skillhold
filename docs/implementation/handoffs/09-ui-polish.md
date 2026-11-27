@@ -477,3 +477,8 @@ shared skill in the disposable server fixture.
 
 All 186 web tests passed, along with the production web build, workspace lint
 and changed-file formatting.
+
+The follow-up removes the border and surface. The muted label and arrow turn
+orange on hover and keyboard focus. The color transition lasts 120 ms and
+respects reduced-motion preferences. Chromium verified the hover and reduced-motion
+styles on both pages. CI was skipped for this follow-up at the user's request.
