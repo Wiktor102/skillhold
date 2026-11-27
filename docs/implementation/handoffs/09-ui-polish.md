@@ -638,3 +638,23 @@ All 232 web tests, the web build and workspace lint passed. A focused Chromium
 check at 390 px with synthetic files verified the body-only preview, the
 unclosed-block message, switching back to the unsaved draft, and rendering a
 supporting Markdown file. No implementation stage changed state.
+
+## PR #38 rebase, 2026-11-27
+
+Rebased the eight editor PR commits from the previous redesign branch onto
+`t3/redesign-skill-details` at `b06b7947c8fd7de94245e9616f06e1072170ecc0`.
+The previous PR head was `4f31a7885eb9c0e5ed13857819c052b2f12bb194`, based on
+the old redesign tip `37db560722ed0869e58fb9dd4ce324ef40c8f78f`.
+
+The handoff was the only conflict. It keeps the base branch's sidebar icons
+entry and the PR's editor notes. The PR patch outside this handoff is identical
+before and after the rebase.
+
+With Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.404, `pnpm restore`,
+`pnpm build` and `git diff --check` passed. The build covered API generation,
+the production web bundle and the portable .NET solution. Generated files
+matched the committed versions.
+
+Lint and all 232 web tests passed. The web suite used
+`pnpm test:web --maxWorkers=1` after parallel runs timed out on UI queries.
+Validation covered the Linux workspace build and web tests.
