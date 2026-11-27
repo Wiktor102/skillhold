@@ -694,3 +694,19 @@ onto PR #38 head `188fb6536598a3e36b5321ac6004c7fe87b259e3`. The editor
 retains the base branch's body-only SKILL.md preview and this branch's file
 menu and dialogs. The local web and portable .NET build and all 13
 SkillFilesEditor tests passed. GitHub Actions was skipped.
+
+## PR #44 rebase, 2026-11-27
+
+Rebased the two file-control commits onto PR #38 head
+`d3f1891d61911d394c4e02736fa34ef83f0346d6` on
+`t3/inline-skill-frontmatter-editor`. The previous published PR head was
+`f340e439108c3fd87bc42c68e583cb492dea5cc4`. The local commits matched the
+published patches. The handoff was the only conflict, and both PRs' entries
+were kept. The file-control code and screenshots match the published patches.
+
+`pnpm restore`, `pnpm build`, `pnpm api:check`, `pnpm lint`,
+`pnpm test:web --maxWorkers=1` and `git diff --check` passed with Node 26.12.1,
+pnpm 11.9.0 and .NET SDK 10.0.404. The build covered API generation, the web
+bundle and the portable .NET solution. All 233 web tests passed. Browser and
+native Windows checks were outside this rebase. No implementation stage
+changed state.
