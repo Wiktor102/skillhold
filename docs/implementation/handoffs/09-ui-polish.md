@@ -460,3 +460,17 @@ All 185 web tests, the web build, lint, formatting and the Stage 08 browser
 suite passed. The stopped-sharing, skill-library and sharing-conversion
 scripts reached their editor checks and later timed out waiting for a Devices
 link, a Ready status and a shared Library row, respectively.
+
+## Sidebar icons
+
+The `t3/sidebar-option-icons` branch targets `main` directly from
+`5a837a337020fac3604c1f8628019677a01f3987`. Inline SVGs add icons to the four
+navigation links and Sign out. The icons inherit the control text color.
+At 480 CSS pixels and below, the navigation icons sit above their labels.
+
+All 186 web tests, the production web build, lint and changed-file formatting
+passed. Chromium verified the active link, keyboard navigation and Sign out at
+1280, 390 and 320 CSS pixels using synthetic API responses. The
+[dark sidebar screenshot](../evidence/sidebar-icons/sidebar-dark.png) shows
+the production web build with those fixtures. This presentation change leaves
+the implementation stage status unchanged.
