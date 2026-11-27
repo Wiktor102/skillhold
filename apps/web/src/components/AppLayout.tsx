@@ -11,10 +11,34 @@ type AppLayoutProps = {
 };
 
 const navigation = [
-	{ label: "Library", to: "/" },
-	{ label: "Devices", to: "/devices" },
-	{ label: "Activity", to: "/activity" },
-	{ label: "Settings", to: "/settings" }
+	{
+		label: "Library",
+		to: "/",
+		icon: <path d="M3.5 4.5h4v15h-4zM7.5 4.5h4v15h-4zM12 6l4-1.3 4.5 13.5-4 1.3z" />
+	},
+	{
+		label: "Devices",
+		to: "/devices",
+		icon: (
+			<>
+				<rect x="3" y="4.5" width="18" height="12" rx="2" />
+				<path d="M12 16.5v3.5m-4 0h8" />
+			</>
+		)
+	},
+	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> },
+	{
+		label: "Settings",
+		to: "/settings",
+		icon: (
+			<>
+				<path d="M5 3.5v4m0 4v9m7-17v9m0 4v4m7-17v4m0 4v9" />
+				<circle cx="5" cy="9.5" r="2" />
+				<circle cx="12" cy="14.5" r="2" />
+				<circle cx="19" cy="9.5" r="2" />
+			</>
+		)
+	}
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
@@ -43,6 +67,9 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							key={item.to}
 							to={item.to}
 						>
+							<svg className={styles.sidebarIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								{item.icon}
+							</svg>
 							{item.label}
 						</NavLink>
 					))}
@@ -71,6 +98,9 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							type="button"
 							onClick={onLogout}
 						>
+							<svg className={styles.sidebarIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m3-12 4 4-4 4m-5-4h9" />
+							</svg>
 							{isLoggingOut ? "Signing out…" : "Sign out"}
 						</button>
 					</div>
