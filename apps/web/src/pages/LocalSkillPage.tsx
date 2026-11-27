@@ -9,6 +9,7 @@ import type { LibraryFileInput } from "../api/library";
 import { describeApiError, ApiRequestError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "../components/lastSeenLabel";
+import { LibraryBackLink } from "../components/LibraryBackLink";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./LocalSkillPage.module.css";
 import { LocalSkillMenu } from "./LocalSkillMenu";
@@ -156,9 +157,7 @@ function LocalSkillSession({
 	}
 	return (
 		<div className={styles.page}>
-			<Link className={styles.backLink} to="/">
-				← Library
-			</Link>
+			<LibraryBackLink />
 			<header className={styles.header}>
 				<div className={styles.heading}>
 					<div className={styles.titleBlock}>

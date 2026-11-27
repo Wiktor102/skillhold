@@ -8,6 +8,7 @@ import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
+import { LibraryBackLink } from "../components/LibraryBackLink";
 import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./SkillPage.module.css";
@@ -213,9 +214,7 @@ function SkillEditor({
 	}
 	return (
 		<div className={styles.page}>
-			<Link to="/" className={styles.crumb}>
-				← Library
-			</Link>
+			<LibraryBackLink />
 			<header className={styles.header}>
 				<div className={styles.titleBlock}>
 					<h1>{detail.data?.skill.name ?? "Skill"}</h1>
