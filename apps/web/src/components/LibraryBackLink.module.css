@@ -1,0 +1,27 @@
+.link {
+	display: inline-flex;
+	align-items: center;
+	justify-self: start;
+	gap: 0.45rem;
+	min-height: 1.75rem;
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.link:is(:hover, :focus-visible) {
+	color: var(--brand-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.link {
+		transition: color 120ms ease-out;
+	}
+}
+
+.icon {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+}

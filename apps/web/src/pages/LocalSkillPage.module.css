@@ -4,10 +4,6 @@
 	min-width: 0;
 }
 
-.backLink {
-	composes: crumb from "./SkillPage.module.css";
-}
-
 .header {
 	composes: header from "./SkillPage.module.css";
 }
