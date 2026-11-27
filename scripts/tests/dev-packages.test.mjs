@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { developmentStateRoot } from "../dev-state.mjs";
 import {
 	packageIdentityMatches,
 	sourceIdentity,
@@ -213,19 +214,46 @@ test("development ports validate explicit overrides", () => {
 		assert.throws(() => developmentPorts({ SKILLHOLD_DEV_API_PORT: value }));
 });
 
-test("Windows native builds require explicit signing and development identity inputs", () => {
-	assert.throws(() => windowsPackageArguments({}), /SKILLHOLD_WINDOWS_PUBLISHER/);
-	const env = {
-		SKILLHOLD_WINDOWS_PUBLISHER: "CN=Synthetic Development",
-		SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT: "a".repeat(40),
-		SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE: "2"
-	};
-	assert.deepEqual(windowsPackageArguments(env), [
-		"--windows-publisher",
-		env.SKILLHOLD_WINDOWS_PUBLISHER,
-		"--windows-certificate-thumbprint",
-		env.SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT,
-		"--windows-development-sequence",
-		"2"
-	]);
+test("Windows builds read shared local signing settings and reserve above existing worktree revisions", async () => {
+	const temporary = await mkdtemp(join(tmpdir(), "skillhold-windows-packaging-"));
+	try {
+		const sourceRoot = join(temporary, "checkout");
+		const linked = join(temporary, "linked worktree");
+		execFileSync("git", ["init", "-q", sourceRoot]);
+		const git = args => execFileSync("git", args, { cwd: sourceRoot });
+		git(["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture", "--allow-empty"]);
+		git(["worktree", "add", "--detach", "-q", linked]);
+		const state = developmentStateRoot(sourceRoot);
+		await mkdir(state);
+		const configPath = join(state, "windows-packaging.json");
+		const version = "0.7.0-dev.abc.dirty";
+		const args = (environment = {}, checkout = sourceRoot) =>
+			windowsPackageArguments({ sourceRoot: checkout, version, environment });
+		await assert.rejects(args(), /Set certificateThumbprint/);
+		await writeFile(configPath, "{");
+		await assert.rejects(args(), /Invalid JSON in local windows-packaging.json/);
+		const thumbprint = "a".repeat(40);
+		await writeFile(configPath, "\uFEFF" + JSON.stringify({ certificateThumbprint: thumbprint }));
+		await assert.rejects(args({ SKILLHOLD_WINDOWS_PUBLISHER: "CN=Skillhold" }), /publisher containing Development/);
+		assert.deepEqual(await args(), [
+			"--windows-publisher",
+			"CN=Skillhold Development",
+			"--windows-certificate-thumbprint",
+			thumbprint,
+			"--windows-development-sequence",
+			"1"
+		]);
+		await mkdir(join(sourceRoot, ".dev"));
+		await writeFile(
+			join(sourceRoot, ".dev", "windows-development-sequences.json"),
+			JSON.stringify({
+				schemaVersion: 1,
+				entries: [{ publisher: "cn=skillhold development", coreVersion: "0.7.0", sequence: 8 }]
+			})
+		);
+		assert.equal((await args({}, linked)).at(-1), "9");
+		assert.equal((await args()).at(-1), "10");
+	} finally {
+		await rm(temporary, { recursive: true, force: true });
+	}
 });

@@ -12,7 +12,6 @@ async function fixture(action) {
 			directory,
 			publisher: "CN=Synthetic Development",
 			version: "0.8.0-dev.abcdefabcdef.dirty",
-			sequence: "1",
 			...overrides
 		});
 	try {
@@ -25,7 +24,7 @@ async function fixture(action) {
 test("fresh reservations persist across calls, higher sequences advance and temporary writes disappear", () =>
 	fixture(async ({ directory, reserve }) => {
 		assert.equal(await reserve(), 1);
-		assert.equal(await reserve({ sequence: "2" }), 2);
+		assert.equal(await reserve(), 2);
 		const files = await readdir(directory);
 		assert.deepEqual(files, ["windows-development-sequences.json"]);
 		const ledger = JSON.parse(await readFile(join(directory, files[0]), "utf8"));
@@ -53,7 +52,7 @@ test("core versions and publishers reserve independently", () =>
 		await reserve({ sequence: 9999 });
 		assert.equal(await reserve({ sequence: 1, version: "0.8.1-dev.abcdefabcdef" }), 1);
 		assert.equal(await reserve({ sequence: 1, publisher: "CN=Other Synthetic Development" }), 1);
-		await assert.rejects(reserve({ sequence: 9999, version: "0.8.0-dev.abcdefabcdef" }), /must exceed/);
+		await assert.rejects(reserve(), /exhausted/);
 	}));
 
 test("malformed or oversized stored state fails closed without changing bytes", () =>
@@ -75,7 +74,22 @@ test("malformed or oversized stored state fails closed without changing bytes", 
 
 test("invalid explicit sequences never create or change reservations", () =>
 	fixture(async ({ directory, reserve }) => {
-		for (const sequence of [undefined, "", "01", "1.0", "1e1", 0, -1, 10000, 1.5, NaN])
+		for (const sequence of [null, "", "01", "1.0", "1e1", 0, -1, 10000, 1.5, NaN])
 			await assert.rejects(reserve({ sequence }), /explicit integer/);
 		assert.deepEqual(await readdir(directory), []);
+	}));
+
+test("concurrent reservations cannot select the same revision", () =>
+	fixture(async ({ reserve }) => {
+		const results = await Promise.allSettled([reserve(), reserve()]);
+		const revisions = [];
+		for (const result of results) {
+			if (result.status === "fulfilled") revisions.push(result.value);
+			else {
+				assert.match(result.reason.message, /reservation is active/);
+				revisions.push(await reserve());
+			}
+		}
+		assert.deepEqual(revisions.sort(), [1, 2]);
+		assert.equal(await reserve(), 3);
 	}));

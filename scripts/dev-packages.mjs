@@ -44,17 +44,52 @@ export function supportedPlatform(platform = process.platform, architecture = pr
 	return platform === "win32" ? "windows" : "linux";
 }
 
-export function windowsPackageArguments(environment = process.env) {
-	const inputs = [
-		["SKILLHOLD_WINDOWS_PUBLISHER", "--windows-publisher"],
-		["SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT", "--windows-certificate-thumbprint"],
-		["SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE", "--windows-development-sequence"]
-	];
-	const args = [];
-	for (const [name, flag] of inputs) {
-		if (!environment[name]) throw new Error(`Native Windows packaging requires ${name}. See install/windows/README.md.`);
-		args.push(flag, environment[name]);
+export async function windowsPackageArguments({ sourceRoot, version, environment = process.env }) {
+	const directory = developmentStateRoot(sourceRoot);
+	const configPath = join(directory, "windows-packaging.json");
+	let config;
+	try {
+		config = JSON.parse((await readFile(configPath, "utf8")).replace(/^\uFEFF/, ""));
+	} catch (error) {
+		if (error instanceof SyntaxError) throw new Error("Invalid JSON in local windows-packaging.json.");
+		if (error.code !== "ENOENT") throw error;
 	}
+	const publisher = environment.SKILLHOLD_WINDOWS_PUBLISHER || (config?.publisher ?? "CN=Skillhold Development");
+	const thumbprint = environment.SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT || config?.certificateThumbprint;
+	if (
+		typeof publisher !== "string" ||
+		!publisher.startsWith("CN=") ||
+		!/development/i.test(publisher) ||
+		publisher !== publisher.trim()
+	)
+		throw new Error("Native development packages require a certificate publisher containing Development.");
+	if (typeof thumbprint !== "string" || !/^[a-fA-F0-9]{40}$/.test(thumbprint))
+		throw new Error(
+			"Set certificateThumbprint in local windows-packaging.json to the SHA-1 thumbprint of the development signer in CurrentUser/My. See install/windows/README.md."
+		);
+
+	const worktrees = spawnSync("git", ["worktree", "list", "--porcelain", "-z"], { cwd: sourceRoot, encoding: "utf8" });
+	if (worktrees.error || worktrees.status !== 0)
+		throw new Error("Cannot list worktrees to check existing Windows reservations.");
+	const legacyDirectories = worktrees.stdout
+		.split("\0")
+		.filter(field => field.startsWith("worktree "))
+		.map(field => join(field.slice("worktree ".length), ".dev"));
+	const sequence = await reserveWindowsDevelopmentSequence({
+		directory,
+		legacyDirectories,
+		publisher,
+		version,
+		sequence: environment.SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE || undefined
+	});
+	const args = [
+		"--windows-publisher",
+		publisher,
+		"--windows-certificate-thumbprint",
+		thumbprint,
+		"--windows-development-sequence",
+		String(sequence)
+	];
 	if (environment.SKILLHOLD_WINDOWS_RELEASE_ORIGIN)
 		args.push("--windows-release-origin", environment.SKILLHOLD_WINDOWS_RELEASE_ORIGIN);
 	return args;
@@ -226,15 +261,8 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 				console.log("Preparing missing or invalid development companions.");
 			}
 		}
-		if (platform === "windows") {
-			windowsPackageArguments();
-			await reserveWindowsDevelopmentSequence({
-				directory: dev,
-				publisher: process.env.SKILLHOLD_WINDOWS_PUBLISHER,
-				version: identity.version,
-				sequence: process.env.SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE
-			});
-		}
+		const windowsArguments =
+			platform === "windows" ? await windowsPackageArguments({ sourceRoot, version: identity.version }) : [];
 		await mkdir(join(stage, "assets"), { recursive: true });
 		command(
 			process.platform === "win32" ? "python" : "python3",
@@ -256,7 +284,7 @@ export async function preparePackages({ sourceRoot = root, refresh = false, impo
 				identity.sourceCommit,
 				"--input-fingerprint",
 				identity.inputFingerprint,
-				...(platform === "windows" ? windowsPackageArguments() : [])
+				...windowsArguments
 			],
 			sourceRoot
 		);
