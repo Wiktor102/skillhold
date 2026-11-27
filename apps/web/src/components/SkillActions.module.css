@@ -123,7 +123,7 @@
 .dropdown > button,
 .dropdown > a {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 0.55rem;
 	box-sizing: border-box;
 	width: 100%;
@@ -152,6 +152,7 @@
 	flex: 0 0 1rem;
 	width: 1rem;
 	height: 1rem;
+	margin-block-start: calc((1lh - 1rem) / 2);
 	fill: none;
 	stroke: currentColor;
 	stroke-width: 1.8;
