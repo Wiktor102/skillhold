@@ -299,9 +299,13 @@ export function SkillDelivery({
 										<SkillActions label={`Skill actions for ${device.name}`} text="Actions">
 											{canManage && !separate && (
 												<button
+													type="button"
 													disabled={isUnavailable || busy || !!pending || !csrfToken}
 													onClick={() => act("keep-local")}
 												>
+													<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+														<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+													</svg>
 													{attention
 														? "Keep this computer's version"
 														: "Keep a local version on this computer"}
