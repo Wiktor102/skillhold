@@ -460,25 +460,3 @@ All 185 web tests, the web build, lint, formatting and the Stage 08 browser
 suite passed. The stopped-sharing, skill-library and sharing-conversion
 scripts reached their editor checks and later timed out waiting for a Devices
 link, a Ready status and a shared Library row, respectively.
-
-## Skill detail back link, 2026-11-27
-
-This follow-up targets `main` directly from
-`5a837a337020fac3604c1f8628019677a01f3987`.
-Shared and machine-local details use the same Library link with a drawn arrow,
-theme colors and the existing keyboard focus outline. Both routes still link to
-`/`.
-
-Chromium verified hover and focus styling, keyboard navigation from the shared
-page in dark mode and pointer navigation from the local page in light mode at
-390 px. The [before](../evidence/library-back-link/before.png) and
-[after](../evidence/library-back-link/after.png) captures show the same synthetic
-shared skill in the disposable server fixture.
-
-All 186 web tests passed, along with the production web build, workspace lint
-and changed-file formatting.
-
-The follow-up removes the border and surface. The muted label and arrow turn
-orange on hover and keyboard focus. The color transition lasts 120 ms and
-respects reduced-motion preferences. Chromium verified the hover and reduced-motion
-styles on both pages. CI was skipped for this follow-up at the user's request.
