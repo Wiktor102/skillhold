@@ -710,3 +710,26 @@ pnpm 11.9.0 and .NET SDK 10.0.404. The build covered API generation, the web
 bundle and the portable .NET solution. All 233 web tests passed. Browser and
 native Windows checks were outside this rebase. No implementation stage
 changed state.
+
+## Skill details stack rebase, 2026-11-28
+
+Rebased the three published branches in order. Their GitHub base branches
+remain the same.
+
+| PR  | Previous published head                    | New base                                   |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #41 | `1a2c3cdec4958768d3fcf56977b94e476ff62e3d` | `9b9d5310ef8794db6c4ff61ee85e070656994088` |
+| #38 | `f026482378c0919f575954513d221e8f9f529073` | `021104202b1c2fd3bac5360c9c0194db9ec09801` |
+| #44 | `504eff6f7c2674f113c6a3098a9c14cd2826b677` | `643df6b8be3b4f9e0f9b494406f8ca7ddf2d2298` |
+
+The sole conflict was in `tests/end-to-end/stage08-process-check.py`.
+Main's PR #48 already uses the same fixed path and waits for deployment
+acknowledgement before reading the target. Kept main's version and dropped
+the superseded `8493616` commit from PR #38. Range diffs matched all 21 other
+patches. No implementation stage changed state.
+
+The Linux workspace passed restore, the web and portable .NET build, API
+drift checks, lint and the Prettier check. All 233 web tests passed with one
+worker after two timeouts in the initial run alongside the build. The Stage 08
+process check passed on Linux with two current-build clients. Browser and native
+Windows checks were outside this rebase.
