@@ -65,7 +65,7 @@ def main():
     api = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     csrf = None
 
-    def request(path, body=None, bearer=None, protocol='1', raw=False):
+    def request(path, body=None, bearer=None, protocol='1', raw=False, timeout=40):
         headers = {'Content-Type': 'application/json'}
         if csrf:
             headers['X-CSRF-Token'] = csrf
@@ -74,7 +74,7 @@ def main():
             headers['X-Skillhold-Protocol'] = protocol
         if path == '/api/setup':
             headers['X-Skillhold-Bootstrap'] = secret
-        with api.open(urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), headers), timeout=40) as response:
+        with api.open(urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), headers), timeout=timeout) as response:
             payload = response.read()
             return payload if raw else json.loads(payload) if payload else None
 
@@ -164,12 +164,53 @@ def main():
             wait(lambda: any(target['targetId'] == 'agents' for target in request(prefix)['targets']), 'automatic destination discovery')
             wait(lambda: any(item['skillId'] == skill_id and item['status'] == 'applied' for item in request(prefix)['observed']), 'automatic delivery acknowledgement')
         print('PASS approved pairing, protocol-compatible enrollment and complete shared folder bytes', flush=True)
-        # Find the actual deployed entry in the isolated fixture target root.
         def deployed(device):
-            paths = list((device['home'] / '.agents/skills').glob('shared-fixture/SKILL.md'))
-            return paths[0] if len(paths) == 1 else None
+            return device['home'] / '.agents/skills/shared-fixture/SKILL.md'
+
+        def wait_for_target(device, expected, previous_revision, description):
+            prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
+            revision, observation, target_state = None, {}, None
+
+            def read_target():
+                nonlocal target_state
+                try:
+                    matches = deployed(device).read_bytes() == expected
+                except OSError as error:
+                    target_state = f'{type(error).__name__} (errno={error.errno}, winerror={getattr(error, "winerror", None)})'
+                    return False
+                target_state = 'expected bytes' if matches else 'different bytes'
+                return matches
+
+            def applied():
+                nonlocal revision, observation
+                revision = local_revision(device, skill_id)
+                if not revision or revision == previous_revision:
+                    return None
+                observation = next((item for item in request(prefix, timeout=1)['observed']
+                                    if item['targetId'] == 'agents' and item['skillId'] == skill_id), {})
+                # Opening a file in the old copy can block Windows from moving its directory.
+                if observation.get('status') == 'applied' and observation.get('appliedRevisionId') == revision and read_target():
+                    return revision
+
+            try:
+                return wait(applied, description + ' on ' + device['label'])
+            except RuntimeError:
+                if target_state is None:
+                    read_target()
+                try:
+                    with closing(sqlite3.connect(device['data'] / 'state/sync.sqlite3', timeout=0)) as database:
+                        outbox = database.execute(
+                            'SELECT state, COUNT(*) FROM local_outbox WHERE skill_id=? GROUP BY state', (skill_id,)).fetchall()
+                except sqlite3.Error:
+                    outbox = 'unavailable'
+                print(f'Target diagnostic for {device["label"]}: cache_revision={revision}, '
+                      f'applied_revision={observation.get("appliedRevisionId")}, '
+                      f'deployment={observation.get("status")}, deployment_error={observation.get("errorCode")}, '
+                      f'target={target_state}, process_exit_code={device["process"].poll()}, outbox={outbox}', flush=True)
+                raise
+
         for device in devices:
-            wait(lambda: deployed(device) and deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
+            wait(lambda: deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
             assert (deployed(device).parent / 'asset.bin').read_bytes() == bytes([0, 1, 128, 254, 255])
             assert (deployed(device).parent / 'references/empty.txt').read_bytes() == b''
             assert not list((device['home'] / '.claude/skills').iterdir())
@@ -177,7 +218,7 @@ def main():
         deployed(a).write_bytes(edited)
         wait(lambda: has_bytes(b, skill_id, edited), 'copy-mode edit uploaded and delivered')
         assert request(skill_path + '/files/SKILL.md', raw=True) == edited
-        wait(lambda: deployed(b).read_bytes() == edited, 'peer applied latest target copy before next edit')
+        edited_revision = wait_for_target(b, edited, created['revisionId'], 'peer applied latest target copy before next edit')
         print('PASS target-copy filesystem edit reaches peer and canonical revision', flush=True)
         # Keep A running across a server outage so the durable outbox is observed
         # before terminating/restarting that process. No queue is fabricated by the test.
@@ -196,8 +237,8 @@ def main():
         wait(lambda: request('/api/setup/status'), 'server reconnect')
         csrf = request('/api/auth/login', {'password': password})['csrfToken']
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, queued), 'durable outage edit delivered')
-            wait(lambda: deployed(device).read_bytes() == queued, 'outage revision applied to target')
+            wait(lambda: has_bytes(device, skill_id, queued), 'durable outage edit delivered on ' + device['label'])
+            wait_for_target(device, queued, edited_revision, 'outage revision applied to target')
         print('PASS real server outage, durable outbox, terminated client restart and reconnect', flush=True)
         # A stopped client's startup captures its edit before fetching B's newer revision.
         stop(a['process'])
