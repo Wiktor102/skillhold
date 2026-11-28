@@ -65,7 +65,7 @@ def main():
     api = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     csrf = None
 
-    def request(path, body=None, bearer=None, protocol='1', raw=False):
+    def request(path, body=None, bearer=None, protocol='1', raw=False, timeout=40):
         headers = {'Content-Type': 'application/json'}
         if csrf:
             headers['X-CSRF-Token'] = csrf
@@ -74,7 +74,7 @@ def main():
             headers['X-Skillhold-Protocol'] = protocol
         if path == '/api/setup':
             headers['X-Skillhold-Bootstrap'] = secret
-        with api.open(urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), headers), timeout=40) as response:
+        with api.open(urllib.request.Request(url + path, None if body is None else json.dumps(body).encode(), headers), timeout=timeout) as response:
             payload = response.read()
             return payload if raw else json.loads(payload) if payload else None
 
@@ -164,12 +164,36 @@ def main():
             wait(lambda: any(target['targetId'] == 'agents' for target in request(prefix)['targets']), 'automatic destination discovery')
             wait(lambda: any(item['skillId'] == skill_id and item['status'] == 'applied' for item in request(prefix)['observed']), 'automatic delivery acknowledgement')
         print('PASS approved pairing, protocol-compatible enrollment and complete shared folder bytes', flush=True)
-        # Find the actual deployed entry in the isolated fixture target root.
         def deployed(device):
-            paths = list((device['home'] / '.agents/skills').glob('shared-fixture/SKILL.md'))
-            return paths[0] if len(paths) == 1 else None
+            return device['home'] / '.agents/skills/shared-fixture/SKILL.md'
+
+        def wait_for_target(device, expected, previous_revision, description):
+            prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
+            detail = 'no deployment observation'
+
+            def applied():
+                nonlocal detail
+                observation = next((item for item in request(prefix, timeout=1)['observed']
+                                    if item['targetId'] == 'agents' and item['skillId'] == skill_id), {})
+                status, revision = observation.get('status'), observation.get('appliedRevisionId')
+                detail = f'deployment={status}, revision={revision}, error={observation.get("errorCode")}'
+                # The server reports stale copies as pending. Early reads can block their rename on Windows.
+                if status != 'applied' or not revision or revision == previous_revision:
+                    return None
+                try:
+                    if deployed(device).read_bytes() == expected:
+                        return revision
+                    detail += ', target bytes differ'
+                except OSError as error:
+                    detail += f', target read error={getattr(error, "winerror", error.errno)}'
+
+            try:
+                return wait(applied, description + ' on ' + device['label'])
+            except RuntimeError as error:
+                raise RuntimeError(f'{error} ({detail})') from None
+
         for device in devices:
-            wait(lambda: deployed(device) and deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
+            wait(lambda: deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
             assert (deployed(device).parent / 'asset.bin').read_bytes() == bytes([0, 1, 128, 254, 255])
             assert (deployed(device).parent / 'references/empty.txt').read_bytes() == b''
             assert not list((device['home'] / '.claude/skills').iterdir())
@@ -177,7 +201,7 @@ def main():
         deployed(a).write_bytes(edited)
         wait(lambda: has_bytes(b, skill_id, edited), 'copy-mode edit uploaded and delivered')
         assert request(skill_path + '/files/SKILL.md', raw=True) == edited
-        wait(lambda: deployed(b).read_bytes() == edited, 'peer applied latest target copy before next edit')
+        edited_revision = wait_for_target(b, edited, created['revisionId'], 'peer applied latest target copy before next edit')
         print('PASS target-copy filesystem edit reaches peer and canonical revision', flush=True)
         # Keep A running across a server outage so the durable outbox is observed
         # before terminating/restarting that process. No queue is fabricated by the test.
@@ -196,8 +220,8 @@ def main():
         wait(lambda: request('/api/setup/status'), 'server reconnect')
         csrf = request('/api/auth/login', {'password': password})['csrfToken']
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, queued), 'durable outage edit delivered')
-            wait(lambda: deployed(device).read_bytes() == queued, 'outage revision applied to target')
+            wait(lambda: has_bytes(device, skill_id, queued), 'durable outage edit delivered on ' + device['label'])
+            wait_for_target(device, queued, edited_revision, 'outage revision applied to target')
         print('PASS real server outage, durable outbox, terminated client restart and reconnect', flush=True)
         # A stopped client's startup captures its edit before fetching B's newer revision.
         stop(a['process'])

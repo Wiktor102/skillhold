@@ -5,6 +5,11 @@ on:
     push:
         branches: [main]
     workflow_dispatch:
+        inputs:
+            windows_only:
+                description: Run only the Windows two-client job
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -21,7 +26,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-latest, windows-latest]
+                os: ${{ fromJSON(inputs.windows_only && '["windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-dotnet@v6
@@ -48,6 +53,7 @@ jobs:
 
     browser:
         name: Real dashboard keyboard and dirty-draft acceptance
+        if: ${{ !inputs.windows_only }}
         # Playwright 1.58.2 supports Ubuntu 24.04, not the moving latest image.
         runs-on: ubuntu-24.04
         timeout-minutes: 20
