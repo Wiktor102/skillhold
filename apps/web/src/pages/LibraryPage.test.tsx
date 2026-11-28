@@ -20,7 +20,7 @@ const device = {
 	lastSeenAt: null,
 	revokedAt: null
 };
-it.each([false, true])("combines shared and computer-specific skills and retains dirty following rows: %s", async dirty => {
+it.each([false, true])("groups shared and computer-specific skills, with built-ins opt-in: %s", async dirty => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) =>
@@ -90,24 +90,36 @@ it.each([false, true])("combines shared and computer-specific skills and retains
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("link", { name: /foo.*Only on Laptop/ })).toHaveAttribute(
+	await screen.findByRole("button", { name: /Local/ });
+	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
+	expect(screen.getByRole("link", { name: /foo.*Computer-specific.*Laptop/ })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/local"
 	);
-	if (dirty) expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
-	else expect(screen.getByRole("link", { name: /foo.*Shared/ })).toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
-	if (dirty) expect(screen.getByRole("link", { name: /shared-alias/ })).toHaveAttribute("href", "/skills/shared");
-	else expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
+	if (dirty) expect(screen.queryByRole("link", { name: /foo.*valid/ })).not.toBeInTheDocument();
+	else expect(screen.getByRole("link", { name: /foo.*valid/ })).toHaveAttribute("href", "/skills/shared");
+	expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
+	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show built-in skills" }));
+	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
 	expect(screen.queryByText(/stopped-copy/)).not.toBeInTheDocument();
-	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Location" }), "laptop");
-	expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
 	await userEvent.type(screen.getByRole("searchbox"), "system");
-	expect(screen.queryByRole("link", { name: /foo.*Only on Laptop/ })).not.toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /Built-in · Codex/ })).toBeInTheDocument();
+	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
+	await userEvent.clear(screen.getByRole("searchbox"));
+	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
+	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "computer");
+	expect(screen.getByRole("button", { name: /Laptop/ })).toHaveAttribute("aria-expanded", "false");
+	await userEvent.type(screen.getByRole("searchbox"), "system");
+	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
+	expect(screen.queryByRole("heading", { name: /Shared/ })).not.toBeInTheDocument();
+	if (dirty) {
+		await userEvent.clear(screen.getByRole("searchbox"));
+		await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "deleted");
+		expect(screen.getByRole("link", { name: /foo.*Deleted/ })).toHaveAttribute("href", "/skills/shared");
+	}
 });
 
-it.each([false, true])("keeps an available original reachable after sharing stops or is deleted: %s", async isDeleted => {
+it.each(["active", "stopped", "deleted"])("lists original copies after sharing ends: %s", async state => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) =>
@@ -131,7 +143,17 @@ it.each([false, true])("keeps an available original reachable after sharing stop
 									}
 								]
 							}
-						: { skills: [{ skillId: "shared", name: "shared-name", isDeleted, isShared: false }] }
+						: {
+								skills: [
+									{
+										skillId: "shared",
+										name: "shared-name",
+										isDeleted: state === "deleted",
+										isShared: state !== "stopped",
+										validationStatus: "valid"
+									}
+								]
+							}
 			)
 		)
 	);
@@ -142,7 +164,14 @@ it.each([false, true])("keeps an available original reachable after sharing stop
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("link", { name: /cursor-original.*Only on Laptop/ })).toHaveAttribute(
+	if (state === "active") {
+		expect(await screen.findByRole("link", { name: /shared-name/ })).toHaveAttribute("href", "/skills/shared");
+		expect(screen.queryByRole("button", { name: /Local/ })).not.toBeInTheDocument();
+		return;
+	}
+	await screen.findByRole("button", { name: /Local/ });
+	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
+	expect(screen.getByRole("link", { name: /cursor-original.*Original · Laptop/ })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/original"
 	);
@@ -154,7 +183,7 @@ it.each([
 	["pending", "unknown_error", true],
 	["failed", "revision_pending", true],
 	["conflict", "publishing_local_version", true]
-])("filters following Library rows for %s / %s", async (status, errorCode, dirty) => {
+])("keeps stopped sharing recoverable for %s / %s", async (status, errorCode, dirty) => {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) =>
@@ -198,8 +227,8 @@ it.each([
 									{
 										skillId: "shared",
 										name: "foo",
-										isDeleted: dirty,
-										isShared: true,
+										isDeleted: false,
+										isShared: false,
 										validationStatus: "valid"
 									},
 									{ skillId: "stopped", name: "stopped-copy", isDeleted: false, isShared: false }
@@ -215,19 +244,14 @@ it.each([
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("link", { name: /foo.*Only on Laptop/ })).toHaveAttribute(
+	await screen.findByRole("button", { name: /Local/ });
+	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
+	expect(screen.getByRole("link", { name: /foo.*Computer-specific.*Laptop/ })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/local"
 	);
-	if (dirty) expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
-	else expect(screen.getByRole("link", { name: /foo.*Shared/ })).toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
-	if (dirty) expect(screen.getByRole("link", { name: /shared-alias/ })).toHaveAttribute("href", "/skills/shared");
-	else expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
-	expect(screen.queryByText(/stopped-copy/)).not.toBeInTheDocument();
-	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Location" }), "laptop");
-	expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
-	await userEvent.type(screen.getByRole("searchbox"), "system");
-	expect(screen.queryByRole("link", { name: /foo.*Only on Laptop/ })).not.toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /Built-in · Codex/ })).toBeInTheDocument();
+	const recovery = screen.queryByRole("link", { name: /foo.*Sharing stopped.*Needs attention/ });
+	if (dirty) expect(recovery).toHaveAttribute("href", "/skills/shared");
+	else expect(recovery).not.toBeInTheDocument();
+	expect(screen.queryByText(/shared-alias|stopped-copy/)).not.toBeInTheDocument();
 });

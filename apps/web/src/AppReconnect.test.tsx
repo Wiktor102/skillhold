@@ -372,8 +372,11 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 });
 
 it("retains shared and local Library rows after every backing query loses its connection", async () => {
+	const user = userEvent.setup();
 	const fixture = await openLocalSkillPage("/");
 	await screen.findByRole("link", { name: /Synthetic shared skill/ });
+	await screen.findByRole("button", { name: /Local/ });
+	await user.click(screen.getByRole("button", { name: /Local/ }));
 	await screen.findByRole("link", { name: /Synthetic local skill/ });
 	fixture.setOffline(true);
 	await act(async () => {
@@ -386,7 +389,7 @@ it("retains shared and local Library rows after every backing query loses its co
 	expect(screen.getAllByText(/Connection lost/)).toHaveLength(1);
 });
 
-it("keeps cached Devices and inventory visible while disabling revocation", async () => {
+it("keeps cached device status visible while disabling revocation", async () => {
 	const fixture = await openLocalSkillPage("/devices");
 	await screen.findByRole("heading", { name: "Synthetic computer" });
 	fixture.setOffline(true);
@@ -395,7 +398,7 @@ it("keeps cached Devices and inventory visible while disabling revocation", asyn
 	});
 	await screen.findByRole("button", { name: "Retry now" });
 	expect(screen.getByRole("heading", { name: "Synthetic computer" })).toBeInTheDocument();
-	expect(screen.getByText("On this computer (1)")).toBeInTheDocument();
+	expect(screen.queryByText(/On this computer/)).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Revoke credential" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: /Last seen/ })).toBeInTheDocument();
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);

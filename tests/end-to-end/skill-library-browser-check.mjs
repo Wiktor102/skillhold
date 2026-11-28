@@ -64,11 +64,15 @@ try {
 	await page.getByLabel("Owner password").fill(runtime.password);
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
 	await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
+	const search = page.getByRole("searchbox", { name: "Search skills" });
+	await search.fill("local-fixture");
 	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).waitFor();
 	await page.getByRole("link", { name: /local-fixture.*Only on Fixture B/ }).waitFor();
+	await page.getByRole("checkbox", { name: "Show built-in skills" }).check();
+	await search.fill("browser-builtin");
 	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).waitFor({ timeout: 75_000 });
 	await page.screenshot({ path: join(evidence, "library.png"), fullPage: true });
-	console.log("Unified library shows independent same-name locals and Codex built-ins");
+	console.log("Library search finds independent same-name locals and opted-in Codex built-ins");
 
 	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).click();
 	await page.locator(".cm-content").waitFor();
@@ -78,6 +82,7 @@ try {
 	console.log("Built-in read succeeds with no mutation controls");
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
+	await search.fill("local-fixture");
 	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).click();
 	await page.getByRole("button", { name: "notes.txt", exact: true }).click();
 	await page.locator(".cm-content").fill("Private supporting text edited in browser\n");
@@ -102,7 +107,11 @@ try {
 	await waitStatus(a.deviceId, "applied");
 	await waitStatus(b.deviceId, "conflict");
 	assert.deepEqual(new Uint8Array(await readFile(join(collision, "private.bin"))), new Uint8Array([0, 128, 255]));
-	await page.reload();
+	await page.getByRole("link", { name: "Library", exact: true }).first().click();
+	const conflictingSkill = page.getByRole("link", { name: /browser-skill.*Needs attention/i });
+	await conflictingSkill.waitFor({ timeout: 75_000 });
+	assert.equal(await conflictingSkill.count(), 1);
+	await conflictingSkill.click();
 	await page.getByRole("heading", { name: "browser-skill", exact: true }).waitFor();
 	await page.getByText("Needs attention", { exact: true }).waitFor({ timeout: 75_000 });
 	await menuFor("Fixture B");
@@ -171,16 +180,15 @@ try {
 	console.log("Explicit stop-sharing retention preserves local exceptions");
 	await page.goto(runtime.web + "/devices");
 	await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
-	const inventories = page.getByRole("region", { name: "Computer skills", exact: true });
-	await inventories.nth(1).waitFor();
-	assert.equal(await inventories.count(), 2);
-	assert.equal(await inventories.locator("input[type=checkbox]").count(), 0);
+	await page.getByText("Fixture A", { exact: true }).waitFor();
+	await page.getByText("Fixture B", { exact: true }).waitFor();
+	assert.equal(await page.getByRole("region", { name: "Computer skills", exact: true }).count(), 0);
 	await page.screenshot({ path: join(evidence, "computers.png"), fullPage: true });
 	assert.deepEqual(errors, []);
-	console.log("Computer inventory has no installation selection controls; no browser errors");
+	console.log("Devices shows paired computers without a duplicate Library; no browser errors");
 	console.log("Skill-library real-server browser acceptance passed");
 } catch (error) {
-	await page.screenshot({ path: "/tmp/skillhold-library-failed.png", fullPage: true });
+	await page.screenshot({ path: "/tmp/skillhold-library-failed.png", fullPage: true }).catch(() => {});
 	throw error;
 } finally {
 	await browser.close();

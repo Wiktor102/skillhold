@@ -12,7 +12,6 @@ import { ApiRequestError, describeApiError, isNetworkError } from "../api/reques
 import { useServerConnection } from "../hooks/useServerConnection";
 import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
-import { DeviceDeployments } from "../components/DeviceDeployments";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
 import { InstallInstructions } from "../components/InstallInstructions";
@@ -161,12 +160,10 @@ function DeviceCard({
 	device,
 	action,
 	onAction,
-	csrfToken,
 	onSessionExpired,
 	observedAt
 }: {
 	observedAt: number;
-	csrfToken: string | null;
 	onSessionExpired?: () => void;
 	device: DeviceSummary;
 	action: DeviceAction | undefined;
@@ -209,13 +206,6 @@ function DeviceCard({
 				<p>Device credential expires soon. Keep this computer connected so it can renew.</p>
 			) : null}
 			<Capabilities capabilities={device.capabilities} />
-			<DeviceDeployments
-				deviceId={device.deviceId}
-				csrfToken={csrfToken}
-				revoked={revoked}
-				onSessionExpired={onSessionExpired}
-			/>
-
 			{!revoked && (
 				<div className={styles.cardActions}>
 					<button
@@ -272,13 +262,11 @@ function PairingsSection({
 
 function DevicesSection({
 	observedAt,
-	csrfToken,
 	onSessionExpired,
 	devices,
 	action,
 	onAction
 }: {
-	csrfToken: string | null;
 	onSessionExpired?: () => void;
 	observedAt: number;
 	devices: DeviceSummary[];
@@ -296,7 +284,6 @@ function DevicesSection({
 					{devices.map(device => (
 						<DeviceCard
 							observedAt={observedAt}
-							csrfToken={csrfToken}
 							onSessionExpired={onSessionExpired}
 							action={action}
 							device={device}
@@ -417,7 +404,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			/>
 			<DevicesSection
 				observedAt={devicesQuery.dataUpdatedAt}
-				csrfToken={csrfToken}
 				onSessionExpired={onSessionExpired}
 				action={action}
 				devices={devices.devices}

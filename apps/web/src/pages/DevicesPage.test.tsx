@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DeviceSummary } from "../api/devices";
 import { DevicesPage } from "./DevicesPage";
-vi.mock("../components/DeviceDeployments", () => ({ DeviceDeployments: () => null }));
 
 const observedAt = Date.parse("2026-10-04T12:00:00Z");
 const recentHeartbeat = new Date(observedAt - 10_000).toISOString();
@@ -114,4 +113,11 @@ it("keeps enrollment and protocol in the same flat metadata group", async () => 
 	expect(card.getByText("Last seen").closest("dl")).toBe(protocol.closest("dl"));
 	expect(card.queryByText("Created")).not.toBeInTheDocument();
 	expect(card.queryByText("Connection details")).not.toBeInTheDocument();
+});
+
+it("keeps skill inventory out of device cards", async () => {
+	const card = await renderDevice({});
+	expect(card.queryByText(/Shared skills/)).not.toBeInTheDocument();
+	expect(card.queryByText(/On this computer/)).not.toBeInTheDocument();
+	expect(card.getByRole("button", { name: "Online" })).toBeInTheDocument();
 });
