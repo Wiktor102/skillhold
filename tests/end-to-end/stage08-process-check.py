@@ -169,45 +169,28 @@ def main():
 
         def wait_for_target(device, expected, previous_revision, description):
             prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
-            revision, observation, target_state = None, {}, None
-
-            def read_target():
-                nonlocal target_state
-                try:
-                    matches = deployed(device).read_bytes() == expected
-                except OSError as error:
-                    target_state = f'{type(error).__name__} (errno={error.errno}, winerror={getattr(error, "winerror", None)})'
-                    return False
-                target_state = 'expected bytes' if matches else 'different bytes'
-                return matches
+            detail = 'no deployment observation'
 
             def applied():
-                nonlocal revision, observation
-                revision = local_revision(device, skill_id)
-                if not revision or revision == previous_revision:
-                    return None
+                nonlocal detail
                 observation = next((item for item in request(prefix, timeout=1)['observed']
                                     if item['targetId'] == 'agents' and item['skillId'] == skill_id), {})
-                # Opening a file in the old copy can block Windows from moving its directory.
-                if observation.get('status') == 'applied' and observation.get('appliedRevisionId') == revision and read_target():
-                    return revision
+                status, revision = observation.get('status'), observation.get('appliedRevisionId')
+                detail = f'deployment={status}, revision={revision}, error={observation.get("errorCode")}'
+                # The server reports stale copies as pending. Early reads can block their rename on Windows.
+                if status != 'applied' or not revision or revision == previous_revision:
+                    return None
+                try:
+                    if deployed(device).read_bytes() == expected:
+                        return revision
+                    detail += ', target bytes differ'
+                except OSError as error:
+                    detail += f', target read error={getattr(error, "winerror", error.errno)}'
 
             try:
                 return wait(applied, description + ' on ' + device['label'])
-            except RuntimeError:
-                if target_state is None:
-                    read_target()
-                try:
-                    with closing(sqlite3.connect(device['data'] / 'state/sync.sqlite3', timeout=0)) as database:
-                        outbox = database.execute(
-                            'SELECT state, COUNT(*) FROM local_outbox WHERE skill_id=? GROUP BY state', (skill_id,)).fetchall()
-                except sqlite3.Error:
-                    outbox = 'unavailable'
-                print(f'Target diagnostic for {device["label"]}: cache_revision={revision}, '
-                      f'applied_revision={observation.get("appliedRevisionId")}, '
-                      f'deployment={observation.get("status")}, deployment_error={observation.get("errorCode")}, '
-                      f'target={target_state}, process_exit_code={device["process"].poll()}, outbox={outbox}', flush=True)
-                raise
+            except RuntimeError as error:
+                raise RuntimeError(f'{error} ({detail})') from None
 
         for device in devices:
             wait(lambda: deployed(device).read_bytes() == content, 'automatic shared delivery ' + device['label'])
