@@ -6,6 +6,7 @@ import { ApiRequestError, describeApiError, isNetworkError } from "../api/reques
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "../components/lastSeenLabel";
 import styles from "./ActivityPage.module.css";
+
 export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
 	const { isUnavailable } = useServerConnection();
 	const library = useQuery(libraryQuery());
@@ -46,15 +47,13 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 	].sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt));
 	const groups = new Map<string, typeof entries>();
 	for (const change of entries) {
-		const day = new Date(change.committedAt).toLocaleDateString();
+		const day = new Date(change.committedAt).toLocaleDateString([], { dateStyle: "medium" });
 		groups.set(day, [...(groups.get(day) ?? []), change]);
 	}
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
-				<div>
-					<h1>Activity</h1>
-				</div>
+				<h1>Activity</h1>
 				<button
 					className={styles.refreshButton}
 					disabled={isUnavailable}
@@ -78,92 +77,141 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 					No changes yet. <Link to="/library">Open library</Link>
 				</p>
 			) : null}
-			{[...groups].map(([day, changes]) => (
+			{[...groups].map(([day, dayChanges]) => (
 				<section key={day} className={styles.dayGroup} aria-label={day}>
 					<h2 className={styles.dayHeading}>{day}</h2>
 					<ul className={styles.list}>
-						{changes.map(change => (
-							<li key={change.eventId} className={styles.entry}>
-								<div className={styles.entryTop}>
-									<Link
-										className={styles.entryLink}
-										to={
-											change.local
-												? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
-												: `/skills/${change.skillId}`
-										}
-									>
-										{change.local
-											? (localNames.get(`${change.sourceDeviceId}/${change.skillId}`) ?? "Local skill")
-											: (names.get(change.skillId) ?? "Deleted skill")}
-									</Link>
-									<span className={styles.kindChip}>{change.kind}</span>
-								</div>
-								<small className={styles.entryMeta}>
-									{new Date(change.committedAt).toLocaleTimeString()} ·{" "}
-									{change.sourceDeviceId
-										? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)
-												?.name ?? "Source device")
-										: change.sourceLabel}
-								</small>
-								<details className={styles.revision}>
-									<summary>Revision details</summary>
-									<p>
-										Saved revision <code>{change.revisionId}</code>
-									</p>
-								</details>
-							</li>
-						))}
+						{dayChanges.map(change => {
+							const source = change.sourceDeviceId
+								? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)?.name ??
+									"Device")
+								: change.local
+									? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)
+											?.name ?? "This device")
+									: change.sourceLabel === "owner"
+										? "Owner"
+										: change.sourceLabel;
+							return (
+								<li key={change.eventId} className={styles.entry}>
+									<time className={styles.entryTime} dateTime={change.committedAt}>
+										{new Date(change.committedAt).toLocaleTimeString([], {
+											hour: "2-digit",
+											minute: "2-digit"
+										})}
+									</time>
+									<div className={styles.entryContent}>
+										<div className={styles.entryTop}>
+											<Link
+												className={styles.entryLink}
+												to={
+													change.local
+														? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
+														: `/skills/${change.skillId}`
+												}
+											>
+												{change.local
+													? (localNames.get(`${change.sourceDeviceId}/${change.skillId}`) ??
+														"Local skill")
+													: (names.get(change.skillId) ?? "Deleted skill")}
+											</Link>
+											<span className={styles.kindChip}>
+												{change.kind === "revision-published" ? "Updated" : change.kind}
+											</span>
+										</div>
+										<div className={styles.entryMeta}>
+											<span>{source}</span>
+											<details className={styles.revision}>
+												<summary>Revision</summary>
+												<code>{change.revisionId}</code>
+											</details>
+										</div>
+									</div>
+								</li>
+							);
+						})}
 					</ul>
 				</section>
 			))}
-			<section className={styles.delivery} aria-label="Current delivery">
-				<h2 className={styles.dayHeading}>Current delivery</h2>
+			<section className={styles.delivery} aria-labelledby="delivery-heading">
+				<h2 id="delivery-heading" className={styles.sectionHeading}>
+					Delivery status
+				</h2>
 				{devices.data && enrolledDevices.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
-				{deployments.map(({ device, state }) => (
-					<section className={styles.deviceCard} key={device.deviceId}>
-						<h3 className={styles.deviceName}>
-							{device.name}{" "}
-							<span className={styles.deviceState}>
-								{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
-							</span>
-						</h3>
-						{state.desired.length === 0 ? <p className={styles.notice}>No delivery reported.</p> : null}
-						{state.desired.map(selection => {
-							const observed = state.observed.find(
-								item => item.skillId === selection.skillId && item.targetId === selection.targetId
-							);
-							const skill = library.data?.skills.find(item => item.skillId === selection.skillId);
-							return (
-								<div key={`${selection.targetId}-${selection.skillId}`} className={styles.selection}>
-									<p className={styles.selectionTitle}>
-										{names.get(selection.skillId) ?? "Local skill"}
-										<span
-											className={`${styles.statusChip} ${selection.enabled ? styles.statusOn : styles.statusOff}`}
-										>
-											{selection.enabled ? "Enabled" : "Disabled"}
-										</span>
-									</p>
-									<p className={styles.selectionStatus}>
-										<span className={styles.statusChip}>{observed?.status ?? "Awaiting report"}</span>
-										{observed?.errorCode ? ` · ${observed.errorCode}` : ""}
-									</p>
-									<details className={styles.revision}>
-										<summary>Delivery details</summary>
-										<p>Target: {selection.targetId}</p>
-										<p>
-											Desired revision{" "}
-											{selection.scope === "shared"
-												? (skill?.revisionId ?? "Unavailable")
-												: "Owned by device"}
-										</p>
-										<p>Applied revision {observed?.appliedRevisionId ?? "None reported"}</p>
-									</details>
-								</div>
-							);
-						})}
-					</section>
-				))}
+				<div className={styles.deviceList}>
+					{deployments.map(({ device, state }) => (
+						<section className={styles.device} key={device.deviceId} aria-label={device.name}>
+							<header className={styles.deviceHeader}>
+								<h3 className={styles.deviceName}>{device.name}</h3>
+								<span className={styles.deviceState}>
+									{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
+								</span>
+							</header>
+							{state.desired.length === 0 ? <p className={styles.deviceEmpty}>No skills selected</p> : null}
+							<ul className={styles.selectionList}>
+								{state.desired.map(selection => {
+									const observed = state.observed.find(
+										item => item.skillId === selection.skillId && item.targetId === selection.targetId
+									);
+									const skill = library.data?.skills.find(item => item.skillId === selection.skillId);
+									const status = observed?.status ?? "Awaiting report";
+									const statusTone = ["applied", "disabled", "coupled", "retained", "local"].includes(
+										status
+									)
+										? styles.statusGood
+										: ["failed", "conflict"].includes(status)
+											? styles.statusProblem
+											: styles.statusPending;
+									return (
+										<li key={`${selection.targetId}-${selection.skillId}`} className={styles.selection}>
+											<div className={styles.selectionMain}>
+												<span className={styles.selectionTitle}>
+													{names.get(selection.skillId) ?? "Local skill"}
+												</span>
+												<span className={styles.selectionMode}>
+													{selection.enabled ? "Enabled" : "Disabled"}
+												</span>
+											</div>
+											<div className={styles.selectionState}>
+												<span className={`${styles.statusDot} ${statusTone}`} aria-hidden="true" />
+												<span>
+													{status === "Awaiting report"
+														? status
+														: status
+																.replaceAll("-", " ")
+																.replace(/^./, first => first.toUpperCase())}
+												</span>
+												{observed?.errorCode ? (
+													<span className={styles.errorCode}>{observed.errorCode}</span>
+												) : null}
+												<details className={styles.deliveryDetails}>
+													<summary>Details</summary>
+													<dl>
+														<div>
+															<dt>Target</dt>
+															<dd>{selection.targetId}</dd>
+														</div>
+														<div>
+															<dt>Desired</dt>
+															<dd>
+																{selection.scope === "shared"
+																	? (skill?.revisionId ?? "Unavailable")
+																	: "Owned by device"}
+															</dd>
+														</div>
+														<div>
+															<dt>Applied</dt>
+															<dd>{observed?.appliedRevisionId ?? "None reported"}</dd>
+														</div>
+													</dl>
+												</details>
+											</div>
+										</li>
+									);
+								})}
+							</ul>
+						</section>
+					))}
+				</div>
 			</section>
 		</div>
 	);

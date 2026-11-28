@@ -14,17 +14,17 @@
 	gap: 1rem;
 }
 
-.subline {
-	composes: subline from "../styles/Page.module.css";
+.header h1 {
+	margin: 0;
 }
 
 .refreshButton {
 	flex: 0 0 auto;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
-	padding: 0.55rem 1rem;
+	padding: 0.45rem 0.8rem;
 	font: inherit;
-	font-size: 0.85rem;
+	font-size: 0.82rem;
 	font-weight: 700;
 	color: var(--ink);
 	background: var(--card);
@@ -37,104 +37,124 @@
 	color: var(--brand-strong);
 }
 
-.refreshButton:focus-visible {
+.refreshButton:focus-visible,
+.entryLink:focus-visible,
+.revision summary:focus-visible,
+.deliveryDetails summary:focus-visible {
 	outline: 3px solid var(--sky);
 	outline-offset: 2px;
 }
 
-.dayGroup {
+.dayGroup,
+.delivery {
 	min-width: 0;
 }
 
-.dayHeading {
-	margin: 0 0 0.8rem;
+.dayGroup + .dayGroup {
+	margin-top: 0.35rem;
+}
+
+.dayHeading,
+.sectionHeading {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+	margin: 0 0 0.3rem;
 	color: var(--ink);
 	font-family: Fraunces, Georgia, serif;
-	font-size: 1.4rem;
+	font-size: 1.1rem;
 	font-weight: 600;
 	letter-spacing: -0.01em;
 }
 
-.list {
-	display: grid;
-	gap: 0.9rem;
+.list,
+.selectionList {
 	list-style: none;
 	padding: 0;
 	margin: 0;
 }
 
 .entry {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1rem 1.2rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
+	display: grid;
+	grid-template-columns: 4.1rem minmax(0, 1fr);
+	align-items: baseline;
+	gap: 0.75rem;
+	border-bottom: 1px solid var(--line);
+	padding: 0.48rem 0;
+	min-width: 0;
+}
+
+.entryTime {
+	color: var(--ink-faint);
+	font-size: 0.78rem;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.entryContent {
+	min-width: 0;
+}
+
+.entryTop,
+.entryMeta,
+.deviceHeader,
+.selectionMain,
+.selectionState {
+	display: flex;
+	align-items: center;
 	min-width: 0;
 }
 
 .entryTop {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	flex-wrap: wrap;
+	gap: 0.5rem;
 }
 
 .entryLink {
 	color: var(--brand-strong);
-	font-size: 1.02rem;
+	font-size: 0.9rem;
 	font-weight: 700;
 	overflow-wrap: anywhere;
 }
 
-.entryLink:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
-
-.kindChip {
-	display: inline-block;
-	border: 2px solid var(--line-strong);
+.kindChip,
+.deviceState {
+	flex: 0 0 auto;
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
-	padding: 0.15rem 0.7rem;
+	padding: 0.08rem 0.45rem;
 	color: var(--ink-soft);
 	background: var(--paper);
-	font-size: 0.75rem;
-	font-weight: 700;
-	white-space: nowrap;
+	font-size: 0.68rem;
+	font-weight: 600;
+	line-height: 1.35;
+	text-transform: capitalize;
 }
 
 .entryMeta {
-	display: block;
-	margin-top: 0.45rem;
+	gap: 0.55rem;
+	margin-top: 0.1rem;
 	color: var(--ink-faint);
-	font-size: 0.82rem;
+	font-size: 0.74rem;
 	overflow-wrap: anywhere;
 }
 
 .revision {
-	margin-top: 0.6rem;
-	border-radius: var(--radius-sm);
-	padding: 0.45rem 0.65rem;
-	background: var(--paper);
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.35rem;
 }
 
-.revision summary {
+.revision summary,
+.deliveryDetails summary {
+	color: var(--ink-soft);
 	cursor: pointer;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
-	font-weight: 700;
+	font-size: 0.72rem;
+	font-weight: 600;
 }
 
-.revision summary:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
-
-.revision p {
-	margin: 0.45rem 0 0;
+.revision code {
 	color: var(--ink-soft);
-	font-size: 0.85rem;
+	font-size: 0.7rem;
 }
 
 .page code {
@@ -142,80 +162,123 @@
 	overflow-wrap: anywhere;
 }
 
-.delivery {
+.sectionHeading {
+	margin-bottom: 0.45rem;
+}
+
+.deviceList {
+	border-top: 1px solid var(--line);
+}
+
+.device {
+	padding: 0.65rem 0;
+	border-bottom: 1px solid var(--line);
 	min-width: 0;
 }
 
-.deviceCard {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1rem 1.2rem;
-	margin-top: 0.9rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
-	min-width: 0;
+.deviceHeader {
+	justify-content: space-between;
+	gap: 0.75rem;
 }
 
 .deviceName {
 	margin: 0;
 	color: var(--ink);
-	font-size: 1.02rem;
+	font-size: 0.85rem;
 	font-weight: 700;
 }
 
-.deviceState {
-	display: inline-block;
-	border: 2px solid var(--line-strong);
-	border-radius: 999px;
-	margin-left: 0.4rem;
-	padding: 0.1rem 0.6rem;
-	color: var(--ink-soft);
-	background: var(--paper);
-	font-size: 0.72rem;
-	font-weight: 700;
-	text-transform: capitalize;
+.deviceEmpty {
+	margin: 0.25rem 0 0;
+	color: var(--ink-faint);
+	font-size: 0.76rem;
+}
+
+.selectionList {
+	margin-top: 0.15rem;
 }
 
 .selection {
-	margin-top: 0.8rem;
-	border-top: 2px solid var(--line);
-	padding-top: 0.8rem;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-items: baseline;
+	gap: 0.75rem;
+	padding: 0.3rem 0;
+}
+
+.selectionMain {
+	gap: 0.45rem;
 }
 
 .selectionTitle {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	flex-wrap: wrap;
-	margin: 0;
 	color: var(--ink);
-	font-weight: 700;
+	font-size: 0.78rem;
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
-.statusChip {
-	display: inline-block;
-	border-radius: 999px;
-	border: 2px solid var(--line-strong);
-	padding: 0.1rem 0.6rem;
+.selectionMode {
+	color: var(--ink-faint);
+	font-size: 0.69rem;
+}
+
+.selectionState {
+	gap: 0.38rem;
 	color: var(--ink-soft);
-	background: var(--paper);
+	font-size: 0.75rem;
+}
+
+.statusDot {
+	width: 0.4rem;
+	height: 0.4rem;
+	flex: 0 0 auto;
+	border-radius: 50%;
+}
+
+.statusGood {
+	background: var(--pine);
+}
+
+.statusPending {
+	background: var(--warning);
+}
+
+.statusProblem {
+	background: var(--berry);
+}
+
+.errorCode {
+	color: var(--berry);
+	font-size: 0.69rem;
+	overflow-wrap: anywhere;
+}
+
+.deliveryDetails {
+	margin-left: auto;
+}
+
+.deliveryDetails dl {
+	display: grid;
+	gap: 0.25rem;
+	margin: 0.35rem 0 0;
 	font-size: 0.72rem;
-	font-weight: 700;
 }
 
-.statusOn {
-	border-color: var(--pine);
-	color: var(--pine);
+.deliveryDetails dl div {
+	display: grid;
+	grid-template-columns: 4.25rem minmax(0, 1fr);
+	gap: 0.5rem;
 }
 
-.statusOff {
+.deliveryDetails dt {
 	color: var(--ink-faint);
 }
 
-.selectionStatus {
-	margin: 0.45rem 0 0;
+.deliveryDetails dd {
+	margin: 0;
 	color: var(--ink-soft);
-	font-size: 0.88rem;
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	overflow-wrap: anywhere;
 }
 
 .notice {
@@ -236,33 +299,39 @@
 	font-size: 0.9rem;
 }
 
-.row {
-	composes: row from "../styles/Page.module.css";
-}
-
 @media (max-width: 700px) {
-	.header {
-		flex-direction: column;
-		align-items: stretch;
+	.page {
+		gap: 1.1rem;
 	}
 
-	.refreshButton {
-		width: 100%;
+	.entry {
+		grid-template-columns: 3.2rem minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+
+	.entryTop {
+		flex-wrap: wrap;
+		gap: 0.25rem 0.4rem;
+	}
+
+	.selection {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.12rem;
+	}
+
+	.selectionState {
+		padding-left: 0.1rem;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.entry,
-	.deviceCard,
 	.refreshButton {
 		box-shadow: none;
 	}
 }
 
 @media (prefers-color-scheme: dark) {
-	.revision,
 	.kindChip,
-	.statusChip,
 	.deviceState {
 		background: var(--paper-deep);
 	}
