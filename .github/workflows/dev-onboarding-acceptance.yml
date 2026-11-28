@@ -10,11 +10,11 @@ permissions:
     contents: read
 
 concurrency:
-    group: stage09-${{ github.ref }}
+    group: dev-onboarding-${{ github.ref }}
     cancel-in-progress: true
 
 jobs:
-    development:
+    onboarding:
         name: Linux development downloads and LAN sync
         # Keep the runner compatible with the pinned Playwright browser tooling.
         runs-on: ubuntu-24.04
@@ -53,12 +53,12 @@ jobs:
             - name: Verify Development onboarding and production DEV absence
               env:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/skillhold-browser/node_modules/playwright/index.mjs
-                  EVIDENCE_DIR: ${{ runner.temp }}/skillhold-stage09-browser-evidence
+                  EVIDENCE_DIR: ${{ runner.temp }}/skillhold-onboarding-browser-evidence
                   CHROMIUM_PATH: /usr/bin/google-chrome
               run: node tests/end-to-end/stage09-browser-check.mjs
             - uses: actions/upload-artifact@v7
               if: success()
               with:
-                  name: stage09-browser-evidence
-                  path: ${{ runner.temp }}/skillhold-stage09-browser-evidence
+                  name: onboarding-browser-evidence
+                  path: ${{ runner.temp }}/skillhold-onboarding-browser-evidence
                   retention-days: 7

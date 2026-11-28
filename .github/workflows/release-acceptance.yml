@@ -1,4 +1,4 @@
-name: Stage 08 process acceptance
+name: Release acceptance
 
 on:
     pull_request:
@@ -15,11 +15,11 @@ permissions:
     contents: read
 
 concurrency:
-    group: stage08-${{ github.ref }}
+    group: release-acceptance-${{ github.ref }}
     cancel-in-progress: true
 
 jobs:
-    multi-client:
+    two-client-sync:
         name: Real server and two clients on ${{ matrix.os }}
         runs-on: ${{ matrix.os }}
         timeout-minutes: 20
@@ -40,19 +40,36 @@ jobs:
             - name: Build portable applications
               run: dotnet build Skillhold.sln -c Release --no-restore
             - name: Preserve current client fixture
-              run: dotnet publish apps/agent/Skillhold.Agent.csproj -c Release --no-restore -p:Version=0.7.0 -o .artifacts/stage08/agent-current
+              run: dotnet publish apps/agent/Skillhold.Agent.csproj -c Release --no-restore -p:Version=0.7.0 -o .artifacts/release-acceptance/agent-current
             - name: Build genuinely newer protocol-compatible peer
-              run: dotnet publish apps/agent/Skillhold.Agent.csproj -c Release --no-restore -p:Version=0.7.1 -o .artifacts/stage08/agent-next
+              run: dotnet publish apps/agent/Skillhold.Agent.csproj -c Release --no-restore -p:Version=0.7.1 -o .artifacts/release-acceptance/agent-next
             - name: Run native process acceptance in disposable roots
-              run: python tests/end-to-end/stage08-process-check.py --primary-agent .artifacts/stage08/agent-current/Skillhold.Agent.dll --peer-agent .artifacts/stage08/agent-next/Skillhold.Agent.dll
+              run: python tests/end-to-end/stage08-process-check.py --primary-agent .artifacts/release-acceptance/agent-current/Skillhold.Agent.dll --peer-agent .artifacts/release-acceptance/agent-next/Skillhold.Agent.dll
+
+    backup-restore:
+        name: Offline backup and fresh-server restore
+        if: ${{ !inputs.windows_only }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: 10.0.404
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: "3.13"
+            - name: Restore pinned portable dependencies
+              run: dotnet restore Skillhold.sln --locked-mode
+            - name: Build portable applications
+              run: dotnet build Skillhold.sln -c Release --no-restore
             - name: Verify offline backup safety and fresh-server restore
-              if: runner.os == 'Linux'
               run: |
                   python -m unittest discover -s tests/operations -p 'test_*.py'
                   python tests/end-to-end/stage08-restore-check.py
 
-    browser:
-        name: Real dashboard keyboard and dirty-draft acceptance
+    dashboard-editor:
+        name: Dashboard editor, keyboard and sign-in recovery
         if: ${{ !inputs.windows_only }}
         # Playwright 1.58.2 supports Ubuntu 24.04, not the moving latest image.
         runs-on: ubuntu-24.04
@@ -85,6 +102,6 @@ jobs:
             - uses: actions/upload-artifact@v7
               if: success()
               with:
-                  name: stage08-browser-evidence
+                  name: dashboard-editor-evidence
                   path: ${{ runner.temp }}/skillhold-browser-evidence
                   retention-days: 7
