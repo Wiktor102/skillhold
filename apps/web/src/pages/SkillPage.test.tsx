@@ -288,12 +288,20 @@ it("ignores a delayed recovery read after continuing, editing and discarding", a
 	await user.click(screen.getByRole("button", { name: "Retry draft storage" }));
 	await user.click(screen.getByRole("button", { name: "Continue without recovered draft" }));
 	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	const save = screen.getByRole("button", { name: "Save" });
+	const discard = screen.getByRole("button", { name: "Discard changes" });
 	await user.type(editor, " changed");
+	expect(screen.getByRole("button", { name: "Save" })).toBe(save);
+	expect(screen.getByRole("button", { name: "Discard changes" })).toBe(discard);
+	expect(save).toBeEnabled();
+	expect(discard).toBeEnabled();
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "false");
 	vi.spyOn(window, "confirm").mockReturnValue(true);
 	await user.click(screen.getByRole("button", { name: "Discard changes" }));
 	await act(async () => finish(saved));
 	expect(editor).toHaveValue("server bytes");
-	expect(screen.queryByText("Unsaved draft")).toBeNull();
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "true");
+	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 	expect(await readDraft("skill-one")).toBeNull();
 });
 
@@ -388,7 +396,8 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 	expect(computers.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	expect(within(header).getByText("Shared", { exact: true })).toBeInTheDocument();
 	expect(screen.queryByRole("textbox", { name: "Skill name" })).not.toBeInTheDocument();
-	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Discard changes" })).toBeDisabled();
 
 	const user = userEvent.setup();
 	const actions = within(header).getByRole("button", { name: "Actions" });

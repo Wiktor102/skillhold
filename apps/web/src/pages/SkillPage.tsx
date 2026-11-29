@@ -500,16 +500,28 @@ function SkillEditor({
 			)}
 			{current && (
 				<section className={styles.editorSection} aria-label="Editor">
-					{dirty && (
+					{(isShared || dirty) && (
 						<div className={styles.editorActions}>
-							<span className={`${styles.statusPill} ${styles.statusDraft}`} role="status">
+							<span
+								className={`${styles.statusPill} ${styles.statusDraft}`}
+								role="status"
+								aria-hidden={!dirty}
+							>
 								Unsaved draft
 							</span>
-							<button className={styles.ghost} disabled={busy || (isUnavailable && !base)} onClick={discard}>
+							<button
+								className={styles.ghost}
+								disabled={!dirty || busy || (isUnavailable && !base)}
+								onClick={discard}
+							>
 								Discard changes
 							</button>
-							<button className={styles.save} disabled={!canSave} onClick={() => void mutate("save")}>
-								{busy ? "Saving…" : "Save"}
+							<button
+								className={styles.save}
+								disabled={!dirty || !canSave}
+								onClick={() => void mutate("save")}
+							>
+								{dirty && busy ? "Saving…" : "Save"}
 							</button>
 						</div>
 					)}
