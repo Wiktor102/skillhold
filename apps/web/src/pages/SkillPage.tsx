@@ -248,17 +248,14 @@ function SkillEditor({
 					)}
 				</div>
 				<div className={styles.actions}>
-					{skill && !isDeleted && (
+					{skill && !isDeleted && !isShared && (
 						<button
 							className={styles.save}
 							disabled={!canChangeSharing}
-							aria-expanded={isShared ? undefined : choosingComputer}
-							onClick={() => {
-								if (isShared) setShowStopSharing(true);
-								else setChoosingComputer(value => !value);
-							}}
+							aria-expanded={choosingComputer}
+							onClick={() => setChoosingComputer(value => !value)}
 						>
-							{isShared ? "Stop sharing…" : "Start sharing"}
+							Start sharing
 						</button>
 					)}
 					<SkillActions label="Actions" text="Actions">
@@ -289,6 +286,11 @@ function SkillEditor({
 							</svg>
 							Refresh
 						</button>
+						{skill && isShared && !isDeleted && (
+							<button data-danger disabled={!canChangeSharing} onClick={() => setShowStopSharing(true)}>
+								Stop sharing…
+							</button>
+						)}
 						{skill && isShared && !isDeleted && (
 							<button
 								data-danger

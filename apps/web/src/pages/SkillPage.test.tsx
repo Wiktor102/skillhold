@@ -345,6 +345,9 @@ it("keeps stopped skill delivery available while its canonical editor remains re
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
 	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	expect(screen.getByText("Not shared", { exact: true })).toBeInTheDocument();
+	const header = screen.getByRole("heading", { name: "server" }).closest("header")!;
+	expect(within(header).getByRole("button", { name: "Start sharing" })).toBeVisible();
+	expect(within(header).queryByRole("button", { name: "Stop sharing…" })).not.toBeInTheDocument();
 	const user = userEvent.setup();
 	await user.click(screen.getByRole("button", { name: "Start sharing" }));
 	expect(await screen.findByRole("link", { name: "server on Laptop" })).toHaveAttribute(
@@ -358,17 +361,22 @@ it("keeps stopped skill delivery available while its canonical editor remains re
 
 it("orders the shared detail, preserves keyboard access and renames through the revision save", async () => {
 	const dialog = HTMLDialogElement.prototype;
+	let returnFocus: HTMLElement | null = null;
 	Object.defineProperties(dialog, {
 		showModal: {
 			configurable: true,
 			value(this: HTMLDialogElement) {
+				returnFocus = document.activeElement as HTMLElement;
 				this.setAttribute("open", "");
+				this.querySelector<HTMLElement>("select, button")?.focus();
 			}
 		},
 		close: {
 			configurable: true,
 			value(this: HTMLDialogElement) {
 				this.removeAttribute("open");
+				returnFocus?.focus();
+				returnFocus = null;
 			}
 		}
 	});
@@ -379,8 +387,6 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 	expect(header.nextElementSibling).toBe(computers);
 	expect(computers.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	expect(within(header).getByText("Shared", { exact: true })).toBeInTheDocument();
-	const stop = within(header).getByRole("button", { name: "Stop sharing…" });
-	expect(stop).toBeEnabled();
 	expect(screen.queryByRole("textbox", { name: "Skill name" })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
@@ -396,6 +402,22 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 	expect(actions).toHaveFocus();
 	expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
 
+	await user.click(actions);
+	const menu = document.getElementById(actions.getAttribute("aria-controls")!)!;
+	expect(
+		Array.from(menu.children)
+			.slice(-2)
+			.map(item => item.textContent?.trim())
+	).toEqual(["Stop sharing…", "Delete shared skill…"]);
+	const stop = within(menu).getByRole("button", { name: "Stop sharing…" });
+	expect(stop).toHaveAttribute("data-danger");
+	expect(stop).toBeEnabled();
+	await user.click(stop);
+	const stopDialog = await screen.findByRole("dialog", { name: "Stop sharing this skill?" });
+	expect(stopDialog).toBeVisible();
+	await user.click(within(stopDialog).getByRole("button", { name: "Cancel" }));
+	expect(actions).toHaveFocus();
+
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
 	await user.click(actions);
 	await user.click(screen.getByRole("button", { name: "Delete shared skill…" }));
@@ -404,8 +426,8 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 
 	await user.type(editor, " with edits");
 	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-	expect(stop).toBeDisabled();
 	await user.click(actions);
+	expect(screen.getByRole("button", { name: "Stop sharing…" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Delete shared skill…" })).toBeDisabled();
 	await user.click(screen.getByRole("button", { name: "Rename" }));
 	const form = screen.getByRole("dialog", { name: "Rename skill" });

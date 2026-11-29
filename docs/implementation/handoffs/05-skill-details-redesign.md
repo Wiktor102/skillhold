@@ -80,3 +80,24 @@ row actions clear. The visual check did not exercise the React interactions or
 live API. All 11 GitHub checks on published head `45977a4` failed before
 starting because the account's payments or spending limit needs attention, so
 the PR has no remote CI result for this follow-up. No stage state changed.
+
+## Stop sharing menu placement
+
+Follow-up on PR #41 from published head
+`617f1ad332ab9720936817687925358649829ca2`, whose merge base with
+`origin/main` remains `9b9d5310ef8794db6c4ff61ee85e070656994088`. The change
+stays on the same branch and does not rebase it.
+
+Stop sharing moves into the skill Actions menu, directly above Delete shared
+skill. Both use the existing danger color; the adjacent items share one
+separator. Stop sharing keeps the existing `canChangeSharing` disabled check
+and `StopSharingDialog`. The Actions menu returns focus to its trigger before
+the dialog opens, so the dialog's native focus restoration returns focus there
+when it closes. Start sharing remains in the header while sharing is stopped.
+
+The SkillPage and StopSharingDialog tests pass (28 tests across 3 files), and
+the full web suite passes all 188 tests. The web build, lint, and Prettier checks
+pass. The production build reports the existing vendor annotation and large
+chunk warnings. The menu-order test, dialog opening/cancel focus check,
+dirty-draft disabled check, and stopped-state header assertion cover the
+requested behavior. No stage state changed.
