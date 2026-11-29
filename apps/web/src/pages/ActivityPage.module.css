@@ -96,6 +96,7 @@
 }
 
 .errorCode {
+	display: block;
 	color: var(--berry);
 	font-size: 0.69rem;
 	overflow-wrap: anywhere;
