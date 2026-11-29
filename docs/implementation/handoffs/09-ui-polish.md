@@ -755,3 +755,20 @@ generated API checks passed. The library browser check passed with Chromium
 against a disposable server and two current-build companions. It covered editing,
 delivery, conflict handling, stop-sharing retention and both computer
 inventories. Native Windows acceptance was outside this rebase.
+
+## Stack 43 rebase after the phone title card correction
+
+PR #41 kept its published head `44db4ff76857b559534f139e849e59499b8094c5`
+on `main` at `35639319da4f6b999cdb4264781b435c9394de11`.
+
+| PR  | Previous published head                    | Rebased onto                               |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #38 | `ab46a607facec0d4d4054d1f21e846fdfed37049` | `44db4ff76857b559534f139e849e59499b8094c5` |
+| #44 | `4c15e934e3a1f8097df514eba5344ee617b605d5` | `e04319c4894c96c5dc1e976d82c26f647f4d1aee` |
+
+Both layers rebased without conflicts. Range diffs matched all 16
+published patches. The correction changes only the phone title card and
+restores the earlier Computers styles. The first web run passed 233 of
+234 tests. The setup screen timed out in that run and all nine App tests
+passed on an isolated rerun. The viewport evidence is in the
+[Skill Details handoff](05-skill-details-redesign.md#phone-title-card-correction).
