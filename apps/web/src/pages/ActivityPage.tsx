@@ -111,7 +111,16 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 														: (names.get(change.skillId) ?? "Deleted skill")}
 												</Link>
 											}
-											description={source}
+
+											description={
+												<div className={styles.entryMetadata}>
+													<span>{source}</span>
+													<details className={styles.revision}>
+														<summary>Revision</summary>
+														<code>{change.revisionId}</code>
+													</details>
+												</div>
+											}
 											secondary={
 												<time className={styles.entryTime} dateTime={change.committedAt}>
 													{new Date(change.committedAt).toLocaleTimeString([], {
@@ -120,16 +129,11 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 													})}
 												</time>
 											}
+
 											end={
-												<div className={styles.entryMetadata}>
-													<CompactListStatus>
-														{change.kind === "revision-published" ? "Updated" : change.kind}
-													</CompactListStatus>
-													<details className={styles.revision}>
-														<summary>Revision</summary>
-														<code>{change.revisionId}</code>
-													</details>
-												</div>
+												<CompactListStatus>
+													{change.kind === "revision-published" ? "Updated" : change.kind}
+												</CompactListStatus>
 											}
 										/>
 									);
@@ -186,24 +190,8 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 												<CompactListRow
 													key={`${selection.targetId}-${selection.skillId}`}
 													title={names.get(selection.skillId) ?? "Local skill"}
-													description={selection.enabled ? "Enabled" : "Disabled"}
-													secondary={
-														<div className={styles.entryMetadata}>
-															<CompactListStatus tone={statusTone}>
-																{status === "Awaiting report"
-																	? status
-																	: status
-																			.replaceAll("-", " ")
-																			.replace(/^./, first => first.toUpperCase())}
-															</CompactListStatus>
-															{observed?.errorCode ? (
-																<span className={styles.errorCode}>
-																	{observed.errorCode}
-																</span>
-															) : null}
-														</div>
-													}
-													end={
+
+													description={
 														<details className={styles.deliveryDetails}>
 															<summary>Details</summary>
 															<dl>
@@ -225,6 +213,23 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 																</div>
 															</dl>
 														</details>
+													}
+													secondary={selection.enabled ? "Enabled" : "Disabled"}
+													end={
+														<>
+															<CompactListStatus tone={statusTone}>
+																{status === "Awaiting report"
+																	? status
+																	: status
+																			.replaceAll("-", " ")
+																			.replace(/^./, first => first.toUpperCase())}
+															</CompactListStatus>
+															{observed?.errorCode ? (
+																<span className={styles.errorCode}>
+																	{observed.errorCode}
+																</span>
+															) : null}
+														</>
 													}
 												/>
 											);
