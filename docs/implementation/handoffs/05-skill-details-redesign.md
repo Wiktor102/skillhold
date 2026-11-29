@@ -77,4 +77,6 @@ rows. At 320 px the Actions control measured 44 by 44 px, and three rows
 including a long name, offline/attention state, and pending delivery fit
 without horizontal overflow. The 390 px and desktop views kept the labels and
 row actions clear. The visual check did not exercise the React interactions or
-live API. No stage state changed.
+live API. All 11 GitHub checks on published head `45977a4` failed before
+starting because the account's payments or spending limit needs attention, so
+the PR has no remote CI result for this follow-up. No stage state changed.
