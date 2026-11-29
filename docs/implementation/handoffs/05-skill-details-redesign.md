@@ -112,3 +112,13 @@ dropdowns at 1280 px and 320 px, Escape dismissal, and horizontal overflow.
 The screenshots are in `docs/implementation/evidence/skill-details-redesign`.
 The follow-up is on PR #41 above `44db4ff`, with #38 and #44 based on their
 respective parent PRs.
+
+### Stable editor actions
+
+The shared editor keeps one action row above the files: the Unsaved draft
+pill hides with `visibility` when clean, and Save/Discard stay mounted and
+disabled instead of mounting on the first edit, so the editor no longer
+shifts down. Save keeps a minimum inline size across the Saving state.
+The Discard confirmation and read-only behavior are unchanged. The fix is
+commit `dc42fec` on PR #41 above `74b0d0b`; #38 and #44 were rebased onto
+their parents afterwards with no content conflicts.
