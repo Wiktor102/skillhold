@@ -9,6 +9,7 @@ import { ApiRequestError, describeApiError, isNetworkError } from "../api/reques
 import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
+import { CompactList, CompactListGroup, CompactListRow, CompactListStatus } from "../components/CompactList";
 import styles from "./LibraryPage.module.css";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -147,34 +148,17 @@ export function LibraryPage({
 	function renderGroup(id: string, title: string, count: number, defaultOpen: boolean, contents: ReactNode) {
 		if (!count) return null;
 		const open = searching || (openGroups[id] ?? defaultOpen);
-		const contentId = `library-group-${id}`;
-		const label = (
-			<>
-				<span>{title}</span>
-				<small>{count}</small>
-			</>
-		);
 		return (
-			<section key={id} className={styles.group}>
-				<h2>
-					{searching ? (
-						<span className={styles.groupLabel}>{label}</span>
-					) : (
-						<button
-							type="button"
-							className={styles.groupToggle}
-							aria-expanded={open}
-							aria-controls={contentId}
-							onClick={() => setOpenGroups(current => ({ ...current, [id]: !open }))}
-						>
-							{label}
-						</button>
-					)}
-				</h2>
-				<div id={contentId} hidden={!open}>
-					{open && contents}
-				</div>
-			</section>
+			<CompactListGroup
+				key={id}
+				title={title}
+				meta={count}
+				disclosure={
+					searching ? undefined : { open, onToggle: () => setOpenGroups(current => ({ ...current, [id]: !open })) }
+				}
+			>
+				<CompactList>{contents}</CompactList>
+			</CompactListGroup>
 		);
 	}
 	function renderSharedRow(skill: (typeof sortedRows)[number]) {
@@ -182,19 +166,14 @@ export function LibraryPage({
 		const status = skill.isDeleted ? "Deleted" : needsAttention ? "Needs attention" : skill.validationStatus;
 		const warning = needsAttention || status.toLowerCase() === "invalid";
 		return (
-			<li key={skill.skillId} className={styles.skillRow}>
-				<Link to={`/skills/${skill.skillId}`} className={styles.skillLink}>
-					<strong>{skill.name}</strong>
-					{skill.description && <span className={styles.rowDescription}>{skill.description}</span>}
-					{skill.isShared === false && !skill.isDeleted && (
-						<span className={styles.rowSource}>Sharing stopped</span>
-					)}
-					<span className={`${styles.rowStatus} ${warning ? styles.invalidStatus : ""}`}>
-						<span aria-hidden="true" className={`${styles.dot} ${warning ? styles.dotInvalid : ""}`} />
-						{status}
-					</span>
-				</Link>
-			</li>
+			<CompactListRow
+				key={skill.skillId}
+				to={`/skills/${skill.skillId}`}
+				title={skill.name}
+				description={skill.description || undefined}
+				secondary={skill.isShared === false && !skill.isDeleted ? "Sharing stopped" : undefined}
+				end={<CompactListStatus tone={warning ? "danger" : "good"}>{status}</CompactListStatus>}
+			/>
 		);
 	}
 	function renderLocalRow({ skill, device }: (typeof localRows)[number]) {
@@ -211,16 +190,13 @@ export function LibraryPage({
 			grouping === "computer" ? kindLabel : kindLabel ? `${kindLabel} · ${device.name}` : `Only on ${device.name}`;
 		const invalid = skill.status === "invalid" || skill.status === "conflict";
 		return (
-			<li key={`${device.deviceId}:${skill.skillId}`} className={styles.skillRow}>
-				<Link to={destination} className={styles.skillLink}>
-					<strong>{skill.name}</strong>
-					{source && <span className={styles.rowSource}>{source}</span>}
-					<span className={`${styles.rowStatus} ${invalid ? styles.invalidStatus : ""}`}>
-						<span aria-hidden="true" className={`${styles.dot} ${invalid ? styles.dotInvalid : ""}`} />
-						{skill.status}
-					</span>
-				</Link>
-			</li>
+			<CompactListRow
+				key={`${device.deviceId}:${skill.skillId}`}
+				to={destination}
+				title={skill.name}
+				secondary={source}
+				end={<CompactListStatus tone={invalid ? "danger" : "good"}>{skill.status}</CompactListStatus>}
+			/>
 		);
 	}
 	return (
@@ -362,13 +338,13 @@ export function LibraryPage({
 			)}
 			{(query.data || localRows.length > 0) &&
 				(sortedRows.length || localRows.length ? (
-					<div className={styles.groups}>
+					<>
 						{renderGroup(
 							"shared",
 							deleted ? "Deleted" : "Shared",
 							sortedRows.length,
 							true,
-							<ul className={styles.skillRows}>{sortedRows.map(renderSharedRow)}</ul>
+							sortedRows.map(renderSharedRow)
 						)}
 						{grouping === "type" ? (
 							<>
@@ -379,7 +355,7 @@ export function LibraryPage({
 										builtIn ? "Built-in" : "Local",
 										rows.length,
 										false,
-										<ul className={styles.skillRows}>{rows.map(renderLocalRow)}</ul>
+										rows.map(renderLocalRow)
 									);
 								})}
 							</>
@@ -390,11 +366,11 @@ export function LibraryPage({
 									device.name,
 									rows.length,
 									false,
-									<ul className={styles.skillRows}>{rows.map(renderLocalRow)}</ul>
+									rows.map(renderLocalRow)
 								)
 							)
 						)}
-					</div>
+					</>
 				) : (
 					<p className={styles.empty}>
 						No {deleted ? "deleted " : ""}skills

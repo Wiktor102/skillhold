@@ -1,10 +1,8 @@
 .page {
+	composes: page from "../components/CompactList.module.css";
 	composes: titleScope from "../styles/Page.module.css";
 	display: grid;
 	gap: 1.5rem;
-	max-width: 64rem;
-	margin: 0 auto;
-	min-width: 0;
 }
 
 .header {
@@ -14,17 +12,17 @@
 	gap: 1rem;
 }
 
-.subline {
-	composes: subline from "../styles/Page.module.css";
+.header h1 {
+	margin: 0;
 }
 
 .refreshButton {
 	flex: 0 0 auto;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-sm);
-	padding: 0.55rem 1rem;
+	padding: 0.45rem 0.8rem;
 	font: inherit;
-	font-size: 0.85rem;
+	font-size: 0.82rem;
 	font-weight: 700;
 	color: var(--ink);
 	background: var(--card);
@@ -38,103 +36,51 @@
 }
 
 .refreshButton:focus-visible {
-	outline: 3px solid var(--sky);
+	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
 
-.dayGroup {
+.delivery {
 	min-width: 0;
 }
 
-.dayHeading {
-	margin: 0 0 0.8rem;
+.sectionHeading {
+	margin: 0 0 0.45rem;
 	color: var(--ink);
 	font-family: Fraunces, Georgia, serif;
-	font-size: 1.4rem;
+	font-size: 1.1rem;
 	font-weight: 600;
 	letter-spacing: -0.01em;
 }
 
-.list {
-	display: grid;
-	gap: 0.9rem;
-	list-style: none;
-	padding: 0;
-	margin: 0;
-}
-
-.entry {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1rem 1.2rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
-	min-width: 0;
-}
-
-.entryTop {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.75rem;
-	flex-wrap: wrap;
-}
-
-.entryLink {
-	color: var(--brand-strong);
-	font-size: 1.02rem;
-	font-weight: 700;
-	overflow-wrap: anywhere;
-}
-
-.entryLink:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
-
-.kindChip {
-	display: inline-block;
-	border: 2px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.15rem 0.7rem;
-	color: var(--ink-soft);
-	background: var(--paper);
-	font-size: 0.75rem;
-	font-weight: 700;
+.entryTime {
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
-.entryMeta {
-	display: block;
-	margin-top: 0.45rem;
-	color: var(--ink-faint);
-	font-size: 0.82rem;
-	overflow-wrap: anywhere;
+.entryMetadata {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.2rem 0.5rem;
+	min-width: 0;
 }
 
-.revision {
-	margin-top: 0.6rem;
-	border-radius: var(--radius-sm);
-	padding: 0.45rem 0.65rem;
-	background: var(--paper);
+.deviceState {
+	text-transform: capitalize;
 }
 
-.revision summary {
+.revision summary,
+.deliveryDetails summary {
+	color: var(--ink-soft);
 	cursor: pointer;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
-	font-weight: 700;
+	font-size: 0.72rem;
+	font-weight: 600;
 }
 
-.revision summary:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
-
-.revision p {
-	margin: 0.45rem 0 0;
+.revision code {
 	color: var(--ink-soft);
-	font-size: 0.85rem;
+	font-size: 0.7rem;
 }
 
 .page code {
@@ -142,80 +88,41 @@
 	overflow-wrap: anywhere;
 }
 
-.delivery {
-	min-width: 0;
-}
-
-.deviceCard {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1rem 1.2rem;
-	margin-top: 0.9rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
-	min-width: 0;
-}
-
-.deviceName {
+.deviceEmpty {
 	margin: 0;
-	color: var(--ink);
-	font-size: 1.02rem;
-	font-weight: 700;
-}
-
-.deviceState {
-	display: inline-block;
-	border: 2px solid var(--line-strong);
-	border-radius: 999px;
-	margin-left: 0.4rem;
-	padding: 0.1rem 0.6rem;
+	padding: 0.45rem 0.65rem;
 	color: var(--ink-soft);
-	background: var(--paper);
+	font-size: 0.82rem;
+}
+
+.errorCode {
+	color: var(--berry);
+	font-size: 0.69rem;
+	overflow-wrap: anywhere;
+}
+
+.deliveryDetails dl {
+	display: grid;
+	gap: 0.25rem;
+	margin: 0.35rem 0 0;
 	font-size: 0.72rem;
-	font-weight: 700;
-	text-transform: capitalize;
 }
 
-.selection {
-	margin-top: 0.8rem;
-	border-top: 2px solid var(--line);
-	padding-top: 0.8rem;
-}
-
-.selectionTitle {
-	display: flex;
-	align-items: center;
+.deliveryDetails dl div {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
 	gap: 0.5rem;
-	flex-wrap: wrap;
-	margin: 0;
-	color: var(--ink);
-	font-weight: 700;
 }
 
-.statusChip {
-	display: inline-block;
-	border-radius: 999px;
-	border: 2px solid var(--line-strong);
-	padding: 0.1rem 0.6rem;
-	color: var(--ink-soft);
-	background: var(--paper);
-	font-size: 0.72rem;
-	font-weight: 700;
-}
-
-.statusOn {
-	border-color: var(--pine);
-	color: var(--pine);
-}
-
-.statusOff {
+.deliveryDetails dt {
 	color: var(--ink-faint);
 }
 
-.selectionStatus {
-	margin: 0.45rem 0 0;
+.deliveryDetails dd {
+	margin: 0;
 	color: var(--ink-soft);
-	font-size: 0.88rem;
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	overflow-wrap: anywhere;
 }
 
 .notice {
@@ -236,34 +143,14 @@
 	font-size: 0.9rem;
 }
 
-.row {
-	composes: row from "../styles/Page.module.css";
-}
-
 @media (max-width: 700px) {
-	.header {
-		flex-direction: column;
-		align-items: stretch;
-	}
-
-	.refreshButton {
-		width: 100%;
+	.page {
+		gap: 1.1rem;
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.entry,
-	.deviceCard,
 	.refreshButton {
 		box-shadow: none;
-	}
-}
-
-@media (prefers-color-scheme: dark) {
-	.revision,
-	.kindChip,
-	.statusChip,
-	.deviceState {
-		background: var(--paper-deep);
 	}
 }
