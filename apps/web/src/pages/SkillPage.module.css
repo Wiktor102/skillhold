@@ -320,9 +320,30 @@ a.ghost {
 		align-items: flex-start;
 		flex-direction: column;
 	}
+	.detailHeader {
+		flex-direction: row;
+		align-items: center;
+		gap: 0.4rem 0.55rem;
+		padding: 0.55rem 0.75rem;
+	}
 	.detailTitle {
-		flex-basis: auto;
+		flex: 1 1 7rem;
 		max-width: 100%;
+	}
+	.detailHeader:has(.save) .detailTitle {
+		flex-basis: 100%;
+	}
+	.detailHeader h1 {
+		font-size: clamp(1.4rem, 6vw, 1.55rem);
+		line-height: 1.08;
+	}
+	.sharingStatus {
+		margin-top: 0.1rem;
+	}
+	.detailHeader .actions {
+		flex-wrap: nowrap;
+		gap: 0.35rem;
+		margin-inline-start: auto;
 	}
 }
 

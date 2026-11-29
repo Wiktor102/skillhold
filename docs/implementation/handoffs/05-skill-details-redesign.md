@@ -55,32 +55,6 @@ geometry and touch at 320 px. The captures show the [desktop folder popover](../
 and [narrow row Actions](../evidence/skill-details-redesign/computer-actions-narrow.png).
 The web build, lint and tests passed. No stage state changed.
 
-## Phone row compaction
-
-Follow-up on PR #41 from published head
-`021104202b1c2fd3bac5360c9c0194db9ec09801`, whose merge base with
-`origin/main` is `9b9d5310ef8794db6c4ff61ee85e070656994088`. The change stays on
-the same branch and does not rebase it.
-
-At phone widths, row Actions becomes a three-dot control with a 44 by 44 px
-target and its existing per-computer accessible name. Connection and delivery
-labels sit beside their values when they fit, with word wrapping kept for narrow
-fields. Desktop rules and the existing status, delivery error, recovery, folder
-path, and keyboard markup stay intact.
-
-The focused SkillDelivery test passed (6 tests), and Prettier passed on the CSS.
-Browser checks at 320, 390, and 1280 px used synthetic rows with the current
-component CSS. `pnpm dev` prepared missing development companions after an
-initial package validation failure, then started its API and web servers. The
-viewport capture used a separate web-only Vite server with injected synthetic
-rows. At 320 px the Actions control measured 44 by 44 px, and three rows
-including a long name, offline/attention state, and pending delivery fit
-without horizontal overflow. The 390 px and desktop views kept the labels and
-row actions clear. The visual check did not exercise the React interactions or
-live API. All 11 GitHub checks on published head `45977a4` failed before
-starting because the account's payments or spending limit needs attention, so
-the PR has no remote CI result for this follow-up. No stage state changed.
-
 ## Stop sharing menu placement
 
 Follow-up on PR #41 from published head
@@ -101,3 +75,30 @@ pass. The production build reports the existing vendor annotation and large
 chunk warnings. The menu-order test, dialog opening/cancel focus check,
 dirty-draft disabled check, and stopped-state header assertion cover the
 requested behavior. No stage state changed.
+
+## Phone title card correction
+
+Follow-up on PR #41 from published head
+`2d9a266384adef04413ac6803452e217b29d7adc`, whose merge base with
+`origin/main` is `35639319da4f6b999cdb4264781b435c9394de11`. Work stays on
+`t3/redesign-skill-details`; upper stack branches were not changed.
+
+The mistaken phone Computers compaction from `7a533dc` is undone. The
+responsive Computers CSS now matches that commit's parent, restoring the
+original row labels and spacing and the aligned Actions control. The Stop
+sharing menu change remains in place.
+
+The phone title card uses tighter padding and gaps and a smaller readable title.
+With only Actions, the title and control share a row. When Start sharing is
+present, the long title gets the full row and the buttons sit together below it.
+The existing 40 px button targets and desktop layout stay unchanged.
+
+The 320 px and 390 px screenshots show both shared and stopped states with long
+titles. They render the current production CSS classes with synthetic card
+content, without the live React or API flow. Measured card heights were 142/164
+px at 320 px and 121/142 px at 390 px for shared/stopped; desktop stayed at
+101 px. Evidence: [320 px](../evidence/skill-details-redesign/title-card-mobile-320.png),
+[390 px](../evidence/skill-details-redesign/title-card-mobile-390.png). The
+focused SkillPage tests passed (27 tests across 2 files), as did the web build,
+lint, and Prettier checks. The production build emitted its existing vendor
+annotation and large-chunk warnings. No stage state changed.
