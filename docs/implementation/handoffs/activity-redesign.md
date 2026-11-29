@@ -37,3 +37,22 @@ Screenshots:
 
 - [Desktop](../evidence/activity-redesign/activity-desktop.png)
 - [Mobile](../evidence/activity-redesign/activity-mobile.png)
+
+## Shared compact lists, 2026-11-29
+
+The Activity follow-up on PR #50 starts at
+`3a74fd5c09f943278aa602e965e60111625318fe`. Its parent PR is
+[#52](https://github.com/Wiktor102/skills-sync/pull/52) at
+`0a3b7911da7f307b1436ca62b5a225abf34191aa`, based on `main` at
+`35639319da4f6b999cdb4264781b435c9394de11`.
+
+Date and delivery groups use the same React layout as Library. Event and delivery
+labels align at the right. Revision and delivery disclosures sit below the skill
+name where their contents have more room on phones. The existing queries and
+delivery status logic stay in Activity.
+
+A GPT-6.2 Sol worker at low reasoning effort migrated the Activity view. The
+coordinator integrated the component and verified the combined stack in Chromium
+with a disposable server and two synthetic agents. The focused Activity test and
+typecheck passed. The refreshed captures show the stacked layout. Keyboard checks
+opened both disclosures at 320px with no horizontal overflow or page errors.
