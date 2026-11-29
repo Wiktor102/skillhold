@@ -733,3 +733,25 @@ drift checks, lint and the Prettier check. All 233 web tests passed with one
 worker after two timeouts in the initial run alongside the build. The Stage 08
 process check passed on Linux with two current-build clients. Browser and native
 Windows checks were outside this rebase.
+
+## Stack 43 follow-up rebase, 2026-11-29
+
+Rebased the three layers in order without conflicts. Each PR keeps its
+existing base branch.
+
+| PR  | Previous published head                    | Rebased onto                               |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #41 | `18a811f54f1e3b7098f8044aabf9b2232d11e2fb` | `35639319da4f6b999cdb4264781b435c9394de11` |
+| #38 | `ccda849ea6207acbb547e86171a6b90b5c57b93e` | `2d9a266384adef04413ac6803452e217b29d7adc` |
+| #44 | `68d41546566929fc4236d25a9975bf935aef733b` | `ab46a607facec0d4d4054d1f21e846fdfed37049` |
+
+Range diffs matched all 27 published patches. PR #41 also updates the
+existing library browser check to open Actions before stopping sharing
+and wait for both computer inventories on Devices.
+
+All 234 web tests passed on the serial rerun after the initial Preview
+loading timeout. The web build, portable .NET build, lint, Prettier and
+generated API checks passed. The library browser check passed with Chromium
+against a disposable server and two current-build companions. It covered editing,
+delivery, conflict handling, stop-sharing retention and both computer
+inventories. Native Windows acceptance was outside this rebase.
