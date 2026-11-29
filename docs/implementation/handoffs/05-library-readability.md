@@ -43,3 +43,23 @@ built-ins, local editing, shared delivery attention and collision resolution,
 draft preservation, stop-sharing retention, and the Devices layout. Separate
 desktop and narrow browser checks verified grouping, keyboard expansion, search
 and built-in visibility.
+
+## Shared compact lists, 2026-11-29
+
+The Library follow-up starts at `06e6ef2bf70f813fa80bb7cac7124eccd1e7919e`.
+PR #51 now builds on Activity PR #50 at
+`2d07611b377839f2f8be39b3bf991b91f094063f`, which builds on the shared list PR
+[#52](https://github.com/Wiktor102/skills-sync/pull/52) at
+`0a3b7911da7f307b1436ca62b5a225abf34191aa`. Both original PR heads remain in
+the branch history.
+
+Library supplies its own counts, rows and disclosure state to the shared list.
+Rows still link to skill details. Searching opens matching groups and restores the
+previous disclosure state when cleared.
+
+A GPT-6.2 Sol worker at low reasoning effort migrated the Library view. The
+coordinator verified desktop list alignment across the two tabs, keyboard
+disclosure, mobile search for same-name skills, computer grouping and built-in
+visibility in Chromium with a disposable server and two synthetic agents. The
+refreshed captures show the stacked layout. This is a dashboard follow-up with no
+implementation stage changes.

@@ -111,7 +111,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 														: (names.get(change.skillId) ?? "Deleted skill")}
 												</Link>
 											}
-
 											description={
 												<div className={styles.entryMetadata}>
 													<span>{source}</span>
@@ -129,7 +128,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 													})}
 												</time>
 											}
-
 											end={
 												<CompactListStatus>
 													{change.kind === "revision-published" ? "Updated" : change.kind}
@@ -190,7 +188,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 												<CompactListRow
 													key={`${selection.targetId}-${selection.skillId}`}
 													title={names.get(selection.skillId) ?? "Local skill"}
-
 													description={
 														<details className={styles.deliveryDetails}>
 															<summary>Details</summary>
