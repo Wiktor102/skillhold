@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { recentChangesQuery, localActivityQuery, deploymentQuery, libraryQuery, devicesQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
+import { CompactList, CompactListGroup, CompactListRow, CompactListStatus } from "../components/CompactList";
 import { lastSeenLabel } from "../components/lastSeenLabel";
 import styles from "./ActivityPage.module.css";
 
@@ -77,141 +78,163 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 					No changes yet. <Link to="/library">Open library</Link>
 				</p>
 			) : null}
-			{[...groups].map(([day, dayChanges]) => (
-				<section key={day} className={styles.dayGroup} aria-label={day}>
-					<h2 className={styles.dayHeading}>{day}</h2>
-					<ul className={styles.list}>
-						{dayChanges.map(change => {
-							const source = change.sourceDeviceId
-								? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)?.name ??
-									"Device")
-								: change.local
-									? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)
-											?.name ?? "This device")
-									: change.sourceLabel === "owner"
-										? "Owner"
-										: change.sourceLabel;
-							return (
-								<li key={change.eventId} className={styles.entry}>
-									<time className={styles.entryTime} dateTime={change.committedAt}>
-										{new Date(change.committedAt).toLocaleTimeString([], {
-											hour: "2-digit",
-											minute: "2-digit"
-										})}
-									</time>
-									<div className={styles.entryContent}>
-										<div className={styles.entryTop}>
-											<Link
-												className={styles.entryLink}
-												to={
-													change.local
-														? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
-														: `/skills/${change.skillId}`
-												}
-											>
-												{change.local
-													? (localNames.get(`${change.sourceDeviceId}/${change.skillId}`) ??
-														"Local skill")
-													: (names.get(change.skillId) ?? "Deleted skill")}
-											</Link>
-											<span className={styles.kindChip}>
-												{change.kind === "revision-published" ? "Updated" : change.kind}
-											</span>
-										</div>
-										<div className={styles.entryMeta}>
-											<span>{source}</span>
-											<details className={styles.revision}>
-												<summary>Revision</summary>
-												<code>{change.revisionId}</code>
-											</details>
-										</div>
-									</div>
-								</li>
-							);
-						})}
-					</ul>
-				</section>
-			))}
+			{groups.size > 0 ? (
+				<div>
+					{[...groups].map(([day, dayChanges]) => (
+						<CompactListGroup key={day} title={day}>
+							<CompactList>
+								{dayChanges.map(change => {
+									const source = change.sourceDeviceId
+										? (devices.data?.devices.find(device => device.deviceId === change.sourceDeviceId)
+												?.name ?? "Device")
+										: change.local
+											? (devices.data?.devices.find(
+													device => device.deviceId === change.sourceDeviceId
+												)?.name ?? "This device")
+											: change.sourceLabel === "owner"
+												? "Owner"
+												: change.sourceLabel;
+									return (
+										<CompactListRow
+											key={change.eventId}
+											title={
+												<Link
+													to={
+														change.local
+															? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
+															: `/skills/${change.skillId}`
+													}
+												>
+													{change.local
+														? (localNames.get(`${change.sourceDeviceId}/${change.skillId}`) ??
+															"Local skill")
+														: (names.get(change.skillId) ?? "Deleted skill")}
+												</Link>
+											}
+											description={source}
+											secondary={
+												<time className={styles.entryTime} dateTime={change.committedAt}>
+													{new Date(change.committedAt).toLocaleTimeString([], {
+														hour: "2-digit",
+														minute: "2-digit"
+													})}
+												</time>
+											}
+											end={
+												<div className={styles.entryMetadata}>
+													<CompactListStatus>
+														{change.kind === "revision-published" ? "Updated" : change.kind}
+													</CompactListStatus>
+													<details className={styles.revision}>
+														<summary>Revision</summary>
+														<code>{change.revisionId}</code>
+													</details>
+												</div>
+											}
+										/>
+									);
+								})}
+							</CompactList>
+						</CompactListGroup>
+					))}
+				</div>
+			) : null}
 			<section className={styles.delivery} aria-labelledby="delivery-heading">
 				<h2 id="delivery-heading" className={styles.sectionHeading}>
 					Delivery status
 				</h2>
 				{devices.data && enrolledDevices.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
-				<div className={styles.deviceList}>
-					{deployments.map(({ device, state }) => (
-						<section className={styles.device} key={device.deviceId} aria-label={device.name}>
-							<header className={styles.deviceHeader}>
-								<h3 className={styles.deviceName}>{device.name}</h3>
-								<span className={styles.deviceState}>
-									{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
-								</span>
-							</header>
-							{state.desired.length === 0 ? <p className={styles.deviceEmpty}>No skills selected</p> : null}
-							<ul className={styles.selectionList}>
-								{state.desired.map(selection => {
-									const observed = state.observed.find(
-										item => item.skillId === selection.skillId && item.targetId === selection.targetId
-									);
-									const skill = library.data?.skills.find(item => item.skillId === selection.skillId);
-									const status = observed?.status ?? "Awaiting report";
-									const statusTone = ["applied", "disabled", "coupled", "retained", "local"].includes(
-										status
-									)
-										? styles.statusGood
-										: ["failed", "conflict"].includes(status)
-											? styles.statusProblem
-											: styles.statusPending;
-									return (
-										<li key={`${selection.targetId}-${selection.skillId}`} className={styles.selection}>
-											<div className={styles.selectionMain}>
-												<span className={styles.selectionTitle}>
-													{names.get(selection.skillId) ?? "Local skill"}
-												</span>
-												<span className={styles.selectionMode}>
-													{selection.enabled ? "Enabled" : "Disabled"}
-												</span>
-											</div>
-											<div className={styles.selectionState}>
-												<span className={`${styles.statusDot} ${statusTone}`} aria-hidden="true" />
-												<span>
-													{status === "Awaiting report"
-														? status
-														: status
-																.replaceAll("-", " ")
-																.replace(/^./, first => first.toUpperCase())}
-												</span>
-												{observed?.errorCode ? (
-													<span className={styles.errorCode}>{observed.errorCode}</span>
-												) : null}
-												<details className={styles.deliveryDetails}>
-													<summary>Details</summary>
-													<dl>
-														<div>
-															<dt>Target</dt>
-															<dd>{selection.targetId}</dd>
+				{deployments.length > 0 ? (
+					<div>
+						{deployments.map(({ device, state }) => (
+							<CompactListGroup
+								key={device.deviceId}
+								title={device.name}
+								headingLevel={3}
+								meta={
+									<span className={styles.deviceState}>
+										{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
+									</span>
+								}
+							>
+								{state.desired.length === 0 ? (
+									<p className={styles.deviceEmpty}>No skills selected</p>
+								) : (
+									<CompactList>
+										{state.desired.map(selection => {
+											const observed = state.observed.find(
+												item =>
+													item.skillId === selection.skillId &&
+													item.targetId === selection.targetId
+											);
+											const skill = library.data?.skills.find(
+												item => item.skillId === selection.skillId
+											);
+											const status = observed?.status ?? "Awaiting report";
+											const statusTone = [
+												"applied",
+												"disabled",
+												"coupled",
+												"retained",
+												"local"
+											].includes(status)
+												? "good"
+												: ["failed", "conflict"].includes(status)
+													? "danger"
+													: "warning";
+											return (
+												<CompactListRow
+													key={`${selection.targetId}-${selection.skillId}`}
+													title={names.get(selection.skillId) ?? "Local skill"}
+													description={selection.enabled ? "Enabled" : "Disabled"}
+													secondary={
+														<div className={styles.entryMetadata}>
+															<CompactListStatus tone={statusTone}>
+																{status === "Awaiting report"
+																	? status
+																	: status
+																			.replaceAll("-", " ")
+																			.replace(/^./, first => first.toUpperCase())}
+															</CompactListStatus>
+															{observed?.errorCode ? (
+																<span className={styles.errorCode}>
+																	{observed.errorCode}
+																</span>
+															) : null}
 														</div>
-														<div>
-															<dt>Desired</dt>
-															<dd>
-																{selection.scope === "shared"
-																	? (skill?.revisionId ?? "Unavailable")
-																	: "Owned by device"}
-															</dd>
-														</div>
-														<div>
-															<dt>Applied</dt>
-															<dd>{observed?.appliedRevisionId ?? "None reported"}</dd>
-														</div>
-													</dl>
-												</details>
-											</div>
-										</li>
-									);
-								})}
-							</ul>
-						</section>
-					))}
-				</div>
+													}
+													end={
+														<details className={styles.deliveryDetails}>
+															<summary>Details</summary>
+															<dl>
+																<div>
+																	<dt>Target</dt>
+																	<dd>{selection.targetId}</dd>
+																</div>
+																<div>
+																	<dt>Desired</dt>
+																	<dd>
+																		{selection.scope === "shared"
+																			? (skill?.revisionId ?? "Unavailable")
+																			: "Owned by device"}
+																	</dd>
+																</div>
+																<div>
+																	<dt>Applied</dt>
+																	<dd>{observed?.appliedRevisionId ?? "None reported"}</dd>
+																</div>
+															</dl>
+														</details>
+													}
+												/>
+											);
+										})}
+									</CompactList>
+								)}
+							</CompactListGroup>
+						))}
+					</div>
+				) : null}
 			</section>
 		</div>
 	);

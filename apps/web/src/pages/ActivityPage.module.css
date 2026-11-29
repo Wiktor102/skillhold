@@ -1,10 +1,8 @@
 .page {
+	composes: page from "../components/CompactList.module.css";
 	composes: titleScope from "../styles/Page.module.css";
 	display: grid;
 	gap: 1.5rem;
-	max-width: 64rem;
-	margin: 0 auto;
-	min-width: 0;
 }
 
 .header {
@@ -37,29 +35,17 @@
 	color: var(--brand-strong);
 }
 
-.refreshButton:focus-visible,
-.entryLink:focus-visible,
-.revision summary:focus-visible,
-.deliveryDetails summary:focus-visible {
-	outline: 3px solid var(--sky);
+.refreshButton:focus-visible {
+	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
 
-.dayGroup,
 .delivery {
 	min-width: 0;
 }
 
-.dayGroup + .dayGroup {
-	margin-top: 0.35rem;
-}
-
-.dayHeading,
 .sectionHeading {
-	display: flex;
-	align-items: center;
-	gap: 0.55rem;
-	margin: 0 0 0.3rem;
+	margin: 0 0 0.45rem;
 	color: var(--ink);
 	font-family: Fraunces, Georgia, serif;
 	font-size: 1.1rem;
@@ -67,81 +53,21 @@
 	letter-spacing: -0.01em;
 }
 
-.list,
-.selectionList {
-	list-style: none;
-	padding: 0;
-	margin: 0;
-}
-
-.entry {
-	display: grid;
-	grid-template-columns: 4.1rem minmax(0, 1fr);
-	align-items: baseline;
-	gap: 0.75rem;
-	border-bottom: 1px solid var(--line);
-	padding: 0.48rem 0;
-	min-width: 0;
-}
-
 .entryTime {
-	color: var(--ink-faint);
-	font-size: 0.78rem;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
-.entryContent {
-	min-width: 0;
-}
-
-.entryTop,
-.entryMeta,
-.deviceHeader,
-.selectionMain,
-.selectionState {
+.entryMetadata {
 	display: flex;
-	align-items: center;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.2rem 0.5rem;
 	min-width: 0;
 }
 
-.entryTop {
-	gap: 0.5rem;
-}
-
-.entryLink {
-	color: var(--brand-strong);
-	font-size: 0.9rem;
-	font-weight: 700;
-	overflow-wrap: anywhere;
-}
-
-.kindChip,
 .deviceState {
-	flex: 0 0 auto;
-	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.08rem 0.45rem;
-	color: var(--ink-soft);
-	background: var(--paper);
-	font-size: 0.68rem;
-	font-weight: 600;
-	line-height: 1.35;
 	text-transform: capitalize;
-}
-
-.entryMeta {
-	gap: 0.55rem;
-	margin-top: 0.1rem;
-	color: var(--ink-faint);
-	font-size: 0.74rem;
-	overflow-wrap: anywhere;
-}
-
-.revision {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.35rem;
 }
 
 .revision summary,
@@ -162,99 +88,17 @@
 	overflow-wrap: anywhere;
 }
 
-.sectionHeading {
-	margin-bottom: 0.45rem;
-}
-
-.deviceList {
-	border-top: 1px solid var(--line);
-}
-
-.device {
-	padding: 0.65rem 0;
-	border-bottom: 1px solid var(--line);
-	min-width: 0;
-}
-
-.deviceHeader {
-	justify-content: space-between;
-	gap: 0.75rem;
-}
-
-.deviceName {
-	margin: 0;
-	color: var(--ink);
-	font-size: 0.85rem;
-	font-weight: 700;
-}
-
 .deviceEmpty {
-	margin: 0.25rem 0 0;
-	color: var(--ink-faint);
-	font-size: 0.76rem;
-}
-
-.selectionList {
-	margin-top: 0.15rem;
-}
-
-.selection {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-	align-items: baseline;
-	gap: 0.75rem;
-	padding: 0.3rem 0;
-}
-
-.selectionMain {
-	gap: 0.45rem;
-}
-
-.selectionTitle {
-	color: var(--ink);
-	font-size: 0.78rem;
-	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-
-.selectionMode {
-	color: var(--ink-faint);
-	font-size: 0.69rem;
-}
-
-.selectionState {
-	gap: 0.38rem;
+	margin: 0;
+	padding: 0.45rem 0.65rem;
 	color: var(--ink-soft);
-	font-size: 0.75rem;
-}
-
-.statusDot {
-	width: 0.4rem;
-	height: 0.4rem;
-	flex: 0 0 auto;
-	border-radius: 50%;
-}
-
-.statusGood {
-	background: var(--pine);
-}
-
-.statusPending {
-	background: var(--warning);
-}
-
-.statusProblem {
-	background: var(--berry);
+	font-size: 0.82rem;
 }
 
 .errorCode {
 	color: var(--berry);
 	font-size: 0.69rem;
 	overflow-wrap: anywhere;
-}
-
-.deliveryDetails {
-	margin-left: auto;
 }
 
 .deliveryDetails dl {
@@ -266,7 +110,7 @@
 
 .deliveryDetails dl div {
 	display: grid;
-	grid-template-columns: 4.25rem minmax(0, 1fr);
+	grid-template-columns: max-content minmax(0, 1fr);
 	gap: 0.5rem;
 }
 
@@ -303,36 +147,10 @@
 	.page {
 		gap: 1.1rem;
 	}
-
-	.entry {
-		grid-template-columns: 3.2rem minmax(0, 1fr);
-		gap: 0.5rem;
-	}
-
-	.entryTop {
-		flex-wrap: wrap;
-		gap: 0.25rem 0.4rem;
-	}
-
-	.selection {
-		grid-template-columns: minmax(0, 1fr);
-		gap: 0.12rem;
-	}
-
-	.selectionState {
-		padding-left: 0.1rem;
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
 	.refreshButton {
 		box-shadow: none;
-	}
-}
-
-@media (prefers-color-scheme: dark) {
-	.kindChip,
-	.deviceState {
-		background: var(--paper-deep);
 	}
 }
