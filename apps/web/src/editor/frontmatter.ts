@@ -26,6 +26,7 @@ export interface FrontmatterSuggestion {
 }
 
 export const KEY_PATTERN = "[A-Za-z0-9_.-]+";
+export const QUOTED_KEY_PATTERN = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`;
 export const FIELD_PATTERN = new RegExp(`^(${KEY_PATTERN})\\s*:(.*)$`);
 export const NESTED_PATTERN = new RegExp(`^([ \\t]+)(${KEY_PATTERN})\\s*:(.*)$`);
 
@@ -47,7 +48,7 @@ export function isFrontmatterDelimiter(line: string): boolean {
 export function findFrontmatterClose(lines: string[]): number {
 	if (lines.length === 0 || lines[0].trim() !== "---") return -1;
 	const BLOCK_HEADER_PATTERN = new RegExp(
-		`^([ \\t]*)(${KEY_PATTERN})\\s*:\\s*([|>](?:[+-]?[1-9]?|[1-9][+-]?)?)\\s*(#.*)?$`
+		`^([ \\t]*)(?:${KEY_PATTERN}|${QUOTED_KEY_PATTERN})\\s*:\\s*([|>](?:[+-]?[1-9]?|[1-9][+-]?)?)\\s*(#.*)?$`
 	);
 	let scalarIndent: number | null = null;
 	for (let index = 1; index < lines.length; index++) {

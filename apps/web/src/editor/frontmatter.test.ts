@@ -61,6 +61,14 @@ describe("splitFrontmatter", () => {
 		]);
 		expect(split.body).toBe("Body\n");
 	});
+
+	it("does not truncate on --- inside a literal block scalar under a quoted key", () => {
+		const text = '---\nname: demo\n"my key": |\n  first line\n  ---\n  second line\n---\n# Body text\n';
+		const split = splitFrontmatter(text);
+		expect(split.closed).toBe(true);
+		expect(split.blockLines).toEqual(["name: demo", '"my key": |', "  first line", "  ---", "  second line"]);
+		expect(split.body).toBe("# Body text\n");
+	});
 });
 
 describe("findFrontmatterClose", () => {
