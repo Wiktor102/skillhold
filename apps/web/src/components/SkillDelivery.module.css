@@ -120,7 +120,7 @@
 	}
 
 	.computerName:has(~ .rowActions) {
-		margin-inline-end: 6rem;
+		margin-inline-end: 3.25rem;
 	}
 
 	.rowActions {
@@ -128,19 +128,49 @@
 		grid-row: 1;
 	}
 
+	.rowActions > div > button {
+		box-sizing: border-box;
+		width: 2.75rem;
+		min-width: 2.75rem;
+		height: 2.75rem;
+		min-height: 2.75rem;
+		padding: 0;
+		border-radius: 50%;
+		font-size: 0;
+	}
+
+	.rowActions > div > button::after {
+		content: "•••";
+		font-size: 1rem;
+		letter-spacing: 0.04em;
+	}
+
 	.field {
 		align-self: start;
 	}
 
+	.field > span:not(.fieldLabel) {
+		overflow-wrap: normal;
+	}
+
+	.field .deliveryStatus {
+		display: inline;
+	}
+
+	.field .deliveryDetails {
+		display: inline-block;
+	}
+
 	.fieldLabel {
 		position: static;
-		display: block;
+		display: inline;
 		width: auto;
 		height: auto;
 		overflow: visible;
 		clip-path: none;
-		white-space: normal;
+		margin-inline-end: 0.2rem;
 		color: var(--ink-soft);
-		font-size: 0.8rem;
+		font-size: 0.75rem;
+		white-space: nowrap;
 	}
 }
