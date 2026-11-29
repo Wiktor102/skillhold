@@ -273,8 +273,8 @@ class AddFieldWidget extends WidgetType {
 		button.addEventListener("mousedown", event => {
 			event.preventDefault();
 			event.stopPropagation();
-			insertFieldLine(view);
 		});
+		button.addEventListener("click", () => insertFieldLine(view));
 		button.addEventListener("keydown", event => {
 			if (event.key !== "Tab") return;
 			event.preventDefault();
