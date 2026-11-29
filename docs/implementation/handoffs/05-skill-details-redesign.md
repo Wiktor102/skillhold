@@ -102,3 +102,13 @@ px at 320 px and 121/142 px at 390 px for shared/stopped; desktop stayed at
 focused SkillPage tests passed (27 tests across 2 files), as did the web build,
 lint, and Prettier checks. The production build emitted its existing vendor
 annotation and large-chunk warnings. No stage state changed.
+
+### Sharing action icons
+
+The shared skill header, computer rows, and local skill page use the same
+ellipsis icon for their Actions dropdowns. Stop sharing uses a broken-link
+icon. Chromium used synthetic API responses to check both shared-skill
+dropdowns at 1280 px and 320 px, Escape dismissal, and horizontal overflow.
+The screenshots are in `docs/implementation/evidence/skill-details-redesign`.
+The follow-up is on PR #41 above `44db4ff`, with #38 and #44 based on their
+respective parent PRs.

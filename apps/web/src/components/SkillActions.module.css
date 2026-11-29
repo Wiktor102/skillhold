@@ -4,8 +4,10 @@
 }
 
 .trigger {
-	display: grid;
-	place-items: center;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
 	min-width: 2.5rem;
 	min-height: 2.5rem;
 	padding: 0.45rem 0.75rem;
@@ -22,6 +24,13 @@
 .trigger:is(:hover, [aria-expanded="true"]) {
 	border-color: var(--brand);
 	background: color-mix(in srgb, var(--brand) 14%, var(--card));
+}
+
+.actionsIcon {
+	flex: 0 0 1rem;
+	width: 1rem;
+	height: 1rem;
+	fill: currentColor;
 }
 
 .information {

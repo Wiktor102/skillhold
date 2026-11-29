@@ -288,6 +288,9 @@ function SkillEditor({
 						</button>
 						{skill && isShared && !isDeleted && (
 							<button data-danger disabled={!canChangeSharing} onClick={() => setShowStopSharing(true)}>
+								<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+									<path d="M10 13a4 4 0 0 0 5.7 0l4-4A4 4 0 0 0 14 3.3L12 5m0 14-2 1.7A4 4 0 0 1 4.3 15l4-4a4 4 0 0 1 5.7 0M3 3l18 18" />
+								</svg>
 								Stop sharing…
 							</button>
 						)}
