@@ -149,6 +149,7 @@ try {
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
 	await page.screenshot({ path: join(evidence, "narrow-skill.png"), fullPage: true });
 	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.getByRole("button", { name: "Actions", exact: true }).click();
 	await page.getByRole("button", { name: "Stop sharing…", exact: true }).click();
 	await page.getByRole("dialog", { name: "Stop sharing this skill?", exact: true }).waitFor();
 	await page
@@ -170,8 +171,8 @@ try {
 	console.log("Explicit stop-sharing retention preserves local exceptions");
 	await page.goto(runtime.web + "/devices");
 	await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
-	await page.getByText("Ready", { exact: true }).first().waitFor();
 	const inventories = page.getByRole("region", { name: "Computer skills", exact: true });
+	await inventories.nth(1).waitFor();
 	assert.equal(await inventories.count(), 2);
 	assert.equal(await inventories.locator("input[type=checkbox]").count(), 0);
 	await page.screenshot({ path: join(evidence, "computers.png"), fullPage: true });
