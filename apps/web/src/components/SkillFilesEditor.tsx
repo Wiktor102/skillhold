@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
+import { splitFrontmatter } from "../editor/frontmatter";
+import { SkillActions } from "./SkillActions";
 import styles from "./SkillFilesEditor.module.css";
 const CodeEditor = lazy(() => import("../editor/CodeEditor"));
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
@@ -107,19 +109,33 @@ export function SkillFilesEditor({
 	const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
 	const [preview, setPreview] = useState(false);
 	const [actionsOpen, setActionsOpen] = useState(false);
+	const [pathAction, setPathAction] = useState<{ originalPath?: string } | null>(null);
 	const [path, setPath] = useState("");
+	const [pathError, setPathError] = useState("");
 	const [error, setError] = useState("");
 	const actionsRoot = useRef<HTMLDivElement>(null);
 	const actionsTrigger = useRef<HTMLButtonElement>(null);
+	const pathDialog = useRef<HTMLDialogElement>(null);
+	const fileInput = useRef<HTMLInputElement>(null);
+	const folderInput = useRef<HTMLInputElement>(null);
 	const actionsId = useId();
 	const railId = useId();
+	const pathTitleId = useId();
 	const folderUploadHelpId = useId();
 	const file =
 		files.find(item => item.relativePath === selected) ??
 		files.find(item => item.relativePath === "SKILL.md") ??
 		files[0];
 	const text = file ? decodeText(file) : null;
+	// SKILL.md files edit frontmatter inline in the shared Markdown editor:
+	// one document, subtle key tinting, Tab stops and key completion.
+	const isSkillFile = file?.relativePath.split("/").at(-1) === "SKILL.md";
+	const previewFrontmatter = preview && isSkillFile && text !== null ? splitFrontmatter(text) : null;
 	const fileTree = buildFileTree(files);
+	const pathActionLabel = pathAction?.originalPath === undefined ? "New text file" : "Rename file";
+	useEffect(() => {
+		if (pathAction) pathDialog.current?.showModal();
+	}, [pathAction]);
 	useEffect(() => {
 		if (!actionsOpen) return;
 		function outside(event: PointerEvent) {
@@ -161,15 +177,32 @@ export function SkillFilesEditor({
 			return new Set([...previous, ...ancestors]);
 		});
 	}
-	function add(next: LibraryFileInput) {
-		if (!next.relativePath || files.some(item => item.relativePath.toLowerCase() === next.relativePath.toLowerCase())) {
-			setError("Choose a new file path.");
+	function openPathDialog(originalPath?: string) {
+		setPath(originalPath ?? "");
+		setPathError("");
+		setPathAction({ originalPath });
+	}
+	function savePath() {
+		if (!pathAction || readOnly || saving) return;
+		const nextPath = path.trim();
+		const originalPath = pathAction.originalPath;
+		if (
+			!nextPath ||
+			files.some(
+				item => item.relativePath !== originalPath && item.relativePath.toLowerCase() === nextPath.toLowerCase()
+			)
+		) {
+			setPathError("Choose a new file path.");
 			return;
 		}
-		changeFiles([...files, next]);
-		selectFile(next.relativePath);
-		setPath("");
+		changeFiles(
+			originalPath === undefined
+				? [...files, textFile(nextPath, "")]
+				: files.map(item => (item.relativePath === originalPath ? { ...item, relativePath: nextPath } : item))
+		);
+		selectFile(nextPath);
 		setError("");
+		pathDialog.current?.close();
 	}
 	async function uploadFiles(uploaded: File[], fromFolder = false) {
 		if (!uploaded.length || latest.current.readOnly || latest.current.saving) return;
@@ -289,65 +322,58 @@ export function SkillFilesEditor({
 	return (
 		<section className={styles.editor} aria-label="Skill files">
 			<aside className={styles.files}>
-				<ul className={styles.rail} aria-label="Files and folders">
-					{renderTree(fileTree)}
-				</ul>
-				{!readOnly && (
-					<>
-						<form
-							className={styles.miniForm}
-							onSubmit={event => {
-								event.preventDefault();
-								add(textFile(path.trim(), ""));
-							}}
-						>
-							<label className={styles.field}>
-								New file path
-								<input
-									value={path}
-									onChange={event => setPath(event.target.value)}
-									placeholder="references/notes.md"
-								/>
-							</label>
-							<button className={styles.small} disabled={!path.trim()}>
-								Add text file
-							</button>
-						</form>
-						{file && file.relativePath !== "SKILL.md" && (
-							<form
-								className={styles.miniForm}
-								key={file.relativePath}
-								onSubmit={event => {
-									event.preventDefault();
-									const nextPath = String(new FormData(event.currentTarget).get("path") ?? "").trim();
-									if (
-										!nextPath ||
-										files.some(
-											item =>
-												item !== file && item.relativePath.toLowerCase() === nextPath.toLowerCase()
-										)
-									) {
-										setError("Choose a new file path.");
-										return;
-									}
-									changeFiles(
-										files.map(item => (item === file ? { ...item, relativePath: nextPath } : item))
-									);
-									selectFile(nextPath);
-									setError("");
-								}}
-							>
-								<label className={styles.field}>
-									File path
-									<input name="path" required defaultValue={file.relativePath} />
-								</label>
-								<button className={styles.small}>Rename file</button>
-							</form>
-						)}
-						<label className={styles.upload}>
-							Upload files
+				<div className={styles.fileHeader}>
+					<span>Files</span>
+					{!readOnly && (
+						<>
+							<SkillActions label="Add files" text="+" compact>
+								<button type="button" disabled={saving} onClick={() => openPathDialog()}>
+									<svg
+										className={styles.actionIcon}
+										aria-hidden="true"
+										focusable="false"
+										viewBox="0 0 24 24"
+									>
+										<path d="M13 3H5v18h14V9l-6-6Zm0 0v6h6M9 15h6m-3-3v6" />
+									</svg>
+									New text file…
+								</button>
+								<button type="button" disabled={saving} onClick={() => fileInput.current?.click()}>
+									<svg
+										className={styles.actionIcon}
+										aria-hidden="true"
+										focusable="false"
+										viewBox="0 0 24 24"
+									>
+										<path d="M12 15V4m-4 4 4-4 4 4M5 16v4h14v-4" />
+									</svg>
+									Upload files…
+								</button>
+								<button
+									type="button"
+									disabled={saving}
+									aria-describedby={folderUploadHelpId}
+									onClick={() => folderInput.current?.click()}
+								>
+									<svg
+										className={styles.actionIcon}
+										aria-hidden="true"
+										focusable="false"
+										viewBox="0 0 24 24"
+									>
+										<path d="M3 6h6l2 2h10v12H3V6Zm9 11v-6m-2.5 2.5L12 11l2.5 2.5" />
+									</svg>
+									Upload folder…
+								</button>
+								<p id={folderUploadHelpId} className={styles.uploadHelp}>
+									Keeps folder paths. Skips empty folders.
+								</p>
+							</SkillActions>
 							<input
+								ref={fileInput}
 								type="file"
+								aria-label="Upload files"
+								hidden
 								multiple
 								disabled={saving}
 								onChange={event => {
@@ -356,28 +382,31 @@ export function SkillFilesEditor({
 									void uploadFiles(uploaded);
 								}}
 							/>
-						</label>
-						<label className={styles.upload}>
-							Upload folder
 							<input
+								ref={folderInput}
 								type="file"
+								aria-label="Upload folder"
 								multiple
 								{...{ webkitdirectory: "" }}
 								disabled={saving}
-								aria-describedby={folderUploadHelpId}
+								hidden
 								onChange={event => {
 									const uploaded = Array.from(event.target.files ?? []);
 									event.currentTarget.value = "";
 									void uploadFiles(uploaded, true);
 								}}
 							/>
-						</label>
-						<p id={folderUploadHelpId} className={styles.uploadHelp}>
-							Keeps the selected folder and nested paths. Empty folders are skipped.
-						</p>
-					</>
+						</>
+					)}
+				</div>
+				{error && (
+					<p className={styles.fileError} role="alert">
+						{error}
+					</p>
 				)}
-				{error && <p role="alert">{error}</p>}
+				<ul className={styles.rail} aria-label="Files and folders">
+					{renderTree(fileTree)}
+				</ul>
 			</aside>
 			<div className={styles.content}>
 				{file ? (
@@ -424,6 +453,27 @@ export function SkillFilesEditor({
 								</button>
 								{actionsOpen && (
 									<div id={actionsId} className={styles.menuPanel} role="group" aria-label="File options">
+										{!readOnly && file.relativePath !== "SKILL.md" && (
+											<button
+												type="button"
+												disabled={saving}
+												onClick={() => {
+													setActionsOpen(false);
+													actionsTrigger.current?.focus();
+													openPathDialog(file.relativePath);
+												}}
+											>
+												<svg
+													className={styles.actionIcon}
+													aria-hidden="true"
+													focusable="false"
+													viewBox="0 0 24 24"
+												>
+													<path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4" />
+												</svg>
+												Rename file…
+											</button>
+										)}
 										<button
 											type="button"
 											onClick={() => {
@@ -493,7 +543,13 @@ export function SkillFilesEditor({
 						) : (
 							<Suspense fallback={<p>Loading editor…</p>}>
 								{preview && extension === "md" ? (
-									<MarkdownPreview text={text} />
+									previewFrontmatter?.hasBlock && !previewFrontmatter.closed ? (
+										<p className={styles.empty} role="status">
+											Close the front matter in the editor to see the preview.
+										</p>
+									) : (
+										<MarkdownPreview text={previewFrontmatter?.body ?? text} />
+									)
 								) : (
 									<div className={styles.codePane}>
 										<CodeEditor
@@ -507,6 +563,7 @@ export function SkillFilesEditor({
 												)
 											}
 											label={`Edit ${file.relativePath}`}
+											inlineFrontmatter={isSkillFile}
 										/>
 									</div>
 								)}
@@ -517,6 +574,45 @@ export function SkillFilesEditor({
 					<p className={styles.empty}>No files.</p>
 				)}
 			</div>
+			{pathAction && (
+				<dialog
+					ref={pathDialog}
+					className={`draft-dialog ${styles.pathDialog}`}
+					aria-labelledby={pathTitleId}
+					onClose={() => setPathAction(null)}
+				>
+					<form
+						onSubmit={event => {
+							event.preventDefault();
+							savePath();
+						}}
+					>
+						<h2 id={pathTitleId}>{pathActionLabel}</h2>
+						<label className={styles.field}>
+							File path
+							<input
+								value={path}
+								onChange={event => setPath(event.target.value)}
+								placeholder="references/notes.md"
+								required
+							/>
+						</label>
+						{pathError && (
+							<p className={styles.fileError} role="alert">
+								{pathError}
+							</p>
+						)}
+						<div className="dialog-actions">
+							<button type="button" onClick={() => pathDialog.current?.close()}>
+								Cancel
+							</button>
+							<button type="submit" disabled={readOnly || saving || !path.trim()}>
+								{pathAction.originalPath === undefined ? "Create file" : "Rename file"}
+							</button>
+						</div>
+					</form>
+				</dialog>
+			)}
 		</section>
 	);
 }

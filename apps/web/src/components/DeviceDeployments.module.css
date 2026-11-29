@@ -249,7 +249,7 @@
 	min-width: min(100%, 10rem);
 }
 
-.row > details:not(:global(.skill-actions)) {
+.row > details {
 	min-width: 0;
 	color: var(--ink-soft);
 }

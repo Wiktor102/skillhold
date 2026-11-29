@@ -65,10 +65,11 @@ try {
 
 		await page.getByRole("link", { name: "Library", exact: true }).click();
 		await page.getByRole("link").filter({ hasText: "browser-workflow" }).click();
-		await page.getByRole("button", { name: "Delete shared skill", exact: true }).waitFor();
+		await page.getByRole("button", { name: "Actions", exact: true }).click();
 		page.on("dialog", dialog => dialog.accept());
-		await page.getByRole("button", { name: "Delete shared skill", exact: true }).click();
+		await page.getByRole("button", { name: "Delete shared skill…", exact: true }).click();
 		await page.getByText("Skill deleted. Its history remains available.").waitFor();
+		await page.getByRole("button", { name: "Actions", exact: true }).click();
 		await page.getByRole("button", { name: "History", exact: true }).click();
 		await page.getByRole("button", { name: "Restore", exact: true }).filter({ visible: true }).first().waitFor();
 		await page

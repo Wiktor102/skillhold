@@ -225,70 +225,6 @@ a {
 	}
 }
 
-.skill-actions {
-	position: relative;
-	flex: none;
-	margin-left: auto;
-}
-
-.skill-actions > summary {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	min-width: 2.5rem;
-	min-height: 2.5rem;
-	cursor: pointer;
-	padding: 0.45rem 0.75rem;
-	color: var(--ink);
-	background: var(--card);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	list-style: none;
-}
-
-.skill-actions > summary::-webkit-details-marker {
-	display: none;
-}
-
-.skill-actions[open] {
-	z-index: 2;
-}
-
-.skill-action-menu {
-	display: grid;
-	gap: 0.3rem;
-	position: absolute;
-	top: calc(100% + 0.4rem);
-	right: 0;
-	width: max-content;
-	max-width: min(24rem, calc(100vw - 4rem));
-	padding: 0.4rem;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	background: var(--card);
-	box-shadow: var(--shadow);
-}
-
-.skill-action-menu > button,
-.skill-action-menu > a {
-	display: block;
-	width: 100%;
-	padding: 0.55rem 0.75rem;
-	text-align: left;
-	font: inherit;
-	font-weight: 600;
-	color: var(--ink);
-	background: var(--card);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	text-decoration: none;
-}
-
-.skill-action-menu > :hover:not(:disabled) {
-	background: var(--paper-deep);
-}
-
-.skill-actions > summary:focus-visible,
 summary:focus-visible {
 	outline: 3px solid var(--sky);
 	outline-offset: 2px;
@@ -333,8 +269,7 @@ summary {
 	border-color: var(--ink);
 	box-shadow: var(--shadow-pop);
 }
-.sharing-dialog button:disabled,
-.skill-actions button:disabled {
+.sharing-dialog button:disabled {
 	opacity: 0.6;
 	cursor: not-allowed;
 }

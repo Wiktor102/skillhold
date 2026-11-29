@@ -8,7 +8,8 @@ import { newOperationId } from "../api/operationId";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "./lastSeenLabel";
-import styles from "./DeviceDeployments.module.css";
+import { SkillActions, SkillPopover } from "./SkillActions";
+import styles from "./SkillDelivery.module.css";
 
 export function SkillDelivery({
 	skillId,
@@ -17,6 +18,7 @@ export function SkillDelivery({
 	csrfToken,
 	sharingStopped = false,
 	isDeleted = false,
+	choosingComputer = false,
 	onSessionExpired
 }: {
 	skillId: string;
@@ -25,6 +27,7 @@ export function SkillDelivery({
 	csrfToken: string | null;
 	sharingStopped?: boolean;
 	isDeleted?: boolean;
+	choosingComputer?: boolean;
 	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
@@ -33,6 +36,21 @@ export function SkillDelivery({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
 	const [pending, setPending] = useState<Parameters<typeof skillDeviceAction> | null>(null);
+	const shareableCopies = choosingComputer
+		? computers.flatMap(({ device, inventory }) =>
+				(inventory.data?.localSkills ?? [])
+					.filter(
+						item =>
+							(item.sharedSkillId ?? item.skillId) === skillId &&
+							(item.kind === "personal" || item.kind === "managed") &&
+							item.relationship !== "following" &&
+							item.relationship !== "alias" &&
+							item.status === "available" &&
+							item.revisionId
+					)
+					.map(item => ({ device, item }))
+			)
+		: [];
 	async function execute(args: Parameters<typeof skillDeviceAction>) {
 		if (isUnavailable || !csrfToken) return;
 		setBusy(true);
@@ -52,6 +70,31 @@ export function SkillDelivery({
 	return (
 		<section className={styles.panel} aria-label={`Computer delivery for ${name}`}>
 			<h2>Computers</h2>
+			{choosingComputer && (
+				<div className={styles.shareCopies}>
+					{shareableCopies.length > 0 ? (
+						<>
+							<p>Choose a computer's copy to open it and start sharing.</p>
+							<ul>
+								{shareableCopies.map(({ device, item }) => (
+									<li key={`${device.deviceId}:${item.skillId}`}>
+										<Link to={`/devices/${device.deviceId}/local/${item.skillId}`}>
+											{item.name} on {device.name}
+										</Link>
+									</li>
+								))}
+							</ul>
+						</>
+					) : (
+						<p>
+							{devices.isPending || computers.some(({ inventory }) => inventory.isPending)
+								? "Looking for computer copies…"
+								: "Open a computer-specific copy from the Library to start sharing it."}{" "}
+							<Link to="/">Open Library</Link>
+						</p>
+					)}
+				</div>
+			)}
 			{isDeleted && <p>The shared skill was deleted. Keep a computer's edits as a local skill or discard them.</p>}
 			{sharingStopped && !isDeleted && (
 				<p>
@@ -87,163 +130,229 @@ export function SkillDelivery({
 					</button>
 				</p>
 			)}
-			{computers.map(({ device, inventory }) => {
-				const state = inventory.data;
-				const desired = state?.desired.find(item => item.skillId === skillId && item.targetId === "agents");
-				const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
-				const local =
-					state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "exception") ??
-					state?.localSkills.find(item => item.skillId === observed?.localSkillId) ??
-					state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "following");
-				const separate = local?.relationship === "exception" || desired?.action === "keep-local";
-				const attention =
-					deploymentNeedsAttention(observed) || local?.status === "conflict" || local?.status === "invalid";
-				function act(action: string) {
-					if (
-						isUnavailable ||
-						!csrfToken ||
-						busy ||
-						pending ||
-						((sharingStopped || isDeleted) && action === "use-local-everywhere")
-					)
-						return;
-					if (
-						(action === "use-shared" || action === "discard-local") &&
-						!window.confirm(
-							isDeleted
-								? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
-								: sharingStopped
-									? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
-									: `Use the shared version on ${device.name}? A changed computer-specific version must be checked before replacement.`
+			{devices.isSuccess && computers.length === 0 && <p>No paired computers.</p>}
+			{computers.length > 0 && (
+				<div className={`${styles.columns} ${styles.columnHeadings}`} aria-hidden="true">
+					<span>Computer</span>
+					<span>Connection</span>
+					<span>Skill delivery</span>
+				</div>
+			)}
+			<ul className={styles.computers} aria-label="Paired computers">
+				{computers.map(({ device, inventory }) => {
+					const state = inventory.data;
+					const desired = state?.desired.find(item => item.skillId === skillId && item.targetId === "agents");
+					const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
+					const local =
+						state?.localSkills.find(
+							item => item.sharedSkillId === skillId && item.relationship === "exception"
+						) ??
+						state?.localSkills.find(item => item.skillId === observed?.localSkillId) ??
+						state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "following");
+					const separate = local?.relationship === "exception" || desired?.action === "keep-local";
+					const attention =
+						deploymentNeedsAttention(observed) || local?.status === "conflict" || local?.status === "invalid";
+					const connection =
+						isUnavailable || inventory.isError || !Number.isFinite(Date.parse(state?.lastReportedAt ?? ""))
+							? "Unknown"
+							: deviceOnline(state)
+								? "Online"
+								: "Offline";
+					const delivery =
+						observed?.status === "not-present"
+							? "No existing copy"
+							: observed?.status === "offline"
+								? "Pending delivery check"
+								: (observed?.status ?? (state ? "Pending" : "Unknown"));
+					const lastReported =
+						observed &&
+						observed.status !== "offline" &&
+						observed.status !== "pending" &&
+						connection !== "Online";
+					const folders = state?.localSkills.filter(item => item.sharedSkillId === skillId && item.location);
+					const originals = folders?.filter(item => item.relationship === "source");
+					const canViewLocal = (separate || attention) && local;
+					const canManage =
+						state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local);
+					const deliveryLabel = separate
+						? "Using a computer-specific version"
+						: lastReported
+							? `Last reported: ${delivery}`
+							: delivery;
+					function act(action: string) {
+						if (
+							isUnavailable ||
+							!csrfToken ||
+							busy ||
+							pending ||
+							((sharingStopped || isDeleted) && action === "use-local-everywhere")
 						)
-					)
-						return;
-					if (
-						action === "use-local-everywhere" &&
-						!window.confirm(`Use the version from ${device.name} on all computers?`)
-					)
-						return;
-					void execute([
-						device.deviceId,
-						skillId,
-						{
-							operationId: newOperationId(),
-							expectedOperationId: desired?.operationId ?? null,
-							action,
-							expectedSharedRevisionId: revisionId,
-							expectedLocalRevisionId: local?.revisionId ?? observed?.localRevisionId ?? null,
-							localSkillId: local?.skillId ?? observed?.localSkillId ?? null
-						},
-						csrfToken
-					]);
-				}
-				return (
-					<div className={styles.row} key={device.deviceId}>
-						<strong>{device.name}</strong>
-						{separate && (
-							<span>
-								{isUnavailable
-									? lastSeenLabel(device.lastSeenAt)
-									: deviceOnline(state)
-										? "Online"
-										: "Offline"}
-							</span>
-						)}
-						{inventory.isError && !isNetworkError(inventory.error) ? (
-							<span role="alert">
-								Could not load delivery. <button onClick={() => void inventory.refetch()}>Retry</button>
-							</span>
-						) : (
-							<span>
-								{separate
-									? "Using a computer-specific version"
-									: isUnavailable
-										? `Last reported: ${observed?.status ?? "Pending"}`
-										: !deviceOnline(state)
-											? "Offline · Pending delivery check"
-											: observed?.status === "not-present"
-												? "No existing copy"
-												: (observed?.status ?? "Pending")}
-							</span>
-						)}
-						{separate && local && (
-							<Link to={`/devices/${device.deviceId}/local/${local.skillId}`}>
-								View computer-specific skill
-							</Link>
-						)}
-						{attention && <span role="status">Needs attention</span>}
-						<details>
-							<summary>Locations and delivery details</summary>
-							<p>
-								Shared skills directory:{" "}
-								<code>
-									{state?.targets.find(target => target.targetId === "agents")?.deploymentRoot ??
-										"HOME/.agents/skills"}
-								</code>
-							</p>
-							{state?.localSkills
-								.filter(item => item.sharedSkillId === skillId && item.location)
-								.map(item => (
-									<p key={item.skillId}>
-										{item.relationship === "source"
-											? "Original skill folder"
-											: "Skill folder on this computer"}
-										: <code>{item.location}</code>
-										{item.relationship === "source" && (
-											<>
-												{" "}
-												<Link to={`/devices/${device.deviceId}/local/${item.skillId}`}>
-													Read or edit the original on this computer
-												</Link>
-											</>
-										)}
-									</p>
-								))}
-							{observed?.errorCode && (
-								<p>
-									Delivery code: <code>{observed.errorCode}</code>
-								</p>
-							)}
-						</details>
-						{attention && !separate && local && (
-							<Link to={`/devices/${device.deviceId}/local/${local.skillId}`}>Read computer version</Link>
-						)}
-						{state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local) && (
-							<details className="skill-actions">
-								<summary aria-label={`Skill actions for ${device.name}`}>•••</summary>
-								<div className="skill-action-menu">
-									{!separate && (
-										<button
-											disabled={isUnavailable || busy || !!pending || !csrfToken}
-											onClick={() => act("keep-local")}
-										>
-											{attention
-												? "Keep this computer's version"
-												: "Keep a local version on this computer"}
-										</button>
+							return;
+						if (
+							(action === "use-shared" || action === "discard-local") &&
+							!window.confirm(
+								isDeleted
+									? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
+									: sharingStopped
+										? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
+										: `Use the shared version on ${device.name}? A changed computer-specific version must be checked before replacement.`
+							)
+						)
+							return;
+						if (
+							action === "use-local-everywhere" &&
+							!window.confirm(`Use the version from ${device.name} on all computers?`)
+						)
+							return;
+						void execute([
+							device.deviceId,
+							skillId,
+							{
+								operationId: newOperationId(),
+								expectedOperationId: desired?.operationId ?? null,
+								action,
+								expectedSharedRevisionId: revisionId,
+								expectedLocalRevisionId: local?.revisionId ?? observed?.localRevisionId ?? null,
+								localSkillId: local?.skillId ?? observed?.localSkillId ?? null
+							},
+							csrfToken
+						]);
+					}
+					return (
+						<li className={styles.row} key={device.deviceId}>
+							<div className={styles.columns}>
+								<div className={styles.computerName}>
+									<strong>{device.name}</strong>
+									<SkillPopover
+										hover
+										label={`Skill folders for ${device.name}`}
+										triggerContent={
+											<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+											</svg>
+										}
+									>
+										<dl className={styles.folders}>
+											<div>
+												<dt>Shared skills directory</dt>
+												<dd>
+													<code>
+														{state?.targets.find(target => target.targetId === "agents")
+															?.deploymentRoot ?? "HOME/.agents/skills"}
+													</code>
+												</dd>
+											</div>
+											{folders?.map(item => (
+												<div key={item.skillId}>
+													<dt>
+														{item.relationship === "source"
+															? "Original skill folder"
+															: "Skill folder on this computer"}
+													</dt>
+													<dd>
+														<code>{item.location}</code>
+													</dd>
+												</div>
+											))}
+										</dl>
+									</SkillPopover>
+								</div>
+								<span className={styles.field}>
+									<span className={styles.fieldLabel}>Connection</span>
+									<span>{connection}</span>
+									{connection !== "Online" && device.lastSeenAt && (
+										<span className={styles.lastSeen}>{lastSeenLabel(device.lastSeenAt)}</span>
 									)}
-									{(isDeleted || sharingStopped || separate || attention) && (
-										<button
-											disabled={isUnavailable || busy || !!pending || !csrfToken}
-											onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
-										>
-											{isDeleted ? "Discard this computer's version" : "Use shared version"}
-										</button>
+								</span>
+								<div className={styles.field}>
+									<span className={styles.fieldLabel}>Skill delivery</span>
+									{inventory.isError && !isNetworkError(inventory.error) ? (
+										<span role="alert">
+											Could not load delivery.{" "}
+											<button onClick={() => void inventory.refetch()}>Retry</button>
+										</span>
+									) : observed?.errorCode ? (
+										<div className={styles.deliveryDetails}>
+											<SkillPopover
+												hover
+												label={`${deliveryLabel}. Delivery details for ${device.name}`}
+												triggerContent={
+													<span className={styles.deliveryStatus}>{deliveryLabel}</span>
+												}
+											>
+												<p>
+													Delivery code: <code>{observed.errorCode}</code>
+												</p>
+											</SkillPopover>
+										</div>
+									) : (
+										<span className={styles.deliveryStatus}>{deliveryLabel}</span>
 									)}
-									{!sharingStopped && !isDeleted && (separate || attention) && local && (
-										<button
-											disabled={isUnavailable || busy || !!pending || !csrfToken}
-											onClick={() => act("use-local-everywhere")}
-										>
-											Use this computer's version everywhere
-										</button>
+									{attention && (
+										<span role="status" className={styles.attention}>
+											Needs attention
+										</span>
 									)}
 								</div>
-							</details>
-						)}
-					</div>
-				);
-			})}
+								{(canManage || canViewLocal || !!originals?.length) && (
+									<div className={styles.rowActions}>
+										<SkillActions label={`Skill actions for ${device.name}`} text="Actions">
+											{canManage && !separate && (
+												<button
+													type="button"
+													disabled={isUnavailable || busy || !!pending || !csrfToken}
+													onClick={() => act("keep-local")}
+												>
+													<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+														<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+													</svg>
+													{attention
+														? "Keep this computer's version"
+														: "Keep a local version on this computer"}
+												</button>
+											)}
+											{canManage && (isDeleted || sharingStopped || separate || attention) && (
+												<button
+													disabled={isUnavailable || busy || !!pending || !csrfToken}
+													data-danger={isDeleted || undefined}
+													onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
+												>
+													{isDeleted ? "Discard this computer's version" : "Use shared version"}
+												</button>
+											)}
+											{canManage &&
+												!sharingStopped &&
+												!isDeleted &&
+												(separate || attention) &&
+												local && (
+													<button
+														disabled={isUnavailable || busy || !!pending || !csrfToken}
+														onClick={() => act("use-local-everywhere")}
+													>
+														Use this computer's version everywhere
+													</button>
+												)}
+											{canViewLocal && (
+												<Link to={`/devices/${device.deviceId}/local/${canViewLocal.skillId}`}>
+													{separate ? "View computer-specific skill" : "Read computer version"}
+												</Link>
+											)}
+											{originals?.map(item => (
+												<Link
+													key={item.skillId}
+													to={`/devices/${device.deviceId}/local/${item.skillId}`}
+												>
+													Read or edit the original on this computer
+												</Link>
+											))}
+										</SkillActions>
+									</div>
+								)}
+							</div>
+						</li>
+					);
+				})}
+			</ul>
 		</section>
 	);
 }

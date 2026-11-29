@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -122,33 +122,82 @@ it("retains an editable draft when the server deletes the skill and submits its 
 });
 
 function mountEditor(sharingStopped = false) {
+	let name = "server";
+	let revisionId = "base";
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: string, init?: RequestInit) => {
-			const payload =
-				init?.method === "POST"
-					? { outcome: "published", revisionId: "new", operationId: "save", skillId: "skill-one" }
-					: input.includes("/snapshot")
-						? {
+			if (init?.method === "POST") {
+				const request = JSON.parse(String(init.body));
+				name = request.name;
+				revisionId = "new";
+				return Response.json({
+					outcome: "published",
+					revisionId,
+					operationId: request.operationId,
+					skillId: "skill-one"
+				});
+			}
+			if (input === "/api/devices") {
+				return Response.json({
+					devices: sharingStopped
+						? [
+								{
+									deviceId: "laptop",
+									name: "Laptop",
+									state: "online",
+									revokedAt: null,
+									platform: "Linux",
+									agentVersion: "1",
+									negotiatedProtocol: 1,
+									capabilities: [],
+									createdAt: "2026-10-15T00:00:00Z",
+									lastSeenAt: null
+								}
+							]
+						: [],
+					pairings: []
+				});
+			}
+			if (input === "/api/devices/laptop/deployment/") {
+				return Response.json({
+					targets: [],
+					desired: [],
+					observed: [],
+					localSkills: [
+						{
+							skillId: "local-source",
+							name: "server",
+							revisionId: "local-base",
+							kind: "personal",
+							status: "available",
+							sharedSkillId: "skill-one",
+							relationship: "source"
+						}
+					]
+				});
+			}
+			const payload = input.includes("/snapshot")
+				? {
+						skillId: "skill-one",
+						revisionId: input.includes("new") ? "new" : "base",
+						name,
+						isTombstone: false,
+						files: [textFile("SKILL.md", "server bytes")]
+					}
+				: input.endsWith("/history")
+					? { revisions: [] }
+					: {
+							skill: {
 								skillId: "skill-one",
-								revisionId: input.includes("new") ? "new" : "base",
-								name: "server",
-								isTombstone: false,
-								files: [textFile("SKILL.md", "server bytes")]
-							}
-						: input.endsWith("/history")
-							? { revisions: [] }
-							: {
-									skill: {
-										skillId: "skill-one",
-										revisionId: "base",
-										name: "server",
-										isShared: !sharingStopped,
-										isDeleted: false
-									},
-									files: [],
-									provenance: null
-								};
+								revisionId,
+								name,
+								isShared: !sharingStopped,
+								isDeleted: false
+							},
+							files: [],
+							provenance: null
+						};
 			return { ok: true, status: 200, json: async () => payload };
 		})
 	);
@@ -239,12 +288,20 @@ it("ignores a delayed recovery read after continuing, editing and discarding", a
 	await user.click(screen.getByRole("button", { name: "Retry draft storage" }));
 	await user.click(screen.getByRole("button", { name: "Continue without recovered draft" }));
 	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	const save = screen.getByRole("button", { name: "Save" });
+	const discard = screen.getByRole("button", { name: "Discard changes" });
 	await user.type(editor, " changed");
+	expect(screen.getByRole("button", { name: "Save" })).toBe(save);
+	expect(screen.getByRole("button", { name: "Discard changes" })).toBe(discard);
+	expect(save).toBeEnabled();
+	expect(discard).toBeEnabled();
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "false");
 	vi.spyOn(window, "confirm").mockReturnValue(true);
 	await user.click(screen.getByRole("button", { name: "Discard changes" }));
 	await act(async () => finish(saved));
 	expect(editor).toHaveValue("server bytes");
-	expect(screen.queryByText("Unsaved draft")).toBeNull();
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "true");
+	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 	expect(await readDraft("skill-one")).toBeNull();
 });
 
@@ -294,5 +351,106 @@ it("keeps stopped skill delivery available while its canonical editor remains re
 	expect(await screen.findByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
 	expect(screen.getByRole("region", { name: "Computer delivery for server" })).toBeInTheDocument();
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
+	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	expect(screen.getByText("Not shared", { exact: true })).toBeInTheDocument();
+	const header = screen.getByRole("heading", { name: "server" }).closest("header")!;
+	expect(within(header).getByRole("button", { name: "Start sharing" })).toBeVisible();
+	expect(within(header).queryByRole("button", { name: "Stop sharing…" })).not.toBeInTheDocument();
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Start sharing" }));
+	expect(await screen.findByRole("link", { name: "server on Laptop" })).toHaveAttribute(
+		"href",
+		"/devices/laptop/local/local-source"
+	);
+	await user.click(screen.getByRole("button", { name: "Actions" }));
+	expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Delete shared skill…" })).not.toBeInTheDocument();
+});
+
+it("orders the shared detail, preserves keyboard access and renames through the revision save", async () => {
+	const dialog = HTMLDialogElement.prototype;
+	let returnFocus: HTMLElement | null = null;
+	Object.defineProperties(dialog, {
+		showModal: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				returnFocus = document.activeElement as HTMLElement;
+				this.setAttribute("open", "");
+				this.querySelector<HTMLElement>("select, button")?.focus();
+			}
+		},
+		close: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.removeAttribute("open");
+				returnFocus?.focus();
+				returnFocus = null;
+			}
+		}
+	});
+	mountEditor();
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	const header = screen.getByRole("heading", { name: "server" }).closest("header")!;
+	const computers = screen.getByRole("region", { name: "Computer delivery for server" });
+	expect(header.nextElementSibling).toBe(computers);
+	expect(computers.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	expect(within(header).getByText("Shared", { exact: true })).toBeInTheDocument();
+	expect(screen.queryByRole("textbox", { name: "Skill name" })).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Discard changes" })).toBeDisabled();
+
+	const user = userEvent.setup();
+	const actions = within(header).getByRole("button", { name: "Actions" });
+	actions.focus();
+	await user.keyboard("{Enter}");
+	await user.tab();
+	expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+	expect(screen.getByRole("link", { name: "Export ZIP" })).toHaveAttribute("href", "/api/library/skills/skill-one/export");
+	expect(screen.getByRole("button", { name: "Delete shared skill…" })).toBeEnabled();
+	await user.keyboard("{Escape}");
+	expect(actions).toHaveFocus();
+	expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+
+	await user.click(actions);
+	const menu = document.getElementById(actions.getAttribute("aria-controls")!)!;
+	expect(
+		Array.from(menu.children)
+			.slice(-2)
+			.map(item => item.textContent?.trim())
+	).toEqual(["Stop sharing…", "Delete shared skill…"]);
+	const stop = within(menu).getByRole("button", { name: "Stop sharing…" });
+	expect(stop).toHaveAttribute("data-danger");
+	expect(stop).toBeEnabled();
+	await user.click(stop);
+	const stopDialog = await screen.findByRole("dialog", { name: "Stop sharing this skill?" });
+	expect(stopDialog).toBeVisible();
+	await user.click(within(stopDialog).getByRole("button", { name: "Cancel" }));
+	expect(actions).toHaveFocus();
+
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+	await user.click(actions);
+	await user.click(screen.getByRole("button", { name: "Delete shared skill…" }));
+	expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Delete this shared skill"));
+	expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+
+	await user.type(editor, " with edits");
+	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+	await user.click(actions);
+	expect(screen.getByRole("button", { name: "Stop sharing…" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Delete shared skill…" })).toBeDisabled();
+	await user.click(screen.getByRole("button", { name: "Rename" }));
+	const form = screen.getByRole("dialog", { name: "Rename skill" });
+	const input = within(form).getByRole("textbox", { name: "Skill name" });
+	await user.clear(input);
+	expect(within(form).getByRole("button", { name: "Save name and draft" })).toBeDisabled();
+	await user.type(input, "renamed");
+	await user.click(within(form).getByRole("button", { name: "Save name and draft" }));
+	await screen.findByRole("heading", { name: "renamed" });
+	const save = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "POST");
+	expect(save?.[0]).toBe("/api/library/skills/skill-one/revisions");
+	expect(JSON.parse(String(save?.[1]?.body))).toMatchObject({
+		name: "renamed",
+		expectedBaseRevisionId: "base",
+		files: [textFile("SKILL.md", "server bytes with edits")]
+	});
 });
