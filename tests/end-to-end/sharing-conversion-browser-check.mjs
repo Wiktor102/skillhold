@@ -95,8 +95,8 @@ try {
 		data: request
 	});
 	assert.deepEqual(await replay.json(), shared);
-	await promisify(execFile)("python3", [
-		fileURLToPath(new URL("stage05-client.py", import.meta.url)),
+	await promisify(execFile)(process.execPath, [
+		fileURLToPath(new URL("stage05-client.mjs", import.meta.url)),
 		root,
 		"A",
 		"restart"
