@@ -2,7 +2,7 @@ import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
@@ -21,13 +21,23 @@ export function LibraryPage({
 	onSessionExpired?: () => void;
 }) {
 	const { isUnavailable } = useServerConnection();
-	const [search, setSearch] = useState("");
+	const [params, setParams] = useSearchParams();
+	const search = params.get("q") ?? "";
+	const { key: locationKey } = useLocation();
+	const navigationType = useNavigationType();
+	const [searchInputKey, setSearchInputKey] = useState(locationKey);
+	// Keep the input mounted while typing replaces the current history entry.
+	if (navigationType !== "REPLACE" && searchInputKey !== locationKey) setSearchInputKey(locationKey);
 	const deferredSearch = useDeferredValue(search);
-	const [deleted, setDeleted] = useState(false);
-	const [grouping, setGrouping] = useState<"type" | "computer">("type");
-	const [showBuiltins, setShowBuiltins] = useState(false);
+	const deleted = params.get("show") === "deleted";
+	const grouping = params.get("group") === "computer" ? "computer" : "type";
+	const showBuiltins = params.get("builtins") === "1";
+	const computerId = !deleted && grouping === "computer" ? params.get("device") || null : null;
+	const librarySearch = params.toString();
 	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ shared: true, local: false, builtin: false });
-	const inventory = useComputerInventory();
+	const inventory = useComputerInventory(computerId);
+	const selectedComputer = computerId ? inventory.computers[0] : undefined;
+	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
@@ -54,6 +64,16 @@ export function LibraryPage({
 		)
 			onSessionExpired?.();
 	}, [query.error, inventory.devices.error, inventory.computers, onSessionExpired]);
+
+	function updateFilters(changes: Record<string, string>) {
+		const next = new URLSearchParams(params);
+		for (const [key, value] of Object.entries(changes)) {
+			if (value) next.set(key, value);
+			else next.delete(key);
+		}
+		setParams(next, { replace: true });
+	}
+
 	async function create() {
 		if (isUnavailable || !csrfToken || busy) return;
 		setBusy(true);
@@ -132,7 +152,7 @@ export function LibraryPage({
 					(left, right) =>
 						left.skill.name.localeCompare(right.skill.name) || left.device.name.localeCompare(right.device.name)
 				);
-	const sortedRows = (query.data?.skills ?? [])
+	const sortedRows = (computerId ? [] : (query.data?.skills ?? []))
 		.filter(
 			skill =>
 				(deleted
@@ -144,6 +164,8 @@ export function LibraryPage({
 	const computerGroups = inventory.computers
 		.map(({ device }) => ({ device, rows: localRows.filter(row => row.device.deviceId === device.deviceId) }))
 		.sort((left, right) => left.device.name.localeCompare(right.device.name));
+	const inventoriesPending =
+		inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending);
 
 	function renderGroup(id: string, title: string, count: number, defaultOpen: boolean, contents: ReactNode) {
 		if (!count) return null;
@@ -169,6 +191,7 @@ export function LibraryPage({
 			<CompactListRow
 				key={skill.skillId}
 				to={`/skills/${skill.skillId}`}
+				linkState={{ librarySearch }}
 				title={skill.name}
 				description={skill.description || undefined}
 				secondary={skill.isShared === false && !skill.isDeleted ? "Sharing stopped" : undefined}
@@ -193,6 +216,7 @@ export function LibraryPage({
 			<CompactListRow
 				key={`${device.deviceId}:${skill.skillId}`}
 				to={destination}
+				linkState={{ librarySearch }}
 				title={skill.name}
 				secondary={source}
 				end={<CompactListStatus tone={invalid ? "danger" : "good"}>{skill.status}</CompactListStatus>}
@@ -213,17 +237,25 @@ export function LibraryPage({
 			<div className={styles.filters}>
 				<div className={styles.search}>
 					<input
+						key={searchInputKey}
 						aria-label="Search skills"
 						type="search"
-						value={search}
-						onChange={event => setSearch(event.target.value)}
+						defaultValue={search}
+						onChange={event => updateFilters({ q: event.target.value })}
 						placeholder="Search skills…"
 					/>
 				</div>
 				<div className={styles.segmented}>
 					<label>
 						<span className="visually-hidden">Group by</span>
-						<select value={grouping} onChange={event => setGrouping(event.target.value as "type" | "computer")}>
+						<select
+							value={grouping}
+							onChange={event =>
+								updateFilters(
+									event.target.value === "computer" ? { group: "computer" } : { group: "", device: "" }
+								)
+							}
+						>
 							<option value="type">Group by type</option>
 							<option value="computer">Group by computer</option>
 						</select>
@@ -234,18 +266,45 @@ export function LibraryPage({
 						<span className="visually-hidden">Show</span>
 						<select
 							value={deleted ? "deleted" : "live"}
-							onChange={event => setDeleted(event.target.value === "deleted")}
+							onChange={event =>
+								updateFilters(
+									event.target.value === "deleted" ? { show: "deleted", device: "" } : { show: "" }
+								)
+							}
 						>
 							<option value="live">Live skills</option>
 							<option value="deleted">Deleted skills</option>
 						</select>
 					</label>
 				</div>
+				{!deleted && grouping === "computer" && (
+					<div className={styles.segmented}>
+						<label>
+							<span className="visually-hidden">Computer</span>
+							<select
+								value={computerId ?? ""}
+								onChange={event => updateFilters({ device: event.target.value })}
+							>
+								<option value="">All computers</option>
+								{computerId && !selectedComputer && (
+									<option value={computerId} disabled>
+										{missingComputer ? "Unavailable computer" : "Selected computer"}
+									</option>
+								)}
+								{inventory.enrolledComputers.map(device => (
+									<option key={device.deviceId} value={device.deviceId}>
+										{device.name}
+									</option>
+								))}
+							</select>
+						</label>
+					</div>
+				)}
 				<label className={styles.builtinToggle}>
 					<input
 						type="checkbox"
 						checked={showBuiltins}
-						onChange={event => setShowBuiltins(event.target.checked)}
+						onChange={event => updateFilters({ builtins: event.target.checked ? "1" : "" })}
 					/>
 					Show built-in skills
 				</label>
@@ -315,11 +374,7 @@ export function LibraryPage({
 						</button>
 					</p>
 				))}
-			{!deleted &&
-				!isUnavailable &&
-				(inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending)) && (
-					<p role="status">Loading computer skills…</p>
-				)}
+			{!deleted && !isUnavailable && inventoriesPending && <p role="status">Loading computer skills…</p>}
 			{query.isPending && !isUnavailable && (
 				<p role="status" className={styles.statusLine}>
 					Loading skills…
@@ -336,7 +391,7 @@ export function LibraryPage({
 			{isUnavailable && !query.data && (
 				<p className={styles.statusLine}>This library will load when the connection returns.</p>
 			)}
-			{(query.data || localRows.length > 0) &&
+			{(missingComputer || query.data || localRows.length > 0) &&
 				(sortedRows.length || localRows.length ? (
 					<>
 						{renderGroup(
@@ -362,15 +417,28 @@ export function LibraryPage({
 						) : (
 							computerGroups.map(({ device, rows }) =>
 								renderGroup(
-									`computer-${device.deviceId}`,
+									`${computerId ? "selected" : "computer"}-${device.deviceId}`,
 									device.name,
 									rows.length,
-									false,
+									device.deviceId === computerId,
 									rows.map(renderLocalRow)
 								)
 							)
 						)}
 					</>
+				) : missingComputer ? (
+					<p className={styles.empty}>
+						This computer is no longer available. Choose another computer or view all computers.
+					</p>
+				) : computerId ? (
+					selectedComputer?.inventory.data &&
+					query.data && (
+						<p className={styles.empty}>
+							{searching
+								? "No skills on this computer match your search."
+								: "No skills to show on this computer."}
+						</p>
+					)
 				) : (
 					<p className={styles.empty}>
 						No {deleted ? "deleted " : ""}skills

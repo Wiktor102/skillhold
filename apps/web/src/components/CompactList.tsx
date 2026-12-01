@@ -62,13 +62,15 @@ export function CompactListRow({
 	description,
 	secondary,
 	end,
-	to
+	to,
+	linkState
 }: {
 	title: ReactNode;
 	description?: ReactNode;
 	secondary?: ReactNode;
 	end?: ReactNode;
 	to?: string;
+	linkState?: unknown;
 }) {
 	const content = (
 		<>
@@ -83,7 +85,7 @@ export function CompactListRow({
 	return (
 		<li className={styles.item}>
 			{to ? (
-				<Link className={`${styles.row} ${styles.link}`} to={to}>
+				<Link className={`${styles.row} ${styles.link}`} to={to} state={linkState}>
 					{content}
 				</Link>
 			) : (

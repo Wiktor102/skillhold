@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
+import { createSearchParams, Link } from "react-router-dom";
 import {
 	approvePairing,
 	rejectPairing,
@@ -208,6 +209,16 @@ function DeviceCard({
 			<Capabilities capabilities={device.capabilities} />
 			{!revoked && (
 				<div className={styles.cardActions}>
+					<Link
+						aria-label={`View skills on ${device.name}`}
+						className={styles.secondaryButton}
+						to={{
+							pathname: "/",
+							search: createSearchParams({ group: "computer", device: device.deviceId }).toString()
+						}}
+					>
+						View skills
+					</Link>
 					<button
 						className={styles.dangerButton}
 						disabled={isUnavailable || revokePending}

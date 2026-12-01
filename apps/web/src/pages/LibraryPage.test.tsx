@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { LibraryPage } from "./LibraryPage";
 afterEach(() => {
@@ -20,6 +20,58 @@ const device = {
 	lastSeenAt: null,
 	revokedAt: null
 };
+it.each(["laptop", "other", "missing"])("opens the computer from the URL by ID: %s", async deviceId => {
+	const other = { ...device, deviceId: "other" };
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string) => {
+			if (url === "/api/devices") return Response.json({ devices: [device, other], pairings: [] });
+			if (url.includes("/deployment")) {
+				const name = url.includes("/laptop/") ? "first-helper" : "second-helper";
+				return Response.json({
+					targets: [],
+					desired: [],
+					observed: [],
+					localSkills: [{ skillId: name, name, kind: "system", status: "available", targetIds: ["codex"] }]
+				});
+			}
+			return Response.json({
+				skills: [
+					{ skillId: "shared", name: "shared-helper", isShared: true, isDeleted: false, validationStatus: "valid" }
+				]
+			});
+		})
+	);
+	const router = createMemoryRouter([{ path: "/", element: <LibraryPage /> }], {
+		initialEntries: [`/?group=computer&device=${deviceId}&builtins=1`]
+	});
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>
+	);
+	expect(screen.getByRole("checkbox", { name: "Show built-in skills" })).toBeChecked();
+	const computer = screen.getByRole("combobox", { name: "Computer" });
+	expect(computer).toHaveValue(deviceId);
+	if (deviceId === "missing") {
+		expect(await screen.findByText(/This computer is no longer available/)).toBeInTheDocument();
+		await userEvent.selectOptions(computer, "");
+		expect(await screen.findByRole("link", { name: /shared-helper/ })).toBeInTheDocument();
+		return;
+	}
+	const selected = deviceId === "laptop" ? "first-helper" : "second-helper";
+	const unselected = deviceId === "laptop" ? "second-helper" : "first-helper";
+	expect(await screen.findByRole("link", { name: new RegExp(selected) })).toHaveAttribute(
+		"href",
+		`/devices/${deviceId}/local/${selected}`
+	);
+	expect(screen.getByRole("button", { name: /Laptop/ })).toHaveAttribute("aria-expanded", "true");
+	expect(screen.queryByText(new RegExp(`${unselected}|shared-helper`))).not.toBeInTheDocument();
+	await userEvent.type(screen.getByRole("searchbox"), "unknown");
+	expect(await screen.findByText("No skills on this computer match your search.")).toBeInTheDocument();
+	expect(new URLSearchParams(router.state.location.search).get("q")).toBe("unknown");
+});
+
 it.each([false, true])("groups shared and computer-specific skills, with built-ins opt-in: %s", async dirty => {
 	vi.stubGlobal(
 		"fetch",

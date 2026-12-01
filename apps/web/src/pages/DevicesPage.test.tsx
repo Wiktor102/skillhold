@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DeviceSummary } from "../api/devices";
 import { DevicesPage } from "./DevicesPage";
@@ -56,7 +57,9 @@ async function renderDevice(overrides: Partial<DeviceSummary>) {
 	);
 	render(
 		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<DevicesPage csrfToken="synthetic-csrf" />
+			<MemoryRouter initialEntries={["/devices"]}>
+				<DevicesPage csrfToken="synthetic-csrf" />
+			</MemoryRouter>
 		</QueryClientProvider>
 	);
 	const heading = await screen.findByRole("heading", { name: "Synthetic computer" });
@@ -102,6 +105,15 @@ it.each([
 	expect(card.queryByText(/^Online/)).not.toBeInTheDocument();
 	expect(card.queryByText("Offline")).not.toBeInTheDocument();
 	expect(card.queryByRole("button", { name: "Revoke credential" })).not.toBeInTheDocument();
+	expect(card.queryByRole("link", { name: /View skills/ })).not.toBeInTheDocument();
+});
+
+it.each(["online", "offline"])("links the %s computer to its skills by device ID", async state => {
+	const card = await renderDevice({ state });
+	expect(card.getByRole("link", { name: "View skills on Synthetic computer" })).toHaveAttribute(
+		"href",
+		"/?group=computer&device=synthetic-device"
+	);
 });
 
 it("keeps enrollment and protocol in the same flat metadata group", async () => {

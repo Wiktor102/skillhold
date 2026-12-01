@@ -259,6 +259,13 @@
 	flex-wrap: wrap;
 }
 
+.cardActions a {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	text-decoration: none;
+}
+
 .primaryButton,
 .secondaryButton,
 .dangerButton {
