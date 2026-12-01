@@ -1,0 +1,30 @@
+name: Docker hosting acceptance
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: docker-hosting-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    docker-hosting:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build a versioned server image locally
+              id: build
+              run: |
+                  image=$(scripts/build-server-image.sh skillhold-ci)
+                  printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+            - name: Exercise the Compose stack with a disposable TLS and data fixture
+              env:
+                  SERVER_IMAGE: ${{ steps.build.outputs.image }}
+              run: python3 tests/end-to-end/docker_hosting_check.py --image "$SERVER_IMAGE"

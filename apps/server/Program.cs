@@ -67,7 +67,7 @@ public partial class Program {
 		builder.Services.AddSkillholdAuth(
 			connectionString,
 			options => {
-				options.BootstrapSecret = authority.BootstrapSecret;
+				options.BootstrapSecret = bootstrapSecret;
 				options.AllowInsecureCookies = authority.AllowInsecureCookies;
 				options.SessionLifetime = TimeSpan.FromHours(authority.SessionHours);
 				options.AuditRetentionLimit = authority.AuditEventLimit;
@@ -111,6 +111,28 @@ public partial class Program {
 			builder.Services.AddSingleton<DevelopmentPackageCatalog>();
 		}
 		var app = builder.Build();
+
+		// Check the transport peer before applying any forwarded headers.
+		app.Use((context, next) => {
+			if (context.Request.Path != "/health/ready") {
+				return next(context);
+			}
+
+			var peer = context.Connection.RemoteIpAddress;
+			context.Response.Headers.CacheControl = "no-store";
+			if (peer is null || !IPAddress.IsLoopback(peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer)) {
+				context.Response.StatusCode = StatusCodes.Status404NotFound;
+			} else if (!HttpMethods.IsGet(context.Request.Method)) {
+				context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+			} else {
+				context.Response.StatusCode = app.Lifetime.ApplicationStarted.IsCancellationRequested &&
+					!app.Lifetime.ApplicationStopping.IsCancellationRequested
+					? StatusCodes.Status200OK
+					: StatusCodes.Status503ServiceUnavailable;
+			}
+
+			return Task.CompletedTask;
+		});
 
 		if (useForwardedHeaders) {
 			app.UseForwardedHeaders();
@@ -159,7 +181,7 @@ public partial class Program {
 
 		app.MapOpenApi().AllowAnonymous();
 		app.MapGet("/api/bootstrap", () =>
-				TypedResults.Ok(BootstrapResponseFactory.Create(app.Environment.IsDevelopment())))
+				TypedResults.Ok(BootstrapResponseFactory.Create(app.Environment.IsDevelopment(), publicUrl)))
 			.AllowAnonymous()
 			.WithName("GetBootstrap")
 			.WithSummary("Returns the server version and supported protocol range.")
@@ -210,6 +232,10 @@ public sealed class AuthorityServerSettings {
 
 	public string? BootstrapSecret { get; init; }
 
+	public string? BootstrapSecretFile { get; init; }
+
+	public string? PublicUrl { get; init; }
+
 	public bool AllowInsecureCookies { get; init; }
 
 	public double SessionHours { get; init; } = 8;
@@ -234,12 +260,6 @@ public sealed class AuthorityServerSettings {
 				"Authority:AllowInsecureCookies can be enabled only in the Development environment.");
 		}
 
-		if (!string.IsNullOrWhiteSpace(BootstrapSecret) &&
-			Encoding.UTF8.GetByteCount(BootstrapSecret) < 32) {
-			throw new InvalidOperationException(
-				"Authority:BootstrapSecret must contain at least 32 UTF-8 bytes when configured.");
-		}
-
 		if (SessionHours <= 0 || PairingMinutes <= 0 || DeviceCredentialDays <= 0) {
 			throw new InvalidOperationException("Authority credential lifetimes must be positive.");
 		}
@@ -255,6 +275,48 @@ public sealed class AuthorityServerSettings {
 		if (DeviceAuthorityHubRoutes.IsOwnerPath(HubPath)) {
 			throw new InvalidOperationException("Authority:HubPath /hubs/dashboard is reserved for owner sessions.");
 		}
+	}
+
+	internal string? ReadBootstrapSecret() {
+		var secret = BootstrapSecret;
+		if (!string.IsNullOrWhiteSpace(BootstrapSecretFile)) {
+			if (!string.IsNullOrEmpty(secret) || !Path.IsPathFullyQualified(BootstrapSecretFile)) {
+				throw new InvalidOperationException(
+					"Authority:BootstrapSecretFile requires an absolute path and an unset Authority:BootstrapSecret.");
+			}
+
+			if (!OperatingSystem.IsWindows() &&
+				(File.GetUnixFileMode(BootstrapSecretFile) & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite |
+					UnixFileMode.OtherRead | UnixFileMode.OtherWrite)) != 0) {
+				throw new InvalidOperationException("Authority:BootstrapSecretFile must be private to its owner.");
+			}
+
+			secret = File.ReadAllText(BootstrapSecretFile).TrimEnd('\r', '\n');
+			if (string.IsNullOrWhiteSpace(secret)) {
+				throw new InvalidOperationException("Authority:BootstrapSecretFile must contain a bootstrap secret.");
+			}
+		}
+
+		if (!string.IsNullOrWhiteSpace(secret) && Encoding.UTF8.GetByteCount(secret) < 32) {
+			throw new InvalidOperationException(
+				"The authority bootstrap secret must contain at least 32 UTF-8 bytes when configured.");
+		}
+
+		return secret;
+	}
+
+	internal string? GetPublicUrl() {
+		if (string.IsNullOrEmpty(PublicUrl)) {
+			return null;
+		}
+
+		if (!Uri.TryCreate(PublicUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+			string.IsNullOrEmpty(uri.Host) || uri.AbsolutePath != "/" || uri.UserInfo.Length != 0 ||
+			uri.Query.Length != 0 || uri.Fragment.Length != 0 || !uri.IsWellFormedOriginalString()) {
+			throw new InvalidOperationException("Authority:PublicUrl must be an HTTPS origin.");
+		}
+
+		return uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
 	}
 }
 
@@ -280,9 +342,10 @@ public static class BootstrapResponseFactory {
 	public const int ProtocolMaximum = 1;
 	public const int ProtocolPreferred = 1;
 
-	public static BootstrapResponse Create(bool isDevelopment = false) => new(
+	public static BootstrapResponse Create(bool isDevelopment = false, string? publicUrl = null) => new(
 		ServerVersion.Value,
 		new ProtocolRange(ProtocolMinimum, ProtocolMaximum, ProtocolPreferred),
 		Capabilities,
-		isDevelopment);
+		isDevelopment,
+		publicUrl);
 }

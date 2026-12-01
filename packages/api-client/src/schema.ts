@@ -1009,6 +1009,7 @@ export interface components {
 			capabilities: string[];
 			/** @default false */
 			isDevelopment: boolean;
+			publicUrl?: null | string;
 		};
 		ClaimPairingResponse: {
 			/** Format: uuid */

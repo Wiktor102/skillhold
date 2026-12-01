@@ -24,6 +24,7 @@ function isBootstrapResponse(value: unknown): value is BootstrapResponse {
 
 	return (
 		typeof value.serverVersion === "string" &&
+		(value.publicUrl == null || typeof value.publicUrl === "string") &&
 		isProtocol(value.protocol) &&
 		Array.isArray(value.capabilities) &&
 		value.capabilities.every(capability => typeof capability === "string")
