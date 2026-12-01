@@ -1,82 +1,36 @@
 # Host Skillhold with Docker Compose
 
-Use a Linux x64 host with Docker Engine and the Docker Compose plugin. The
-server image contains the production ASP.NET API and built dashboard. Building
-and running it through Docker requires no Node, pnpm or .NET installation on the
-host. Use the same HTTPS address for the browser and every companion.
+You need a Linux x64 host with Docker Engine, Docker Compose and OpenSSL.
+Docker builds and runs the API and dashboard without a host Node or .NET
+installation. Point your DNS name at the host, allow inbound TCP 443 and get
+a TLS certificate trusted by your browser and companions.
 
 ## Prepare the deployment
 
-Use a reviewed source checkout for the Compose files and the offline backup
-tool. Stage 11 builds a local image. Registry publication is part of Stage 12.
-Run the following from the checkout, using an operator directory outside it.
+From a reviewed, clean checkout, build the image and copy the deployment
+templates into a new private directory.
 
 ```sh
-export SKILLHOLD_SOURCE_DIR="$PWD"
-image=$("$SKILLHOLD_SOURCE_DIR/scripts/build-server-image.sh")
-docker image inspect "$image" --format '{{.Id}}'
+scripts/build-server-image.sh
 umask 077
 mkdir -p "$HOME/skillhold-host/tls"
-cp deploy/compose.yaml deploy/compose.setup.yaml "$HOME/skillhold-host/"
+cp deploy/compose.yaml deploy/compose.setup.yaml deploy/nginx.conf "$HOME/skillhold-host/"
+cp deploy/.env.example "$HOME/skillhold-host/.env"
 cd "$HOME/skillhold-host"
 ```
 
-Record the image tag, image ID and source commit. The build script derives the
-tag from `VERSION` and the source revision. If you rebuild a dirty checkout,
-record the image ID for each build because different edits can share a tag.
-On a separate deployment host, first load the reviewed image with
-`docker image load -i /secure/skillhold-image.tar` after transferring a
-`docker image save` archive. Set `image` to the loaded tag.
-
-Set `hostname` to the public DNS name. Place the operator-provided PEM
-certificate chain at `tls/fullchain.pem` and its private key at
-`tls/privkey.pem`. Keep the private key operator-only on the host. Point the
-DNS record to the proxy host and allow incoming TCP 443 through its firewall.
-
-```sh
-hostname=dashboard.example.invalid
-sed "s/skillhold\.example\.invalid/$hostname/g" \
-  "$SKILLHOLD_SOURCE_DIR/deploy/nginx.conf" > nginx.conf
-cat > .env <<EOF_ENV
-COMPOSE_PROJECT_NAME=skillhold
-SKILLHOLD_IMAGE=$image
-SKILLHOLD_PUBLIC_URL=https://$hostname
-SKILLHOLD_ALLOWED_HOST=$hostname
-EOF_ENV
-docker compose config --quiet
-```
-
-See [the environment example](../deploy/.env.example) for the available overrides.
-For a different public HTTPS port, set `SKILLHOLD_HTTPS_PORT` and include it in
-`SKILLHOLD_PUBLIC_URL`. Keep `SKILLHOLD_ALLOWED_HOST` and the nginx hostname
-free of ports. Set `SKILLHOLD_HTTPS_BIND` to bind the proxy to a specific host
-IPv4 address. The example listens for HTTPS only. Replace the renewed PEM
-files inside the mounted TLS directory and run
-`docker compose exec proxy nginx -s reload`.
-
-Compose gives nginx the fixed address `172.31.240.2` on a private bridge. The
-server's `Authority__KnownProxies__0` trusts exactly that address. If the
-default subnet conflicts with another network, set `SKILLHOLD_PROXY_SUBNET`
-and distinct unused addresses for `SKILLHOLD_PROXY_IP` and
-`SKILLHOLD_SERVER_IP` in it before starting. The server defaults to
-`172.31.240.3`. Kestrel listens over
-HTTP on port 8080 inside Docker. Only the proxy publishes a host port. Use the
-provided configuration or preserve its TLS, host validation and forwarded
-header rules when installing a different proxy. It replaces client-supplied
-forwarding values, passes the configured hostname upstream and permits
-WebSocket upgrades for both
-`/hubs/device-events` and `/hubs/dashboard`. If you raise the server's library
-size limit, also raise nginx's `client_max_body_size` to account for base64 JSON
-overhead.
+- In `.env`, set `SKILLHOLD_IMAGE` to the tag printed by the build.
+  Set `SKILLHOLD_PUBLIC_URL` to your HTTPS address and `SKILLHOLD_ALLOWED_HOST`
+  to its hostname. Keep the image tag, image ID and source commit for upgrades.
+- Replace `skillhold.example.invalid` throughout `nginx.conf` with that hostname.
+- Put the certificate chain in `tls/fullchain.pem` and the private key in
+  `tls/privkey.pem`. Keep the key private on the host.
 
 ## Create the owner account
 
-With rootful Docker on Linux using the default UID mapping, the server runs as
-UID and GID `1654`. Create the bootstrap file outside the source and deployment
-directories. The setup overlay mounts it read-only and the server reads it at
-startup. Keep the parent directory private and the file owned by `1654:1654`
-with mode `0400`. Use the corresponding mapped host UID and GID if your Docker
-engine uses user namespace remapping.
+Run these commands from the deployment directory. The setup file must be
+readable by the container's user, UID and GID `1654`. If Docker remaps user
+IDs, use the corresponding host IDs in the `chown` command.
 
 ```sh
 setup_dir=$(mktemp -d "$HOME/skillhold-bootstrap.XXXXXX")
@@ -88,214 +42,147 @@ sudo sh -ec '
   chmod 0400 "$1"
 ' sh "$SKILLHOLD_BOOTSTRAP_FILE"
 docker compose -f compose.yaml -f compose.setup.yaml up -d --wait --wait-timeout 120
-docker compose ps
-curl --fail --silent --show-error "https://$hostname/api/bootstrap"
 ```
 
-Use the full configured address for the HTTPS check if you changed the port.
-Read the secret from the protected file in a private local session and enter it
-with the owner password in the dashboard setup form. Keep it out of shell
-arguments, browser URLs, transcripts and logs. If you must rotate it before
-setup, generate a fresh file in a new private directory and recreate the server
-with the setup overlay pointing to that file. Remove the old file once the
-container has been replaced.
+Open your HTTPS address in a browser. Read the setup secret from the file in
+a private terminal and enter it in the dashboard with your chosen owner
+password. To rotate the secret before setup, create a new protected file and
+recreate the server with the setup overlay before deleting the old file.
 
-After setup, recreate the server using the base Compose file and verify owner
-login over HTTPS. Then delete the temporary secret.
+After creating the account, detach the setup mount:
 
 ```sh
 docker compose up -d --wait --force-recreate server
-sudo rm -- "$SKILLHOLD_BOOTSTRAP_FILE"
-rmdir -- "$setup_dir"
-unset SKILLHOLD_BOOTSTRAP_FILE
 ```
 
-The account remains in SQLite. An absent bootstrap secret disables initial
-setup on a fresh authority. Setup cannot replace an existing owner. The
-container's health check calls `/health/ready` over loopback and Compose reports
-server readiness in `docker compose ps`. Use the public HTTPS bootstrap request
-above to verify DNS, certificate trust and forwarding as well.
+Sign in over HTTPS. Once login works, delete the setup file with
+`sudo rm -- "$SKILLHOLD_BOOTSTRAP_FILE"` and remove its temporary directory
+with `rmdir -- "$setup_dir"`.
 
 ## Install native companions
 
-Prepare signed companion packages and a trusted HTTPS release origin before
-enrolling computers. Follow the [artifact preparation procedure](runbook.md#prepare-artifacts).
-Open **Devices → Install on a computer**, enter the signed release origin, and
-use the Linux or Windows instructions. Check that the pairing address equals
-`SKILLHOLD_PUBLIC_URL`. Approve the matching code and complete the
-[pilot verification](runbook.md#first-rollout) before enabling real skills.
-Windows catalog downloads and dashboard client updates require the trusted
-release catalog below.
+Prepare signed packages and open **Devices → Install on a computer**. Check
+that the pairing address matches `SKILLHOLD_PUBLIC_URL`. Pair and test one
+computer before enrolling the rest. To sync personal skills on the Docker
+host, install a native companion there under the account that owns those
+skills. See the [signed package instructions](runbook.md#prepare-artifacts)
+and [pilot rollout steps](runbook.md#first-rollout).
 
-If the Docker host also manages personal skills, install a separate native
-Linux companion as the user who owns those skills. Pair it against the same
-HTTPS dashboard address and use the Linux installer lifecycle. Keep personal
-skill roots on the host.
+## HTTPS and catalog settings
 
-### Optional release catalog
+Use [the environment example](../deploy/.env.example) to change the bind
+address, port or private subnet. Include a custom HTTPS port in
+`SKILLHOLD_PUBLIC_URL` and use the hostname alone for nginx and
+`SKILLHOLD_ALLOWED_HOST`. Only nginx publishes a host port. Keep Kestrel private
+and preserve streaming for sensitive request and response bodies if you
+replace nginx. See the [proxy requirements](../docs/server-configuration.md#https-and-proxies).
+After replacing the certificate and key, run `docker compose exec proxy nginx -s reload`.
 
-Stage signed version manifests and the RSA verification key in a separate
-directory readable by UID `1654`. Keep the signing private key on the signing
-host. Add a `compose.override.yaml` beside `compose.yaml` with the actual
-release origin and local path.
+Windows catalog downloads and dashboard client updates need a trusted,
+[signed release catalog](../docs/implementation/stage07-updates.md).
+Mount the catalog and its public key read-only in a `compose.override.yaml`
+beside `compose.yaml`. Keep the signing key on the signing host.
 
 ```yaml
 services:
     server:
         environment:
-            Skillhold__Updates__CatalogRoot: /mnt/skillhold-releases/catalog
-            Skillhold__Updates__PublicKeyPath: /mnt/skillhold-releases/public.pem
+            Skillhold__Updates__CatalogRoot: /mnt/releases/catalog
+            Skillhold__Updates__PublicKeyPath: /mnt/releases/public.pem
             Skillhold__Updates__ReleaseOrigin: https://releases.example.invalid/skillhold
         volumes:
-            - /srv/skillhold-release-config:/mnt/skillhold-releases:ro
+            - /srv/skillhold-release-config:/mnt/releases:ro
 ```
 
-Use `catalog/VERSION/release.json` and `catalog/VERSION/release.sig` under that
-directory. Follow the [catalog and client trust procedures](../docs/implementation/stage07-updates.md).
-Apply the override with `docker compose up -d --wait server`. If you use an
-explicit `-f` list, include the catalog override in that list whenever needed.
+Make the files readable by UID `1654` and run `docker compose up -d --wait server`.
+When you use an explicit `-f` list, include the override if you need the catalog.
 
 ## Back up the stopped server
 
-The Compose volume named `data` mounts at `/var/lib/skillhold`. It holds
-`authority.sqlite3`, `library-store`, `library`, and the sibling
-`.library-staging`, `.library-projection-quarantine` and
-`.library-delete-quarantine` roots when they exist. Migration-only SQLite
-backups in `backups/` do not contain matching library bytes. Use the offline
-bundle for recovery. Back up the deployment config, TLS material, image and
-catalog separately.
+The `data` volume holds SQLite, the library and its recovery directories.
+Use a full offline bundle so the database and library bytes stay together.
+Back up the deployment files, TLS material, image and catalog separately.
+Use a private backup directory on encrypted storage and keep a trusted copy
+of the bundle. See the [backup policy](runbook.md#backup-and-restore).
 
-Run from the deployment directory. Set `backup_dir` to a protected location
-on encrypted storage and give each bundle a new name. The disposable Python
-helper runs as root under default UID mapping to read the private authority
-files. It mounts the named volume directly through Docker. Leave all writers
-stopped until verification finishes. The helper has no network and its process
-namespace cannot prove the server is stopped. Keep any external restart
-automation paused and stop any canonical-folder editors.
+From the deployment directory, pause restart automation and any library
+editors. Run `docker compose stop proxy server` and confirm both services are
+stopped with `docker compose ps --all`. Keep them stopped through verification.
+Fill in the checkout path, backup directory and a new bundle name in this block.
 
 ```sh
+source_dir=/path/to/skills-sync
 backup_dir=/secure/backups
 bundle=skillhold-2026-12-01
 sudo install -d -m 0700 "$backup_dir"
-docker compose stop proxy server
-docker compose ps --all
 server_id=$(docker compose ps --all --quiet server)
 data_volume=$(docker inspect --format \
   '{{range .Mounts}}{{if eq .Destination "/var/lib/skillhold"}}{{.Name}}{{end}}{{end}}' "$server_id")
-test -n "$data_volume"
 
 docker run --rm --network none \
-  --mount "type=volume,source=$data_volume,target=/data" \
+  --mount "type=volume,source=${data_volume:?Server data volume was not found},target=/data" \
   --mount "type=bind,source=$backup_dir,target=/backups" \
-  --mount "type=bind,source=$SKILLHOLD_SOURCE_DIR/scripts/server-backup.py,target=/backup.py,readonly" \
-  python:3.14-slim-bookworm python /backup.py backup --server-stopped \
-  --database /data/authority.sqlite3 --store /data/library-store \
-  --canonical /data/library --destination "/backups/$bundle"
-
-docker run --rm --network none \
-  --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
-  --mount "type=bind,source=$SKILLHOLD_SOURCE_DIR/scripts/server-backup.py,target=/backup.py,readonly" \
-  python:3.14-slim-bookworm python /backup.py verify --bundle "/backups/$bundle"
+  --mount "type=bind,source=$source_dir/scripts/server-backup.py,target=/backup.py,readonly" \
+  python:3.14-slim-bookworm sh -ec '
+    python /backup.py backup --server-stopped --database /data/authority.sqlite3 \
+      --store /data/library-store --canonical /data/library --destination "$1"
+    python /backup.py verify --bundle "$1"
+  ' sh "/backups/$bundle"
 ```
 
-The tool copies committed SQLite data via SQLite's backup API and verifies
-integrity, file hashes and executable metadata. Bundles contain skill bytes and
-authority verifiers, so keep them private and authenticate the backup separately
-if an attacker could replace the manifest. After verifying the bundle, resume
-normal operation with `docker compose up -d --wait`, or leave the deployment
-stopped for an upgrade or recovery.
-
-## Restore into a fresh volume
-
-Follow the [historical restore policy](runbook.md#backup-and-restore) before
-running this procedure. Pause existing companions and preserve each computer's
-old config, data and state roots. Export pending outbox snapshots, shared and
-local-only edits, and retained/displaced copies to private storage. A historical
-snapshot can restore revoked credentials and rewind durable server cursors,
-while old clients keep their higher cursors. Reinstalling a credential in an
-old client database leaves that mismatch in place.
-
-Use Docker Engine 28.0.0 or later for the loopback binding below. On older
-versions, hosts on the same layer 2 network can reach ports published to
-localhost. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/#publishing-ports).
-
-Stop the original deployment, then release its port and network with
-`docker compose down`. Omit `--volumes` so its old volume remains available.
-Use a fresh project name and the exact image that created the backup or a
-verified compatible upgrade. Create the server container and volume, restore
-offline, then start the deployment on loopback. Run these commands in the same
-deployment directory with `SKILLHOLD_SOURCE_DIR`, `backup_dir` and `bundle` set
-as above.
-
-```sh
-export COMPOSE_PROJECT_NAME=skillhold-restored
-export SKILLHOLD_HTTPS_BIND=127.0.0.1
-docker compose create server &&
-server_id=$(docker compose ps --all --quiet server) &&
-restore_volume=$(docker inspect --format \
-  '{{range .Mounts}}{{if eq .Destination "/var/lib/skillhold"}}{{.Name}}{{end}}{{end}}' "$server_id") &&
-test -n "$restore_volume" &&
-docker run --rm --network none \
-  --mount "type=volume,source=$restore_volume,target=/data" \
-  --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
-  --mount "type=bind,source=$SKILLHOLD_SOURCE_DIR/scripts/server-backup.py,target=/backup.py,readonly" \
-  python:3.14-slim-bookworm python /backup.py restore-docker \
-    --bundle "/backups/$bundle" --destination /data &&
-docker compose up -d --wait
-```
-
-The command requires an empty volume. It verifies and stages the backup,
-checks the authority schema and clears browser sessions and pending pairings
-before placing the files under the server's UID and GID. It also accepts
-bundles made by the native server procedure on Linux. Preserve the same HTTPS
-authority when migrating from a native deployment.
-
-Compose starts the deployment only after the restore command succeeds. If the
-restore fails and leaves files behind, use a new project and volume for the retry.
-
-Keep the proxy bound to loopback while recovering authority. Open the dashboard
-from an authorized browser that can reach the loopback binding, with the public
-hostname still used for TLS and the HTTP Host header. For remote
-administration, use a private SSH local forward and point the browser's
-hostname resolution to its local tunnel. Preserve the configured HTTPS port
-at the browser and verify the certificate. Keep all existing clients stopped.
-
-Sign in anew, verify the expected library, exact bytes, history, conflicts and
-tombstones, then revoke restored device enrollments in **Devices**. Inspect
-restored update records before anyone enrolls. Once authority is secured, set
-`COMPOSE_PROJECT_NAME=skillhold-restored` in the deployment's `.env` and restore
-the intended `SKILLHOLD_HTTPS_BIND` there. Clear the shell override with
-`unset SKILLHOLD_HTTPS_BIND` and run `docker compose up -d --wait proxy`.
-Re-enroll companions with fresh config/data roots and new matching pairing
-approvals, restore selections and reimport recovered edits deliberately. Keep
-the previous client roots until the resulting bytes and pending work have been
-checked.
+After verification, run `docker compose up -d --wait` to resume service or
+leave the stack stopped for an upgrade.
 
 ## Upgrade and roll back
 
-1. Review the target image's migration and protocol compatibility before
-   starting. Keep the previous image by its exact tag or digest and save the
-   matching deployment configuration.
-2. Pause companions and take and verify an offline backup. Retain the complete
-   bundle even if SQLite startup creates its own migration backup.
-3. Set `SKILLHOLD_IMAGE` to the exact new tag or digest and run
-   `docker compose up -d --wait`. Compose reuses the data volume. Keep the old
-   image and the backup until recovery has been rehearsed.
-4. Verify readiness, HTTPS login, exact library bytes and history, device
-   selections and pilot synchronization before resuming the rest of the
-   computers.
+1. Check migration and client compatibility. Pause companions, keep the old
+   image and deployment config, and verify an offline backup.
+2. Set `SKILLHOLD_IMAGE` to the exact new tag or digest and run
+   `docker compose up -d --wait`. Compose reuses the data volume.
+3. Check HTTPS login, library bytes and history, device selections and pilot
+   sync before resuming the other companions.
 
-If startup fails, leave clients paused. Inspect server status and logs for the
-migration error without copying credentials, skill content or complete requests
-into diagnostic records. Keep the failed volume for investigation. Servers
-built with the current migration guard refuse to start if the database records
-an applied migration the binary does not recognize. Earlier binaries without
-that guard must stay off a volume after a newer migration. Use the old image
-on the same volume only when you have verified compatible database and library
-formats and established that no newer migration was applied. If the version or
-compatibility is uncertain, restore the pre-upgrade bundle to a fresh volume
-with the previous image and follow the historical-restore authority and client
-recovery procedure above.
+If startup fails, leave companions paused and keep the failed volume. Use
+the previous image on that volume only after confirming that the storage
+formats are compatible and that no newer migration was applied. If in doubt,
+restore the pre-upgrade bundle to a fresh volume using the previous image.
 
-Stop or remove the deployment with `docker compose down`. Keep the data
-volume for reinstall or recovery.
+## Restore into a fresh volume
+
+1. Pause existing companions. Follow the [historical restore policy](runbook.md#backup-and-restore)
+   to preserve old client roots and export pending edits. A historical backup
+   can revive revoked credentials and rewind sync cursors.
+2. Pause restart automation and run `docker compose down` without `--volumes`
+   to keep the original data. In `.env`, set a fresh `COMPOSE_PROJECT_NAME`,
+   select the original or a verified compatible image, and set
+   `SKILLHOLD_HTTPS_BIND=127.0.0.1`. Loopback isolation requires
+   [Docker Engine 28 or newer](https://docs.docker.com/engine/network/port-publishing/#publishing-ports).
+3. Set `source_dir`, `backup_dir` and `bundle` as in the backup procedure,
+   then create the server volume and restore before starting the stack.
+
+    ```sh
+    docker compose create server &&
+    server_id=$(docker compose ps --all --quiet server) &&
+    restore_volume=$(docker inspect --format \
+      '{{range .Mounts}}{{if eq .Destination "/var/lib/skillhold"}}{{.Name}}{{end}}{{end}}' "$server_id") &&
+    docker run --rm --network none \
+      --mount "type=volume,source=${restore_volume:?Restore volume was not found},target=/data" \
+      --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
+      --mount "type=bind,source=$source_dir/scripts/server-backup.py,target=/backup.py,readonly" \
+      python:3.14-slim-bookworm python /backup.py restore-docker \
+        --bundle "/backups/$bundle" --destination /data &&
+    docker compose up -d --wait
+    ```
+
+4. The restore clears browser sessions and pending pairings. Sign in through
+   the loopback binding using the public hostname and port for TLS. For
+   remote access, use a private SSH local forward and resolve the hostname
+   to the tunnel. Verify library bytes, history, conflicts and tombstones.
+   Revoke restored device enrollments in **Devices** and inspect queued updates.
+5. Keep the new project name in `.env`, restore the intended HTTPS bind
+   address, and run `docker compose up -d --wait proxy`. Pair companions with
+   fresh client roots and reimport recovered edits as described in the
+   runbook. Keep the old roots until you verify the resulting bytes and
+   pending work.
+
+If the restore fails, use a new project with an empty volume for the retry.
