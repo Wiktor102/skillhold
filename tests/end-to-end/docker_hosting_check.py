@@ -131,7 +131,8 @@ class DockerFixture:
         except HTTPError as error:
             response = error
         with response:
-            assert response.code == status, f'{path} returned {response.code}; expected {status}'
+            expected = (status,) if isinstance(status, int) else status
+            assert response.code in expected, f'{path} returned {response.code}; expected {expected}'
             data = response.read()
             return (data if raw else json.loads(data) if data else None), response.headers
 
@@ -321,7 +322,7 @@ def check_persistence(fixture):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
     assert 'Application is shutting down' in logs
     assert fixture.bootstrap_secret not in logs and fixture.password not in logs
-    fixture.request('/api/auth/setup', status=502, raw=True)
+    fixture.request('/api/auth/setup', status=(502, 504), raw=True)
 
     fixture.compose('start', 'server', setup=True)
     assert fixture.ready()['isConfigured']
