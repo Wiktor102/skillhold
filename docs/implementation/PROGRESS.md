@@ -24,7 +24,7 @@ Native desktop and production acceptance gates remain open.
 | 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
 | 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
 | 10A   | Merged, PR #24; native gates remain; Win10 validation out of scope | [Handoff](handoffs/10a.md)                                  |
-| 11    | Implemented; disposable Docker acceptance passed                   | [Handoff](handoffs/11.md)                                   |
+| 11    | PR #55 open; disposable Docker acceptance passed                   | [Handoff](handoffs/11.md)                                   |
 | 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
