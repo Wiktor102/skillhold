@@ -154,35 +154,25 @@ for name in sys.argv[1:]:
 def restore_backup(fixture, backup_root):
     fixture.compose('create', 'server')
     assert fixture.inspect()['State']['Status'] == 'created'
-    backup_tool(backup_root, fixture.volume, 'sh', '-ec', '''
-        test -z "$(ls -A /data)"
-        python /backup.py restore --bundle /backups/bundle --destination /data/restored
-        chown -R 1654:1654 /data/restored
-        chown 1654:1654 /data
-        chmod 0700 /data
-        for entry in /data/restored/* /data/restored/.[!.]*; do
-            if [ -e "$entry" ]; then mv -- "$entry" /data/; fi
-        done
-        rmdir /data/restored
-    ''')
+    backup_tool(backup_root, fixture.volume, 'python', '/backup.py', 'restore-docker',
+                '--bundle', '/backups/bundle', '--destination', '/data')
     run('docker', 'run', '--rm', '--network', 'none', '--user', '1654:1654',
         *volume_mount(fixture.volume), PYTHON_IMAGE, 'python', '-c',
-        '''import pathlib, sqlite3, sys
+        '''import pathlib, sys
 for name in sys.argv[1:]:
-    assert pathlib.Path('/data', name, 'synthetic.bin').read_bytes() == b'\\x00\\xff'
-with sqlite3.connect('file:/data/authority.sqlite3?mode=rw', uri=True) as db:
-    tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert {'browser_sessions', 'pending_pairings'} <= tables
-    db.execute('DELETE FROM browser_sessions')
-    db.execute('DELETE FROM pending_pairings')''', *SIBLINGS)
+    assert pathlib.Path('/data', name, 'synthetic.bin').read_bytes() == bytes.fromhex('00ff')''', *SIBLINGS)
 
 
-def assert_startup_refused(fixture, image, message):
+def assert_startup_refused(fixture, image, expected_error, message):
     assert fixture.inspect()['State']['Status'] == 'exited'
     configure(fixture, SKILLHOLD_IMAGE=image)
     try:
-        fixture.compose('run', '--no-deps', '--rm', 'server', timeout=60)
-    except subprocess.CalledProcessError:
+        fixture.compose('run', '--no-deps', '--rm', 'server', timeout=60, merge_output=True)
+    except subprocess.CalledProcessError as error:
+        if expected_error not in (error.stdout or ''):
+            raise AssertionError(
+                f'Server startup exited {error.returncode} without the expected error: {expected_error}'
+            ) from None
         print(message, flush=True)
         return
     raise AssertionError('The incompatible container started')
@@ -224,7 +214,8 @@ def exercise(args, before, backup_root):
     shutil.copytree(client.working_tree(skill_id), pending_export)
     assert (pending_export / 'SKILL.md').read_bytes() == PENDING
 
-    assert_startup_refused(before, args.failing_image, 'PASS invalid fixture migration causes nonzero container startup')
+    assert_startup_refused(before, args.failing_image, 'SQLite Error 1: \'near "INVALID": syntax error\'',
+                           'PASS invalid fixture migration causes nonzero container startup')
     configure(before, SKILLHOLD_IMAGE=args.image)
     before.up(recreate=True)
     assert before.request(path + '/history')[0] == history
@@ -246,7 +237,8 @@ def exercise(args, before, backup_root):
     assert json.loads((client.config / 'device.json').read_text())['deviceId'] == client.id
     before.request('/api/devices/' + client.id + '/revoke', {}, status=204)
     before.compose('stop', 'proxy', 'server')
-    assert_startup_refused(before, args.image, 'PASS previous image refuses the newer applied schema')
+    assert_startup_refused(before, args.image, 'The authority database contains migrations unknown to this server binary.',
+                           'PASS previous image refuses the newer applied schema')
     print('PASS upgrade preserves owner session, history, device authority and queued native edit', flush=True)
     return client, path, history
 

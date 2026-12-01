@@ -98,7 +98,7 @@ class DockerFixture:
         self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies),
                                    HTTPSHandler(context=self.tls))
 
-    def compose(self, *args, setup=False, timeout=120):
+    def compose(self, *args, setup=False, timeout=120, merge_output=False):
         command = ['docker', 'compose', '--project-name', self.project,
                    '--env-file', str(self.env_file), '-f', str(DEPLOY / 'compose.yaml')]
         if setup:
@@ -106,7 +106,8 @@ class DockerFixture:
         # The fixture values must win over any exported deployment settings.
         environment = {name: value for name, value in os.environ.items() if name not in self.settings}
         return subprocess.run([*command, *args], cwd=REPO, env=environment, check=True,
-                              text=True, timeout=timeout, stdout=subprocess.PIPE).stdout.strip()
+                              text=True, timeout=timeout, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if merge_output else None).stdout.strip()
 
     def container(self, service='server'):
         return self.compose('ps', '--all', '--quiet', service)

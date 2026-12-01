@@ -215,64 +215,43 @@ snapshot can restore revoked credentials and rewind durable server cursors,
 while old clients keep their higher cursors. Reinstalling a credential in an
 old client database leaves that mismatch in place.
 
+Use Docker Engine 28.0.0 or later for the loopback binding below. On older
+versions, hosts on the same layer 2 network can reach ports published to
+localhost. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/#publishing-ports).
+
 Stop the original deployment, then release its port and network with
 `docker compose down`. Omit `--volumes` so its old volume remains available.
 Use a fresh project name and the exact image that created the backup or a
-verified compatible upgrade. The following commands create a container and
-volume without running the restored server. Run them in the same deployment
-directory with `SKILLHOLD_SOURCE_DIR`, `backup_dir` and `bundle` set as above.
+verified compatible upgrade. Create the server container and volume, restore
+offline, then start the deployment on loopback. Run these commands in the same
+deployment directory with `SKILLHOLD_SOURCE_DIR`, `backup_dir` and `bundle` set
+as above.
 
 ```sh
 export COMPOSE_PROJECT_NAME=skillhold-restored
 export SKILLHOLD_HTTPS_BIND=127.0.0.1
-docker compose create server
-server_id=$(docker compose ps --all --quiet server)
+docker compose create server &&
+server_id=$(docker compose ps --all --quiet server) &&
 restore_volume=$(docker inspect --format \
-  '{{range .Mounts}}{{if eq .Destination "/var/lib/skillhold"}}{{.Name}}{{end}}{{end}}' "$server_id")
-test -n "$restore_volume"
-
+  '{{range .Mounts}}{{if eq .Destination "/var/lib/skillhold"}}{{.Name}}{{end}}{{end}}' "$server_id") &&
+test -n "$restore_volume" &&
 docker run --rm --network none \
-  --mount "type=volume,source=$restore_volume,target=/target" \
+  --mount "type=volume,source=$restore_volume,target=/data" \
   --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
   --mount "type=bind,source=$SKILLHOLD_SOURCE_DIR/scripts/server-backup.py,target=/backup.py,readonly" \
-  python:3.14-slim-bookworm sh -ec '
-    test -z "$(ls -A /target)"
-    python /backup.py restore --bundle "/backups/$1" --destination /target/restored
-    chown -R 1654:1654 /target/restored
-    chown 1654:1654 /target
-    chmod 0700 /target
-    for entry in /target/restored/* /target/restored/.[!.]*; do
-      if [ -e "$entry" ]; then mv -- "$entry" /target/; fi
-    done
-    rmdir /target/restored
-  ' sh "$bundle"
-```
-
-An already initialized volume fails the empty-volume check. Use a new project
-and volume for a retry if a failed restore left files behind. This also works
-for a bundle made by the native server procedure on Linux. Preserve the same
-HTTPS authority when migrating it.
-
-Before starting a historical restore, check that the snapshot uses the tables
-below and invalidate old browser sessions and pending pairings in the stopped
-database. The check refuses schemas without those tables.
-
-```sh
-docker run --rm -i --network none --user 1654:1654 \
-  --mount "type=volume,source=$restore_volume,target=/data" \
-  python:3.14-slim-bookworm python - <<'PY'
-import sqlite3
-
-with sqlite3.connect("file:/data/authority.sqlite3?mode=rw", uri=True) as db:
-    tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    if not {"browser_sessions", "pending_pairings"} <= tables:
-        raise SystemExit("Check the restored schema before clearing authority records")
-    db.execute("DELETE FROM browser_sessions")
-    db.execute("DELETE FROM pending_pairings")
-PY
-
+  python:3.14-slim-bookworm python /backup.py restore-docker \
+    --bundle "/backups/$bundle" --destination /data &&
 docker compose up -d --wait
 ```
+
+The command requires an empty volume. It verifies and stages the backup,
+checks the authority schema and clears browser sessions and pending pairings
+before placing the files under the server's UID and GID. It also accepts
+bundles made by the native server procedure on Linux. Preserve the same HTTPS
+authority when migrating from a native deployment.
+
+Compose starts the deployment only after the restore command succeeds. If the
+restore fails and leaves files behind, use a new project and volume for the retry.
 
 Keep the proxy bound to loopback while recovering authority. Open the dashboard
 from an authorized browser that can reach the loopback binding, with the public
