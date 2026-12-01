@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-11-21. Stage 10 is merged in
+Updated 2026-12-01. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
@@ -24,13 +24,23 @@ Native desktop and production acceptance gates remain open.
 | 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
 | 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
 | 10A   | Merged, PR #24; native gates remain; Win10 validation out of scope | [Handoff](handoffs/10a.md)                                  |
-| 11    | Planned; not started                                               | [Docker hosting plan](prompts/11-docker-hosting.md)         |
+| 11    | Implemented; disposable Docker acceptance passed                   | [Handoff](handoffs/11.md)                                   |
 | 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)
 and [release checklist](../../operations/release-checklist.md).
 Handoffs retain the decisions, base relationships, checks and limitations recorded at each stage.
+
+## Stage 11 Docker self-hosting
+
+Stage 11 ships the non-root server image, Compose stack and HTTPS proxy. The
+[hosting guide](../../operations/docker-hosting.md) covers owner setup, native
+companion enrollment, stopped-volume backup, upgrade and historical restore.
+Disposable Linux acceptance exercised real TLS pairing and synchronization,
+restart and recreation, migration failure and recovery, and fresh enrollment
+after historical restore. The [handoff](handoffs/11.md) records the exact base
+and remaining production gates. Stage 12 owns publication.
 
 ## Node security maintenance
 
