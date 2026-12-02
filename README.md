@@ -23,7 +23,7 @@ pnpm restore
 pnpm dev
 ```
 
-Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Explore the [record-sleeve landing page](http://127.0.0.1:5173/about/) for a playable introduction to Skillhold. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. The first startup prepares missing self-contained companion packages automatically. Devices provides installer downloads and explicit development-trust pairing instructions for that network address. Ctrl+C stops both services.
+Run `pnpm restore` once after checkout. Then `pnpm dev` starts the dashboard at `http://127.0.0.1:5173` in Development mode and makes it accessible on the network at `http://<server-ip>:5173`. Explore the [Skillhold landing page](http://127.0.0.1:5173/about/) for an interactive example of sharing a skill folder. Vite forwards API and hub requests to the server at `http://127.0.0.1:5050`. The first startup prepares missing self-contained companion packages automatically. Devices provides installer downloads and explicit development-trust pairing instructions for that network address. Ctrl+C stops both services.
 
 Use `pnpm dev:packages` to refresh downloads after package-input changes. The dashboard marks stale downloads and shows a server-driven DEV indicator. See [local development](docs/development.md) for platform availability, Windows package import, HTTP trust, headless SSH, repair and uninstall.
 

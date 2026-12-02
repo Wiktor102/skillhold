@@ -6,13 +6,13 @@
 		<meta name="theme-color" content="#201e19" />
 		<meta
 			name="description"
-			content="Keep your coding-agent skills in rotation. Skillhold syncs complete skill folders between your paired Windows and Linux computers."
+			content="Skillhold syncs complete skill folders between your paired Windows and Linux computers."
 		/>
-		<title>Skillhold Records · Your skills, on rotation</title>
+		<title>Skillhold · Sync your coding-agent skills</title>
 		<link rel="icon" href="/skillhold-mark.svg" />
 		<link rel="stylesheet" href="./record.css" />
 		<link rel="stylesheet" href="./sleeve.css" />
-		<script type="module" src="./player.js"></script>
+		<script type="module" src="./sync-demo.js"></script>
 	</head>
 	<body>
 		<a class="skip" href="#content">Skip to content</a>
@@ -20,118 +20,92 @@
 			<header class="wrap mast">
 				<a class="brand" href="#content"><img src="/skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a>
 				<nav aria-label="Main">
-					<a href="#notes">Liner notes</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
+					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
 					><a class="nav-setup" href="#setup">Setup guide</a>
 				</nav>
 			</header>
 		</div>
 		<main id="content">
 			<div class="studio">
-				<section class="hero wrap" aria-labelledby="headline" data-playing="false">
+				<section class="hero wrap" aria-labelledby="headline" data-state="local">
 					<div class="pitch">
-						<h1 id="headline">Your skills,<br /><em>on rotation.</em></h1>
+						<h1 id="headline">Sync your<br /><span>agent skills.</span></h1>
 						<p>
-							A self-hosted library for your coding-agent skills. Keep the same collection on Windows and
-							Linux, and decide which cuts stay local.
+							Keep your coding-agent skills in one self-hosted library. Share a folder across Windows and
+							Linux, or keep it on one machine.
 						</p>
 						<div class="actions">
-							<button type="button" class="listen" id="listen" aria-controls="cut">
-								<span class="play-icon" aria-hidden="true"></span
-								><span id="play-label">Play the record</span></button
-							><a href="#notes">Liner notes</a>
+							<button type="button" class="sync-action" id="sync-action" aria-controls="delivery">
+								Try a sample sync</button
+							><a href="#how-it-works">How it works</a>
 						</div>
 					</div>
-					<div class="record-art" aria-hidden="true">
+					<div class="record-art">
 						<div class="record-art__assembly">
-							<div class="record-art__disc">
+							<div class="record-art__disc" aria-hidden="true">
 								<div class="record-art__vinyl">
 									<div class="record-art__label">
 										<span>Skillhold</span>
 										<i class="record-art__spindle"></i>
-										<small>SIDE A</small>
+										<small>SKILL</small>
 									</div>
 								</div>
 							</div>
 							<div class="record-art__jacket">
-								<div class="record-art__print"></div>
-								<div class="record-art__imprint">
-									<span>Skillhold</span>
-									<small>Personal pressing</small>
+								<div class="record-art__print" aria-hidden="true"></div>
+								<div class="file-list" id="files" hidden>
+									<strong>code-review/</strong>
+									<ul>
+										<li>SKILL.md</li>
+										<li>checklist.md</li>
+										<li>scripts/check.sh</li>
+									</ul>
 								</div>
+								<button
+									class="record-art__imprint"
+									id="inspect"
+									type="button"
+									aria-expanded="false"
+									aria-controls="files"
+								>
+									<span>code-review</span><small>View 3 files +</small>
+								</button>
 							</div>
 						</div>
 					</div>
 
-					<div class="deck">
-						<div class="track">
-							<span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span
-							><span>House pressing</span>
-						</div>
-						<div class="timeline">
-							<span id="position">0:00</span
-							><input
-								id="seek"
-								type="range"
-								min="0"
-								max="22"
-								step=".1"
-								value="0"
-								aria-label="Track position"
-								aria-valuetext="0 seconds"
-							/><span id="duration">0:22</span>
-						</div>
-						<span class="format">33⅓ <span>RPM</span> <b aria-hidden="true">·</b> Stereo</span>
+					<div class="delivery" id="delivery" aria-label="Sample skill delivery">
+						<div><small>Source</small><strong>Windows laptop</strong></div>
+						<div class="path" aria-hidden="true"><i></i></div>
+						<div><small>Destination</small><strong>Linux workstation</strong></div>
+						<p role="status" id="status">Sample folder is local</p>
 					</div>
-					<audio id="cut" preload="metadata" src="./house-pressing.mp3"></audio>
-					<p id="player-error" role="status"></p>
 				</section>
 			</div>
-			<section class="notes wrap" id="notes" aria-labelledby="notes-title">
-				<div class="notes-intro">
-					<h2 id="notes-title">The liner <em>notes.</em></h2>
-					<p>One library on your own server. Here’s what happens when you add a skill to the collection.</p>
-				</div>
-				<div class="tracks">
-					<details name="notes" open>
-						<summary>
-							<span class="track-number">A1</span>The whole folder<span
-								class="cross"
-								aria-hidden="true"
-							></span>
-						</summary>
+			<section class="sync-guide wrap" id="how-it-works" aria-labelledby="sync-guide-title">
+				<h2 id="sync-guide-title">How skill folders sync</h2>
+				<div class="sync-facts">
+					<div>
+						<h3>You choose what to share</h3>
+						<p>A personal skill stays on its computer until you choose to share it.</p>
+					</div>
+					<div>
+						<h3>Every file goes with it</h3>
+						<p>Each paired computer gets the whole folder, including scripts, templates, and reference files.</p>
+					</div>
+					<div>
+						<h3>Offline edits are kept</h3>
 						<p>
-							Share a skill and its scripts, templates, and reference files travel with it. Skillhold delivers
-							the complete folder to each paired computer.
+							Skillhold syncs changes when a computer reconnects. If two edits conflict, it keeps both versions
+							for you to review.
 						</p>
-					</details>
-					<details name="notes">
-						<summary>
-							<span class="track-number">A2</span>Your private cuts<span
-								class="cross"
-								aria-hidden="true"
-							></span>
-						</summary>
-						<p>
-							Personal skills stay on the computer where you keep them. You choose when a local skill joins the
-							shared library.
-						</p>
-					</details>
-					<details name="notes">
-						<summary>
-							<span class="track-number">B1</span>Back in sync<span class="cross" aria-hidden="true"></span>
-						</summary>
-						<p>
-							Keep editing while a computer is offline. When it reconnects, Skillhold checks its changes and
-							saves both versions if an edit conflicts.
-						</p>
-					</details>
+					</div>
 				</div>
 			</section>
 			<section class="setup" id="setup">
 				<div class="wrap setup-grid">
-					<div class="mini-record" aria-hidden="true"></div>
 					<div>
-						<h2>Start your <em>collection.</em></h2>
+						<h2>Set up Skillhold.</h2>
 						<p>Run Skillhold on your server, pair a computer, and share your first skill.</p>
 					</div>
 					<a class="setup-button" href="https://github.com/Wiktor102/skills-sync#start-here">Open setup guide</a>

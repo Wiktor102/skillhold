@@ -4,7 +4,6 @@
 	container-type: inline-size;
 	width: 100%;
 	aspect-ratio: 1.27;
-	pointer-events: none;
 }
 
 .record-art__assembly {
@@ -129,6 +128,7 @@
 }
 
 .record-art__jacket::after {
+	pointer-events: none;
 	position: absolute;
 	inset: 0;
 	background:
@@ -180,9 +180,9 @@
 
 .record-art__imprint span {
 	font:
-		800 7cqw/0.93 Georgia,
+		700 4.7cqw/1 Bricolage,
 		serif;
-	letter-spacing: -0.085em;
+	letter-spacing: -0.045em;
 }
 
 .record-art__imprint small {
@@ -194,11 +194,11 @@
 	text-transform: uppercase;
 }
 
-[data-playing="true"] .record-art__disc {
+[data-state="syncing"] .record-art__disc {
 	transform: translateX(10%);
 }
 
-[data-playing="true"] .record-art__label {
+[data-state="syncing"] .record-art__label {
 	animation-play-state: running;
 }
 
@@ -235,11 +235,80 @@
 	mask-image: radial-gradient(circle, transparent 0 56%, black 57% 64%, transparent 65%);
 	animation: record-art-spin 1.8s linear infinite paused;
 }
-[data-playing="true"] .record-art__vinyl::after {
+[data-state="syncing"] .record-art__vinyl::after {
 	animation-play-state: running;
 }
 @media (prefers-reduced-motion: reduce) {
 	.record-art__vinyl::after {
 		animation: none;
+	}
+}
+
+.record-art__imprint {
+	width: 100%;
+	align-items: center;
+	position: relative;
+	z-index: 1;
+	border: 0;
+	text-align: left;
+	cursor: pointer;
+}
+.record-art__imprint:hover,
+.record-art__imprint:focus-visible {
+	background: #ffe5bd;
+}
+.record-art__imprint:focus-visible {
+	outline-offset: -4px;
+}
+.record-art__imprint small {
+	font-size: clamp(0.65rem, 1.55cqw, 0.87rem);
+	text-transform: none;
+	letter-spacing: 0;
+}
+.file-list {
+	flex: 1;
+	background: #26251f;
+	color: #f6e5c4;
+	padding: 5cqw 3.5cqw;
+	font:
+		500 clamp(0.74rem, 2.6cqw, 1.4rem)/1.7 ui-monospace,
+		monospace;
+}
+.file-list strong {
+	color: #efb76a;
+}
+.file-list ul {
+	margin: 0.5em 0 0;
+	padding-left: 1.2em;
+	list-style-type: "─ ";
+}
+.record-art__jacket:has(.file-list:not([hidden])) .record-art__print {
+	display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.file-list:not([hidden]) {
+		animation: unpack 0.28s ease-out;
+	}
+	@keyframes unpack {
+		from {
+			opacity: 0.3;
+			transform: translateY(0.5rem);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+}
+@container (max-width: 430px) {
+	.record-art__imprint {
+		align-items: flex-start;
+		flex-direction: column;
+		gap: 0.6cqw;
+		padding: 1.6cqw 3cqw;
+	}
+	.record-art__imprint span,
+	.record-art__imprint small {
+		white-space: nowrap;
 	}
 }
