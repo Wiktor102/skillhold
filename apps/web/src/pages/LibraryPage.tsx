@@ -36,7 +36,7 @@ export function LibraryPage({
 	const computerId = !deleted && grouping === "computer" ? params.get("device") || null : null;
 	const hasFilters = search !== "" || deleted || grouping === "computer" || showBuiltins;
 	const librarySearch = params.toString();
-	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ shared: true, local: false, builtin: false });
+	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ shared: true, local: false });
 	const inventory = useComputerInventory(computerId);
 	const selectedComputer = computerId ? inventory.computers[0] : undefined;
 	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
@@ -328,7 +328,11 @@ export function LibraryPage({
 					<input
 						type="checkbox"
 						checked={showBuiltins}
-						onChange={event => updateFilters({ builtins: event.target.checked ? "1" : "" })}
+						onChange={event => {
+							const checked = event.target.checked;
+							if (checked) setOpenGroups(current => ({ ...current, builtin: true }));
+							updateFilters({ builtins: checked ? "1" : "" });
+						}}
 					/>
 					Show built-in skills
 				</label>
@@ -433,7 +437,7 @@ export function LibraryPage({
 										builtIn ? "builtin" : "local",
 										builtIn ? "Built-in" : "Local",
 										rows.length,
-										false,
+										builtIn,
 										rows.map(renderLocalRow)
 									);
 								})}

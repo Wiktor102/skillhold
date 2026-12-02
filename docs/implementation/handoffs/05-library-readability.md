@@ -63,3 +63,13 @@ disclosure, mobile search for same-name skills, computer grouping and built-in
 visibility in Chromium with a disposable server and two synthetic agents. The
 refreshed captures show the stacked layout. This is a dashboard follow-up with no
 implementation stage changes.
+
+## Built-in disclosure
+
+This follow-up starts at PR #51 head `92eb0fae5133cad0ea0391ea86093d2f1d95cc87`.
+Checking **Show built-in skills** opens the Built-in group in the default type
+view. Users can still collapse it. Direct links with `?builtins=1` open the group.
+
+Chromium at 390px verified the checkbox, manual collapse, re-enabling the filter,
+and the direct link against the disposable server and a synthetic Codex built-in.
+All 234 web tests passed, along with type checking, lint, and formatting.
