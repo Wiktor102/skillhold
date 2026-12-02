@@ -40,17 +40,43 @@
 	outline-offset: 2px;
 }
 
-.delivery {
-	min-width: 0;
+.tabs {
+	display: flex;
+	gap: 0.25rem;
+	border-bottom: 1px solid var(--line-strong);
 }
 
-.sectionHeading {
-	margin: 0 0 0.45rem;
+.tabs button {
+	min-height: 2.75rem;
+	padding: 0.5rem 1rem;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--ink-soft);
+	font: inherit;
+	font-size: 0.9rem;
+	font-weight: 650;
+	cursor: pointer;
+}
+
+.tabs button:hover {
+	background: var(--paper-deep);
 	color: var(--ink);
-	font-family: Fraunces, Georgia, serif;
-	font-size: 1.1rem;
-	font-weight: 600;
-	letter-spacing: -0.01em;
+}
+
+.tabs button[aria-selected="true"] {
+	border-bottom-color: var(--brand);
+	color: var(--ink);
+}
+
+.tabs button:focus-visible,
+.page [role="tabpanel"]:focus-visible {
+	outline: 3px solid var(--brand);
+	outline-offset: 2px;
+}
+
+.page [role="tabpanel"] {
+	min-width: 0;
 }
 
 .entryTime {
@@ -70,11 +96,35 @@
 	text-transform: capitalize;
 }
 
+.attention {
+	color: var(--berry);
+}
+
+.rowControls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 0.75rem;
+}
+
+.rowControls:has(details[open]) {
+	display: block;
+}
+
+.recovery {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
+	font-weight: 700;
+}
+
 .revision summary,
 .deliveryDetails summary {
+	width: fit-content;
+	padding-block: 0.5rem;
 	color: var(--ink-soft);
 	cursor: pointer;
-	font-size: 0.72rem;
+	font-size: 0.8rem;
 	font-weight: 600;
 }
 
@@ -93,13 +143,6 @@
 	padding: 0.45rem 0.65rem;
 	color: var(--ink-soft);
 	font-size: 0.82rem;
-}
-
-.errorCode {
-	display: block;
-	color: var(--berry);
-	font-size: 0.69rem;
-	overflow-wrap: anywhere;
 }
 
 .deliveryDetails dl {
@@ -147,6 +190,16 @@
 @media (max-width: 700px) {
 	.page {
 		gap: 1.1rem;
+	}
+
+	.recovery {
+		min-height: 2.75rem;
+	}
+
+	.revision summary,
+	.deliveryDetails summary {
+		min-height: 2.75rem;
+		padding-block: 0.75rem;
 	}
 }
 
