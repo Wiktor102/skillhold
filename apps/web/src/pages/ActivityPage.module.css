@@ -47,10 +47,11 @@
 }
 
 .tabs button {
+	position: relative;
 	min-height: 2.75rem;
 	padding: 0.5rem 1rem;
 	border: 0;
-	border-bottom: 2px solid transparent;
+	border-radius: 0;
 	background: transparent;
 	color: var(--ink-soft);
 	font: inherit;
@@ -65,8 +66,15 @@
 }
 
 .tabs button[aria-selected="true"] {
-	border-bottom-color: var(--brand);
 	color: var(--ink);
+}
+
+.tabs button[aria-selected="true"]::after {
+	content: "";
+	position: absolute;
+	inset-inline: 1rem;
+	inset-block-end: -1px;
+	border-block-end: 2px solid var(--brand);
 }
 
 .tabs button:focus-visible,
