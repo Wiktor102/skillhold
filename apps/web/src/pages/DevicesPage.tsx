@@ -211,20 +211,27 @@ function DeviceCard({
 				<div className={styles.cardActions}>
 					<Link
 						aria-label={`View skills on ${device.name}`}
-						className={styles.secondaryButton}
+						className={`${styles.secondaryButton} ${styles.withIcon}`}
 						to={{
 							pathname: "/",
 							search: createSearchParams({ group: "computer", device: device.deviceId }).toString()
 						}}
 					>
+						<svg className={styles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+							<path d="M3.5 4.5h4v15h-4zM7.5 4.5h4v15h-4zM12 6l4-1.3 4.5 13.5-4 1.3z" />
+						</svg>
 						View skills
 					</Link>
 					<button
-						className={styles.dangerButton}
+						className={`${styles.dangerButton} ${styles.withIcon}`}
 						disabled={isUnavailable || revokePending}
 						type="button"
 						onClick={() => onAction({ type: "revoke", id: device.deviceId })}
 					>
+						<svg className={styles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+							<path d="M12 22c4-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 4 8 8 10Z" />
+							<path d="m9.5 9.5 5 5m0-5-5 5" />
+						</svg>
 						{revokePending ? "Revoking…" : "Revoke credential"}
 					</button>
 				</div>
