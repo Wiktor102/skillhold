@@ -63,36 +63,3 @@ disclosure, mobile search for same-name skills, computer grouping and built-in
 visibility in Chromium with a disposable server and two synthetic agents. The
 refreshed captures show the stacked layout. This is a dashboard follow-up with no
 implementation stage changes.
-
-## Devices shortcut review, 2026-12-01
-
-This follow-up starts from published PR #51 head
-`f369f31414edcc5e9235ac9b2aae9b40f1863184`. Its published base in Stack #53 is
-Activity PR #50 at `2b43542b5843ce1fb2b70a588f6c3c4a8d3fe965`, above shared
-compact lists PR #52 at `638e82b13c11eb2f8acda5c32285a8e94d64d45f`.
-
-**View skills** on an enrolled computer opens its expanded group in Library.
-The computer filter shows that device's local inventory. Choose **All computers**
-to return to the full Library, including the Shared group. The URL stores
-grouping, device ID, search, built-in visibility and the live or deleted filter.
-A stale device link prompts for another selection. A plain Library URL opens
-the default type grouping.
-
-A GPT-6.2 Sol worker implemented the Devices link and its tests. The
-coordinator implemented Library navigation and verified the combined change.
-Chromium used a disposable server and two paired Linux fixture agents. Both
-card links opened the right group. Direct navigation, reload, browser Back and
-the skill page's Library link preserved the selection and filters. A stale
-device link recovered through **All computers**. A search with no matches
-showed the computer-specific empty state. Editing the search kept an open
-create draft intact, and leaving Library still prompted for confirmation.
-The shortcut also worked at 390 px, and the filtered view fit at 320 px.
-
-All 233 web tests passed, including same-name computers, offline cards and
-revoked cards. The production web build, web lint and changed-file Prettier
-check passed. Release builds supplied the server and agents for the browser
-check.
-
-- [Devices card links](../evidence/library-readability/devices-view-skills.png)
-- [Selected computer on desktop](../evidence/library-readability/library-selected-computer.png)
-- [Restored filters at 390 px](../evidence/library-readability/library-selected-computer-narrow.png)
