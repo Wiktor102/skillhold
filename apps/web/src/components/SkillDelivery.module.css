@@ -38,6 +38,11 @@
 	border-top: 1px solid var(--line);
 }
 
+.row:focus-visible {
+	outline: 3px solid var(--brand);
+	outline-offset: 2px;
+}
+
 .computerName {
 	--skill-info-start: 0;
 	--skill-info-end: auto;

@@ -2,7 +2,7 @@ import { useServerConnection } from "./hooks/useServerConnection";
 import { ServerConnectionProvider } from "./components/ServerConnectionProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useParams } from "react-router-dom";
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useParams } from "react-router-dom";
 import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
 import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
@@ -38,6 +38,11 @@ function isUnauthenticatedSessionError(error: unknown): boolean {
 function LocalSkillRoute(props: { csrfToken: string | null; onSessionExpired?: () => void }) {
 	const { deviceId, skillId } = useParams();
 	return <LocalSkillPage key={`${deviceId}:${skillId}`} {...props} />;
+}
+
+function LibraryRedirect() {
+	const { search } = useLocation();
+	return <Navigate replace to={{ pathname: "/", search }} />;
 }
 
 function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; onSignedOut: () => void }) {
@@ -97,7 +102,7 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 					path="conflicts"
 					element={<ConflictPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
-				<Route path="library" element={<Navigate replace to="/" />} />
+				<Route path="library" element={<LibraryRedirect />} />
 				<Route
 					path="devices"
 					element={<DevicesPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}

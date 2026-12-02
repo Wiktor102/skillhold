@@ -121,7 +121,7 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });
 
-function mountEditor(sharingStopped = false) {
+function mountEditor(sharingStopped = false, hash = "") {
 	let name = "server";
 	let revisionId = "base";
 	vi.stubGlobal(
@@ -204,7 +204,7 @@ function mountEditor(sharingStopped = false) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	return render(
 		<QueryClientProvider client={client}>
-			<MemoryRouter initialEntries={["/skills/skill-one"]}>
+			<MemoryRouter initialEntries={[`/skills/skill-one${hash}`]}>
 				<Routes>
 					<Route path="/skills/:skillId" element={<SkillPage csrfToken="fixture" />} />
 				</Routes>
@@ -212,6 +212,14 @@ function mountEditor(sharingStopped = false) {
 		</QueryClientProvider>
 	);
 }
+
+it("focuses the linked computer when the skill and computers finish loading", async () => {
+	mountEditor(true, "#computer-laptop");
+	const row = (await screen.findByText("Laptop", { exact: true })).closest("li");
+	expect(row).toHaveAttribute("id", "computer-laptop");
+	await waitFor(() => expect(row).toHaveFocus());
+});
+
 it("waits for a delayed draft read before editing and never clears the stored draft during initialization", async () => {
 	const saved = {
 		version: 1 as const,

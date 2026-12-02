@@ -4,7 +4,14 @@ import { UNSAFE_DataRouterContext, useBlocker } from "react-router-dom";
 import { DraftContext, leaveMessage } from "../hooks/useUnsavedChanges";
 
 function DraftBlocker({ isDirty }: { isDirty: () => boolean }) {
-	const blocker = useBlocker(isDirty);
+	// Library filter changes keep the create form mounted.
+	const blocker = useBlocker(
+		({ currentLocation, nextLocation }) =>
+			isDirty() &&
+			(currentLocation.pathname !== "/" ||
+				nextLocation.pathname !== "/" ||
+				currentLocation.search === nextLocation.search)
+	);
 	const dialog = useRef<HTMLDialogElement>(null);
 	useEffect(() => {
 		if (blocker.state === "blocked") dialog.current?.showModal();

@@ -1,7 +1,7 @@
 import { deploymentNeedsAttention } from "../api/deploymentStatus";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { deviceOnline, skillDeviceAction } from "../api/deployments";
 import { newOperationId } from "../api/operationId";
@@ -31,6 +31,15 @@ export function SkillDelivery({
 	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
+	const { hash, key } = useLocation();
+	const targetDeviceId = computers.find(({ device }) => hash === `#computer-${device.deviceId}`)?.device.deviceId;
+	const targetRow = useRef<HTMLLIElement>(null);
+	useEffect(() => {
+		const row = targetRow.current;
+		if (!targetDeviceId || !row) return;
+		row.focus({ preventScroll: true });
+		row.scrollIntoView?.({ block: "center" });
+	}, [key, targetDeviceId]);
 	const { isUnavailable } = useServerConnection();
 	const client = useQueryClient();
 	const [busy, setBusy] = useState(false);
@@ -219,7 +228,13 @@ export function SkillDelivery({
 						]);
 					}
 					return (
-						<li className={styles.row} key={device.deviceId}>
+						<li
+							className={styles.row}
+							id={`computer-${device.deviceId}`}
+							key={device.deviceId}
+							ref={targetDeviceId === device.deviceId ? targetRow : undefined}
+							tabIndex={-1}
+						>
 							<div className={styles.columns}>
 								<div className={styles.computerName}>
 									<strong>{device.name}</strong>
