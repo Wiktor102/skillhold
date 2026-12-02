@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { UnsavedChangesProvider } from "../components/UnsavedChangesProvider";
 import { LibraryPage } from "./LibraryPage";
 afterEach(() => {
 	cleanup();
@@ -306,4 +307,46 @@ it.each([
 	if (dirty) expect(recovery).toHaveAttribute("href", "/skills/shared");
 	else expect(recovery).not.toBeInTheDocument();
 	expect(screen.queryByText(/shared-alias|stopped-copy/)).not.toBeInTheDocument();
+});
+
+it("clears Library filters and returns focus to search while preserving the create draft", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string) => Response.json(url === "/api/devices" ? { devices: [], pairings: [] } : { skills: [] }))
+	);
+	const router = createMemoryRouter(
+		[
+			{
+				path: "/",
+				element: (
+					<UnsavedChangesProvider>
+						<LibraryPage />
+					</UnsavedChangesProvider>
+				)
+			}
+		],
+		{
+			initialEntries: ["/?q=helper&group=computer&device=laptop&builtins=1&show=deleted&source=shortcut"]
+		}
+	);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>
+	);
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Create or import" }));
+	const name = screen.getByRole("textbox", { name: "Name" });
+	await user.type(name, "draft-skill");
+	const search = screen.getByRole("searchbox");
+	expect(search).toHaveValue("helper");
+	await user.click(screen.getByRole("button", { name: "Clear filters" }));
+	expect(router.state.location.search).toBe("?source=shortcut");
+	expect(search).toHaveValue("");
+	expect(search).toHaveFocus();
+	expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("type");
+	expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("live");
+	expect(screen.getByRole("checkbox", { name: "Show built-in skills" })).not.toBeChecked();
+	expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+	expect(name).toHaveValue("draft-skill");
 });

@@ -28,11 +28,13 @@ export function LibraryPage({
 	const [searchInputKey, setSearchInputKey] = useState(locationKey);
 	// Keep the input mounted while typing replaces the current history entry.
 	if (navigationType !== "REPLACE" && searchInputKey !== locationKey) setSearchInputKey(locationKey);
+	const searchInput = useRef<HTMLInputElement>(null);
 	const deferredSearch = useDeferredValue(search);
 	const deleted = params.get("show") === "deleted";
 	const grouping = params.get("group") === "computer" ? "computer" : "type";
 	const showBuiltins = params.get("builtins") === "1";
 	const computerId = !deleted && grouping === "computer" ? params.get("device") || null : null;
+	const hasFilters = search !== "" || deleted || grouping === "computer" || showBuiltins;
 	const librarySearch = params.toString();
 	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ shared: true, local: false, builtin: false });
 	const inventory = useComputerInventory(computerId);
@@ -72,6 +74,14 @@ export function LibraryPage({
 			else next.delete(key);
 		}
 		setParams(next, { replace: true });
+	}
+
+	function clearFilters() {
+		if (searchInput.current) {
+			searchInput.current.value = "";
+			searchInput.current.focus();
+		}
+		updateFilters({ q: "", show: "", group: "", device: "", builtins: "" });
 	}
 
 	async function create() {
@@ -238,12 +248,26 @@ export function LibraryPage({
 				<div className={styles.search}>
 					<input
 						key={searchInputKey}
+						ref={searchInput}
 						aria-label="Search skills"
 						type="search"
 						defaultValue={search}
 						onChange={event => updateFilters({ q: event.target.value })}
 						placeholder="Search skills…"
 					/>
+					{hasFilters && (
+						<button
+							type="button"
+							className={styles.clearFilters}
+							aria-label="Clear filters"
+							title="Clear filters"
+							onClick={clearFilters}
+						>
+							<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M3 4h18l-7 8v2m-4 4v-6L3 4m12 13 5 5m0-5-5 5" />
+							</svg>
+						</button>
+					)}
 				</div>
 				<div className={styles.segmented}>
 					<label>
