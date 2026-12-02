@@ -74,20 +74,51 @@
 			</section>
 			<section class="sync-guide wrap" id="how-it-works" aria-labelledby="sync-guide-title">
 				<h2 id="sync-guide-title">How skill folders sync</h2>
-				<div class="sync-facts">
+				<figure class="sync-figure">
+					<figcaption>
+						Choose a folder to share. Your server delivers the whole folder to each paired computer.
+					</figcaption>
+					<div class="sync-route">
+						<div>
+							<h3>Your laptop</h3>
+							<div class="skill-folder">
+								<p class="folder-tab"><code>release-notes/</code></p>
+								<ul class="folder-files" aria-label="Files in release-notes">
+									<li><code>SKILL.md</code></li>
+									<li><code>scripts/check.sh</code></li>
+									<li><code>templates/note.md</code></li>
+								</ul>
+							</div>
+						</div>
+						<span class="sync-arrow" aria-hidden="true"></span>
+						<div class="sync-server">
+							<h3>Your server</h3>
+							<div class="library-case">Shared library</div>
+						</div>
+						<span class="sync-arrow" aria-hidden="true"></span>
+						<div>
+							<h3>Paired desktop</h3>
+							<div class="skill-folder">
+								<p class="folder-tab"><code>release-notes/</code></p>
+								<ul class="folder-files" aria-label="Files in release-notes">
+									<li><code>SKILL.md</code></li>
+									<li><code>scripts/check.sh</code></li>
+									<li><code>templates/note.md</code></li>
+								</ul>
+							</div>
+						</div>
+					</div>
+				</figure>
+				<div class="sync-notes">
 					<div>
-						<h3>You choose what to share</h3>
-						<p>A personal skill stays on its computer until you choose to share it.</p>
+						<h3>What stays local</h3>
+						<p>Personal folders stay on their own computer until you choose to share them.</p>
 					</div>
 					<div>
-						<h3>Every file goes with it</h3>
-						<p>Each paired computer gets the whole folder, including scripts, templates, and reference files.</p>
-					</div>
-					<div>
-						<h3>Offline edits are kept</h3>
+						<h3>Working offline</h3>
 						<p>
-							Skillhold syncs changes when a computer reconnects. If two edits conflict, it keeps both versions
-							for you to review.
+							Keep editing on either machine. Changes sync when it reconnects. If edits conflict, Skillhold
+							keeps both versions for you to review.
 						</p>
 					</div>
 				</div>
