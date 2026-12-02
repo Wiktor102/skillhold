@@ -257,17 +257,6 @@ footer > span {
 	html {
 		scroll-behavior: smooth;
 	}
-	.pitch {
-		animation: appear 0.72s ease-out both;
-	}
-	@keyframes appear {
-		from {
-			transform: translateY(12px);
-		}
-		to {
-			transform: none;
-		}
-	}
 }
 @media (max-width: 800px) {
 	h1 {

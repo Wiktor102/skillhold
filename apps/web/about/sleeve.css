@@ -9,7 +9,7 @@
 .record-art__assembly {
 	position: absolute;
 	inset: 12% 3.5% 0 4%;
-	transform: rotate(-8deg);
+	transform: rotate(-5deg);
 	transform-origin: 50% 45%;
 }
 
@@ -134,29 +134,20 @@
 	position: relative;
 	flex: 1;
 	overflow: hidden;
-	background: linear-gradient(150deg, #dc7f43 0%, #ca5e2e 80%);
+	background: #e27e46;
 }
 
-.record-art__print::before {
+/* A printed fallback stays visible until the first canvas frame is ready. */
+.record-art__print {
+	background: repeating-radial-gradient(ellipse at 32% 51%, #28231d 0 3%, #e27e46 3.2% 5.4%);
+}
+.engraving {
 	position: absolute;
-	inset: -24% -32% -63% -39%;
-	transform: rotate(-18deg);
-	background: repeating-radial-gradient(ellipse at 57% 51%, #211815 0% 3.3%, transparent 3.5% 5.85%, #211815 6% 6.15%);
-	content: "";
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
 }
-
-.record-art__print::after {
-	position: absolute;
-	top: 51%;
-	left: 49%;
-	width: 8%;
-	aspect-ratio: 1;
-	border-radius: 50%;
-	background: #edbe8a;
-	box-shadow: 0 0 0 0.85cqw #211815;
-	content: "";
-}
-
 .record-art__imprint {
 	padding: 2.4cqw 3.6cqw;
 	background: #ead2aa;
@@ -165,203 +156,4 @@
 		750 6.3cqw/1 Bricolage,
 		sans-serif;
 	letter-spacing: -0.05em;
-}
-.orbit-field {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	overflow: visible;
-}
-.orbit-line {
-	stroke: #e6bc81;
-	stroke-width: 1;
-	opacity: 0.34;
-}
-.orbit-trace {
-	stroke: #f5c074;
-	stroke-width: 1.75;
-	stroke-linecap: round;
-	stroke-dasharray: 6 94;
-	stroke-dashoffset: -84;
-}
-.orbit-field g:nth-child(2) .orbit-trace {
-	stroke-dashoffset: -47;
-}
-.point {
-	position: absolute;
-	z-index: 2;
-	display: none;
-}
-.record-art.is-interactive .point {
-	display: block;
-}
-.point.server {
-	top: 11%;
-	right: 11%;
-}
-.point.computer {
-	bottom: 10%;
-	left: 10%;
-}
-.point button {
-	width: 44px;
-	height: 44px;
-	display: grid;
-	place-items: center;
-	border: 1px solid #bc9266;
-	border-radius: 50%;
-	background: #27251e;
-	color: #ffe1a5;
-	box-shadow: 0 3px 12px #100f0d80;
-	cursor: pointer;
-}
-.point button svg {
-	width: 22px;
-	height: 22px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 1.5;
-	stroke-linecap: round;
-}
-.point button:hover,
-.point button[aria-expanded="true"] {
-	background: #f1c587;
-	color: #211d17;
-}
-.point button:focus-visible {
-	outline: 3px solid #f1c587;
-	outline-offset: 4px;
-}
-.point:has(button[aria-expanded="true"]) {
-	z-index: 3;
-}
-.point-note {
-	position: absolute;
-	width: min(24ch, 56cqw);
-	padding: 13px 15px;
-	border: 1px solid #8e7655;
-	border-radius: 5px;
-	background: #28251f;
-	box-shadow: 0 9px 24px #12100c55;
-	color: var(--ivory);
-	font-size: 0.92rem;
-	line-height: 1.4;
-}
-.server .point-note {
-	top: calc(100% + 7px);
-	right: 0;
-}
-.computer .point-note {
-	bottom: calc(100% + 7px);
-	left: 0;
-}
-.point-note strong,
-.point-note span {
-	display: block;
-}
-.point-note strong {
-	color: #efbd76;
-	margin-bottom: 4px;
-}
-@media (prefers-reduced-motion: no-preference) {
-	.record-art__assembly {
-		transform: perspective(900px) rotateY(var(--tilt-x, 0deg)) rotateX(var(--tilt-y, 0deg)) rotate(-8deg);
-		transition: transform 180ms ease-out;
-	}
-	.record-art__jacket {
-		animation: land-sleeve 1.15s cubic-bezier(0.16, 0.88, 0.18, 1) both;
-	}
-	.record-art__disc {
-		animation: seat-disc 1.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	.record-art__label {
-		animation: turn-disc 1.7s cubic-bezier(0.2, 0.68, 0.15, 1) both;
-	}
-	.orbit-line {
-		stroke-dasharray: 100;
-		animation: draw-orbit 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
-	}
-	.orbit-trace {
-		animation: catch-light 1.7s cubic-bezier(0.3, 0.1, 0.18, 1) backwards;
-	}
-	.orbit-field g:nth-child(2) > * {
-		animation-delay: 0.14s;
-	}
-	.point button {
-		animation: pin-arrives 0.45s 0.58s cubic-bezier(0.2, 0.85, 0.25, 1) backwards;
-	}
-	.computer button {
-		animation-delay: 0.72s;
-	}
-	.point-note:not([hidden]) {
-		animation: note-arrives 0.18s ease-out;
-	}
-	@keyframes draw-orbit {
-		from {
-			stroke-dashoffset: 100;
-		}
-		to {
-			stroke-dashoffset: 0;
-		}
-	}
-	@keyframes catch-light {
-		from {
-			stroke-dashoffset: 15;
-			opacity: 0;
-		}
-		20% {
-			opacity: 1;
-		}
-	}
-	@keyframes land-sleeve {
-		from {
-			transform: perspective(800px) translate(-7%, -8%) rotateY(-49deg) rotateZ(-11deg);
-		}
-		70% {
-			transform: perspective(800px) translate(1%, 1%) rotateY(3deg) rotateZ(1deg);
-		}
-		to {
-			transform: none;
-		}
-	}
-	@keyframes seat-disc {
-		from {
-			transform: translate(-45%, 3%) rotate(-85deg);
-		}
-		65% {
-			transform: translate(6%, -2%) rotate(9deg);
-		}
-		to {
-			transform: none;
-		}
-	}
-	@keyframes turn-disc {
-		from {
-			transform: rotate(-110deg);
-		}
-		to {
-			transform: none;
-		}
-	}
-	@keyframes pin-arrives {
-		from {
-			opacity: 0;
-			transform: scale(0.76);
-		}
-		to {
-			opacity: 1;
-			transform: none;
-		}
-	}
-	@keyframes note-arrives {
-		from {
-			opacity: 0;
-			transform: translateY(4px);
-		}
-		to {
-			opacity: 1;
-			transform: none;
-		}
-	}
 }

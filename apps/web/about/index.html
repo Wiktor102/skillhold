@@ -39,21 +39,7 @@
 							><a href="#how-it-works">How it works</a>
 						</div>
 					</div>
-					<div
-						class="record-art"
-						role="group"
-						aria-label="Explore how Skillhold connects your computers and server"
-					>
-						<svg class="orbit-field" viewBox="0 0 640 504" aria-hidden="true" fill="none">
-							<g transform="rotate(-27 320 252)">
-								<ellipse class="orbit-line" cx="320" cy="252" rx="330" ry="129" pathLength="100" />
-								<ellipse class="orbit-trace" cx="320" cy="252" rx="330" ry="129" pathLength="100" />
-							</g>
-							<g transform="rotate(19 320 252)">
-								<ellipse class="orbit-line" cx="320" cy="252" rx="306" ry="155" pathLength="100" />
-								<ellipse class="orbit-trace" cx="320" cy="252" rx="306" ry="155" pathLength="100" />
-							</g>
-						</svg>
+					<div class="record-art" aria-hidden="true">
 						<div class="record-art__assembly" aria-hidden="true">
 							<div class="record-art__disc" aria-hidden="true">
 								<div class="record-art__vinyl">
@@ -64,38 +50,8 @@
 								</div>
 							</div>
 							<div class="record-art__jacket">
-								<div class="record-art__print" aria-hidden="true"></div>
+								<div class="record-art__print"><canvas class="engraving"></canvas></div>
 								<div class="record-art__imprint">Skillhold</div>
-							</div>
-						</div>
-						<div class="point computer">
-							<button
-								type="button"
-								aria-label="Your computer"
-								aria-controls="computer-note"
-								aria-expanded="false"
-							>
-								<svg viewBox="0 0 24 24" aria-hidden="true">
-									<rect x="4" y="4.5" width="16" height="12" rx="1.5" />
-									<path d="M2 19h20" />
-								</svg>
-							</button>
-							<div class="point-note" id="computer-note" hidden>
-								<strong>Your computer</strong
-								><span>Edit a shared skill in its usual folder. Skillhold picks up the changes.</span>
-							</div>
-						</div>
-						<div class="point server">
-							<button type="button" aria-label="Your server" aria-controls="server-note" aria-expanded="false">
-								<svg viewBox="0 0 24 24" aria-hidden="true">
-									<rect x="3.5" y="4" width="17" height="7" rx="1.5" />
-									<rect x="3.5" y="13" width="17" height="7" rx="1.5" />
-									<path d="M7 7.5h2m-2 9h2" />
-								</svg>
-							</button>
-							<div class="point-note" id="server-note" hidden>
-								<strong>Your server</strong
-								><span>Keeps shared revisions and delivers them to each paired computer.</span>
 							</div>
 						</div>
 					</div>
