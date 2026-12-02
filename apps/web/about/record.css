@@ -160,6 +160,34 @@ h1 span {
 .get-started:hover {
 	background: #fac46a;
 }
+.why {
+	display: grid;
+	grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+	gap: clamp(28px, 5vw, 80px);
+	padding-block: clamp(50px, 6vw, 92px);
+	border-bottom: 1px solid #c5bca6;
+}
+.why h3 {
+	font:
+		620 clamp(1.5rem, 2.4vw, 2.45rem)/1.13 Bricolage,
+		sans-serif;
+	letter-spacing: -0.03em;
+	margin: 0 0 1rem;
+}
+.why p {
+	color: #565345;
+	max-width: 57ch;
+	font-size: 1.04rem;
+}
+.why p + p {
+	margin-top: 0.8rem;
+}
+@media (max-width: 700px) {
+	.why {
+		grid-template-columns: 1fr;
+		gap: 22px;
+	}
+}
 .sync-guide {
 	padding-block: clamp(54px, 6vw, 96px);
 }
