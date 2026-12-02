@@ -12,7 +12,6 @@
 		<link rel="icon" href="/skillhold-mark.svg" />
 		<link rel="stylesheet" href="./record.css" />
 		<link rel="stylesheet" href="./sleeve.css" />
-		<script type="module" src="./sync-demo.js"></script>
 	</head>
 	<body>
 		<a class="skip" href="#content">Skip to content</a>
@@ -21,13 +20,13 @@
 				<a class="brand" href="#content"><img src="/skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a>
 				<nav aria-label="Main">
 					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
-					><a class="nav-setup" href="#setup">Setup guide</a>
+					><a class="nav-setup" href="./setup.html">Setup guide</a>
 				</nav>
 			</header>
 		</div>
 		<main id="content">
 			<div class="studio">
-				<section class="hero wrap" aria-labelledby="headline" data-state="local">
+				<section class="hero wrap" aria-labelledby="headline">
 					<div class="pitch">
 						<h1 id="headline">Sync your<br /><span>agent skills.</span></h1>
 						<p>
@@ -35,50 +34,25 @@
 							Linux, or keep it on one machine.
 						</p>
 						<div class="actions">
-							<button type="button" class="sync-action" id="sync-action" aria-controls="delivery">
-								Try a sample sync</button
+							<a class="get-started" href="./setup.html">Set up Skillhold</a
 							><a href="#how-it-works">How it works</a>
 						</div>
 					</div>
-					<div class="record-art">
+					<div class="record-art" aria-hidden="true">
 						<div class="record-art__assembly">
 							<div class="record-art__disc" aria-hidden="true">
 								<div class="record-art__vinyl">
 									<div class="record-art__label">
 										<span>Skillhold</span>
 										<i class="record-art__spindle"></i>
-										<small>SKILL</small>
 									</div>
 								</div>
 							</div>
 							<div class="record-art__jacket">
 								<div class="record-art__print" aria-hidden="true"></div>
-								<div class="file-list" id="files" hidden>
-									<strong>code-review/</strong>
-									<ul>
-										<li>SKILL.md</li>
-										<li>checklist.md</li>
-										<li>scripts/check.sh</li>
-									</ul>
-								</div>
-								<button
-									class="record-art__imprint"
-									id="inspect"
-									type="button"
-									aria-expanded="false"
-									aria-controls="files"
-								>
-									<span>code-review</span><small>View 3 files +</small>
-								</button>
+								<div class="record-art__imprint">Skillhold</div>
 							</div>
 						</div>
-					</div>
-
-					<div class="delivery" id="delivery" aria-label="Sample skill delivery">
-						<div><small>Source</small><strong>Windows laptop</strong></div>
-						<div class="path" aria-hidden="true"><i></i></div>
-						<div><small>Destination</small><strong>Linux workstation</strong></div>
-						<p role="status" id="status">Sample folder is local</p>
 					</div>
 				</section>
 			</div>
@@ -108,7 +82,7 @@
 						<h2>Set up Skillhold.</h2>
 						<p>Run Skillhold on your server, pair a computer, and share your first skill.</p>
 					</div>
-					<a class="setup-button" href="https://github.com/Wiktor102/skills-sync#start-here">Open setup guide</a>
+					<a class="setup-button" href="./setup.html">Open setup guide</a>
 				</div>
 			</section>
 		</main>

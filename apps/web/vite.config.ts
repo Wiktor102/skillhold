@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
 		plugins: [react()],
 		build: {
 			rollupOptions: {
-				input: { dashboard: "index.html", about: "about/index.html" }
+				input: { dashboard: "index.html", about: "about/index.html", setupGuide: "about/setup.html" }
 			}
 		},
 		server: {

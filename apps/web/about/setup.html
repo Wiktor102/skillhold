@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Set up Skillhold</title>
+		<link rel="icon" href="/skillhold-mark.svg" />
+		<link rel="stylesheet" href="./record.css" />
+	</head>
+	<body>
+		<a class="skip" href="#install">Skip to setup</a>
+		<div class="studio">
+			<header class="mast wrap">
+				<a class="brand" href="./index.html"
+					><img src="/skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a
+				>
+				<nav aria-label="Main"><a href="./index.html">Overview</a></nav>
+			</header>
+		</div>
+		<main class="wrap install" id="install">
+			<h1>Set up Skillhold</h1>
+			<p>
+				Run a development instance on your own computer. You’ll need access to the Skillhold repository, Node
+				26.12.1, pnpm 11.9.0, and the .NET SDK specified in the checkout’s <code>global.json</code>.
+			</p>
+			<h2>Start the server and dashboard</h2>
+			<p>
+				In a terminal with access to the repository, run these commands. The first launch also prepares companion
+				downloads for your computers.
+			</p>
+			<pre><code>git clone https://github.com/Wiktor102/skills-sync.git
+cd skills-sync
+npm install --global pnpm@11.9.0
+pnpm restore
+pnpm dev</code></pre>
+			<h2>Create your account</h2>
+			<p>
+				Open the dashboard URL printed by the launcher. On the machine running Skillhold, open the bootstrap secret
+				file named in the terminal. Use its value on the setup screen to create your owner account.
+			</p>
+			<h2>Pair your first computer</h2>
+			<p>
+				Open <strong>Devices</strong> in your dashboard. Follow the Windows or Linux instructions for that computer,
+				then approve its pairing request in the dashboard.
+			</p>
+		</main>
+	</body>
+</html>

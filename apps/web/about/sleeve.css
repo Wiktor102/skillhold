@@ -19,7 +19,6 @@
 	left: 33%;
 	width: 61.5%;
 	aspect-ratio: 1;
-	transition: transform 620ms cubic-bezier(0.25, 0.75, 0.2, 1);
 }
 
 .record-art__vinyl {
@@ -81,19 +80,10 @@
 	font:
 		800 2.35cqw/1 Georgia,
 		serif;
-	animation: record-art-spin 1.8s linear infinite paused;
 }
 
 .record-art__label span {
 	align-self: end;
-}
-
-.record-art__label small {
-	align-self: start;
-	font:
-		700 0.95cqw/1 ui-monospace,
-		monospace;
-	letter-spacing: 0.12em;
 }
 
 .record-art__spindle {
@@ -168,147 +158,24 @@
 }
 
 .record-art__imprint {
-	display: flex;
-	min-height: 23%;
-	align-items: end;
-	justify-content: space-between;
-	gap: 1cqw;
-	padding: 2.5cqw 3.6cqw;
+	padding: 2.4cqw 3.6cqw;
 	background: #ead2aa;
 	color: #211815;
-}
-
-.record-art__imprint span {
 	font:
-		700 4.7cqw/1 Bricolage,
-		serif;
-	letter-spacing: -0.045em;
-}
-
-.record-art__imprint small {
-	padding-bottom: 0.35cqw;
-	font:
-		700 1.35cqw/1.1 ui-monospace,
-		monospace;
-	letter-spacing: 0.085em;
-	text-transform: uppercase;
-}
-
-[data-state="syncing"] .record-art__disc {
-	transform: translateX(10%);
-}
-
-[data-state="syncing"] .record-art__label {
-	animation-play-state: running;
-}
-
-@keyframes record-art-spin {
-	to {
-		transform: rotate(1turn);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.record-art__disc {
-		transition: none;
-	}
-
-	.record-art__label {
-		animation: none;
-	}
-}
-/* A faint pressing mark passes through the light once per revolution. */
-.record-art__vinyl::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	border-radius: 50%;
-	pointer-events: none;
-	background: conic-gradient(
-		from 25deg,
-		transparent 0 34deg,
-		#d9c9b82e 35deg,
-		transparent 36deg 201deg,
-		#b9a59319 202deg,
-		transparent 204deg
-	);
-	mask-image: radial-gradient(circle, transparent 0 56%, black 57% 64%, transparent 65%);
-	animation: record-art-spin 1.8s linear infinite paused;
-}
-[data-state="syncing"] .record-art__vinyl::after {
-	animation-play-state: running;
-}
-@media (prefers-reduced-motion: reduce) {
-	.record-art__vinyl::after {
-		animation: none;
-	}
-}
-
-.record-art__imprint {
-	width: 100%;
-	align-items: center;
-	position: relative;
-	z-index: 1;
-	border: 0;
-	text-align: left;
-	cursor: pointer;
-}
-.record-art__imprint:hover,
-.record-art__imprint:focus-visible {
-	background: #ffe5bd;
-}
-.record-art__imprint:focus-visible {
-	outline-offset: -4px;
-}
-.record-art__imprint small {
-	font-size: clamp(0.65rem, 1.55cqw, 0.87rem);
-	text-transform: none;
-	letter-spacing: 0;
-}
-.file-list {
-	flex: 1;
-	background: #26251f;
-	color: #f6e5c4;
-	padding: 5cqw 3.5cqw;
-	font:
-		500 clamp(0.74rem, 2.6cqw, 1.4rem)/1.7 ui-monospace,
-		monospace;
-}
-.file-list strong {
-	color: #efb76a;
-}
-.file-list ul {
-	margin: 0.5em 0 0;
-	padding-left: 1.2em;
-	list-style-type: "─ ";
-}
-.record-art__jacket:has(.file-list:not([hidden])) .record-art__print {
-	display: none;
+		750 6.3cqw/1 Bricolage,
+		sans-serif;
+	letter-spacing: -0.05em;
 }
 @media (prefers-reduced-motion: no-preference) {
-	.file-list:not([hidden]) {
-		animation: unpack 0.28s ease-out;
+	.record-art__disc {
+		animation: reveal-disc 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
 	}
-	@keyframes unpack {
+	@keyframes reveal-disc {
 		from {
-			opacity: 0.3;
-			transform: translateY(0.5rem);
+			transform: translateX(-22%);
 		}
 		to {
-			opacity: 1;
 			transform: none;
 		}
-	}
-}
-@container (max-width: 430px) {
-	.record-art__imprint {
-		align-items: flex-start;
-		flex-direction: column;
-		gap: 0.6cqw;
-		padding: 1.6cqw 3cqw;
-	}
-	.record-art__imprint span,
-	.record-art__imprint small {
-		white-space: nowrap;
 	}
 }
