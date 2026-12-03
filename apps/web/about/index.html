@@ -100,7 +100,10 @@
 												stroke-width="1"
 											/>
 										</pattern>
-										<path id="two-way-arrow" d="M2 12 13 2v6h30V2l11 10-11 10v-6H13v6Z" />
+										<g id="two-way-arrow">
+											<path id="outgoing-arrow" d="M3 8h38V3l12 8-12 8v-5H3Z" />
+											<use href="#outgoing-arrow" transform="rotate(180 28 21)" />
+										</g>
 										<pattern id="keycaps" width="16" height="8" patternUnits="userSpaceOnUse">
 											<rect width="16" height="8" fill="var(--art-ink)" />
 											<rect x="1" y="1" width="13.5" height="5.8" rx=".8" fill="var(--case-front)" />
@@ -144,7 +147,7 @@
 								</div>
 							</div>
 						</div>
-						<svg class="sync-arrow" viewBox="0 0 56 24" aria-hidden="true" focusable="false">
+						<svg class="sync-arrow" viewBox="0 0 56 42" aria-hidden="true" focusable="false">
 							<use href="#two-way-arrow" />
 						</svg>
 						<div class="sync-server">
@@ -175,7 +178,7 @@
 								<span class="drawer-label">Shared library</span>
 							</div>
 						</div>
-						<svg class="sync-arrow" viewBox="0 0 56 24" aria-hidden="true" focusable="false">
+						<svg class="sync-arrow" viewBox="0 0 56 42" aria-hidden="true" focusable="false">
 							<use href="#two-way-arrow" />
 						</svg>
 						<div>
