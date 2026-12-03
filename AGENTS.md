@@ -1,56 +1,40 @@
 # Repository guide
 
-Read `docs/implementation/SHARED-BRIEF.md`, the active stage prompt and the previous handoff before changing product behavior.
+Start with the requested outcome. For ordinary maintenance, inspect the current code, the affected user flow, and the relevant PR.
 
-## Commands
-
-- `pnpm restore` installs the pinned Node workspace and restores the .NET solution.
-- `pnpm build` regenerates the API client, then builds the web and portable .NET projects.
-- `pnpm test` runs web and .NET tests.
-- `pnpm lint` runs workspace linters.
-- `pnpm format` applies the shared Prettier and C# EditorConfig rules throughout the repository.
-- `pnpm format:check` checks TypeScript, CSS, JSON and C# formatting.
-- `pnpm test:format-hook` verifies actual commits, staged formatting and preservation of unstaged edits in disposable Git repositories.
-- `pnpm dev` runs the Vite web app on all interfaces and proxies API/hub requests to the loopback ASP.NET server in Development mode, with persistent data and private bootstrap/signing material shared across worktrees under the Git common directory's `skillhold-dev/`. Build outputs remain in ignored `.dev/`.
-- `pnpm api:refresh` refreshes OpenAPI from the server and regenerates TypeScript.
-- `pnpm api:check` checks the committed generated API types for drift.
-
-Use Node 26.12.1 and pnpm 11.9.0 as pinned in `.node-version` and `package.json`,
-and .NET SDK 10.0.404 as selected by `global.json`. `pnpm-workspace.yaml` enables
-strict engine checks.
-
-`pnpm install` and `pnpm restore` install the obligatory Husky pre-commit hook.
-Every commit formats staged web/repository files with Prettier and staged C#
-files with `dotnet format whitespace`. Keep the hook enabled. Formatting failures
-block the commit, and lint-staged preserves unstaged edits. CI verifies the same
-rules. See [formatting conventions](docs/formatting.md) for the source rules and
-generated-file handling.
-
-## Boundaries
-
-- `apps/server` owns HTTP endpoints and server composition. It does not define shared domain contracts.
-- `apps/agent` owns the portable background client entry point. OS lifecycle adapters stay outside it.
-- `apps/web` consumes `packages/api-client`; it does not hand-copy HTTP response types.
-- `packages/contracts` owns C# domain and transport contracts plus versioned OpenAPI and event schemas.
-- `packages/api-client/src/schema.ts` is generated. Change the C# transport contract and OpenAPI source, then regenerate it.
-- `packages/sync-core` contains portable synchronization logic. It must not depend on server, UI or OS lifecycle code.
-- `packages/agent-adapters` contains target-agent adapters. It depends inward on contracts and sync core.
-- Windows-only projects must stay out of portable Linux build jobs. Give them a separate Windows CI job.
-- Persistence models belong to the persistence project. Map them explicitly to contracts instead of leaking database records across boundaries.
-
-Do not log credentials, skill contents or local-only contents. Fixtures use synthetic IDs and content and must contain no secrets or real hostnames.
+When asked for an opinion, give one. Explain what happens from the user’s perspective, suggest the flow you would choose, and raise any decision that would change it. When asked for a preview, show it where requested and respect any approval point. When asked to update a PR, push the change, bring its description up to date, and resolve review threads whose findings you verified and fixed.
 
 ## Bug fixes
 
 For bug fixes, trace the existing execution path and correct the behavior where it goes wrong. Reuse the code already responsible for that behavior. Add a helper, state, fallback, or second path only when the existing code cannot meet a concrete requirement. Before finishing, review the diff and remove anything the fix does not need.
 
-## Agent execution
+## UI work
 
-For the local Windows acceptance VM, use the project
-[windows-acceptance skill](.agents/skills/windows-acceptance/SKILL.md) for launch,
-smoke, resume, evidence and reset instructions. Its synthetic smoke does not
-establish product acceptance or authorize a full suite.
+For UI work, follow Skillhold’s existing patterns. Make the primary action and current state clear through layout and wording. Check the affected flow in the browser and put requested screenshots inline in the conversation and PR where the decision is being made.
 
-Use `gpt-6.2-sol` with low reasoning effort for all subagents. Implementation stages require substantive delegation. Follow this model setting when an implementation prompt names a different model. Give workers disjoint ownership or separate worktrees. The coordinating agent owns migrations and shared contracts unless it explicitly assigns them, reviews the combined diff, and runs the acceptance checks itself.
+## PR workflow and docs
 
-Workers must not rewrite another worker's branch, edit generated output by hand or run migrations concurrently. Record decisions, checks, limits and the exact base relationship in `docs/implementation/handoffs/NN.md`. Update `docs/implementation/PROGRESS.md` when a stage changes state.
+Put routine implementation notes in the PR (use relevant skill). Update user documentation when someone’s steps change.
+
+Create a handoff only for a stage transition or when explicitly requested. Keep it to decisions, evidence, and remaining work that the next person would otherwise have to reconstruct. They should rather anwser why instead of how.
+
+## CI limitations
+
+Choose and run only those checks that exercise the change. GitHub Actions minutes matter here. Account for automatic runs on push and merge, and honor requests to skip, cancel, or rerun particular jobs. Say exactly what you verified and what remains uncertain.
+
+## Working with stages
+
+For a numbered implementation stage, read the shared brief, the stage prompt, and the previous handoff. Delegate a substantive part of the work (prefer gpt sol medium/low for more important changes and luna xhigh for tightly scoped work). Give each worker a distinct area of ownership or a separate worktree. Assign one owner to migrations and shared contracts, and run migrations sequentially. The coordinating agent reviews the combined diff and runs the stage acceptance checks.
+
+When the stage changes state, update `docs/implementation/PROGRESS.md` and `docs/implementation/handoffs/NN.md`. Record the exact base, why consequential decisions were made, what the checks established, and what remains open.
+
+## Development
+
+Use the toolchain pinned in `.node-version`, `package.json`, and `global.json`. Run `pnpm restore` after checkout and `pnpm dev` to start the app. Choose the narrowest relevant check from the root `package.json`. Keep the staged-formatting hook enabled.
+
+## Boundaries
+
+- `packages/contracts` owns shared contracts and OpenAPI. After a transport change, run `pnpm api:refresh`. The web app consumes `packages/api-client`.
+- Keep sync logic portable in `packages/sync-core`. Target-agent adapters depend inward on it. Keep OS lifecycle code outside `apps/agent` and Windows-only projects in Windows CI.
+- Keep HTTP endpoints and composition in `apps/server`. Map persistence records to contracts at the persistence boundary.
+- Keep credentials, skill contents, and local-only contents out of logs. Use synthetic IDs, content, and hostnames in fixtures.

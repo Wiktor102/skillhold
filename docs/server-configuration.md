@@ -1,14 +1,24 @@
 # Server configuration
 
+## First account setup
+
+Set a high-entropy bootstrap secret in the server process environment before the first start:
+
+```sh
+export Authority__BootstrapSecret="$(openssl rand -base64 32)"
+```
+
+Open the web console from the server's configured origin and enter that secret with the owner password. The setup request works only while no owner row exists. A second request cannot replace the account. Remove `Authority__BootstrapSecret` from the service environment after setup and restart the process.
+
+The server has no default password or bootstrap secret. If the secret is absent before initial setup, the setup form stays disabled at the API boundary. Do not put the secret in a URL, installer command history or committed configuration file.
+
+Configured bootstrap secrets shorter than 32 UTF-8 bytes stop server startup. The example above produces 32 random bytes before Base64 encoding.
+
+For local setup with `pnpm dev`, use the bootstrap-secret file printed by the launcher. See the [development guide](development.md).
+
+## Database
+
 Skillhold stores owner sessions, pairing requests, device credentials, library metadata and audit events in SQLite. The default database path is `apps/server/data/authority.sqlite3` when the server runs from the repository. Set `Authority__DatabasePath` to an absolute path for a hosted installation. Before each pending schema migration, the server writes a consistent SQLite backup into a `backups` directory beside the database. It retains the five newest migration backups. On Unix, the server sets the database, journal and backup files to owner read/write and their directories to owner-only access.
-
-## Upgrading a Stage 02 installation
-
-Skillhold opens the Stage 02 SQLite schema in place. Migration filenames, table names and stored identifiers stay unchanged, so the upgrade does not rewrite accounts, device credentials, skill IDs, revisions, operation replay records, conflicts or durable cursors. Keep the SQLite database and revision-store root together when upgrading or rolling back.
-
-The production cookie is now `__Host-skillhold_session`; the development-only cookie is `skillhold_session`. The server accepts the old Stage 02 cookie for the remainder of its existing session lifetime, while every new login issues only the Skillhold cookie. Logout expires both names. This narrow fallback can be removed after the maximum pre-upgrade session lifetime has elapsed. The upgrade does not require account setup, another login or device pairing.
-
-New snapshots use `.skillhold-manifest.json`, and atomic JSON writes use the `.skillhold-tmp-` prefix. The revision store reads existing `.skillsync-manifest.json` snapshots without rewriting their immutable bytes and can finish an interrupted Stage 02 publication from its old manifest. It also ignores abandoned `.skillsync-tmp-` files while rebuilding store state. Keep this legacy reader until every Stage 02 snapshot and interrupted journal has been removed through a future, explicit retention or export policy.
 
 ## Library storage
 
@@ -25,22 +35,6 @@ ZIP imports reject traversal, absolute and device paths, alternate data streams,
 Server-side folder import is disabled until at least one root is listed in `Library__ApprovedImportRoots`. Configure indexed entries such as `Library__ApprovedImportRoots__0=/srv/skills-import`. The requested folder must stay inside an approved root, and neither the root nor any traversed directory may be a symlink or reparse point. The API accepts an explicit path; it does not list or browse server directories.
 
 The canonical watcher reconciles at startup and every 30 seconds by default. Set `Library__ReconcileSeconds` to change the interval. Invalid or unstable folders leave the last valid revision published. File watcher events only prompt a full scan, so a lost event is found by periodic reconciliation.
-
-## First account setup
-
-For local development, `pnpm dev` stores data and private bootstrap/signing material in `skillhold-dev/` under Git's common directory, reported by `git rev-parse --path-format=absolute --git-common-dir`. The launcher prints the shared state directory and its `bootstrap-secret` file path. Read that printed file locally for the dashboard setup form. Development storage defaults to `data/` within the shared directory, separate from the direct server-run defaults described above. Linked worktrees retain the same account, library and device pairing; build outputs remain checkout-local in ignored `.dev/`. Explicit environment settings override the secret and storage paths. See the [development guide](development.md) for adopting existing state.
-
-Set a high-entropy bootstrap secret in the server process environment before the first start:
-
-```sh
-export Authority__BootstrapSecret="$(openssl rand -base64 32)"
-```
-
-Open the web console from the server's configured origin and enter that secret with the owner password. The setup request works only while no owner row exists. A second request cannot replace the account. Remove `Authority__BootstrapSecret` from the service environment after setup and restart the process.
-
-The server has no default password or bootstrap secret. If the secret is absent before initial setup, the setup form stays disabled at the API boundary. Do not put the secret in a URL, installer command history or committed configuration file.
-
-Configured bootstrap secrets shorter than 32 UTF-8 bytes stop server startup. The example above produces 32 random bytes before Base64 encoding.
 
 ## HTTPS and proxies
 

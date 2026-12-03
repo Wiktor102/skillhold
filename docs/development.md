@@ -30,16 +30,6 @@ the directory with the current user's ACL on Windows. Unix state directories
 and private-key files have owner-only permissions. Packages and source identity
 remain in each checkout's ignored `.dev/`, so downloads follow that checkout.
 
-### Retain existing development pairing
-
-Before the first startup with this change, stop all development servers. Choose
-the worktree with the pairing and library you want to retain. From that worktree,
-copy its `.dev/data`, `.dev/bootstrap-secret` and `.dev/trust` together into the
-Git common directory's `skillhold-dev/`, preserving private permissions. Do this
-only when the destination does not already exist. Keep the original state as a
-backup; databases from separate worktrees are not merged automatically. Old
-packages signed with a different key rebuild on the next startup.
-
 Branches that migrate the shared database may prevent an older branch from
 running. Back up the complete shared state before testing such branches.
 
@@ -50,6 +40,22 @@ firewall rules, and API port 5050 does not need LAN exposure. A VPN or routed
 network must permit the same connection. Optional `SKILLHOLD_DEV_API_PORT` and
 `SKILLHOLD_DEV_WEB_PORT` variables select different ports. Ctrl+C stops both
 server and dashboard.
+
+## Build, test and run the companion from source
+
+Use `pnpm build` for a release build and `pnpm test` to run the test suites.
+To pair and run the companion from a checkout, use your server URL in the
+first command and approve the displayed code in the dashboard before running
+the second command.
+
+```sh
+dotnet run --project apps/agent/Skillhold.Agent.csproj -- pair --server https://skillhold.example --name "Workstation"
+dotnet run --project apps/agent/Skillhold.Agent.csproj -- run
+```
+
+Use `status` for connectivity, queued work and conflicts, or `diagnostics` for
+configuration, authorization and protocol compatibility. For isolated tests,
+set `--config-root` and `--data-root`. Use `run --once` for one reconciliation.
 
 ## Install on another computer
 
@@ -81,22 +87,7 @@ and rejection of development manifests and versions. Development routes are
 unavailable outside the server's Development environment. The DEV indicator
 comes from that environment, independently of the frontend build mode.
 
-## Shared-skill workflow upgrades
-
-Upgrade every paired companion together when moving from per-agent selections
-to automatic sharing. Shared skills now deliver to `HOME/.agents/skills` on all
-paired computers without enable checkboxes. Other personal roots remain visible
-through discovery, and their files stay untouched until an explicit action.
-Personal read/edit requires its owning computer online; sharing preserves its
-identity. See [discovery, scope and migration](agent-deployment.md) for collisions,
-local exceptions and stop-sharing retention.
-
-The upgraded companion detaches legacy per-agent installations before applying
-new shared cache revisions. Links become independent same-path copies; the
-server retains old selections and observations as migration evidence. Do not
-run an older companion against the same account during this transition. Use
-isolated temporary homes for development acceptance, never real personal skill
-folders.
+Use an isolated temporary home when testing skill discovery or sync.
 
 ## Rebuild and identify downloads
 
