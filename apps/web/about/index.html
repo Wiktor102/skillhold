@@ -83,48 +83,55 @@
 				<h2 id="sync-guide-title">How skill folders sync</h2>
 				<figure class="sync-figure">
 					<figcaption>
-						Choose a folder to share. Your server delivers the whole folder to each paired computer.
+						Choose a folder to share. Edit it on either computer and your server syncs the whole folder to the
+						other.
 					</figcaption>
 					<div class="sync-route">
 						<div>
 							<h3>Your laptop</h3>
 							<div class="sync-device">
-								<svg viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
 									<defs>
-										<pattern
-											id="keycaps"
-											width="16"
-											height="9"
-											patternUnits="userSpaceOnUse"
-											patternTransform="skewX(-18)"
-										>
-											<rect
-												x="1.5"
-												y="1"
-												width="13"
-												height="6"
-												rx="1"
-												fill="#d2bb91"
-												stroke="#382f25"
-												stroke-width="1.2"
+										<pattern id="case-hatching" width="6" height="6" patternUnits="userSpaceOnUse">
+											<rect width="6" height="6" stroke="none" fill="var(--case-side)" />
+											<path
+												d="M-1 1 1-1M-1 7 7-1M5 7 7 5"
+												stroke="var(--case-hatch)"
+												stroke-width="1"
 											/>
 										</pattern>
+										<path id="two-way-arrow" d="M2 12 13 2v6h30V2l11 10-11 10v-6H13v6Z" />
+										<pattern id="keycaps" width="16" height="8" patternUnits="userSpaceOnUse">
+											<rect width="16" height="8" fill="var(--art-ink)" />
+											<rect x="1" y="1" width="13.5" height="5.8" rx=".8" fill="var(--case-front)" />
+										</pattern>
 									</defs>
-									<g stroke="#34291e" stroke-width="2" stroke-linejoin="round">
-										<!-- Lid and recessed display -->
-										<path fill="#8f7758" d="M25 14 31 8h253q6 0 6 6v145l-7 7H25Z" />
-										<rect fill="#504737" x="23" y="13" width="261" height="154" rx="5" />
-										<rect class="device-screen" x="33" y="22" width="241" height="132" rx="2" />
-										<path fill="none" stroke="#bdab87" stroke-width="1" d="M29 150V19h245" />
-										<path fill="#ab895c" d="M44 161h29v8H44zm187 0h29v8h-29z" />
-										<!-- Keyboard deck and folded front edge -->
-										<path fill="#ae936d" d="m23 167 261-1 29 40-5 8H8l-5-7Z" />
-										<path fill="#dfcca8" d="M23 166h261l29 39H3Z" />
-										<path fill="#5a4b39" d="M40 172h222l11 18H32Z" />
-										<path fill="url(#keycaps)" stroke="none" d="M40 173h222l9 15H34Z" />
-										<path fill="#ccaf83" d="M105 186h77l2 3h-80Z" />
-										<path fill="#c6ad85" stroke-width="1.1" d="M124 193h57l3 8h-63Z" />
-										<path stroke="#f3e3bf" stroke-width="1" d="M10 207h292" />
+									<g>
+										<!-- The lid and keyboard deck recede along the same diagonal. -->
+										<path fill="var(--case-top)" d="m26 25 21-15h253l-20 15Z" />
+										<path fill="url(#case-hatching)" d="m280 25 20-15v139l-20 15Z" />
+										<rect x="26" y="25" width="254" height="139" rx="3" fill="var(--case-front)" />
+										<rect x="32" y="30" width="242" height="127" rx="2" fill="var(--case-recess)" />
+										<rect class="device-screen" x="36" y="34" width="234" height="119" rx="1" />
+										<path class="case-highlight" d="M29 151V28h243" />
+										<path fill="var(--case-top)" d="M4 197 56 160h255l-52 37Z" />
+										<path fill="url(#case-hatching)" d="m259 197 52-37v11l-52 37Z" />
+										<path fill="var(--case-front)" d="M4 197h255v11H4Z" />
+										<path class="case-highlight" d="M9 200h245" />
+										<path fill="var(--case-recess)" d="M61 159h25v4H61zm171 0h25v4h-25z" />
+										<g transform="matrix(1 0 -1.4 1 64 165)">
+											<rect width="222" height="17" rx="1" fill="url(#keycaps)" />
+											<path fill="var(--case-front)" stroke-width="1" d="M72 12h75v4H72Z" />
+											<rect
+												x="86"
+												y="20"
+												width="57"
+												height="8"
+												rx="1"
+												fill="var(--case-front)"
+												stroke-width="1"
+											/>
+										</g>
 									</g>
 								</svg>
 								<div class="skill-folder">
@@ -137,87 +144,75 @@
 								</div>
 							</div>
 						</div>
-						<span class="sync-arrow" aria-hidden="true"></span>
+						<svg class="sync-arrow" viewBox="0 0 56 24" aria-hidden="true" focusable="false">
+							<use href="#two-way-arrow" />
+						</svg>
 						<div class="sync-server">
 							<h3>Your server</h3>
 							<div class="library-drawer">
-								<svg viewBox="0 0 224 154" aria-hidden="true" focusable="false">
-									<defs>
-										<pattern id="drawer-hatching" width="5" height="5" patternUnits="userSpaceOnUse">
-											<path d="M-1 1 1-1m-1 6 6-6m-2 7 3-3" stroke="#d4b481" stroke-width=".8" />
-										</pattern>
-									</defs>
-									<!-- The folders sit behind the drawer front, in back-to-front order. -->
-									<g stroke="#34291e" stroke-width="1.8" stroke-linejoin="round">
-										<path fill="#594737" d="M8 80 50 50h165v66l-42 30H8Z" />
-										<path fill="#24231c" d="m13 80 38-26h157l-37 26Z" />
-										<path fill="#d2a25f" d="M47 69V24h78l6-8h32l6 8h39v42l-16 12Z" />
-										<path fill="#efe2c4" d="M39 74V32h39l6-8h37l6 8h73v40l-13 9Z" />
-										<path fill="#c7814b" d="M30 81V42h85l6-8h35l6 8h29v37l-11 8Z" />
-										<path fill="#eac78d" d="M20 85V53h14l6-8h41l7 8h93v33Z" />
-										<path fill="none" stroke="#9e794e" stroke-width="1" d="M26 58h148M26 62h148" />
-										<path fill="#60513e" d="m173 82 42-30v64l-42 30Z" />
-										<path fill="url(#drawer-hatching)" d="m173 82 42-30v64l-42 30Z" />
-										<path fill="#3b372d" d="M8 80h165v66H8Z" />
-										<path fill="none" stroke="#b09a74" stroke-width="1" d="M12 84h157v58H12Z" />
-										<path fill="#b88c53" d="M20 89h140v28H20Z" />
-										<path fill="#f3e5c4" d="M25 92h130v22H25Z" />
-										<g fill="#302b24" stroke="none">
-											<circle cx="22.5" cy="103" r="1" />
-											<circle cx="157.5" cy="103" r="1" />
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+									<g>
+										<!-- The front file carries the same orange tab as the folder on both screens. -->
+										<path fill="var(--case-recess)" d="m20 106 54-39h222v99l-54 39H20Z" />
+										<path fill="var(--case-front)" d="M68 73V32h105l8-10h54l8 10h46v42l-45 33Z" />
+										<path fill="var(--case-top)" d="M57 83V45h42l8-10h56l8 10h107v45l-34 25Z" />
+										<path fill="var(--case-front)" d="M46 94V59h92l8-10h52l8 10h61v43l-23 17Z" />
+										<path fill="var(--folder-orange)" d="M33 112V76h18l8-11h57l8 11h130v36Z" />
+										<path fill="none" stroke="#925733" stroke-width="1" d="M40 82h206M40 86h206" />
+										<path fill="url(#case-hatching)" d="m242 106 54-39v99l-54 39Z" />
+										<path fill="#514b3d" d="M20 106h222v99H20Z" />
+										<path class="case-highlight" d="M25 111h212v89H25Z" />
+										<rect x="48" y="120" width="166" height="37" rx="1" fill="var(--case-side)" />
+										<rect x="55" y="125" width="152" height="27" fill="#f3e8cd" stroke-width="1.2" />
+										<g fill="var(--art-ink)" stroke="none">
+											<circle cx="51.5" cy="138" r="1.2" />
+											<circle cx="210.5" cy="138" r="1.2" />
 										</g>
-										<path fill="#a88250" d="M66 124h48v6l-6 4H72l-6-4Z" />
-										<path fill="none" stroke="#eed9a9" stroke-width="1.2" d="M70 126h40" />
+										<path fill="var(--case-side)" d="M96 173h70v7l-6 5h-58l-6-5Z" />
+										<path class="case-highlight" d="M100 176h62" />
 									</g>
 								</svg>
 								<span class="drawer-label">Shared library</span>
 							</div>
 						</div>
-						<span class="sync-arrow" aria-hidden="true"></span>
+						<svg class="sync-arrow" viewBox="0 0 56 24" aria-hidden="true" focusable="false">
+							<use href="#two-way-arrow" />
+						</svg>
 						<div>
 							<h3>Paired desktop</h3>
 							<div class="sync-device">
-								<svg viewBox="0 0 320 226" aria-hidden="true" focusable="false">
-									<defs>
-										<pattern
-											id="monitor-vents"
-											width="5"
-											height="7"
-											patternUnits="userSpaceOnUse"
-											patternTransform="skewY(-26)"
-										>
-											<path d="M1 1v4" stroke="#453929" stroke-width="2" />
-										</pattern>
-									</defs>
-									<g stroke="#34291e" stroke-width="2" stroke-linejoin="round">
-										<!-- The monitor cabinet tapers into a vented side. -->
-										<path fill="#b3976f" d="M19 11 31 4h249l22 10v121l-23 27H19Z" />
-										<path fill="#9c815e" d="m278 11 24 3v121l-24 27Z" />
-										<path fill="url(#monitor-vents)" stroke="none" d="m283 27 14-7v85l-14 14Z" />
-										<rect fill="#decca7" x="16" y="11" width="263" height="152" rx="6" />
-										<path fill="#9b815b" d="M24 18h248l-3 134-7 6H24Z" />
-										<rect class="device-screen" x="31" y="22" width="238" height="130" rx="5" />
-										<path fill="none" stroke="#f8eaca" stroke-width="1.2" d="M21 150V16h247" />
-										<!-- Swivel foot on the horizontal desktop chassis -->
-										<path fill="#9e8564" d="M113 163h71l5 8h14l5 7H94l6-7h11Z" />
-										<path fill="#d8c29a" d="m13 184 18-11h259l14 7-14 28H13Z" />
-										<path fill="#9c815d" d="m290 184 14-5v21l-14 12Z" />
-										<rect fill="#cfb790" x="12" y="184" width="278" height="28" rx="2" />
-										<path stroke="#f4e3bf" d="M17 188h268" stroke-width="1" />
-										<path fill="#74614a" d="M35 192h8v9h-8Z" />
-										<path d="M56 193h55m-55 4h55m-55 4h55" stroke="#806a50" stroke-width="1.6" />
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+									<g>
+										<path fill="var(--case-top)" d="m26 25 28-20h253l-27 20Z" />
+										<path fill="url(#case-hatching)" d="m280 25 27-20v139l-27 20Z" />
+										<rect x="26" y="25" width="254" height="139" rx="3" fill="var(--case-front)" />
+										<rect x="32" y="30" width="242" height="127" rx="2" fill="var(--case-recess)" />
+										<rect class="device-screen" x="36" y="34" width="234" height="119" rx="1" />
+										<path class="case-highlight" d="M29 151V28h243" />
+										<path fill="var(--case-recess)" d="M115 164h70l5 8h14l4 5H96l4-5h12Z" />
+										<path fill="var(--case-top)" d="m12 185 21-15h275l-21 15Z" />
+										<path fill="url(#case-hatching)" d="m287 185 21-15v27l-21 15Z" />
+										<path fill="var(--case-front)" d="M12 185h275v27H12Z" />
+										<path class="case-highlight" d="M17 189h265" />
+										<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
+										<path
+											fill="none"
+											stroke="var(--case-recess)"
+											stroke-width="1.6"
+											d="M55 194h55m-55 4h55m-55 4h55"
+										/>
 										<rect
 											x="179"
-											y="191"
+											y="192"
 											width="83"
 											height="13"
 											rx="1"
-											fill="#b09974"
+											fill="var(--case-side)"
 											stroke-width="1.2"
 										/>
-										<path stroke="#493c2b" stroke-width="3" d="M185 196h68" />
-										<path stroke="#f8e9ca" stroke-width="1.5" d="M247 200h8" />
-										<path fill="#554a39" d="M23 213h28v3H23zm227 0h27v3h-27z" />
+										<path stroke-width="3" d="M185 197h68" />
+										<path class="case-highlight" d="M247 201h8" />
+										<path fill="var(--case-recess)" d="M24 213h27v3H24zm225 0h26v3h-26z" />
 									</g>
 								</svg>
 								<div class="skill-folder">

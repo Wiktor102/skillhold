@@ -22,7 +22,6 @@
 	--secondary-text: light-dark(#565345, #cbc1aa);
 	--divider: light-dark(#c5bca6, #655e50);
 	--diagram-shadow: light-dark(#b6a58a, #15130f);
-	--connector: light-dark(#90502c, #eaa26a);
 	--mono: ui-monospace, "Courier New", monospace;
 	background: var(--page);
 	color: var(--text);
@@ -223,10 +222,17 @@ h2 {
 	font-size: 1.04rem;
 }
 .sync-route {
+	--art-ink: #342f26;
+	--case-front: #dbccaf;
+	--case-top: #eadebf;
+	--case-side: #a79576;
+	--case-hatch: #675e4e;
+	--case-recess: #807663;
+	--folder-orange: #e8a069;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(2rem, 0.18fr) minmax(10.5rem, 0.64fr) minmax(2rem, 0.18fr) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr) minmax(2rem, 0.18fr) minmax(0, 1fr) minmax(2rem, 0.18fr) minmax(0, 1fr);
 	align-items: center;
-	padding: clamp(1.5rem, 4vw, 4rem);
+	padding: clamp(1.5rem, 4vw, 4rem) clamp(1rem, 2.5vw, 3rem);
 	margin-block: 1.7rem;
 	border-block: 1px solid var(--divider);
 	background: light-dark(#ece3cf, #2d2a23);
@@ -243,17 +249,26 @@ h2 {
 	margin-bottom: 0.7rem;
 	text-align: center;
 }
-.sync-device {
+.sync-device,
+.library-drawer {
 	position: relative;
 	container-type: inline-size;
 	width: min(100%, 24rem);
 	margin-inline: auto;
 }
-.sync-device svg {
+.sync-art {
+	stroke: var(--art-ink);
+	stroke-width: 2;
+	stroke-linejoin: round;
 	display: block;
 	width: 100%;
 	height: auto;
 	filter: drop-shadow(2px 3px 0 var(--diagram-shadow));
+}
+.case-highlight {
+	fill: none;
+	stroke: var(--case-top);
+	stroke-width: 1;
 }
 .device-screen {
 	fill: light-dark(#c2b497, #26251f);
@@ -262,7 +277,7 @@ h2 {
 	/* Both screens show the same open folder at the same scale. */
 	position: absolute;
 	left: 13.5%;
-	top: 39%;
+	top: 41.4%;
 	width: 68%;
 	transform: translateY(-50%);
 	color: var(--text);
@@ -280,7 +295,7 @@ h2 {
 	padding: 0.16em 0.65em;
 	border-radius: 0.25em 0.65em 0 0;
 	border-bottom: 0;
-	background: #eac78d;
+	background: var(--folder-orange);
 	color: #30271f;
 	font-weight: 700;
 }
@@ -307,26 +322,13 @@ h2 {
 		linear-gradient(currentColor, currentColor) center 50% / 55% 1px no-repeat,
 		linear-gradient(currentColor, currentColor) center 72% / 55% 1px no-repeat;
 }
-.sync-server {
-	text-align: center;
-}
-.library-drawer {
-	position: relative;
-	width: min(100%, 15rem);
-	margin-inline: auto;
-}
-.library-drawer svg {
-	display: block;
-	width: 100%;
-	height: auto;
-	filter: drop-shadow(2px 3px 0 var(--diagram-shadow));
-}
 .drawer-label {
 	/* Center the live label inside the drawer's brass frame. */
 	position: absolute;
-	left: 11.16%;
-	width: 58.04%;
-	top: 66.88%;
+	left: 17.19%;
+	width: 47.5%;
+	text-align: center;
+	top: 61.28%;
 	transform: translateY(-50%);
 	color: #30271f;
 	font:
@@ -334,21 +336,13 @@ h2 {
 		sans-serif;
 }
 .sync-arrow {
-	position: relative;
-	height: 2px;
-	background: var(--connector);
-	margin: 2.3rem 0.5rem 0;
-}
-.sync-arrow::after {
-	content: "";
-	position: absolute;
-	right: 0;
-	top: 50%;
-	width: 0.45rem;
-	height: 0.45rem;
-	border: solid var(--connector);
-	border-width: 2px 2px 0 0;
-	transform: translateY(-50%) rotate(45deg);
+	width: min(100%, 3.75rem);
+	justify-self: center;
+	margin-top: 2.3rem;
+	fill: var(--case-front);
+	stroke: var(--art-ink);
+	stroke-width: 2.2;
+	stroke-linejoin: round;
 }
 .sync-notes {
 	display: grid;
@@ -359,7 +353,7 @@ h2 {
 	margin-top: 0.4rem;
 	max-width: 58ch;
 }
-@media (max-width: 55rem) {
+@media (max-width: 60rem) {
 	.sync-route {
 		grid-template-columns: minmax(0, 23rem);
 		justify-content: center;
@@ -368,21 +362,10 @@ h2 {
 	.sync-route h3 {
 		margin-bottom: 0.65rem;
 	}
-	.sync-server {
-		justify-self: center;
-		width: min(100%, 12rem);
-	}
 	.sync-arrow {
-		width: 2px;
-		height: 1.65rem;
-		justify-self: center;
-		margin: 0.5rem 0;
-	}
-	.sync-arrow::after {
-		top: auto;
-		right: 50%;
-		bottom: 0;
-		transform: translateX(50%) rotate(135deg);
+		width: 2.2rem;
+		margin: 0.7rem 0;
+		transform: rotate(90deg);
 	}
 	.sync-notes {
 		grid-template-columns: 1fr;
