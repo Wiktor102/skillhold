@@ -89,7 +89,7 @@
 					<div class="sync-route">
 						<div>
 							<h3>Your laptop</h3>
-							<div class="sync-device">
+							<div class="sync-device laptop">
 								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
 									<defs>
 										<pattern id="case-hatching" width="6" height="6" patternUnits="userSpaceOnUse">
@@ -104,37 +104,52 @@
 											<path id="outgoing-arrow" d="M3 8h38V3l12 8-12 8v-5H3Z" />
 											<use href="#outgoing-arrow" transform="rotate(180 28 21)" />
 										</g>
-										<pattern id="keycaps" width="16" height="8" patternUnits="userSpaceOnUse">
-											<rect width="16" height="8" fill="var(--art-ink)" />
-											<rect x="1" y="1" width="13.5" height="5.8" rx=".8" fill="var(--case-front)" />
+										<pattern id="keycaps" width="16" height="5" patternUnits="userSpaceOnUse">
+											<rect width="16" height="5" fill="var(--art-ink)" />
+											<rect
+												stroke="none"
+												x="1"
+												y=".65"
+												width="13.5"
+												height="3.7"
+												rx=".8"
+												fill="var(--case-front)"
+											/>
 										</pattern>
 									</defs>
-									<g>
-										<!-- The lid and keyboard deck recede along the same diagonal. -->
-										<path fill="var(--case-top)" d="m26 25 21-15h253l-20 15Z" />
-										<path fill="url(#case-hatching)" d="m280 25 20-15v139l-20 15Z" />
-										<rect x="26" y="25" width="254" height="139" rx="3" fill="var(--case-front)" />
-										<rect x="32" y="30" width="242" height="127" rx="2" fill="var(--case-recess)" />
-										<rect class="device-screen" x="36" y="34" width="234" height="119" rx="1" />
-										<path class="case-highlight" d="M29 151V28h243" />
-										<path fill="var(--case-top)" d="M4 197 56 160h255l-52 37Z" />
-										<path fill="url(#case-hatching)" d="m259 197 52-37v11l-52 37Z" />
-										<path fill="var(--case-front)" d="M4 197h255v11H4Z" />
-										<path class="case-highlight" d="M9 200h245" />
-										<path fill="var(--case-recess)" d="M61 159h25v4H61zm171 0h25v4h-25z" />
-										<g transform="matrix(1 0 -1.4 1 64 165)">
-											<rect width="222" height="17" rx="1" fill="url(#keycaps)" />
-											<path fill="var(--case-front)" stroke-width="1" d="M72 12h75v4H72Z" />
-											<rect
-												x="86"
-												y="20"
-												width="57"
-												height="8"
-												rx="1"
-												fill="var(--case-front)"
-												stroke-width="1"
-											/>
-										</g>
+									<!-- Depth runs 7 units right for every 5 up. The lid pivots at the deck's back edge (y=167). -->
+									<g transform="matrix(1 0 -0.05 1 8.35 0)">
+										<path fill="var(--case-top)" d="m52 49 2.7-2h256l-2.7 2Z" />
+										<path fill="url(#case-hatching)" d="m308 49 2.7-2v118l-2.7 2Z" />
+										<rect x="52" y="49" width="256" height="118" rx="1.5" fill="var(--case-front)" />
+										<rect class="device-screen" x="56" y="53" width="248" height="108" rx="1" />
+									</g>
+									<path fill="var(--case-top)" d="m3 202 49-35h256l-49 35Z" />
+									<path fill="url(#case-hatching)" d="m259 202 49-35v8l-49 35Z" />
+									<path fill="var(--case-front)" d="M3 202h256v8H3Z" />
+									<path class="case-highlight" d="M8 205h246" />
+									<rect
+										x="52"
+										y="164.5"
+										width="256"
+										height="4"
+										rx="2"
+										fill="var(--case-side)"
+										stroke-width="1.4"
+									/>
+									<path d="M71 165v3m217-3v3" stroke-width="1.2" />
+									<g transform="matrix(1 0 -1.4 1 61 171)">
+										<rect width="226" height="19" rx="1" fill="url(#keycaps)" />
+										<path fill="var(--case-front)" stroke-width="1" d="M75 15h76v3H75Z" />
+										<rect
+											x="83"
+											y="22"
+											width="60"
+											height="6"
+											rx="1"
+											fill="var(--case-front)"
+											stroke-width="1"
+										/>
 									</g>
 								</svg>
 								<div class="skill-folder">
@@ -185,38 +200,38 @@
 							<h3>Paired desktop</h3>
 							<div class="sync-device">
 								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
-									<g>
-										<path fill="var(--case-top)" d="m26 25 28-20h253l-27 20Z" />
-										<path fill="url(#case-hatching)" d="m280 25 27-20v139l-27 20Z" />
-										<rect x="26" y="25" width="254" height="139" rx="3" fill="var(--case-front)" />
-										<rect x="32" y="30" width="242" height="127" rx="2" fill="var(--case-recess)" />
-										<rect class="device-screen" x="36" y="34" width="234" height="119" rx="1" />
-										<path class="case-highlight" d="M29 151V28h243" />
-										<path fill="var(--case-recess)" d="M115 164h70l5 8h14l4 5H96l4-5h12Z" />
-										<path fill="var(--case-top)" d="m12 185 21-15h275l-21 15Z" />
-										<path fill="url(#case-hatching)" d="m287 185 21-15v27l-21 15Z" />
-										<path fill="var(--case-front)" d="M12 185h275v27H12Z" />
-										<path class="case-highlight" d="M17 189h265" />
-										<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
-										<path
-											fill="none"
-											stroke="var(--case-recess)"
-											stroke-width="1.6"
-											d="M55 194h55m-55 4h55m-55 4h55"
-										/>
-										<rect
-											x="179"
-											y="192"
-											width="83"
-											height="13"
-											rx="1"
-											fill="var(--case-side)"
-											stroke-width="1.2"
-										/>
-										<path stroke-width="3" d="M185 197h68" />
-										<path class="case-highlight" d="M247 201h8" />
-										<path fill="var(--case-recess)" d="M24 213h27v3H24zm225 0h26v3h-26z" />
-									</g>
+									<!-- Draw the chassis first so the foot sits on its top plane. -->
+									<path fill="var(--case-top)" d="m10 186 35-25h266l-35 25Z" />
+									<path fill="url(#case-hatching)" d="m276 186 35-25v26l-35 25Z" />
+									<path fill="var(--case-front)" d="M10 186h266v26H10Z" />
+									<path class="case-highlight" d="M15 189h255" />
+									<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
+									<path
+										fill="none"
+										stroke="var(--case-recess)"
+										stroke-width="1.6"
+										d="M55 194h55m-55 4h55m-55 4h55"
+									/>
+									<rect
+										x="179"
+										y="192"
+										width="83"
+										height="13"
+										rx="1"
+										fill="var(--case-side)"
+										stroke-width="1.2"
+									/>
+									<path stroke-width="3" d="M185 197h68" />
+									<path class="case-highlight" d="M247 201h8" />
+									<path fill="var(--case-recess)" d="M24 213h27v3H24zm214 0h26v3h-26z" />
+									<path fill="var(--case-side)" d="m72 174 14-10h153l-14 10v4H72Z" />
+									<path fill="var(--case-front)" d="M72 174h153v4H72Z" />
+									<path fill="var(--case-top)" d="m26 25 28-20h247l-28 20Z" />
+									<path fill="url(#case-hatching)" d="m273 25 28-20v144l-28 20Z" />
+									<rect x="26" y="25" width="247" height="144" rx="4" fill="var(--case-front)" />
+									<rect x="33" y="31" width="233" height="130" rx="4" fill="var(--case-recess)" />
+									<rect class="device-screen" x="37" y="35" width="225" height="122" rx="3" />
+									<path class="case-highlight" d="M30 154V29h237" />
 								</svg>
 								<div class="skill-folder">
 									<p class="folder-tab"><code>release-notes/</code></p>

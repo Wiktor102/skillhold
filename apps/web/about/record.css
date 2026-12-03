@@ -276,12 +276,19 @@ h2 {
 .skill-folder {
 	/* Both screens show the same open folder at the same scale. */
 	position: absolute;
-	left: 13.5%;
-	top: 41.4%;
+	left: 12.7%;
+	top: 42.5%;
 	width: 68%;
 	transform: translateY(-50%);
 	color: var(--text);
 	font: clamp(0.8rem, 4.45cqw, 1rem)/1.3 var(--mono);
+}
+.laptop .skill-folder {
+	left: 23%;
+	top: 47.35%;
+}
+.laptop .folder-files li {
+	line-height: 1.3;
 }
 .skill-folder code {
 	font: inherit;
