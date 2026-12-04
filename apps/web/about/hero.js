@@ -8,6 +8,7 @@ function printSleeve(canvas) {
 	const paper = "#e47e42";
 	const ink = "#29221b";
 	const steps = 150;
+	const rippleDuration = 1100;
 	const circle = Array.from({ length: steps + 1 }, (_, i) => {
 		const t = (i * 2 * Math.PI) / steps;
 		return { x: Math.cos(t), y: Math.sin(t) };
@@ -23,8 +24,9 @@ function printSleeve(canvas) {
 
 	function displacement(point, x, y, now) {
 		if (!point) return 0;
-		const age = (now - point.time) / 1000;
-		if (age < 0 || age > 1.1) return 0;
+		const ageMs = now - point.time;
+		if (ageMs < 0 || ageMs > rippleDuration) return 0;
+		const age = ageMs / 1000;
 		const distance = Math.hypot(x - point.x, y - point.y);
 		const front = (distance - age * 0.49) / 0.07;
 		return 0.061 * Math.exp(-front * front - 3.1 * age) * Math.sin(front * 1.6);
@@ -80,8 +82,8 @@ function printSleeve(canvas) {
 			ctx.fill(path);
 		}
 		ctx.restore();
-		if (touch && now - touch.time > 1100) touch = null;
-		if (echo && now - echo.time > 1100) echo = null;
+		if (touch && now - touch.time > rippleDuration) touch = null;
+		if (echo && now - echo.time > rippleDuration) echo = null;
 		if (!reduced.matches && (elapsed < 1.78 || touch || echo)) schedule();
 	}
 	function schedule() {
@@ -97,19 +99,21 @@ function printSleeve(canvas) {
 	}
 	function impress(event) {
 		if (reduced.matches || !visible) return;
+		const now = win.performance.now();
+		if (echo && now - echo.time <= rippleDuration) return;
 		// offsetX/Y are in the canvas's own (unrotated) CSS coordinate system.
 		const unit = Math.max(width, height);
 		const dx = (event.offsetX - width * 0.5) / unit,
 			dy = (event.offsetY - height * 0.51) / unit;
 		const x = dx * Math.cos(0.43) - dy * Math.sin(0.43);
 		const y = dx * Math.sin(0.43) + dy * Math.cos(0.43);
-		const now = win.performance.now();
-		if (touch && now - touch.time < 135) return;
 		touch = { x, y, time: now };
 		echo = { x: -x, y: -y, time: now + 155 };
 		schedule();
 	}
-	canvas.addEventListener("pointermove", impress);
+	canvas.addEventListener("pointerenter", event => {
+		if (event.pointerType !== "touch") impress(event);
+	});
 	canvas.addEventListener("pointerdown", impress);
 	new globalThis.ResizeObserver(resize).observe(canvas);
 	new globalThis.IntersectionObserver(([entry]) => {

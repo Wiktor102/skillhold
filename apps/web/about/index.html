@@ -24,11 +24,13 @@
 				<nav aria-label="Main">
 					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
 					><a class="nav-setup" href="./setup.html">Setup guide</a>
-					<select class="theme-choice" aria-label="Color theme" hidden>
-						<option value="system">Auto theme</option>
-						<option value="light">Light theme</option>
-						<option value="dark">Dark theme</option>
-					</select>
+					<button
+						class="theme-choice"
+						type="button"
+						aria-label="Color theme"
+						popovertarget="theme-options"
+						hidden
+					></button>
 				</nav>
 			</header>
 		</div>
@@ -82,13 +84,9 @@
 			<section class="sync-guide wrap" id="how-it-works" aria-labelledby="sync-guide-title">
 				<h2 id="sync-guide-title">How skill folders sync</h2>
 				<figure class="sync-figure">
-					<figcaption>
-						Choose a folder to share. Edit it on either computer and your server syncs the whole folder to the
-						other.
-					</figcaption>
 					<div class="sync-route">
 						<div>
-							<h3>Your laptop</h3>
+							<h3>Paired computer</h3>
 							<div class="sync-device laptop">
 								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
 									<defs>
@@ -166,6 +164,7 @@
 										<li><code>scripts/check.sh</code></li>
 										<li><code>templates/note.md</code></li>
 									</ul>
+									<p class="local-folder"><code>drafts/</code> <span>Local only</span></p>
 								</div>
 							</div>
 						</div>
@@ -197,14 +196,14 @@
 										<path class="case-highlight" d="M100 176h62" />
 									</g>
 								</svg>
-								<span class="drawer-label">Shared library</span>
+								<span class="drawer-label">Shared skill folders</span>
 							</div>
 						</div>
 						<svg class="sync-arrow" viewBox="0 0 56 42" aria-hidden="true" focusable="false">
 							<use href="#two-way-arrow" />
 						</svg>
 						<div>
-							<h3>Paired desktop</h3>
+							<h3>Paired computer</h3>
 							<div class="sync-device">
 								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
 									<!-- Draw the chassis first so the foot sits on its top plane. -->
@@ -255,22 +254,23 @@
 				<div class="sync-notes">
 					<div>
 						<h3>What stays local</h3>
-						<p>Personal folders stay on their own computer until you choose to share them.</p>
+						<p>A personal skill folder stays on its computer until you choose to share it.</p>
 					</div>
 					<div>
 						<h3>Working offline</h3>
-						<p>
-							Keep editing on either machine. Changes sync when it reconnects. If edits conflict, Skillhold
-							keeps both versions for you to review.
-						</p>
+						<p>Keep editing shared skill folders offline. Changes sync when your computer reconnects.</p>
+					</div>
+					<div>
+						<h3>When edits conflict</h3>
+						<p>Skillhold keeps both versions of the skill folder for you to review.</p>
 					</div>
 				</div>
 			</section>
 			<section class="setup" id="setup">
 				<div class="wrap setup-grid">
 					<div>
-						<h2>Set up Skillhold.</h2>
-						<p>Run Skillhold on your server, pair a computer, and share your first skill.</p>
+						<h2>Set up Skillhold</h2>
+						<p>Run Skillhold on your server, pair a computer, and share a skill folder.</p>
 					</div>
 					<a class="setup-button" href="./setup.html">Open setup guide</a>
 				</div>
