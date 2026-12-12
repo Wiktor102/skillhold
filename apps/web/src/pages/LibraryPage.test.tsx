@@ -249,7 +249,9 @@ it.each([
 						? {
 								targets: [],
 								desired: [],
-								observed: [{ skillId: "shared", targetId: "agents", status, errorCode }],
+								observed: [
+									{ skillId: "shared", targetId: "agents", status, errorCode, needsAttention: dirty }
+								],
 								lastReportedAt: null,
 								localSkills: [
 									{

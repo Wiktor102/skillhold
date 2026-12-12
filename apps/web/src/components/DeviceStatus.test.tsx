@@ -30,7 +30,8 @@ it.each([
 					skillId,
 					targetId: "agents",
 					status,
-					errorCode
+					errorCode,
+					needsAttention: attention
 				}))
 			})
 		)

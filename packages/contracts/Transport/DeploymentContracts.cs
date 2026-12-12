@@ -16,7 +16,7 @@ public sealed record DeploymentInventoryRequest(
 	IReadOnlyList<LocalSkillInventoryItem> LocalSkills);
 
 public sealed record DeploymentSelection(
-	string TargetId, Guid SkillId, string Scope, bool Enabled, string Mode, Guid OperationId,
+	string TargetId, Guid SkillId, bool Enabled, Guid OperationId,
 	string Action = "follow", Guid? ExpectedSharedRevisionId = null,
 	Guid? ExpectedLocalRevisionId = null, Guid? LocalSkillId = null);
 

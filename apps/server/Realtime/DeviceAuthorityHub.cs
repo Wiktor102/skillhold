@@ -134,11 +134,8 @@ public sealed class DeviceAuthorityHub : Hub<IDeviceAuthorityClient> {
 		HubCallerContext context, AuthService auth, AuthOptions options) {
 		var http = context.GetHttpContext();
 		if (http is null) return false;
-		foreach (var name in AuthSecurityConstants.GetSessionCookieNames(options.AllowInsecureCookies)) {
-			if (http.Request.Cookies.TryGetValue(name, out var token))
-				return await auth.AuthenticateSessionAsync(token, context.ConnectionAborted) is not null;
-		}
-		return false;
+		return http.Request.Cookies.TryGetValue(AuthSecurityConstants.GetSessionCookieName(options.AllowInsecureCookies), out var token)
+			&& await auth.AuthenticateSessionAsync(token, context.ConnectionAborted) is not null;
 	}
 
 	private static async Task MonitorOwnerAsync(HubCallerContext context, AuthService auth, AuthOptions options) {

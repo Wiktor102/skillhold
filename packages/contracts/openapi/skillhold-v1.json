@@ -2340,9 +2340,7 @@
         "required": [
           "targetId",
           "skillId",
-          "scope",
           "enabled",
-          "mode",
           "operationId"
         ],
         "type": "object",
@@ -2354,14 +2352,8 @@
             "type": "string",
             "format": "uuid"
           },
-          "scope": {
-            "type": "string"
-          },
           "enabled": {
             "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
           },
           "operationId": {
             "type": "string",

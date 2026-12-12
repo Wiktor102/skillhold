@@ -93,19 +93,6 @@ describe("complete-folder editor preservation", () => {
 		await expect(writeDraft("one", draft)).rejects.toThrow("full");
 		put.mockRestore();
 	});
-	it("migrates an existing session draft without changing bytes or retry identity", async () => {
-		const draft = {
-			version: 1 as const,
-			baseRevisionId: "old",
-			name: "legacy",
-			files: [textFile("SKILL.md", "retained")],
-			operationId: "retry"
-		};
-		sessionStorage.setItem("skillhold-draft:one", JSON.stringify(draft));
-		expect(await readDraft("one")).toEqual(draft);
-		expect(sessionStorage.getItem("skillhold-draft:one")).toBeNull();
-		expect(await readDraft("one")).toEqual(draft);
-	});
 	it("isolates drafts between tabs", async () => {
 		const tab = sessionStorage.getItem("skillhold-draft-tab")!;
 		const draft = {

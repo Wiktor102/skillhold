@@ -11,10 +11,6 @@
 	margin-bottom: 0.25rem;
 }
 
-.subline {
-	composes: subline from "../styles/Page.module.css";
-}
-
 .card {
 	composes: card from "../styles/Page.module.css";
 }
@@ -80,10 +76,6 @@
 
 .error {
 	composes: error from "../styles/Page.module.css";
-}
-
-.row {
-	composes: row from "../styles/Page.module.css";
 }
 
 @media (prefers-reduced-motion: reduce) {

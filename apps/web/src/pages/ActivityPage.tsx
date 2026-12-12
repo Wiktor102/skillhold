@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
+import { deliveryLabel } from "../api/deploymentStatus";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { recentChangesQuery, localActivityQuery, libraryQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
@@ -67,7 +67,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 			const observations = new Map(state.observed.map(item => [`${item.targetId}/${item.skillId}`, item]));
 			const rows = state.desired.map(selection => {
 				const observed = observations.get(`${selection.targetId}/${selection.skillId}`);
-				return { selection, observed, needsAttention: deploymentNeedsAttention(observed) };
+				return { selection, observed, needsAttention: observed?.needsAttention === true };
 			});
 			return { device, rows, needsAttention: rows.some(row => row.needsAttention) };
 		})
@@ -253,10 +253,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 													title={skill?.name ?? "Local skill"}
 													description={
 														<div className={styles.rowControls}>
-															{needsAttention &&
-															selection.scope === "shared" &&
-															selection.targetId === "agents" &&
-															skill ? (
+															{needsAttention && selection.targetId === "agents" && skill ? (
 																<Link
 																	className={styles.recovery}
 																	to={`/skills/${selection.skillId}#computer-${device.deviceId}`}
@@ -277,9 +274,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 																		<dd>
 																			{keepLocal
 																				? "Computer-specific version"
-																				: selection.scope === "shared"
-																					? (skill?.revisionId ?? "Unavailable")
-																					: "Owned by device"}
+																				: (skill?.revisionId ?? "Unavailable")}
 																		</dd>
 																	</div>
 																	<div>

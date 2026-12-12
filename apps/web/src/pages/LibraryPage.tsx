@@ -1,4 +1,3 @@
-import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
@@ -126,7 +125,7 @@ export function LibraryPage({
 	const reportedAttention = new Set<string>();
 	for (const { inventory: computerInventory } of inventory.computers) {
 		for (const observation of computerInventory.data?.observed ?? []) {
-			if (deploymentNeedsAttention(observation)) reportedAttention.add(observation.skillId);
+			if (observation.needsAttention) reportedAttention.add(observation.skillId);
 		}
 		for (const skill of computerInventory.data?.localSkills ?? []) {
 			if (skill.sharedSkillId && (skill.status === "conflict" || skill.status === "invalid"))

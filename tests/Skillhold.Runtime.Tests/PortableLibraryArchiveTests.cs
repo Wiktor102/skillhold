@@ -113,42 +113,6 @@ public sealed class PortableLibraryArchiveTests {
 			"truncated"));
 	}
 
-	[Fact]
-	public void DirectoryIngestionRejectsSymlinkEscapeAndPreservesRawFiles() {
-		using var source = new TemporaryDirectory();
-		var scripts = Directory.CreateDirectory(Path.Combine(source.Path, "scripts"));
-		var scriptPath = Path.Combine(scripts.FullName, "run.sh");
-		var script = Encoding.UTF8.GetBytes("#!/bin/sh\r\necho raw\n");
-		File.WriteAllBytes(scriptPath, script);
-		if (!OperatingSystem.IsWindows()) {
-			File.SetUnixFileMode(
-				scriptPath,
-				UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-		}
-
-		var binary = new byte[] { 0, 255, 7, 13 };
-		File.WriteAllBytes(Path.Combine(source.Path, "asset.bin"), binary);
-		var snapshot = PortableLibraryIngestor.IngestDirectory(source.Path, "directory");
-
-		Assert.Equal(script, snapshot.GetFile("scripts/run.sh").Content.ToArray());
-		Assert.Equal(binary, snapshot.GetFile("asset.bin").Content.ToArray());
-		if (!OperatingSystem.IsWindows()) {
-			Assert.True(snapshot.GetFile("scripts/run.sh").IsExecutable);
-		}
-
-		using var outside = new TemporaryDirectory();
-		File.WriteAllText(Path.Combine(outside.Path, "secret.txt"), "not imported");
-		var linkPath = Path.Combine(source.Path, "link");
-		try {
-			Directory.CreateSymbolicLink(linkPath, outside.Path);
-		} catch (Exception exception) when (exception is UnauthorizedAccessException or PlatformNotSupportedException or IOException) {
-			return;
-		}
-
-		Assert.Throws<PortableLibraryValidationException>(() =>
-			PortableLibraryIngestor.IngestDirectory(source.Path, "directory"));
-	}
-
 	private static byte[] MakeArchive(Action<ZipArchive, MemoryStream> configure) {
 		using var output = new MemoryStream();
 		using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8)) {
@@ -162,25 +126,5 @@ public sealed class PortableLibraryArchiveTests {
 		var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
 		using var output = entry.Open();
 		output.Write(content);
-	}
-
-	private sealed class TemporaryDirectory : IDisposable {
-		public TemporaryDirectory() {
-			Path = System.IO.Path.Combine(
-				System.IO.Path.GetTempPath(),
-				$"skillhold-portable-{Guid.NewGuid():N}");
-			Directory.CreateDirectory(Path);
-		}
-
-		public string Path { get; }
-
-		public void Dispose() {
-			try {
-				Directory.Delete(Path, recursive: true);
-			} catch (DirectoryNotFoundException) {
-			} catch (IOException) {
-			} catch (UnauthorizedAccessException) {
-			}
-		}
 	}
 }

@@ -45,7 +45,7 @@ public sealed partial class DeploymentStore {
 				var id = reader.GetGuid(0);
 				var op = StableId($"automatic:{deviceId:D}:{id:D}:{stop}:{action}");
 				if (previous?.OperationId != op || previous.ExpectedSharedRevisionId != retainedRevision)
-					changes.Add(new("agents", id, "shared", action == "follow", "copy", op, action, retainedRevision));
+					changes.Add(new("agents", id, action == "follow", op, action, retainedRevision));
 			}
 		}
 		foreach (var selection in changes) await WriteSelectionAsync(connection, transaction, deviceId, selection, ct);
@@ -78,7 +78,7 @@ public sealed partial class DeploymentStore {
 			throw new LibraryException(409, "selection_changed", "Reload this computer's skill status before trying again.");
 		if ((request.Action is "use-local-everywhere" or "discard-local" || retainingStopped) && (request.LocalSkillId is null || request.ExpectedLocalRevisionId is null))
 			throw new LibraryException(400, "local_revision_required", "Read the computer's current version first.");
-		var selection = new DeploymentSelection("agents", skillId, "shared", true, "copy", request.OperationId,
+		var selection = new DeploymentSelection("agents", skillId, true, request.OperationId,
 			retainingStopped ? "stop-retain" : request.Action, request.ExpectedSharedRevisionId, request.ExpectedLocalRevisionId, request.LocalSkillId);
 		// Scope resolution closes only conflicts submitted by this computer. The
 		// incoming immutable revisions remain retained for history and recovery.
