@@ -111,7 +111,9 @@ public sealed class OwnedDeploymentEngine {
 		var entries = ReadRegistry();
 		var key = Key(request.TargetId, request.SkillId);
 		var previous = entries.SingleOrDefault(entry => entry.Key == key);
-		if (previous is not null && IsSafelyAbsent(previous.Path)) {
+		// A folder moved away and replaced by another directory is no longer this deployment; the
+		// newcomer is treated like any unowned folder at the destination.
+		if (previous is not null && (IsSafelyAbsent(previous.Path) || IsReplaced(previous))) {
 			entries.Remove(previous);
 			WriteRegistry(entries);
 			previous = null;
@@ -169,7 +171,7 @@ public sealed class OwnedDeploymentEngine {
 			var existing = Scan(destination, snapshot.SkillId, snapshot.Name, snapshot.RevisionId, snapshot.Scope);
 			var adopted = new StoredDeployment(key, request.TargetId.Value, request.SkillId.Value,
 				snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
-				request.EntryName, snapshot.Name, existing.ManifestSha256, FilesFingerprint(existing));
+				request.EntryName, snapshot.Name, existing.ManifestSha256, FilesFingerprint(existing), DirectoryIdentity.Read(destination));
 			PreflightDestination(destination, adopted);
 			if (FilesFingerprint(existing) == FilesFingerprint(snapshot)) {
 				entries.Add(adopted with { ManifestSha256 = snapshot.ManifestSha256 });
@@ -210,7 +212,7 @@ public sealed class OwnedDeploymentEngine {
 		MaterializeCopy(stage, snapshot);
 		var next = new StoredDeployment(key, request.TargetId.Value, request.SkillId.Value,
 			snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
-			request.EntryName, snapshot.Name, snapshot.ManifestSha256, FilesFingerprint(snapshot));
+			request.EntryName, snapshot.Name, snapshot.ManifestSha256, FilesFingerprint(snapshot), DirectoryIdentity.Read(stage));
 		var retained = previous is null ? null : RetainedPath(previous.Path);
 		WriteJournal(new DeploymentJournal(previous, next, destination, stage, retained));
 		CrashAt(DeploymentCrashPoint.AfterJournal);
@@ -256,7 +258,7 @@ public sealed class OwnedDeploymentEngine {
 		if (previous is null) return new DeploymentResult(false, null);
 		AssertNoReparseAncestors(Path.GetDirectoryName(previous.Path)!);
 		var present = !IsSafelyAbsent(previous.Path);
-		if (present) {
+		if (present && !IsReplaced(previous)) {
 			VerifyOwned(previous);
 			Scan(previous.Path, previous);
 		}
@@ -343,7 +345,10 @@ public sealed class OwnedDeploymentEngine {
 	}
 
 	/// <summary>An owned copy is the recorded plain directory, never a link or a path through one.</summary>
-	private static bool IsOwned(StoredDeployment entry) => IsPlainDirectory(entry.Path);
+	private static bool IsOwned(StoredDeployment entry) => IsPlainDirectory(entry.Path) && !IsReplaced(entry);
+
+	private static bool IsReplaced(StoredDeployment entry) =>
+		entry.DirectoryId is { } recorded && DirectoryIdentity.Read(entry.Path) is { } current && current != recorded;
 
 	private static bool IsPlainDirectory(string path) {
 		if (!Directory.Exists(path)) return false;
@@ -449,7 +454,7 @@ public sealed class OwnedDeploymentEngine {
 
 	private sealed record StoredDeployment(string Key, string TargetId, Guid SkillId,
 		Guid AppliedRevision, Guid OperationId, SkillScope Scope, string Path,
-		string Name, string SnapshotName, string ManifestSha256, string FilesSha256);
+		string Name, string SnapshotName, string ManifestSha256, string FilesSha256, string? DirectoryId);
 	private sealed record DeploymentJournal(StoredDeployment? Previous, StoredDeployment? Next,
 		string Destination, string? Stage, string? Retained);
 }

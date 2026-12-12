@@ -294,6 +294,41 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 	}
 
 	[Theory]
+	[InlineData("use-shared", "canonical", "applied")]
+	[InlineData("keep-local", "different personal", "local")]
+	public async Task FolderReplacedWhileStoppedStaysPrivateUntilTheOwnerChooses(string action, string expected, string status) {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "replaced", "canonical");
+		await using var agent = await Agent.CreateAsync(fixture, "Replacing computer");
+		await agent.CycleAsync();
+		// While the companion is stopped, the folder moves aside and another personal skill takes its path.
+		var aside = Path.Combine(agent.Home, "moved-aside");
+		Directory.Move(agent.Directory("replaced"), aside);
+		await WriteSkillAsync(agent, "replaced", "different personal");
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+
+		var skillFile = $"/api/library/skills/{shared.SkillId:D}/files/SKILL.md";
+		Assert.Equal("canonical", await fixture.Client.GetStringAsync(skillFile));
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Equal("different personal", await File.ReadAllTextAsync(agent.File("replaced")));
+		Assert.Equal("canonical", await File.ReadAllTextAsync(Path.Combine(aside, "SKILL.md")));
+		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal("conflict", Assert.Single(state.Observed, item => item.SkillId == shared.SkillId).Status);
+		var local = Assert.Single(state.LocalSkills, item => item.Location == agent.Directory("replaced"));
+
+		await SetActionAsync(fixture, agent, shared, action, local);
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		Assert.Equal(expected, await File.ReadAllTextAsync(agent.File("replaced")));
+		Assert.Equal("canonical", await fixture.Client.GetStringAsync(skillFile));
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Equal(status, Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed,
+			item => item.SkillId == shared.SkillId).Status);
+	}
+
+	[Theory]
 	[InlineData("use-shared", "canonical")]
 	[InlineData("use-local-everywhere", "personal")]
 	public async Task ExplicitCollisionResolutionConvergesBothDevices(string action, string expected) {

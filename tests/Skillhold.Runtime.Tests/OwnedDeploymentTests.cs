@@ -34,6 +34,44 @@ public sealed class OwnedDeploymentTests {
 	}
 
 	[Fact]
+	public async Task ReplacedFolderIsNeitherAnEditNorOverwrittenWithoutResolution() {
+		using var fixture = new Fixture();
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(fixture.Snapshot("installed")));
+		var path = applied.Deployment!.Path;
+		var aside = Path.Combine(fixture.Outside, "moved");
+		Directory.Move(path, aside);
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "unrelated");
+
+		var scan = await fixture.Engine().ScanDetailedAsync();
+		Assert.Empty(scan.Edits);
+		Assert.Single(scan.Issues);
+		var disabled = await fixture.Engine().ApplyAsync(fixture.Request(null, enabled: false));
+		Assert.Null(disabled.RetainedPath);
+		Assert.Empty(await fixture.Engine().ListAsync());
+		var update = fixture.Snapshot("update");
+		await Assert.ThrowsAsync<DeploymentOwnershipException>(() => fixture.Engine().ApplyAsync(fixture.Request(update)));
+		Assert.Equal("unrelated", File.ReadAllText(Path.Combine(path, "SKILL.md")));
+		Assert.Equal("installed", File.ReadAllText(Path.Combine(aside, "SKILL.md")));
+
+		// Only an explicit choice of the replacement's exact manifest installs over it.
+		var expected = new LocalSkillScanner().Scan(path, fixture.SkillId, "example", update.RevisionId);
+		var resolved = await fixture.Engine().ApplyAsync(fixture.Request(update) with { ExpectedExistingManifestSha256 = expected.ManifestSha256 });
+		Assert.Equal("update", File.ReadAllText(Path.Combine(path, "SKILL.md")));
+		Assert.Equal("unrelated", File.ReadAllText(Path.Combine(resolved.RetainedPath!, "SKILL.md")));
+
+		// An identical replacement is simply adopted again.
+		Directory.Move(path, Path.Combine(fixture.Outside, "second"));
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "update");
+		Assert.Empty((await fixture.Engine().ScanDetailedAsync()).Edits);
+		var adopted = await fixture.Engine().ApplyAsync(fixture.Request(update));
+		Assert.Null(adopted.RetainedPath);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "ordinary edit");
+		Assert.Single(await fixture.Engine().ScanEditsAsync());
+	}
+
+	[Fact]
 	public async Task PublishedExactCopyCanAdvanceBaselineAndSurvivesRestart() {
 		using var fixture = new Fixture();
 		var first = fixture.Snapshot("initial");
