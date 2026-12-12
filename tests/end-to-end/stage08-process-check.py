@@ -263,8 +263,13 @@ def main():
         stop(a['process'])
         start_client(a)
         assert (installed(a, 'renamed-fixture') / 'SKILL.md').read_bytes() == delete_competitor
-        state = request(prefix)
-        held_copy = next(item for item in state['localSkills'] if Path(item['location']) == installed(a, 'renamed-fixture'))
+        def held_inventory():
+            current = request(prefix)
+            copy = next((item for item in current['localSkills'] if Path(item['location']).exists()
+                         and Path(item['location']).samefile(installed(a, 'renamed-fixture'))), None)
+            return copy and (current, copy)
+        # Windows may report another spelling of the same path; the restarted client reports it again.
+        state, held_copy = wait(held_inventory, 'held copy listed after restart')
         selection = next(item for item in state['desired'] if item['skillId'] == skill_id)
         request(prefix + 'skills/' + skill_id + '/action', operation(expectedOperationId=selection['operationId'], action='discard-local',
                 expectedSharedRevisionId=deleted['revisionId'], expectedLocalRevisionId=held_copy['revisionId'], localSkillId=held_copy['skillId']))
