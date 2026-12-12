@@ -71,7 +71,7 @@ public sealed class LocalSkillInventory {
 		indexPath = Path.Combine(root, "inventory.json");
 		this.limits = limits ?? PortableLibraryLimits.Default;
 		this.limits.Validate();
-		scanner = new LocalSkillScanner(new LocalSkillScannerOptions { Limits = this.limits, ExcludeSkillholdMetadata = false });
+		scanner = new LocalSkillScanner(new LocalSkillScannerOptions { Limits = this.limits });
 		Directory.CreateDirectory(contentRoot);
 		Directory.CreateDirectory(promotionRoot);
 		RejectLinkedAncestors(contentRoot);

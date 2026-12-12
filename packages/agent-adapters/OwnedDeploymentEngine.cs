@@ -55,7 +55,6 @@ public sealed class DeploymentCrashException(DeploymentCrashPoint point) : IOExc
 /// </summary>
 public sealed class OwnedDeploymentEngine {
 	private static readonly LocalSkillScanner Scanner = new(new LocalSkillScannerOptions {
-		ExcludeSkillholdMetadata = false,
 		AllowLinkedRoot = false,
 	});
 	private readonly string stateRoot;
@@ -124,6 +123,8 @@ public sealed class OwnedDeploymentEngine {
 			}
 			AssertExclusivePath(entries, previous.Path, previous.Key);
 			VerifyOwned(previous);
+			if (FilesFingerprint(Scan(previous.Path, previous)) != previous.FilesSha256)
+				throw new DeploymentDirtyException($"The deployed copy of '{previous.Name}' has edits that must be synchronized first.");
 			var disabledRetained = RetainedPath(previous.Path);
 			WriteJournal(new DeploymentJournal(previous, null, previous.Path, null, disabledRetained));
 			CrashAt(DeploymentCrashPoint.AfterJournal);

@@ -6,7 +6,7 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class LocalSyncScannerTests {
 	[Fact]
-	public void ScanPreservesRawBytesAndSkipsSkillholdMetadata() {
+	public void ScanPreservesRawBytesOfEveryFileIncludingDotSkillholdNames() {
 		using var root = new TemporaryDirectory();
 		var source = Directory.CreateDirectory(System.IO.Path.Combine(root.Path, "skill"));
 		var raw = new byte[] { 0, 255, 13, 10, 1 };
@@ -22,8 +22,9 @@ public sealed class LocalSyncScannerTests {
 			"scan",
 			RevisionId.New());
 		Assert.Equal(raw, result.Snapshot.GetFile("asset.bin").Content.ToArray());
-		Assert.DoesNotContain(result.Snapshot.Files, file => file.RelativePath.Contains("skillhold", StringComparison.OrdinalIgnoreCase));
-		Assert.Equal(3, result.ExcludedMetadataPaths.Count);
+		// Installed folders are the only copy, so every file belongs to the skill.
+		Assert.Equal(4, result.Snapshot.Files.Count);
+		Assert.Equal("metadata"u8.ToArray(), result.Snapshot.GetFile(".skillhold/state").Content.ToArray());
 	}
 
 	[UnixTheory]

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using Skillhold.Agent;
@@ -9,6 +10,38 @@ using static Skillhold.Runtime.Tests.ImportDeploymentTestSupport;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class DeploymentCoordinatorTests {
+	[Fact]
+	public async Task IdleCycleLeavesInstalledFoldersAndInventoryReportAlone() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "idle-fixture", "idle");
+		var counter = new InventoryReportCounter();
+		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Idle computer", counter);
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		var events = new ConcurrentQueue<string>();
+		using var watcher = new FileSystemWatcher(Path.Combine(agent.Home, ".agents", "skills")) {
+			IncludeSubdirectories = true,
+			NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
+		};
+		watcher.Changed += (_, args) => events.Enqueue(args.FullPath);
+		watcher.Created += (_, args) => events.Enqueue(args.FullPath);
+		watcher.Deleted += (_, args) => events.Enqueue(args.FullPath);
+		watcher.Renamed += (_, args) => events.Enqueue(args.FullPath);
+		watcher.EnableRaisingEvents = true;
+		counter.Reports = 0;
+
+		await agent.CycleAsync();
+		await Task.Delay(500);
+		Assert.Empty(events);
+		Assert.Equal(1, counter.Reports);
+
+		watcher.EnableRaisingEvents = false;
+		await File.WriteAllTextAsync(agent.File("idle-fixture"), "edited");
+		await agent.CycleAsync();
+		Assert.Equal("edited", await fixture.Client.GetStringAsync($"/api/library/skills/{shared.SkillId:D}/files/SKILL.md"));
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+	}
+
 	[Fact]
 	public async Task CopiedSharedEditPublishesAndUpdatesObservedRevision() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
@@ -254,6 +287,15 @@ public sealed class DeploymentCoordinatorTests {
 			Assert.Contains(await sync.ListPendingAsync(CancellationToken.None),
 				item => item.OperationId == later.OperationId && item.State == LocalOutboxState.Conflict);
 			Assert.Equal("later copy edit", await File.ReadAllTextAsync(copiedFile));
+		}
+	}
+
+	private sealed class InventoryReportCounter : DelegatingHandler {
+		public int Reports;
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (request.RequestUri!.AbsolutePath.EndsWith("/deployment/inventory", StringComparison.Ordinal))
+				Interlocked.Increment(ref Reports);
+			return base.SendAsync(request, cancellationToken);
 		}
 	}
 }

@@ -6,7 +6,7 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class OwnedDeploymentTests {
 	[Fact]
-	public async Task CopyDetectsExternalEditAndRetainsItOnDisable() {
+	public async Task CopyDetectsExternalEditAndKeepsItInPlaceUntilClean() {
 		using var fixture = new Fixture();
 		var first = fixture.Snapshot("original");
 		var engine = fixture.Engine();
@@ -22,15 +22,20 @@ public sealed class OwnedDeploymentTests {
 		await Assert.ThrowsAsync<DeploymentDirtyException>(() => engine.ApplyAsync(fixture.Request(next)));
 		Assert.Equal("outside edit", File.ReadAllText(Path.Combine(applied.Deployment.Path, "SKILL.md")));
 
+		await Assert.ThrowsAsync<DeploymentDirtyException>(() => engine.ApplyAsync(fixture.Request(null, enabled: false)));
+		Assert.Equal("outside edit", File.ReadAllText(Path.Combine(applied.Deployment.Path, "SKILL.md")));
+		Assert.Single(await engine.ListAsync());
+
+		// A clean copy is displaced outside discovery, so a late write still has somewhere to land.
+		File.WriteAllText(Path.Combine(applied.Deployment.Path, "SKILL.md"), "original");
 		var disabled = await engine.ApplyAsync(fixture.Request(null, enabled: false));
 		Assert.False(Directory.Exists(applied.Deployment.Path));
 		Assert.False(Path.GetFullPath(disabled.RetainedPath!).StartsWith(Path.GetFullPath(fixture.Target) + Path.DirectorySeparatorChar,
 			StringComparison.Ordinal));
-		Assert.Equal("outside edit", File.ReadAllText(Path.Combine(disabled.RetainedPath!, "SKILL.md")));
+		Assert.Equal("original", File.ReadAllText(Path.Combine(disabled.RetainedPath!, "SKILL.md")));
 		Assert.Empty(await engine.ListAsync());
 		var reenabled = await fixture.Engine().ApplyAsync(fixture.Request(next));
 		Assert.Equal("server update", File.ReadAllText(Path.Combine(reenabled.Deployment!.Path, "SKILL.md")));
-		Assert.Equal("outside edit", File.ReadAllText(Path.Combine(disabled.RetainedPath!, "SKILL.md")));
 	}
 
 	[Fact]

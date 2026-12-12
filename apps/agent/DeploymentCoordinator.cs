@@ -127,8 +127,8 @@ public sealed class DeploymentCoordinator {
 		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
 	}
 
-	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(CancellationToken ct) {
-		var scan = await engine.ScanDetailedAsync(ct);
+	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(
+		DeploymentScanResult scan, CancellationToken ct) {
 		var owned = (await engine.ListAsync(ct)).Where(d => !scan.Issues.Any(i => i.Deployment == d) && !scan.Edits.Any(e => e.Deployment == d)).ToArray();
 		var items = local.List(DiscoverLocalEntries(owned));
 		var aliases = new HashSet<Guid>();
@@ -170,9 +170,14 @@ public sealed class DeploymentCoordinator {
 
 	public async Task ReconcileAsync(CancellationToken ct) {
 		targets = TargetDiscovery.Discover(options);
-		var items = await ReportInventoryAsync(ct);
+		// One scan serves the whole pass. The engine re-reads each copy before changing it,
+		// so an edit made after this scan is refused there and captured next cycle.
+		var scan = await engine.ScanDetailedAsync(ct);
+		var edits = scan.Edits.Where(e => e.Deployment.TargetId.Value == "agents").ToDictionary(e => e.Deployment.SkillId);
+		var items = await ReportInventoryAsync(scan, ct);
 		var desired = await api.GetDeploymentsAsync(ct);
 		policy.Desired = desired.Desired.Where(d => d.TargetId == "agents").ToList(); SavePolicy();
+		var before = await LocalStateFingerprintAsync(ct);
 		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
 		var reports = new List<DeploymentObservation>();
 		var target = targets.Single(t => t.TargetId.Value == "agents");
@@ -269,9 +274,7 @@ public sealed class DeploymentCoordinator {
 				}
 				if (action is "stop-remove" or "delete") {
 					if (existing is not null) {
-						var dirty = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
-						var unsent = (await sync.ListPendingAsync(ct)).Any(e => e.SkillId == id);
-						if (dirty is not null || unsent) throw new DeploymentDirtyException("This computer has unsent edits. Keep a local version before removing it.");
+						if (edits.ContainsKey(id) || (await sync.ListPendingAsync(ct)).Any(e => e.SkillId == id)) throw new DeploymentDirtyException("This computer has unsent edits. Keep a local version before removing it.");
 						await engine.ApplyAsync(new(target.TargetId, id, new OperationId(selection.OperationId), target.DeploymentRoot, existing.Name, false), ct);
 					}
 					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled")); continue;
@@ -320,7 +323,7 @@ public sealed class DeploymentCoordinator {
 						throw new DeploymentDirtyException("The retained local version changed after publication.");
 					retireLocal = candidate.SkillId; retireRevision = new RevisionId(selection.ExpectedLocalRevisionId!.Value);
 				}
-				var dirtyEdit = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
+				var dirtyEdit = edits.GetValueOrDefault(id);
 				var replaceable = dirtyEdit is not null && await sync.IsEditReplaceableAsync(EditOperation(dirtyEdit), ct)
 					? dirtyEdit.Snapshot.ManifestSha256 : null;
 				var result = await engine.ApplyAsync(new(target.TargetId, id,
@@ -346,8 +349,13 @@ public sealed class DeploymentCoordinator {
 		foreach (var report in reports) await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
 		LastObservations = reports.ToArray();
-		await ReportInventoryAsync(ct);
+		// Report again only when this pass changed what the dashboard shows.
+		if (await LocalStateFingerprintAsync(ct) != before)
+			await ReportInventoryAsync(await engine.ScanDetailedAsync(ct), ct);
 	}
+
+	private async Task<string> LocalStateFingerprintAsync(CancellationToken ct) =>
+		JsonSerializer.Serialize(new object[] { await engine.ListAsync(ct), policy }, Json);
 
 	// Capture must detach before uploading edits. Reconciliation can also arrive here
 	// after materializing a missing copy or receiving a newer selection.

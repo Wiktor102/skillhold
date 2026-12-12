@@ -203,30 +203,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		return await ReadOutboxByOperationAsync(connection, null, operationId, cancellationToken);
 	}
 
-	public async Task<IReadOnlyList<LocalOutboxEntry>> GetPendingOutboxAsync(
-		int maximum = 64,
-		DateTimeOffset? now = null,
-		CancellationToken cancellationToken = default) {
-		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximum, 0);
-		await InitializeAsync(cancellationToken);
-		var current = now ?? DateTimeOffset.UtcNow;
-		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
-            SELECT operation_id, skill_id, expected_base_revision_id, operation_kind,
-                   snapshot_json, state, attempt_count, next_attempt_at,
-                   last_error_code, last_error_message, created_at, updated_at
-            FROM local_outbox
-            WHERE state IN ('Pending', 'Failed')
-              AND (next_attempt_at IS NULL OR next_attempt_at <= $now)
-            ORDER BY created_at, operation_id
-            LIMIT $maximum;
-            """;
-		AddText(command, "$now", current.ToString("O"));
-		command.Parameters.AddWithValue("$maximum", maximum);
-		return await ReadOutboxRowsAsync(command, cancellationToken);
-	}
-
 	public async Task<IReadOnlyList<LocalOutboxEntry>> ListOutstandingOutboxAsync(
 		CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
@@ -299,11 +275,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			})
 			.ToArray();
 	}
-
-	public Task MarkOutboxInFlightAsync(
-		OperationId operationId,
-		CancellationToken cancellationToken = default) =>
-		UpdateOutboxStateAsync(operationId, LocalOutboxState.InFlight, null, null, null, cancellationToken);
 
 	public Task MarkOutboxRetryAsync(
 		OperationId operationId,

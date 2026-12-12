@@ -240,6 +240,33 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		Assert.True(Assert.Single(detail.Files, file => file.RelativePath == "scripts/run.sh").IsExecutable);
 	}
 
+	[Fact]
+	public async Task RemovedFileSyncsButAMissingFolderIsRestoredInsteadOfDeleted() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Restore fixture", "kept\n", [0, 1, 255]);
+		await using var first = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Editing computer");
+		await using var second = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Receiving computer");
+		await first.CycleAsync();
+		await second.CycleAsync();
+		Assert.True(File.Exists(second.File("Restore fixture", "assets/blob.bin")));
+
+		File.Delete(first.File("Restore fixture", "assets/blob.bin"));
+		await first.CycleAsync();
+		await second.CycleAsync();
+		Assert.False(File.Exists(second.File("Restore fixture", "assets/blob.bin")));
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(second.File("Restore fixture")));
+
+		Directory.Delete(second.Directory("Restore fixture"), recursive: true);
+		await second.RestartAsync();
+		await second.CycleAsync();
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(second.File("Restore fixture")));
+		Assert.Empty(await second.Sync.ListPendingAsync(CancellationToken.None));
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
+		Assert.False(detail!.Skill.IsDeleted);
+		await first.CycleAsync();
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(first.File("Restore fixture")));
+	}
+
 	[Theory]
 	[InlineData(LibraryConflictResolution.KeepCanonical)]
 	[InlineData(LibraryConflictResolution.UseIncoming)]
