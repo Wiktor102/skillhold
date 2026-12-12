@@ -14,8 +14,6 @@ public sealed record LocalSkillScannerOptions {
 	}
 }
 
-public sealed record LocalSkillScanResult(PortableSkillSnapshot Snapshot);
-
 /// <summary>
 /// Indicates that a file changed during a working-tree scan. The caller can
 /// retry the complete scan without treating the partial read as skill content.
@@ -38,14 +36,6 @@ public sealed class LocalSkillScanner {
 	}
 
 	public PortableSkillSnapshot Scan(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null) {
-		return ScanDetailed(workingDirectory, skillId, name, revisionId).Snapshot;
-	}
-
-	public LocalSkillScanResult ScanDetailed(
 		string workingDirectory,
 		SkillId skillId,
 		string? name = null,
@@ -140,38 +130,13 @@ public sealed class LocalSkillScanner {
 			}
 		}
 
-		var snapshot = PortableSkillSnapshot.Create(
+		return PortableSkillSnapshot.Create(
 			skillId,
 			revisionId ?? RevisionId.New(),
 			name ?? defaultName,
 			files,
 			SkillScope.Shared,
 			options.Limits);
-		return new LocalSkillScanResult(snapshot);
-	}
-
-	public Task<PortableSkillSnapshot> ScanAsync(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null,
-		CancellationToken cancellationToken = default) {
-		cancellationToken.ThrowIfCancellationRequested();
-		return Task.Run(
-			() => Scan(workingDirectory, skillId, name, revisionId),
-			cancellationToken);
-	}
-
-	public Task<LocalSkillScanResult> ScanDetailedAsync(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null,
-		CancellationToken cancellationToken = default) {
-		cancellationToken.ThrowIfCancellationRequested();
-		return Task.Run(
-			() => ScanDetailed(workingDirectory, skillId, name, revisionId),
-			cancellationToken);
 	}
 
 	private static byte[] ReadFileStable(

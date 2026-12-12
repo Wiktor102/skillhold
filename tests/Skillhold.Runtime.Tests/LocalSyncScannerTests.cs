@@ -16,15 +16,15 @@ public sealed class LocalSyncScannerTests {
 		var nested = Directory.CreateDirectory(System.IO.Path.Combine(source.FullName, ".skillhold"));
 		File.WriteAllText(System.IO.Path.Combine(nested.FullName, "state"), "metadata");
 
-		var result = new LocalSkillScanner().ScanDetailed(
+		var result = new LocalSkillScanner().Scan(
 			source.FullName,
 			SkillId.New(),
 			"scan",
 			RevisionId.New());
-		Assert.Equal(raw, result.Snapshot.GetFile("asset.bin").Content.ToArray());
+		Assert.Equal(raw, result.GetFile("asset.bin").Content.ToArray());
 		// Installed folders are the only copy, so every file belongs to the skill.
-		Assert.Equal(4, result.Snapshot.Files.Count);
-		Assert.Equal("metadata"u8.ToArray(), result.Snapshot.GetFile(".skillhold/state").Content.ToArray());
+		Assert.Equal(4, result.Files.Count);
+		Assert.Equal("metadata"u8.ToArray(), result.GetFile(".skillhold/state").Content.ToArray());
 	}
 
 	[UnixTheory]
@@ -61,11 +61,11 @@ public sealed class LocalSyncScannerTests {
 		}
 		CreateDirectoryLink(link, destination);
 
-		var result = new LocalSkillScanner().ScanDetailed(link + System.IO.Path.DirectorySeparatorChar, SkillId.New());
+		var result = new LocalSkillScanner().Scan(link + System.IO.Path.DirectorySeparatorChar, SkillId.New());
 
-		Assert.Equal("skill", result.Snapshot.Name);
-		Assert.Single(result.Snapshot.Files);
-		Assert.Equal(raw, result.Snapshot.GetFile("assets/data.bin").Content.ToArray());
+		Assert.Equal("skill", result.Name);
+		Assert.Single(result.Files);
+		Assert.Equal(raw, result.GetFile("assets/data.bin").Content.ToArray());
 		var strict = new LocalSkillScanner(new LocalSkillScannerOptions { AllowLinkedRoot = false });
 		var error = Assert.Throws<PortableLibraryValidationException>(() => strict.Scan(link, SkillId.New()));
 		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);

@@ -123,13 +123,17 @@ public sealed class OwnedDeploymentEngine {
 			}
 			AssertExclusivePath(entries, previous.Path, previous.Key);
 			VerifyOwned(previous);
-			if (FilesFingerprint(Scan(previous.Path, previous)) != previous.FilesSha256)
-				throw new DeploymentDirtyException($"The deployed copy of '{previous.Name}' has edits that must be synchronized first.");
 			var disabledRetained = RetainedPath(previous.Path);
 			WriteJournal(new DeploymentJournal(previous, null, previous.Path, null, disabledRetained));
 			CrashAt(DeploymentCrashPoint.AfterJournal);
 			Directory.Move(previous.Path, disabledRetained);
 			CrashAt(DeploymentCrashPoint.AfterDisplacement);
+			// Checking the moved copy leaves no gap in which an edit could be retired with it.
+			if (FilesFingerprint(Scan(disabledRetained, previous)) != previous.FilesSha256) {
+				Directory.Move(disabledRetained, previous.Path);
+				File.Delete(journalPath);
+				throw new DeploymentDirtyException($"The deployed copy of '{previous.Name}' has edits that must be synchronized first.");
+			}
 			entries.Remove(previous);
 			WriteRegistry(entries);
 			CrashAt(DeploymentCrashPoint.AfterRegistrySave);
