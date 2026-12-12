@@ -243,9 +243,11 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		return await ReadOutboxRowsAsync(command, cancellationToken);
 	}
 
+	/// <summary>Claims due entries for upload. Entries <paramref name="eligible"/> rejects stay pending.</summary>
 	public async Task<IReadOnlyList<LocalOutboxEntry>> ClaimPendingOutboxAsync(
 		int maximum = 64,
 		DateTimeOffset? now = null,
+		Func<LocalOutboxEntry, bool>? eligible = null,
 		CancellationToken cancellationToken = default) {
 		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximum, 0);
 		await InitializeAsync(cancellationToken);
@@ -264,14 +266,13 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
                 FROM local_outbox
                 WHERE state IN ('Pending', 'Failed')
                   AND (next_attempt_at IS NULL OR next_attempt_at <= $now)
-                ORDER BY created_at, operation_id
-                LIMIT $maximum;
+                ORDER BY created_at, operation_id;
                 """;
 			AddText(command, "$now", current.ToString("O"));
-			command.Parameters.AddWithValue("$maximum", maximum);
 			await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-			while (await reader.ReadAsync(cancellationToken)) {
-				entries.Add(ReadOutbox(reader));
+			while (entries.Count < maximum && await reader.ReadAsync(cancellationToken)) {
+				var entry = ReadOutbox(reader);
+				if (eligible?.Invoke(entry) != false) entries.Add(entry);
 			}
 		}
 
@@ -343,6 +344,27 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			errorCode,
 			errorMessage,
 			cancellationToken);
+
+	/// <summary>
+	/// Removes a publication of <paramref name="skillId"/> that never reached the server: it was
+	/// never attempted, or every attempt failed to connect. Other operations stay for replay.
+	/// </summary>
+	public async Task<int> DeleteUnsentPublicationsAsync(
+		SkillId skillId,
+		OperationId? except,
+		CancellationToken cancellationToken = default) {
+		await InitializeAsync(cancellationToken);
+		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+		await using var command = connection.CreateCommand();
+		command.CommandText = """
+            DELETE FROM local_outbox
+            WHERE skill_id = $skillId AND operation_kind = 'Publish' AND operation_id <> $except
+              AND (state = 'Pending' OR (state = 'Failed' AND last_error_code = 'offline'));
+            """;
+		AddText(command, "$skillId", skillId.ToString());
+		AddText(command, "$except", except?.ToString() ?? "");
+		return await command.ExecuteNonQueryAsync(cancellationToken);
+	}
 
 	public async Task<LocalOperationResult> CompleteOutboxAsync(
 		OperationId operationId,

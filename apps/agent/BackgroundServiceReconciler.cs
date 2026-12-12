@@ -30,8 +30,13 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	private readonly string? deviceName;
 	private readonly SemaphoreSlim gate = new(1, 1);
 	private HashSet<Guid> stoppedSkills = [];
-	public void SetDeliveryPolicies(IEnumerable<DeploymentSelection> selections) =>
+	private HashSet<Guid> heldSkills = [];
+	public void SetDeliveryPolicies(IEnumerable<DeploymentSelection> selections) {
 		stoppedSkills = selections.Where(s => s.Action is "stop-retain" or "stop-remove" or "reshared-local").Select(s => s.SkillId).ToHashSet();
+		// Edits queued before a deletion or scope change wait for the owner's choice on this computer.
+		heldSkills = selections.Where(s => s.Action is "delete" or "discard-local" or "keep-local" or "stop-retain" or "stop-remove"
+			or "reshared-local").Select(s => s.SkillId).ToHashSet();
+	}
 
 	public BackgroundServiceReconciler(
 		BackgroundServicePaths paths,
@@ -88,6 +93,17 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 			expectedRevision, LocalOperationKind.Publish, snapshot), ct);
 	}
 
+	/// <summary>
+	/// Makes a folder's current edit its only unsent one, or drops its unsent edits when
+	/// <paramref name="snapshot"/> is null because the folder matches its installed revision again.
+	/// </summary>
+	public async Task ReplaceUnsentEditAsync(SkillId skillId, OperationId? operationId, RevisionId? expectedRevision,
+		PortableSkillSnapshot? snapshot, CancellationToken ct) {
+		await database.DeleteUnsentPublicationsAsync(skillId, operationId, ct);
+		if (operationId is { } operation && expectedRevision is { } expected && snapshot is not null)
+			await QueueEditAsync(operation, expected, snapshot, ct);
+	}
+
 	/// <summary>True once the server holds the edit or resolved its conflict, so the installed bytes may be replaced.</summary>
 	public async Task<bool> IsEditReplaceableAsync(OperationId operationId, CancellationToken ct) =>
 		(await database.GetOperationResultAsync(operationId, ct))?.Outcome is "resolved" or "published";
@@ -119,7 +135,9 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 
 	private async Task<int> UploadPendingAsync(CancellationToken cancellationToken) {
 		var uploaded = 0;
-		foreach (var entry in await database.ClaimPendingOutboxAsync(cancellationToken: cancellationToken)) {
+		foreach (var entry in await database.ClaimPendingOutboxAsync(
+			eligible: entry => entry.Kind != LocalOperationKind.Publish || !heldSkills.Contains(entry.SkillId.Value),
+			cancellationToken: cancellationToken)) {
 			try {
 				var files = entry.Snapshot.Files
 					.Select(file => new LibraryFileInput(
@@ -248,8 +266,10 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 	private async Task<int> PullChangesAsync(CancellationToken cancellationToken) {
 		var applied = 0;
 		var cursor = await database.GetServerCursorAsync(cancellationToken);
+		const int PageSize = 100;
 		while (true) {
-			var page = await api.ListChangesAsync(cursor, 100, cancellationToken);
+			var start = cursor;
+			var page = await api.ListChangesAsync(cursor, PageSize, cancellationToken);
 			foreach (var change in page.Changes.OrderBy(change => change.Cursor)) {
 				if (change.Cursor <= cursor) {
 					continue;
@@ -293,7 +313,8 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 				cursor = change.Cursor;
 			}
 
-			if (page.Changes.Count == 0 || page.NextCursor <= cursor) {
+			// The page's next cursor is its last event, so only a short page ends the backlog.
+			if (page.Changes.Count < PageSize || page.NextCursor <= start) {
 				await database.AdvanceServerCursorAsync(page.NextCursor, cancellationToken);
 				break;
 			}

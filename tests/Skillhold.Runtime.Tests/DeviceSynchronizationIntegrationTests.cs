@@ -175,6 +175,71 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		Assert.Equal(1, status.Conflicts);
 	}
 
+	[Fact]
+	public async Task OfflineEditsQueueOnlyTheFoldersLatestStateAndARevertSendsNothing() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Superseded", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Superseding runner");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		var file = runner.File("Superseded");
+		async Task<string[]> QueuedAsync() {
+			await using var database = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+			return (await database.ListOutstandingOutboxAsync(CancellationToken.None))
+				.Select(entry => System.Text.Encoding.UTF8.GetString(entry.Snapshot.Files.Single().Content.Span)).ToArray();
+		}
+
+		runner.Network.Offline = true;
+		await File.WriteAllTextAsync(file, "first\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["first\n"], await QueuedAsync());
+		await File.WriteAllTextAsync(file, "base\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Empty(await QueuedAsync());
+		await File.WriteAllTextAsync(file, "first\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["first\n"], await QueuedAsync());
+		await File.WriteAllTextAsync(file, "second\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["second\n"], await QueuedAsync());
+
+		runner.Network.Offline = false;
+		Assert.Equal(0, await runner.RunOnceAsync());
+		Assert.Equal("second\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		Assert.Empty(await QueuedAsync());
+	}
+
+	[Fact]
+	public async Task OneCycleCatchesUpOnMoreThanOnePageOfChanges() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Paged", "0");
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Catching up");
+		await agent.CycleAsync();
+		var revision = created.RevisionId!.Value;
+		for (var version = 1; version <= 120; version++) {
+			revision = (await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+				$"/api/library/skills/{created.SkillId:D}/revisions",
+				new(Guid.NewGuid(), revision, "Paged", ImportDeploymentTestSupport.Inputs(version.ToString(System.Globalization.CultureInfo.InvariantCulture)), null))).RevisionId!.Value;
+		}
+		await agent.CycleAsync();
+		Assert.Equal("120", await File.ReadAllTextAsync(agent.File("Paged")));
+	}
+
+	[Fact]
+	public async Task InstalledEditKeepsExecutableFilesExecutable() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>("/api/library/skills",
+			new(Guid.NewGuid(), "Executable", [.. ImportDeploymentTestSupport.Inputs("base"),
+				new LibraryFileInput("scripts/run.sh", Convert.ToBase64String("#!/bin/sh\n"u8.ToArray()), true)], null));
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Script editor");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("Executable"), "edited");
+		await agent.CycleAsync();
+		var detail = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}"))!;
+		Assert.NotEqual(created.RevisionId, detail.Skill.RevisionId);
+		Assert.True(Assert.Single(detail.Files, file => file.RelativePath == "scripts/run.sh").IsExecutable);
+	}
+
 	[Theory]
 	[InlineData(LibraryConflictResolution.KeepCanonical)]
 	[InlineData(LibraryConflictResolution.UseIncoming)]

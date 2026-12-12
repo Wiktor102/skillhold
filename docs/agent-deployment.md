@@ -4,7 +4,7 @@ Share a personal skill from the dashboard to sync its entire folder, including s
 
 ## Editing a shared skill
 
-Edit the folder in `.agents/skills` directly. Skillhold keeps no second copy elsewhere. Changed, added and removed files reach the other computers at the next sync. If two computers edit the same version, one edit is published. The other stays in its folder until you resolve the conflict in the dashboard.
+Edit the folder in `.agents/skills` directly. It is the only editable copy on that computer. Changed, added and removed files reach the other computers at the next sync. If two computers edit the same version, one edit is published. The other stays in its folder until you resolve the conflict in the dashboard.
 
 Edits made while a computer is offline are kept and sent when it reconnects.
 

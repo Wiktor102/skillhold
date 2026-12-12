@@ -466,8 +466,13 @@ public sealed class AuthorityIntegrationTests {
 
 		using var resumedHandler = fixture.Factory.Server.CreateHandler();
 		using var resumedApi = new BackgroundServiceApiClient(staged.ServerUri, staged.Credential, resumedHandler);
+		var home = Path.Combine(fixture.Root, "target-home");
+		Directory.CreateDirectory(Path.Combine(home, ".agents", "skills"));
+		await File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"),
+			JsonSerializer.Serialize(new Skillhold.AgentAdapters.TargetDiscoveryOptions(home)));
 		await using var resumed = new BackgroundServiceRunner(paths, staged, resumedApi);
-		await resumed.SendHeartbeatIfDueAsync(CancellationToken.None);
+		// A whole cycle completes the renewal before any other authenticated request.
+		Assert.Equal(0, await resumed.RunAsync(once: true, CancellationToken.None));
 
 		var saved = (await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None))!;
 		Assert.Null(saved.PendingCredential);

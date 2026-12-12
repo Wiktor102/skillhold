@@ -44,10 +44,15 @@ internal sealed class BackgroundServiceRunner(
 			try {
 				if (updates.ShouldStop) return 0;
 				status.Publish("syncing");
-				// Installed edits become durable outbox rows before any step that needs the server.
+				try {
+					await SendHeartbeatIfDueAsync(cancellationToken);
+					if (!once && connection is null) await ConnectPromptsAsync(cancellationToken);
+				} catch (Exception exception) when (IsUnreachable(exception, cancellationToken)) {
+					// Installed edits still become durable outbox rows while the server is unreachable.
+					await deployments.CaptureOfflineAsync(cancellationToken);
+					throw;
+				}
 				await deployments.CaptureAsync(cancellationToken);
-				await SendHeartbeatIfDueAsync(cancellationToken);
-				if (!once && connection is null) await ConnectPromptsAsync(cancellationToken);
 				var result = await reconciler.ReconcileAsync(cancellationToken);
 				await deployments.ReconcileAsync(cancellationToken);
 				await deployments.PollCommandsAsync(cancellationToken);
@@ -99,6 +104,13 @@ internal sealed class BackgroundServiceRunner(
 
 		return 0;
 	}
+
+	private static bool IsUnreachable(Exception exception, CancellationToken cancellationToken) => exception switch {
+		HttpRequestException => true,
+		BackgroundServiceApiException api => api.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden),
+		OperationCanceledException => !cancellationToken.IsCancellationRequested,
+		_ => false,
+	};
 
 	// Edits in installed shared folders wake the loop; the periodic cycle covers missed events.
 	private void ConfigureWatcher(string sharedSkillsRoot) {

@@ -585,6 +585,80 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 	}
 
 	[Fact]
+	public async Task ChosenKeeperWhoseFolderWentMissingReceivesACompleteCopy() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var binary = new byte[] { 3, 0, 255 };
+		var shared = await CreateAsync(fixture, "missing-keeper", "kept bytes", binary);
+		await using var keeper = await Agent.CreateAsync(fixture, "Keeper without its folder");
+		await keeper.CycleAsync();
+		Directory.Delete(keeper.Directory("missing-keeper"), recursive: true);
+		await fixture.SendOwnerMutationAsync<StopSharingRequest, SkillSharingState>(
+			$"/api/library/skills/{shared.SkillId:D}/stop-sharing",
+			new(Guid.NewGuid(), shared.RevisionId!.Value, "keep-one", keeper.DeviceId));
+		await keeper.RestartAsync();
+		await keeper.CycleAsync();
+		await keeper.CycleAsync();
+		Assert.Equal("kept bytes", await File.ReadAllTextAsync(keeper.File("missing-keeper")));
+		Assert.Equal(binary, await File.ReadAllBytesAsync(keeper.File("missing-keeper", "assets/blob.bin")));
+		Assert.Equal("retained", Assert.Single((await keeper.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
+	}
+
+	[Fact]
+	public async Task EditQueuedBeforeDashboardDeletionWaitsForTheOwnersChoice() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "held-edit", "base");
+		await using var agent = await Agent.CreateAsync(fixture, "Queued before deletion");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("held-edit"), "queued edit");
+		await agent.Coordinator.CaptureAsync(CancellationToken.None);
+		Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		var deleted = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{shared.SkillId:D}/delete", new(Guid.NewGuid(), shared.RevisionId!.Value));
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		Assert.True((await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}"))!.Skill.IsDeleted);
+		Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal(["keep-local", "discard-local"], Assert.Single(state.Observed).AllowedActions);
+		Assert.Equal("queued edit", await File.ReadAllTextAsync(agent.File("held-edit")));
+		await SetActionAsync(fixture, agent, deleted, "keep-local", Assert.Single(state.LocalSkills));
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		Assert.Equal("queued edit", await File.ReadAllTextAsync(agent.File("held-edit")));
+	}
+
+	[Fact]
+	public async Task RepeatingAnEditKeptLocallyAfterRejoiningSyncsIt() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "rejoined", "base");
+		await using var agent = await Agent.CreateAsync(fixture, "Rejoining computer");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("rejoined"), "repeated edit");
+		await agent.Coordinator.CaptureAsync(CancellationToken.None);
+		await agent.Coordinator.ReconcileAsync(CancellationToken.None);
+		await SetActionAsync(fixture, agent, shared, "keep-local",
+			Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills));
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		Assert.Equal("base", await fixture.Client.GetStringAsync($"/api/library/skills/{shared.SkillId:D}/files/SKILL.md"));
+		await SetActionAsync(fixture, agent, shared, "use-shared",
+			Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills));
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		Assert.Equal("base", await File.ReadAllTextAsync(agent.File("rejoined")));
+
+		// The same bytes as the kept edit belong to a new installation, so they are a new edit.
+		await File.WriteAllTextAsync(agent.File("rejoined"), "repeated edit");
+		await agent.CycleAsync();
+		await agent.CycleAsync();
+		Assert.Equal("repeated edit", await fixture.Client.GetStringAsync($"/api/library/skills/{shared.SkillId:D}/files/SKILL.md"));
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Equal("applied", Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
+	}
+
+	[Fact]
 	public async Task OfflineChosenKeeperReceivesCompleteLocalCopyWithoutEverHavingSyncedTheSharedSkill() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		await using var keeper = await Agent.CreateAsync(fixture, "Offline chosen keeper");

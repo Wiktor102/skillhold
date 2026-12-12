@@ -64,16 +64,22 @@ public sealed class DeploymentCoordinator {
 		File.Move(temporary, PolicyPath, true);
 	}
 
-	public async Task CaptureAsync(CancellationToken ct) {
+	public Task CaptureAsync(CancellationToken ct) => CaptureAsync(refreshPolicy: true, ct);
+
+	/// <summary>Queues installed edits under the last saved policy, without contacting the server.</summary>
+	public Task CaptureOfflineAsync(CancellationToken ct) => CaptureAsync(refreshPolicy: false, ct);
+
+	private async Task CaptureAsync(bool refreshPolicy, CancellationToken ct) {
 		LoadPolicy();
 		await engine.RecoverAsync(ct);
 		targets = TargetDiscovery.Discover(options);
 		Exception? policyFailure = null;
-		try {
-			policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
-			SavePolicy();
-		} catch (Exception ex) when (ex is HttpRequestException or BackgroundServiceApiException ||
-			(ex is OperationCanceledException && !ct.IsCancellationRequested)) { policyFailure = ex; }
+		if (refreshPolicy) {
+			try {
+				policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
+				SavePolicy();
+			} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
+		}
 		sync.SetDeliveryPolicies(policy.Desired);
 		foreach (var released in policy.Desired.Where(selection => selection.Action == "reshared-local"))
 			await ReleaseResharedExceptionAsync(released, ct);
@@ -96,15 +102,26 @@ public sealed class DeploymentCoordinator {
 			if (retainedPath is null) continue;
 			await RetainAsync(selection, retainedPath, owned, ct, capturing: true);
 		}
-		foreach (var edit in (await engine.ScanDetailedAsync(ct)).Edits) {
+		var scan = await engine.ScanDetailedAsync(ct);
+		foreach (var edit in scan.Edits) {
 			if (policy.LocalExceptionPaths.Values.Any(path => SameDeploymentEntry(path, edit.Deployment.Path))) {
 				await sync.RetainEditsLocallyAsync(edit.Deployment.SkillId, ct);
 				continue;
 			}
 			var selected = policy.Desired.FirstOrDefault(d => d.SkillId == edit.Snapshot.SkillId.Value);
 			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete" or "discard-local" or "reshared-local") continue;
-			if (edit.Snapshot.Scope == SkillScope.Shared)
-				await sync.QueueEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, edit.Snapshot, ct);
+			if (edit.Snapshot.Scope != SkillScope.Shared) continue;
+			var snapshot = await WithInstalledExecutableBitsAsync(edit, ct);
+			// A pending "use local everywhere" choice queues its own publication of this skill.
+			if (IsPublishingLocalVersion(selected))
+				await sync.QueueEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
+			else await sync.ReplaceUnsentEditAsync(edit.Deployment.SkillId, EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
+		}
+		// A folder edited back to its installed revision no longer has anything to send.
+		foreach (var clean in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" &&
+			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d))) {
+			if (!IsPublishingLocalVersion(policy.Desired.FirstOrDefault(d => d.SkillId == clean.SkillId.Value)))
+				await sync.ReplaceUnsentEditAsync(clean.SkillId, null, null, null, ct);
 		}
 		// Preserve offline edits, but never publish against a stale scope policy.
 		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
@@ -351,8 +368,9 @@ public sealed class DeploymentCoordinator {
 		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
 		var item = !capturing && selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
 			: items.FirstOrDefault(i => path is not null && SameDeploymentEntry(i.Directory!, path));
-		// A cached revision may have been downloaded before the first installation.
-		if (keep && item is null) {
+		// A cached revision may have been downloaded before the first installation. A chosen
+		// keeper whose folder went missing is rebuilt by reconciliation before it completes.
+		if (item is null && (keep || selection.ExpectedSharedRevisionId is not null)) {
 			if (capturing) return items;
 			throw new DeploymentDirtyException("The computer-specific copy is unavailable.");
 		}
@@ -505,8 +523,22 @@ public sealed class DeploymentCoordinator {
 		try { _ = File.GetAttributes(path); return true; } catch (FileNotFoundException) { return false; } catch (DirectoryNotFoundException) { return false; }
 	}
 
+	// Windows cannot record executable bits, so files keep the flags of the installed revision.
+	private async Task<PortableSkillSnapshot> WithInstalledExecutableBitsAsync(DeploymentEdit edit, CancellationToken ct) {
+		if (!OperatingSystem.IsWindows()) return edit.Snapshot;
+		var executable = (await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct)).Files
+			.Where(file => file.IsExecutable).Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
+		return executable.Count == 0 ? edit.Snapshot : PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId,
+			edit.Snapshot.Name, edit.Snapshot.Files.Select(file => new PortableSkillFile(file.RelativePath, file.Content.ToArray(),
+				executable.Contains(file.RelativePath))), edit.Snapshot.Scope);
+	}
+
+	private bool IsPublishingLocalVersion(DeploymentSelection? selection) =>
+		selection is { Action: "use-local-everywhere" } && !policy.IsComplete(selection);
+
+	// The installation's own operation separates an edit from the same bytes in an earlier installation.
 	private static OperationId EditOperation(DeploymentEdit edit) => StableOperation(
-		$"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
+		$"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.OperationId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
 	private static OperationId StableOperation(string text) => new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16)));
 	private static TargetInventoryItem ToTransport(TargetDiscoveryResult target) => new(target.TargetId.Value,
 		target.IsInstalledOrConfigured || target.HasExplicitRootOverride ? "available" : "unavailable", target.DeploymentRoot,
