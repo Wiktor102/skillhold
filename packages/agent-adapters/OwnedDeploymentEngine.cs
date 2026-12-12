@@ -54,7 +54,6 @@ public sealed class DeploymentCrashException(DeploymentCrashPoint point) : IOExc
 /// agent instance lock and scans edits before synchronizing or deploying.
 /// </summary>
 public sealed class OwnedDeploymentEngine {
-	private const string ReservedDirectory = ".skillhold";
 	private static readonly LocalSkillScanner Scanner = new(new LocalSkillScannerOptions {
 		ExcludeSkillholdMetadata = false,
 		AllowLinkedRoot = false,
@@ -310,9 +309,6 @@ public sealed class OwnedDeploymentEngine {
 			if (request.Snapshot is null || request.Snapshot.SkillId != request.SkillId ||
 				request.Snapshot.RevisionId.Value == Guid.Empty)
 				throw new ArgumentException("An enabled deployment requires the matching complete snapshot.");
-			if (request.Snapshot.Files.Any(file => file.RelativePath.Split('/').Any(segment =>
-				segment.Equals(ReservedDirectory, StringComparison.OrdinalIgnoreCase))))
-				throw new ArgumentException("The Skillhold metadata directory is reserved.");
 		}
 	}
 

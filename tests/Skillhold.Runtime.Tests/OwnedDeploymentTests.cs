@@ -78,6 +78,21 @@ public sealed class OwnedDeploymentTests {
 	}
 
 	[Fact]
+	public async Task DotSkillholdFolderInsideASkillIsOrdinaryContent() {
+		using var fixture = new Fixture();
+		var snapshot = PortableSkillSnapshot.Create(fixture.SkillId, RevisionId.New(), "example", [
+			new PortableSkillFile("SKILL.md", "skill"u8.ToArray()),
+			new PortableSkillFile(".skillhold/state", "user file"u8.ToArray())]);
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(snapshot));
+		var state = Path.Combine(applied.Deployment!.Path, ".skillhold", "state");
+		Assert.Equal("user file", File.ReadAllText(state));
+		Assert.Empty(await fixture.Engine().ScanEditsAsync());
+		File.WriteAllText(state, "edited user file");
+		Assert.Equal("edited user file"u8.ToArray(),
+			Assert.Single(await fixture.Engine().ScanEditsAsync()).Snapshot.GetFile(".skillhold/state").Content.ToArray());
+	}
+
+	[Fact]
 	public async Task PublishedExactCopyCanAdvanceBaselineAndSurvivesRestart() {
 		using var fixture = new Fixture();
 		var first = fixture.Snapshot("initial");
