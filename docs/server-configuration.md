@@ -22,7 +22,7 @@ Skillhold stores owner sessions, pairing requests, device credentials, library m
 
 ## Library storage
 
-Use a fresh server data directory for this release. There is no migration from servers with editable library folders. Keep those installations and their backups separate.
+Use a fresh server data directory for this release. There is no migration from servers with editable library folders, and the server refuses to start on their data. Keep those installations and their backups separate.
 
 The dashboard can create, edit, import and export skills without a paired computer. For local editing or coding-agent access, pair the companion on each computer, including the server host. Edit the installed folder under `~/.agents/skills`.
 

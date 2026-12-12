@@ -45,6 +45,15 @@ public sealed class DatabaseMigrator(
 			.Order(StringComparer.Ordinal)
 			.ToArray();
 		var applied = await ReadAppliedMigrationsAsync(connection, cancellationToken);
+		var unknown = applied
+			.Except(migrations.Select(path => Path.GetFileName(path)), StringComparer.Ordinal)
+			.Order(StringComparer.Ordinal)
+			.FirstOrDefault();
+		if (unknown is not null) {
+			throw new InvalidOperationException(
+				$"The database at {dataSource} records migration {unknown}, which this server does not include. Start with a new server data directory.");
+		}
+
 		var pending = migrations.Where(path => !applied.Contains(Path.GetFileName(path))).ToArray();
 		if (pending.Length == 0) {
 			RestrictDatabaseFiles(dataSource);

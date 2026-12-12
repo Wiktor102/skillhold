@@ -192,6 +192,10 @@ class BackupTests(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest))
         with self.assertRaises(backup.BackupError):
             backup.verify(self.bundle)
+        manifest['format'] = 1
+        manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(backup.BackupError, 'Unsupported backup format'):
+            backup.verify(self.bundle)
 
 
 if __name__ == '__main__':

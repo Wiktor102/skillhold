@@ -1,6 +1,6 @@
 # Local development and companion downloads
 
-Use a fresh clone if your worktrees share data from a server with editable library folders. This version requires a new database and revision store.
+The server refuses development data from versions with editable library folders. Move the shared `data/` directory described below aside to start fresh.
 
 Install Node 26.12.1, pnpm 11.9.0, .NET SDK 10.0.404 and Python 3. Linux
 installation also uses curl, OpenSSL and Python 3. Restore once, then start:

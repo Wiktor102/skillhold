@@ -196,11 +196,13 @@ def verify(bundle):
     manifest = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
     if not isinstance(manifest, dict):
         raise BackupError('Invalid backup manifest')
+    if manifest.get('format') != 2:
+        raise BackupError('Unsupported backup format. Create a new backup with this version.')
     allowed = {'authority.sqlite3', 'library-store', 'manifest.json'}
     if any(item.name not in allowed for item in bundle.iterdir()):
         raise BackupError('Unexpected backup root')
     actual.pop('manifest.json', None)
-    if manifest.get('format') != 2 or manifest.get('files') != actual:
+    if manifest.get('files') != actual:
         raise BackupError("Backup inventory or hash mismatch")
     if not (bundle / 'authority.sqlite3').is_file() or not (bundle / 'library-store').is_dir():
         raise BackupError("Incomplete backup")

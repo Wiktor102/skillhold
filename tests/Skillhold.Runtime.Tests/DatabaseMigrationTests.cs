@@ -80,6 +80,35 @@ public sealed class DatabaseMigrationTests : IDisposable {
 		}
 	}
 
+	[Fact]
+	public async Task MigrationsRefuseADatabaseWithAMigrationThisServerDoesNotInclude() {
+		var migrationDirectory = Path.Combine(temporaryRoot, "migrations");
+		Directory.CreateDirectory(migrationDirectory);
+		await File.WriteAllTextAsync(
+			Path.Combine(migrationDirectory, "001_Current.sql"),
+			"CREATE TABLE current_marker (marker INTEGER PRIMARY KEY);");
+		var connectionString = $"Data Source={Path.Combine(temporaryRoot, "authority.sqlite3")};Pooling=False";
+		var migrator = new DatabaseMigrator(
+			connectionString,
+			migrationDirectory,
+			TimeProvider.System,
+			NullLogger<DatabaseMigrator>.Instance);
+		await migrator.MigrateAsync();
+
+		await using (var connection = new SqliteConnection(connectionString)) {
+			await connection.OpenAsync();
+			await using var insert = connection.CreateCommand();
+			insert.CommandText = """
+                INSERT INTO schema_migrations (migration_name, applied_at)
+                VALUES ('002_Retired.sql', '2026-01-01T00:00:00Z');
+                """;
+			await insert.ExecuteNonQueryAsync();
+		}
+
+		var error = await Assert.ThrowsAsync<InvalidOperationException>(() => migrator.MigrateAsync());
+		Assert.Contains("002_Retired.sql", error.Message, StringComparison.Ordinal);
+	}
+
 	public void Dispose() {
 		if (Directory.Exists(temporaryRoot)) {
 			Directory.Delete(temporaryRoot, recursive: true);
