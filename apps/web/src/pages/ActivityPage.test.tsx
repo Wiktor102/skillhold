@@ -110,7 +110,7 @@ it("opens Delivery from its URL and puts actionable reports ahead of normal pend
 		vi.fn(async (url: string) => {
 			const delivery = (status: string, errorCode: string) => ({
 				targets: [],
-				desired,
+				desired: status === "pending" ? [{ ...desired[0], action: "keep-local" }] : desired,
 				observed: [{ skillId: "shared", targetId: "agents", status, errorCode }],
 				localSkills: []
 			});
@@ -151,6 +151,10 @@ it("opens Delivery from its URL and puts actionable reports ahead of normal pend
 	const recovery = within(affected).getByRole("link", { name: /Resolve conflict/ });
 	expect(recovery).toHaveAttribute("href", "/skills/shared#computer-collision");
 	expect(within(waiting).queryByRole("link")).toBeNull();
+	expect(within(waiting).getByText("Keep local")).toBeVisible();
+	await userEvent.click(within(waiting).getByText("Details"));
+	expect(within(waiting).getByText("Computer-specific version")).toBeVisible();
+	expect(within(waiting).queryByText("shared-revision")).toBeNull();
 	expect(within(affected).getByText("versions_differ")).not.toBeVisible();
 	await userEvent.click(within(affected).getByText("Details"));
 	expect(within(affected).getByText("versions_differ")).toBeVisible();

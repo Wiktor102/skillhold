@@ -2375,6 +2375,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "needsAttention": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowedActions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

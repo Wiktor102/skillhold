@@ -1,4 +1,4 @@
-import { deploymentNeedsAttention } from "../api/deploymentStatus";
+import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -150,29 +150,23 @@ export function SkillDelivery({
 			<ul className={styles.computers} aria-label="Paired computers">
 				{computers.map(({ device, inventory }) => {
 					const state = inventory.data;
-					const desired = state?.desired.find(item => item.skillId === skillId && item.targetId === "agents");
 					const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
-					const local =
-						state?.localSkills.find(
-							item => item.sharedSkillId === skillId && item.relationship === "exception"
-						) ??
-						state?.localSkills.find(item => item.skillId === observed?.localSkillId) ??
-						state?.localSkills.find(item => item.sharedSkillId === skillId && item.relationship === "following");
-					const separate = local?.relationship === "exception" || desired?.action === "keep-local";
-					const attention =
-						deploymentNeedsAttention(observed) || local?.status === "conflict" || local?.status === "invalid";
+					const attention = deploymentNeedsAttention(observed);
+					const separate = observed?.status === "local";
+					const actionLabels: Record<string, string> = {
+						"keep-local": attention ? "Keep this computer's version" : "Keep a local version on this computer",
+						"use-shared": "Use shared version",
+						"discard-local": "Discard this computer's version",
+						"use-local-everywhere": "Use this computer's version everywhere"
+					};
+					const actions = observed?.allowedActions?.filter(action => Object.hasOwn(actionLabels, action)) ?? [];
 					const connection =
 						isUnavailable || inventory.isError || !Number.isFinite(Date.parse(state?.lastReportedAt ?? ""))
 							? "Unknown"
 							: deviceOnline(state)
 								? "Online"
 								: "Offline";
-					const delivery =
-						observed?.status === "not-present"
-							? "No existing copy"
-							: observed?.status === "offline"
-								? "Pending delivery check"
-								: (observed?.status ?? (state ? "Pending" : "Unknown"));
+					const delivery = deliveryLabel(observed?.status ?? (state ? "Pending" : "Unknown"));
 					const lastReported =
 						observed &&
 						observed.status !== "offline" &&
@@ -180,27 +174,14 @@ export function SkillDelivery({
 						connection !== "Online";
 					const folders = state?.localSkills.filter(item => item.sharedSkillId === skillId && item.location);
 					const originals = folders?.filter(item => item.relationship === "source");
-					const canViewLocal = (separate || attention) && local;
-					const canManage =
-						state && (!isDeleted || (attention && local && !separate)) && (!sharingStopped || local);
-					const deliveryLabel = separate
-						? "Using a computer-specific version"
-						: lastReported
-							? `Last reported: ${delivery}`
-							: delivery;
+					const canViewLocal = (separate || attention) && observed?.localSkillId;
+					const label = lastReported ? `Last reported: ${delivery}` : delivery;
 					function act(action: string) {
-						if (
-							isUnavailable ||
-							!csrfToken ||
-							busy ||
-							pending ||
-							((sharingStopped || isDeleted) && action === "use-local-everywhere")
-						)
-							return;
+						if (isUnavailable || !csrfToken || busy || pending) return;
 						if (
 							(action === "use-shared" || action === "discard-local") &&
 							!window.confirm(
-								isDeleted
+								action === "discard-local"
 									? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
 									: sharingStopped
 										? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
@@ -218,11 +199,11 @@ export function SkillDelivery({
 							skillId,
 							{
 								operationId: newOperationId(),
-								expectedOperationId: desired?.operationId ?? null,
+								expectedOperationId: observed?.operationId ?? null,
 								action,
 								expectedSharedRevisionId: revisionId,
-								expectedLocalRevisionId: local?.revisionId ?? observed?.localRevisionId ?? null,
-								localSkillId: local?.skillId ?? observed?.localSkillId ?? null
+								expectedLocalRevisionId: observed?.localRevisionId ?? null,
+								localSkillId: observed?.localSkillId ?? null
 							},
 							csrfToken
 						]);
@@ -290,10 +271,8 @@ export function SkillDelivery({
 										<div className={styles.deliveryDetails}>
 											<SkillPopover
 												hover
-												label={`${deliveryLabel}. Delivery details for ${device.name}`}
-												triggerContent={
-													<span className={styles.deliveryStatus}>{deliveryLabel}</span>
-												}
+												label={`${label}. Delivery details for ${device.name}`}
+												triggerContent={<span className={styles.deliveryStatus}>{label}</span>}
 											>
 												<p>
 													Delivery code: <code>{observed.errorCode}</code>
@@ -301,7 +280,7 @@ export function SkillDelivery({
 											</SkillPopover>
 										</div>
 									) : (
-										<span className={styles.deliveryStatus}>{deliveryLabel}</span>
+										<span className={styles.deliveryStatus}>{label}</span>
 									)}
 									{attention && (
 										<span role="status" className={styles.attention}>
@@ -309,46 +288,27 @@ export function SkillDelivery({
 										</span>
 									)}
 								</div>
-								{(canManage || canViewLocal || !!originals?.length) && (
+								{(actions.length > 0 || canViewLocal || !!originals?.length) && (
 									<div className={styles.rowActions}>
 										<SkillActions label={`Skill actions for ${device.name}`} text="Actions">
-											{canManage && !separate && (
+											{actions.map(action => (
 												<button
+													key={action}
 													type="button"
 													disabled={isUnavailable || busy || !!pending || !csrfToken}
-													onClick={() => act("keep-local")}
+													data-danger={action === "discard-local" || undefined}
+													onClick={() => act(action)}
 												>
-													<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-														<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
-													</svg>
-													{attention
-														? "Keep this computer's version"
-														: "Keep a local version on this computer"}
+													{action === "keep-local" && (
+														<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+															<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2H19.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+														</svg>
+													)}
+													{actionLabels[action]}
 												</button>
-											)}
-											{canManage && (isDeleted || sharingStopped || separate || attention) && (
-												<button
-													disabled={isUnavailable || busy || !!pending || !csrfToken}
-													data-danger={isDeleted || undefined}
-													onClick={() => act(isDeleted ? "discard-local" : "use-shared")}
-												>
-													{isDeleted ? "Discard this computer's version" : "Use shared version"}
-												</button>
-											)}
-											{canManage &&
-												!sharingStopped &&
-												!isDeleted &&
-												(separate || attention) &&
-												local && (
-													<button
-														disabled={isUnavailable || busy || !!pending || !csrfToken}
-														onClick={() => act("use-local-everywhere")}
-													>
-														Use this computer's version everywhere
-													</button>
-												)}
+											))}
 											{canViewLocal && (
-												<Link to={`/devices/${device.deviceId}/local/${canViewLocal.skillId}`}>
+												<Link to={`/devices/${device.deviceId}/local/${canViewLocal}`}>
 													{separate ? "View computer-specific skill" : "Read computer version"}
 												</Link>
 											)}

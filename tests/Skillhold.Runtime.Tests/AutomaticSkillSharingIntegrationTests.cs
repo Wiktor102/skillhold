@@ -601,7 +601,9 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 			item => item.SkillId == shared.SkillId).Status);
 		await keeper.CycleAsync();
 		var collision = await keeper.Api.GetDeploymentsAsync(CancellationToken.None);
-		Assert.Equal("conflict", Assert.Single(collision.Observed, item => item.SkillId == shared.SkillId).Status);
+		var report = Assert.Single(collision.Observed, item => item.SkillId == shared.SkillId);
+		Assert.Equal("conflict", report.Status);
+		Assert.Equal(["keep-local", "use-shared"], report.AllowedActions);
 		Assert.Equal("personal original", await File.ReadAllTextAsync(keeper.File("stopped-collision")));
 		Assert.Equal(personalBinary, await File.ReadAllBytesAsync(keeper.File("stopped-collision", "assets/blob.bin")));
 		Assert.Equal("shared original", await fixture.Client.GetStringAsync($"/api/library/skills/{shared.SkillId:D}/files/SKILL.md"));
@@ -646,6 +648,7 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		await agent.CycleAsync();
 		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
 		Assert.Equal("conflict", Assert.Single(state.Observed).Status);
+		Assert.Equal(["keep-local", "discard-local"], Assert.Single(state.Observed).AllowedActions);
 		var personal = Assert.Single(state.LocalSkills, i => i.Location == agent.Directory("deleted-dirty"));
 		Assert.Equal("following", personal.Relationship);
 		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);

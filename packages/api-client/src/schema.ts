@@ -1104,6 +1104,8 @@ export interface components {
 			errorCode?: null | string;
 			/** Format: uuid */
 			localSkillId?: null | string;
+			needsAttention?: null | boolean;
+			allowedActions?: null | string[];
 		};
 		DeploymentObservationsRequest: {
 			observations: components["schemas"]["DeploymentObservation"][];

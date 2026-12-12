@@ -25,7 +25,8 @@ public sealed record DeploymentSelection(
 
 public sealed record DeploymentObservation(
 	string TargetId, Guid SkillId, Guid OperationId, Guid? LocalRevisionId,
-	Guid? AppliedRevisionId, string Status, string? ErrorCode = null, Guid? LocalSkillId = null);
+	Guid? AppliedRevisionId, string Status, string? ErrorCode = null, Guid? LocalSkillId = null,
+	bool? NeedsAttention = null, IReadOnlyList<string>? AllowedActions = null);
 
 public sealed record DeploymentStateResponse(
 	IReadOnlyList<TargetInventoryItem> Targets,

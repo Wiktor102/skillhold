@@ -43,6 +43,7 @@ it("opens folders and actions directly from their computer row", async () => {
 				{
 					targetId: "agents",
 					skillId: "shared",
+					allowedActions: ["keep-local"],
 					status: id === "laptop" ? "applied" : "offline"
 				}
 			],
@@ -148,6 +149,13 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 						targetId: "agents",
 						skillId: "shared",
 						status: "conflict",
+						operationId: "previous",
+						needsAttention: true,
+						allowedActions: isDeleted
+							? ["keep-local", "discard-local"]
+							: sharingStopped
+								? ["keep-local", "use-shared"]
+								: ["keep-local", "use-shared", "use-local-everywhere"],
 						localSkillId: "local",
 						localRevisionId: "local-base"
 					}
@@ -267,6 +275,8 @@ it.each(["revision_pending", "publishing_local_version"])(
 							targetId: "agents",
 							skillId: "shared",
 							status: "pending",
+							allowedActions: ["keep-local"],
+							needsAttention: false,
 							errorCode,
 							localSkillId: "local",
 							localRevisionId: "local-base"
@@ -309,3 +319,61 @@ it.each(["revision_pending", "publishing_local_version"])(
 		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
 	}
 );
+
+it.each([
+	["pending", "pending"],
+	["offline", "Pending delivery check"],
+	["conflict", "conflict"],
+	["failed", "failed"],
+	["local", "Using a computer-specific version"]
+])("shows the reported %s outcome for a keep-local request", async (status, label) => {
+	const target = { targetId: "agents", skillId: "shared", operationId: "keep" };
+	vi.stubGlobal("fetch", async (url: string) =>
+		Response.json(
+			url === "/api/devices"
+				? {
+						devices: [
+							{
+								deviceId: "laptop",
+								name: "Laptop",
+								revokedAt: null,
+								state: "online",
+								platform: "Linux",
+								agentVersion: "1",
+								negotiatedProtocol: 1,
+								capabilities: [],
+								createdAt: "2026-10-15T00:00:00Z",
+								lastSeenAt: null
+							}
+						],
+						pairings: []
+					}
+				: {
+						targets: [],
+						desired: [{ ...target, action: "keep-local" }],
+						observed: [
+							{
+								...target,
+								status,
+								localSkillId: "copy",
+								allowedActions: status === "local" ? ["use-shared"] : []
+							}
+						],
+						localSkills: [
+							{ skillId: "copy", sharedSkillId: "shared", relationship: "exception", status: "available" }
+						],
+						lastReportedAt: status === "offline" ? "2020-01-01T00:00:00Z" : new Date().toISOString()
+					}
+		)
+	);
+	render(
+		<QueryClientProvider client={new QueryClient()}>
+			<MemoryRouter>
+				<SkillDelivery skillId="shared" name="foo" revisionId="base" csrfToken="csrf" />
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await screen.findByText("Laptop");
+	expect(screen.getByText(label)).toBeVisible();
+	if (status !== "local") expect(screen.queryByText("Using a computer-specific version")).toBeNull();
+});

@@ -13,6 +13,45 @@ public sealed class DeploymentApiIntegrationTests {
 	private const string BootstrapSecret = "fixture-deployment-bootstrap-secret";
 	private const string OwnerPassword = "fixture-deployment-owner-password";
 
+	private static void AssertReport(DeploymentObservation expected, DeploymentObservation actual) {
+		Assert.False(actual.NeedsAttention);
+		Assert.Equal(["keep-local"], actual.AllowedActions);
+		Assert.Equal(expected, actual with { NeedsAttention = null, AllowedActions = null });
+	}
+
+	[Fact]
+	public async Task KeepLocalRequiresCurrentConfirmationAndDeviceCannotChooseActions() {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = await fixture.EnrollAsync("Fixture computer");
+		var shared = await fixture.CreateSharedAsync();
+		async Task<DeploymentObservation> ReadAsync() => Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Observed);
+		var follow = await ReadAsync();
+		var request = new DeviceSkillActionRequest(Guid.NewGuid(), follow.OperationId, "keep-local", shared.RevisionId!.Value);
+		await fixture.ActionAsync($"/api/devices/{device.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action", request);
+		var offline = await ReadAsync();
+		Assert.Equal("offline", offline.Status);
+		Assert.Empty(offline.AllowedActions!);
+		var copy = new LocalSkillInventoryItem(Guid.NewGuid(), "fixture", Guid.NewGuid(), "personal", "available",
+			SharedSkillId: shared.SkillId, Relationship: "exception");
+		await fixture.ReportAsync(device.Credential, new([], [copy]));
+		await fixture.ObserveAsync(device.Credential, follow with { Status = "local" });
+		var pending = await ReadAsync();
+		Assert.Equal("pending", pending.Status);
+		Assert.Empty(pending.AllowedActions!);
+		await fixture.ObserveAsync(device.Credential, pending with { Status = "conflict", NeedsAttention = false, AllowedActions = ["discard-local"] });
+		var conflict = await ReadAsync();
+		Assert.True(conflict.NeedsAttention);
+		Assert.Equal("conflict", conflict.Status);
+		Assert.Equal(["use-shared", "use-local-everywhere"], conflict.AllowedActions);
+		await fixture.ObserveAsync(device.Credential, pending with { Status = "local" });
+		var confirmed = await ReadAsync();
+		Assert.False(confirmed.NeedsAttention);
+		Assert.Equal("local", confirmed.Status);
+		Assert.Equal(copy.SkillId, confirmed.LocalSkillId);
+		Assert.Equal(copy.RevisionId, confirmed.LocalRevisionId);
+		Assert.Equal(["use-shared", "use-local-everywhere"], confirmed.AllowedActions);
+	}
+
 	[Fact]
 	public async Task OnlyOwnerCanChangeScopeAndStaleActionsCannotReplaceNewerState() {
 		await using var fixture = await Fixture.CreateAsync();
@@ -56,13 +95,13 @@ public sealed class DeploymentApiIntegrationTests {
 		var staleObservation = new DeploymentObservation("agents", shared.SkillId, separate.OperationId, shared.RevisionId, shared.RevisionId, "applied");
 		await fixture.ObserveAsync(first.Credential, staleObservation);
 		var pending = new DeploymentObservation("agents", shared.SkillId, following.OperationId, null, null, "pending");
-		Assert.Equal(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
+		AssertReport(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
 		var currentObservation = staleObservation with { OperationId = following.OperationId };
 		await fixture.ObserveAsync(second.Credential, currentObservation);
-		Assert.Equal(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
+		AssertReport(pending, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
 		await fixture.ObserveAsync(first.Credential, currentObservation);
 		await fixture.ObserveAsync(first.Credential, staleObservation);
-		Assert.Equal(currentObservation, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
+		AssertReport(currentObservation, Assert.Single((await fixture.OwnerStateAsync(first.DeviceId)).Observed));
 		Assert.Equal("pending", Assert.Single((await fixture.OwnerStateAsync(second.DeviceId)).Observed).Status);
 	}
 
@@ -83,12 +122,12 @@ public sealed class DeploymentApiIntegrationTests {
 		await fixture.ObserveAsync(device.Credential, newer, sequence: 20);
 		var state = await fixture.OwnerStateAsync(device.DeviceId);
 		Assert.Equal(20L, state.ObservationSequence);
-		Assert.Equal(newer, Assert.Single(state.Observed));
+		AssertReport(newer, Assert.Single(state.Observed));
 		await fixture.ObserveAsync(device.Credential, older, sequence: 19);
 		await fixture.ObserveAsync(device.Credential, older, sequence: 20);
 		state = await fixture.OwnerStateAsync(device.DeviceId);
 		Assert.Equal(20L, state.ObservationSequence);
-		Assert.Equal(newer, Assert.Single(state.Observed));
+		AssertReport(newer, Assert.Single(state.Observed));
 	}
 
 	[Fact]

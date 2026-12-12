@@ -73,7 +73,6 @@ public sealed class DeploymentCoordinator {
 		Exception? policyFailure = null;
 		try {
 			policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
-			sync.SetDeliveryPolicies(policy.Desired);
 			SavePolicy();
 		} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
 		sync.SetDeliveryPolicies(policy.Desired);
@@ -89,38 +88,21 @@ public sealed class DeploymentCoordinator {
 			var owned = await engine.ListAsync(ct);
 			var existing = owned.FirstOrDefault(d => d.TargetId.Value == "agents" && d.SkillId == id);
 			string? retainedPath = existing?.Path;
-			if (selection.Action == "keep-local") {
-				var state = (await sync.ListSkillStatesAsync(ct)).FirstOrDefault(s => s.SkillId == id);
-				var retainedId = selection.LocalSkillId ?? (policy.Associations.TryGetValue(selection.SkillId, out var retainedAssociation)
-					? retainedAssociation.LocalSkillId : (Guid?)null);
-				retainedPath ??= retainedId is { } chosen ? local.Refresh(new SkillId(chosen)).Directory
-					: state is null ? null : Path.Combine(options.HomeDirectory, ".agents", "skills", EntryNameFromName(id, state.Name, null));
-				if (retainedPath is not null) {
-					policy.LocalExceptionPaths[selection.SkillId] = retainedPath;
-					SavePolicy();
-					existing ??= owned.FirstOrDefault(d => SameDeploymentEntry(d.Path, retainedPath));
-				}
-			}
-			if (existing is not null) {
-				try { await engine.RelinquishAsync(existing.TargetId, existing.SkillId, ct); } catch (IOException) when (existing.Mode != DeploymentMode.Link) { continue; }
-				foreach (var displaced in owned.Where(d => SameDeploymentEntry(d.Path, existing.Path)))
-					await sync.RetainDeploymentEditsLocallyAsync(displaced.SkillId, ct);
+			if (selection.Action == "keep-local" && retainedPath is null) {
+				var retainedId = selection.LocalSkillId ?? policy.Associations.GetValueOrDefault(selection.SkillId)?.LocalSkillId;
+				if (retainedId is { } chosen) retainedPath = local.Refresh(new SkillId(chosen)).Directory;
+				else if ((await sync.ListSkillStatesAsync(ct)).FirstOrDefault(s => s.SkillId == id) is { } state)
+					retainedPath = Path.Combine(targets.Single(t => t.TargetId.Value == "agents").DeploymentRoot, EntryNameFromName(id, state.Name, null));
 			}
 			if (retainedPath is null) continue;
-			var localItems = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
-			var item = localItems.FirstOrDefault(i => SameDeploymentEntry(i.Directory!, retainedPath));
-			if (item is not null) policy.Associations[selection.SkillId] = new(item.SkillId.Value,
-				selection.Action == "keep-local" ? "exception" : "stopped");
-			await sync.RetainDeploymentEditsLocallyAsync(id, ct);
-			policy.Completed[selection.SkillId] = selection.OperationId;
-			SavePolicy();
+			await RetainAsync(selection, retainedPath, owned, ct, capturing: true);
 		}
 		foreach (var edit in (await engine.ScanDetailedAsync(ct)).Edits) {
-			if (edit.Deployment.Mode == DeploymentMode.Link || policy.LocalExceptionPaths.Values.Any(path => SameDeploymentEntry(path, edit.Deployment.Path))) {
-				if (policy.LocalExceptionPaths.Values.Any(path => SameDeploymentEntry(path, edit.Deployment.Path)))
-					await sync.RetainDeploymentEditsLocallyAsync(edit.Deployment.SkillId, ct);
+			if (policy.LocalExceptionPaths.Values.Any(path => SameDeploymentEntry(path, edit.Deployment.Path))) {
+				await sync.RetainDeploymentEditsLocallyAsync(edit.Deployment.SkillId, ct);
 				continue;
 			}
+			if (edit.Deployment.Mode == DeploymentMode.Link) continue;
 			var selected = policy.Desired.FirstOrDefault(d => d.SkillId == edit.Snapshot.SkillId.Value);
 			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete" or "discard-local" or "reshared-local") continue;
 			if (edit.Snapshot.Scope == SkillScope.Shared)
@@ -191,9 +173,9 @@ public sealed class DeploymentCoordinator {
 		policy.Desired = desired.Desired.Where(d => d.TargetId == "agents").ToList(); SavePolicy();
 		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
 		var reports = new List<DeploymentObservation>();
+		var target = targets.Single(t => t.TargetId.Value == "agents");
 		foreach (var selection in policy.Desired) {
 			var id = new SkillId(selection.SkillId);
-			var target = targets.Single(t => t.TargetId.Value == "agents");
 			var existing = (await engine.ListAsync(ct)).FirstOrDefault(d => d.TargetId.Value == "agents" && d.SkillId == id);
 			Guid? localId = null; Guid? localRevision = null;
 			try {
@@ -250,28 +232,8 @@ public sealed class DeploymentCoordinator {
 								existing = (await engine.ListAsync(ct)).First(d => d.SkillId == id && d.TargetId.Value == "agents");
 							}
 						}
-						var pathToKeep = existing?.Path;
-						if (action == "keep-local") {
-							pathToKeep ??= selection.LocalSkillId is { } keptId ? local.Refresh(new SkillId(keptId)).Directory : destination;
-							if (pathToKeep is not null) { policy.LocalExceptionPaths[selection.SkillId] = pathToKeep; SavePolicy(); }
-							existing ??= (await engine.ListAsync(ct)).FirstOrDefault(d => pathToKeep is not null && SameDeploymentEntry(d.Path, pathToKeep));
-						}
-						if (existing is not null) {
-							var claims = (await engine.ListAsync(ct)).Where(d => SameDeploymentEntry(d.Path, existing.Path)).ToArray();
-							await engine.RelinquishAsync(existing.TargetId, existing.SkillId, ct);
-							foreach (var claim in claims) await sync.RetainDeploymentEditsLocallyAsync(claim.SkillId, ct);
-						}
-						items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
-						var localItem = selection.LocalSkillId is { } selectedLocal ? items.FirstOrDefault(i => i.SkillId.Value == selectedLocal)
-							: pathToKeep is not null ? items.FirstOrDefault(i => SamePath(i.Directory!, pathToKeep))
-							: items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, state?.Name));
-						if (localItem is not null) {
-							if (localItem.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
-								throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
-							policy.Associations[selection.SkillId] = new(localItem.SkillId.Value, action == "keep-local" ? "exception" : "stopped");
-						}
-						await sync.RetainDeploymentEditsLocallyAsync(id, ct);
-						policy.Completed[selection.SkillId] = selection.OperationId; SavePolicy();
+						var pathToKeep = existing?.Path ?? (selection.LocalSkillId is { } keptId ? local.Refresh(new SkillId(keptId)).Directory : destination);
+						items = await RetainAsync(selection, pathToKeep, await engine.ListAsync(ct), ct);
 					} else {
 						// Repair completion receipts written by an interrupted older run.
 						await sync.RetainDeploymentEditsLocallyAsync(id, ct);
@@ -367,13 +329,12 @@ public sealed class DeploymentCoordinator {
 					false, resolvedOwned ?? replaceable, expectedExisting), ct);
 				if (retireLocal is { } retired && retireRevision is { } retainedRevision)
 					local.Delete(retired, retainedRevision, StableOperation($"rejoin-retain:{selection.OperationId}"));
-				if (candidate is not null) policy.Associations[selection.SkillId] = new(candidate.SkillId.Value, "following");
 				if (action is "use-shared" or "use-local-everywhere") {
 					policy.Associations.Remove(selection.SkillId);
 					policy.LocalExceptionPaths.Remove(selection.SkillId);
 					policy.Completed[selection.SkillId] = selection.OperationId;
 					await sync.RetainDeploymentEditsLocallyAsync(id, ct);
-				}
+				} else if (candidate is not null) policy.Associations[selection.SkillId] = new(candidate.SkillId.Value, "following");
 				SavePolicy();
 				reports.Add(new("agents", selection.SkillId, selection.OperationId, shared.RevisionId.Value, result.Deployment?.AppliedRevision.Value, "applied"));
 			} catch (DeploymentUnavailableException ex) {
@@ -388,6 +349,37 @@ public sealed class DeploymentCoordinator {
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
 		LastObservations = reports.ToArray();
 		await ReportInventoryAsync(ct);
+	}
+
+	// Capture must detach before uploading edits. Reconciliation can also arrive here
+	// after materializing a missing copy or receiving a newer selection.
+	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> RetainAsync(
+		DeploymentSelection selection, string? path, IReadOnlyList<DeploymentRecord> owned, CancellationToken ct, bool capturing = false) {
+		var keep = selection.Action == "keep-local";
+		if (keep && path is not null) {
+			policy.LocalExceptionPaths[selection.SkillId] = path;
+			SavePolicy();
+		}
+		var claims = owned.Where(d => path is not null && SameDeploymentEntry(d.Path, path)).ToArray();
+		var existing = claims.FirstOrDefault(d => d.SkillId.Value == selection.SkillId) ?? (keep ? claims.FirstOrDefault() : null);
+		if (existing is not null) {
+			try { await engine.RelinquishAsync(existing.TargetId, existing.SkillId, ct); } catch (IOException) when (capturing && existing.Mode != DeploymentMode.Link) { return []; }
+			foreach (var claim in claims) await sync.RetainDeploymentEditsLocallyAsync(claim.SkillId, ct);
+		}
+		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
+		var item = !capturing && selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
+			: items.FirstOrDefault(i => path is not null && SameDeploymentEntry(i.Directory!, path));
+		if (item is not null) {
+			if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) {
+				if (capturing) return items; // Reconciliation reports the conflict for this skill.
+				throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
+			}
+			policy.Associations[selection.SkillId] = new(item.SkillId.Value, keep ? "exception" : "stopped");
+		}
+		await sync.RetainDeploymentEditsLocallyAsync(new SkillId(selection.SkillId), ct);
+		policy.Completed[selection.SkillId] = selection.OperationId;
+		SavePolicy();
+		return items;
 	}
 
 	private async Task ReleaseResharedExceptionAsync(DeploymentSelection selection, CancellationToken ct) {
@@ -530,17 +522,8 @@ public sealed class DeploymentCoordinator {
 		try { _ = File.GetAttributes(path); return true; } catch (FileNotFoundException) { return false; } catch (DirectoryNotFoundException) { return false; }
 	}
 
-	private static bool IsSkillName(string? name) => name is { Length: > 0 and <= 64 } &&
-		name[0] != '-' && name[^1] != '-' && !name.Contains("--", StringComparison.Ordinal) &&
-		name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
-	private static DeploymentObservation Report(DeploymentSelection s, Guid? revision, DeploymentRecord? prior, string status, string error) =>
-		new(s.TargetId, s.SkillId, s.OperationId, revision, prior?.AppliedRevision.Value, status, error);
 	private static OperationId EditOperation(DeploymentEdit edit) => StableOperation(
 		$"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
-	private static string NormalizeOperationPath(string path) {
-		var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-		return OperatingSystem.IsWindows() ? normalized.ToUpperInvariant() : normalized;
-	}
 	private static OperationId StableOperation(string text) => new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16)));
 	private static TargetInventoryItem ToTransport(TargetDiscoveryResult target) => new(target.TargetId.Value,
 		target.IsInstalledOrConfigured || target.HasExplicitRootOverride ? "available" : "unavailable", target.DeploymentRoot,

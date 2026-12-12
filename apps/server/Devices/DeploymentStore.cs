@@ -60,27 +60,49 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 				reported = DateTimeOffset.Parse(reader.GetString(1), System.Globalization.CultureInfo.InvariantCulture);
 			}
 		}
-		var selections = await ReadRowsAsync<DeploymentSelection>(connection, deviceId,
-			"SELECT selection_json FROM device_deployment_selections WHERE device_id=$d AND target_id='agents' ORDER BY skill_id", ct);
-		var observations = await ReadRowsAsync<DeploymentObservation>(connection, deviceId,
-			"SELECT observation_json FROM device_deployment_observations WHERE device_id=$d AND target_id='agents' ORDER BY skill_id", ct);
-		var revisions = new Dictionary<Guid, Guid>();
-		await using (var canonical = connection.CreateCommand()) {
-			canonical.CommandText = "SELECT skill_id,canonical_revision_id FROM skills";
-			await using var reader = await canonical.ExecuteReaderAsync(ct);
-			while (await reader.ReadAsync(ct)) revisions[Guid.Parse(reader.GetString(0))] = Guid.Parse(reader.GetString(1));
-		}
 		var offline = reported is null || timeProvider.GetUtcNow() - reported > TimeSpan.FromSeconds(90);
-		var projected = selections.Select(selection => {
-			var observation = observations.FirstOrDefault(o => o.TargetId == selection.TargetId && o.SkillId == selection.SkillId);
-			if (observation is null || observation.OperationId != selection.OperationId)
-				return new DeploymentObservation(selection.TargetId, selection.SkillId, selection.OperationId,
-					observation?.LocalRevisionId, observation?.AppliedRevisionId, offline ? "offline" : "pending");
-			if (offline) return observation with { Status = "offline" };
-			return observation.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
-				revisions.GetValueOrDefault(selection.SkillId) != observation.AppliedRevisionId
-				? observation with { Status = "pending" } : observation;
-		}).ToArray();
+		var selections = new List<DeploymentSelection>();
+		var projected = new List<DeploymentObservation>();
+		var copies = inventory.LocalSkills.ToLookup(i => (i.SharedSkillId, i.Relationship));
+		var byId = inventory.LocalSkills.ToDictionary(i => i.SkillId);
+		await using var delivery = connection.CreateCommand();
+		delivery.CommandText = """
+            SELECT d.selection_json,o.observation_json,s.canonical_revision_id,s.is_deleted,p.operation_id
+            FROM device_deployment_selections d
+            LEFT JOIN device_deployment_observations o USING(device_id,target_id,skill_id)
+            LEFT JOIN skills s ON s.skill_id=d.skill_id
+            LEFT JOIN skill_sharing_policy p ON p.skill_id=d.skill_id
+            WHERE d.device_id=$d AND d.target_id='agents' ORDER BY d.skill_id
+            """;
+		delivery.Parameters.AddWithValue("$d", deviceId.ToString("D"));
+		await using (var reader = await delivery.ExecuteReaderAsync(ct)) {
+			while (await reader.ReadAsync(ct)) {
+				var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), Json)!;
+				selections.Add(selection);
+				var report = reader.IsDBNull(1) ? null : JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), Json);
+				var revision = reader.IsDBNull(2) ? Guid.Empty : reader.GetGuid(2);
+				var deleted = !reader.IsDBNull(3) && reader.GetBoolean(3);
+				var stopped = !reader.IsDBNull(4);
+				if (report?.OperationId != selection.OperationId)
+					report = new(selection.TargetId, selection.SkillId, selection.OperationId, report?.LocalRevisionId, report?.AppliedRevisionId, "pending");
+				else if (report.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
+					revision != report.AppliedRevisionId) report = report with { Status = "pending" };
+
+				var local = copies[(selection.SkillId, "exception")].FirstOrDefault()
+					?? byId.GetValueOrDefault(report.LocalSkillId.GetValueOrDefault())
+					?? copies[(selection.SkillId, "following")].FirstOrDefault();
+				var waiting = report.Status == "pending" && report.ErrorCode is "revision_pending" or "publishing_local_version";
+				var attention = local?.Status is "conflict" or "invalid" || report.Status is "conflict" or "failed" ||
+					(!waiting && !string.IsNullOrEmpty(report.ErrorCode));
+				projected.Add(report with {
+					Status = offline ? "offline" : report.Status,
+					NeedsAttention = attention,
+					AllowedActions = AllowedActions(selection, report, local, attention, deleted, stopped),
+					LocalSkillId = local?.SkillId ?? report.LocalSkillId,
+					LocalRevisionId = local?.RevisionId ?? report.LocalRevisionId
+				});
+			}
+		}
 		await using var sequenceCommand = connection.CreateCommand();
 		sequenceCommand.CommandText = "SELECT sequence FROM device_deployment_report_sequences WHERE device_id=$d";
 		sequenceCommand.Parameters.AddWithValue("$d", deviceId.ToString("D"));
@@ -114,7 +136,7 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
                 """;
 			Key(write, deviceId, item.TargetId, item.SkillId);
 			write.Parameters.AddWithValue("$o", item.OperationId.ToString("D"));
-			write.Parameters.AddWithValue("$j", JsonSerializer.Serialize(item, Json));
+			write.Parameters.AddWithValue("$j", JsonSerializer.Serialize(item with { NeedsAttention = null, AllowedActions = null }, Json));
 			await write.ExecuteNonQueryAsync(ct);
 		}
 		sequence.CommandText = """
@@ -132,14 +154,17 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		command.Parameters.AddWithValue("$s", skillId.ToString("D"));
 	}
 
-	private static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(SqliteConnection connection, Guid deviceId,
-		string sql, CancellationToken ct) {
-		await using var command = connection.CreateCommand();
-		command.CommandText = sql;
-		command.Parameters.AddWithValue("$d", deviceId.ToString("D"));
-		await using var reader = await command.ExecuteReaderAsync(ct);
-		var items = new List<T>();
-		while (await reader.ReadAsync(ct)) items.Add(JsonSerializer.Deserialize<T>(reader.GetString(0), Json)!);
-		return items;
+	private static List<string> AllowedActions(DeploymentSelection selection, DeploymentObservation report, LocalSkillInventoryItem? local,
+		bool attention, bool deleted, bool stopped) {
+		if (selection.Action == "keep-local" && report.Status == "pending") return [];
+		var separate = report.Status == "local" || local?.Relationship == "exception";
+		if (deleted) return attention && !separate && local is not null ? ["keep-local", "discard-local"] : [];
+		if (stopped && local is null) return [];
+		if (!stopped && !separate && !attention) return ["keep-local"];
+		var actions = new List<string>();
+		if (!separate) actions.Add("keep-local");
+		actions.Add("use-shared");
+		if (!stopped && local?.RevisionId is not null) actions.Add("use-local-everywhere");
+		return actions;
 	}
 }

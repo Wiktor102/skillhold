@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { deploymentNeedsAttention } from "../api/deploymentStatus";
+import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
 import { recentChangesQuery, localActivityQuery, deploymentQuery, libraryQuery, devicesQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -240,6 +240,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 									<CompactList>
 										{rows.map(({ selection, observed, needsAttention }) => {
 											const skill = skills.get(selection.skillId);
+											const keepLocal = selection.action === "keep-local";
 											const status = observed?.status ?? "Awaiting report";
 											const recoveryLabel =
 												status === "conflict" ? "Resolve conflict" : "Review delivery issue";
@@ -282,9 +283,11 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 																	<div>
 																		<dt>Desired</dt>
 																		<dd>
-																			{selection.scope === "shared"
-																				? (skill?.revisionId ?? "Unavailable")
-																				: "Owned by device"}
+																			{keepLocal
+																				? "Computer-specific version"
+																				: selection.scope === "shared"
+																					? (skill?.revisionId ?? "Unavailable")
+																					: "Owned by device"}
 																		</dd>
 																	</div>
 																	<div>
@@ -303,14 +306,14 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 															</details>
 														</div>
 													}
-													secondary={selection.enabled ? "Enabled" : "Disabled"}
+													secondary={
+														keepLocal ? "Keep local" : selection.enabled ? "Enabled" : "Disabled"
+													}
 													end={
 														<CompactListStatus tone={statusTone}>
-															{status === "Awaiting report"
-																? status
-																: status
-																		.replaceAll("-", " ")
-																		.replace(/^./, first => first.toUpperCase())}
+															{deliveryLabel(status).replace(/^./, first =>
+																first.toUpperCase()
+															)}
 														</CompactListStatus>
 													}
 												/>
