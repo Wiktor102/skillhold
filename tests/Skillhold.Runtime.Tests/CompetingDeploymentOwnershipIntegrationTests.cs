@@ -11,11 +11,8 @@ public sealed class CompetingDeploymentOwnershipIntegrationTests {
 	[InlineData(true)]
 	public async Task KeepLocalOnCompetingIdentityProtectsFolderAcrossRestartAndEqualSharedUpdates(bool legacyPolicy) {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
-		LibraryFileInput[] Files(string text) => [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)))];
-		var first = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills", new(Guid.NewGuid(), "same-name", Files("shared original")));
-		var second = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills", new(Guid.NewGuid(), "same-name", Files("shared original")));
+		var first = await CreateAsync(fixture, "same-name", "shared original");
+		var second = await CreateAsync(fixture, "same-name", "shared original");
 		var enrolled = await fixture.EnrollAsync("Synthetic competing identities");
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		using var api = fixture.CreateApi(enrolled.Credential);
@@ -53,13 +50,12 @@ public sealed class CompetingDeploymentOwnershipIntegrationTests {
 		foreach (var skill in new[] { first, second }) {
 			await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 				$"/api/library/skills/{skill.SkillId:D}/revisions",
-				new(Guid.NewGuid(), skill.RevisionId!.Value, "same-name", Files("private edit")));
+				new(Guid.NewGuid(), skill.RevisionId!.Value, "same-name", Inputs("private edit")));
 		}
 		await CycleAsync();
 		Assert.Equal("private edit", await File.ReadAllTextAsync(file));
 		// An unrelated identity with equal bytes must not silently adopt the exception.
-		var third = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills", new(Guid.NewGuid(), "same-name", Files("private edit")));
+		var third = await CreateAsync(fixture, "same-name", "private edit");
 		await CycleAsync();
 		await File.WriteAllTextAsync(file, "second private edit");
 		await CycleAsync();
@@ -74,11 +70,8 @@ public sealed class CompetingDeploymentOwnershipIntegrationTests {
 	[Fact]
 	public async Task RenamedSharedSkillCannotMoveOwnedFolderIntoAnAbsentLocalExceptionPath() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
-		LibraryFileInput[] Files(string text) => [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)))];
-		var first = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills", new(Guid.NewGuid(), "owned-x", Files("shared x")));
-		var second = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills", new(Guid.NewGuid(), "reserved-y", Files("shared y")));
+		var first = await CreateAsync(fixture, "owned-x", "shared x");
+		var second = await CreateAsync(fixture, "reserved-y", "shared y");
 		var enrolled = await fixture.EnrollAsync("Synthetic renamed ownership");
 		var (paths, options, home) = IsolatedAgent(fixture.Root);
 		using var api = fixture.CreateApi(enrolled.Credential);
@@ -113,8 +106,9 @@ public sealed class CompetingDeploymentOwnershipIntegrationTests {
 		var owned = Assert.Single(await engine.ListAsync());
 		Assert.Equal(first.SkillId, owned.SkillId.Value);
 		Assert.Equal(Path.Combine(root, "owned-x"), owned.Path);
-		Assert.Equal("conflict", Assert.Single((await api.GetDeploymentsAsync(CancellationToken.None)).Observed,
-			item => item.SkillId == first.SkillId).Status);
+		var reports = (await api.GetDeploymentsAsync(CancellationToken.None)).Observed;
+		Assert.Equal("conflict", Assert.Single(reports, item => item.SkillId == first.SkillId).Status);
+		Assert.Equal("conflict", Assert.Single(reports, item => item.SkillId == second.SkillId).Status);
 	}
 
 }

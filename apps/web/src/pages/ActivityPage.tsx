@@ -1,13 +1,19 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, type KeyboardEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
-import { recentChangesQuery, localActivityQuery, deploymentQuery, libraryQuery, devicesQuery } from "../api/queries";
+import { useComputerInventory } from "../hooks/useComputerInventory";
+import { recentChangesQuery, localActivityQuery, libraryQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { CompactList, CompactListGroup, CompactListRow, CompactListStatus } from "../components/CompactList";
 import { lastSeenLabel } from "../components/lastSeenLabel";
 import styles from "./ActivityPage.module.css";
+
+function deliveryTone(status: string) {
+	if (status === "failed" || status === "conflict") return "danger";
+	return ["applied", "disabled", "coupled", "retained", "local"].includes(status) ? "good" : "warning";
+}
 
 const tabs = [
 	{ id: "history", label: "History" },
@@ -43,18 +49,15 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 	}
 	const { isUnavailable } = useServerConnection();
 	const library = useQuery(libraryQuery());
-	const devices = useQuery(devicesQuery);
+	const { devices, computers } = useComputerInventory();
 	const changes = useQuery(recentChangesQuery);
 	const localActivity = useQuery(localActivityQuery);
-	const enrolledDevices = devices.data?.devices.filter(device => !device.revokedAt) ?? [];
-	const deploymentQueries = useQueries({ queries: enrolledDevices.map(device => deploymentQuery(device.deviceId)) });
-	const queries = [library, devices, changes, localActivity, ...deploymentQueries];
+	const queries = [library, devices, changes, localActivity, ...computers.map(item => item.inventory)];
 	const error = queries.find(query => query.error && !isNetworkError(query.error))?.error;
 	const loading = queries.some(query => query.isPending);
-	const deployments = enrolledDevices.flatMap((device, index) => {
-		const state = deploymentQueries[index]?.data;
-		return state ? [{ device, state }] : [];
-	});
+	const deployments = computers.flatMap(({ device, inventory }) =>
+		inventory.data ? [{ device, state: inventory.data }] : []
+	);
 	useEffect(() => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
@@ -216,7 +219,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 				tabIndex={0}
 				hidden={view !== "delivery"}
 			>
-				{devices.data && enrolledDevices.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
+				{devices.data && computers.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
 				{delivery.length > 0 ? (
 					<div>
 						{delivery.map(({ device, rows, needsAttention }) => (
@@ -244,17 +247,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 											const status = observed?.status ?? "Awaiting report";
 											const recoveryLabel =
 												status === "conflict" ? "Resolve conflict" : "Review delivery issue";
-											const statusTone = [
-												"applied",
-												"disabled",
-												"coupled",
-												"retained",
-												"local"
-											].includes(status)
-												? "good"
-												: ["failed", "conflict"].includes(status)
-													? "danger"
-													: "warning";
 											return (
 												<CompactListRow
 													key={`${selection.targetId}-${selection.skillId}`}
@@ -310,10 +302,8 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 														keepLocal ? "Keep local" : selection.enabled ? "Enabled" : "Disabled"
 													}
 													end={
-														<CompactListStatus tone={statusTone}>
-															{deliveryLabel(status).replace(/^./, first =>
-																first.toUpperCase()
-															)}
+														<CompactListStatus tone={deliveryTone(status)}>
+															{deliveryLabel(status)}
 														</CompactListStatus>
 													}
 												/>

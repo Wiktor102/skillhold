@@ -804,22 +804,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	"/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["SetDeviceDeployment"];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	"/api/devices/{deviceId}/deployment/skills/{skillId}/action": {
 		parameters: {
 			query?: never;
@@ -1575,16 +1559,6 @@ export interface components {
 			/** Format: date-time */
 			expiresAt: null | string;
 			csrfToken: null | string;
-		};
-		SetDeploymentRequest: {
-			/** Format: uuid */
-			operationId: string;
-			/** Format: uuid */
-			expectedOperationId: null | string;
-			scope: string;
-			enabled: boolean;
-			/** @default auto */
-			mode: string;
 		};
 		SetupRequest: {
 			bootstrapSecret: string;
@@ -2834,30 +2808,6 @@ export interface operations {
 				};
 				content: {
 					"application/json": components["schemas"]["DeploymentStateResponse"];
-				};
-			};
-		};
-	};
-	SetDeviceDeployment: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["SetDeploymentRequest"];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["DeploymentSelection"];
 				};
 			};
 		};

@@ -1,9 +1,9 @@
 import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
-import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
-import { deviceOnline, skillDeviceAction } from "../api/deployments";
+import { deviceOnline, skillDeviceAction, type SkillAction } from "../api/deployments";
 import { newOperationId } from "../api/operationId";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -42,9 +42,18 @@ export function SkillDelivery({
 	}, [key, targetDeviceId]);
 	const { isUnavailable } = useServerConnection();
 	const client = useQueryClient();
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<unknown>(null);
-	const [pending, setPending] = useState<Parameters<typeof skillDeviceAction> | null>(null);
+	const change = useMutation({
+		mutationFn: (action: SkillAction) => {
+			if (!csrfToken) throw new Error("Sign in again before changing computer skills.");
+			return skillDeviceAction(action, csrfToken);
+		},
+		onSuccess: () => client.invalidateQueries({ queryKey: ["deployment"] }),
+		onError: error => {
+			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
+		}
+	});
+	const { error, variables } = change;
+	const disabled = isUnavailable || !csrfToken || change.isPending || change.isError;
 	const shareableCopies = choosingComputer
 		? computers.flatMap(({ device, inventory }) =>
 				(inventory.data?.localSkills ?? [])
@@ -60,22 +69,6 @@ export function SkillDelivery({
 					.map(item => ({ device, item }))
 			)
 		: [];
-	async function execute(args: Parameters<typeof skillDeviceAction>) {
-		if (isUnavailable || !csrfToken) return;
-		setBusy(true);
-		setError("");
-		setPending(args);
-		try {
-			await skillDeviceAction(...args);
-			await client.invalidateQueries({ queryKey: ["deployment"] });
-			setPending(null);
-		} catch (error) {
-			setError(error);
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
-		} finally {
-			setBusy(false);
-		}
-	}
 	return (
 		<section className={styles.panel} aria-label={`Computer delivery for ${name}`}>
 			<h2>Computers</h2>
@@ -122,16 +115,15 @@ export function SkillDelivery({
 					{isNetworkError(error)
 						? "The connection interrupted this action. Retry to check its result."
 						: describeApiError(error)}{" "}
-					{pending && (
-						<button disabled={isUnavailable || busy || !csrfToken} onClick={() => void execute(pending)}>
+					{variables && (
+						<button disabled={isUnavailable || !csrfToken} onClick={() => change.mutate(variables)}>
 							Retry same action
 						</button>
 					)}
 					<button
-						disabled={isUnavailable || busy}
+						disabled={isUnavailable}
 						onClick={() => {
-							setPending(null);
-							setError("");
+							change.reset();
 							void client.invalidateQueries({ queryKey: ["deployment"] });
 						}}
 					>
@@ -167,17 +159,25 @@ export function SkillDelivery({
 								? "Online"
 								: "Offline";
 					const delivery = deliveryLabel(observed?.status ?? (state ? "Pending" : "Unknown"));
-					const lastReported =
-						observed &&
-						observed.status !== "offline" &&
-						observed.status !== "pending" &&
-						connection !== "Online";
+					const pending = observed?.status === "pending" || observed?.status === "offline";
+					const lastReported = observed && !pending && connection !== "Online";
 					const folders = state?.localSkills.filter(item => item.sharedSkillId === skillId && item.location);
 					const originals = folders?.filter(item => item.relationship === "source");
 					const canViewLocal = (separate || attention) && observed?.localSkillId;
 					const label = lastReported ? `Last reported: ${delivery}` : delivery;
+					const requesting =
+						change.isPending &&
+						variables?.deviceId === device.deviceId &&
+						variables.skillId === skillId &&
+						variables.request.action === "keep-local" &&
+						variables.request.operationId !== observed?.operationId;
+					const waiting =
+						pending &&
+						state?.desired.some(
+							item => item.operationId === observed.operationId && item.action === "keep-local"
+						);
 					function act(action: string) {
-						if (isUnavailable || !csrfToken || busy || pending) return;
+						if (disabled) return;
 						if (
 							(action === "use-shared" || action === "discard-local") &&
 							!window.confirm(
@@ -194,19 +194,18 @@ export function SkillDelivery({
 							!window.confirm(`Use the version from ${device.name} on all computers?`)
 						)
 							return;
-						void execute([
-							device.deviceId,
+						change.mutate({
+							deviceId: device.deviceId,
 							skillId,
-							{
+							request: {
 								operationId: newOperationId(),
 								expectedOperationId: observed?.operationId ?? null,
 								action,
 								expectedSharedRevisionId: revisionId,
 								expectedLocalRevisionId: observed?.localRevisionId ?? null,
 								localSkillId: observed?.localSkillId ?? null
-							},
-							csrfToken
-						]);
+							}
+						});
 					}
 					return (
 						<li
@@ -282,6 +281,11 @@ export function SkillDelivery({
 									) : (
 										<span className={styles.deliveryStatus}>{label}</span>
 									)}
+									{(requesting || waiting) && (
+										<span role="status">
+											{requesting ? "Requesting Keep local…" : "Keep local requested"}
+										</span>
+									)}
 									{attention && (
 										<span role="status" className={styles.attention}>
 											Needs attention
@@ -295,7 +299,7 @@ export function SkillDelivery({
 												<button
 													key={action}
 													type="button"
-													disabled={isUnavailable || busy || !!pending || !csrfToken}
+													disabled={disabled}
 													data-danger={action === "discard-local" || undefined}
 													onClick={() => act(action)}
 												>

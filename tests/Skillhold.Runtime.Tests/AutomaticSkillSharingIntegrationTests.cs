@@ -187,6 +187,22 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 	}
 
 	[Fact]
+	public async Task KeepLocalAfterInterruptedFirstDeliveryCreatesTheCopyBeforeConfirming() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await CreateAsync(fixture, "interrupted", "base");
+		await using var agent = await Agent.CreateAsync(fixture, "Interrupted delivery");
+		await agent.Coordinator.CaptureAsync(CancellationToken.None);
+		await agent.Sync.ReconcileAsync(CancellationToken.None);
+		await SetActionAsync(fixture, agent, shared, "keep-local");
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		var delivery = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		Assert.Equal("local", Assert.Single(delivery.Observed).Status);
+		Assert.Equal("exception", Assert.Single(delivery.LocalSkills).Relationship);
+		Assert.Equal("base", await File.ReadAllTextAsync(agent.File("interrupted")));
+	}
+
+	[Fact]
 	public async Task KeepAllRetainsExistingCopiesWithoutInstallingOnANeverSyncedComputer() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		var shared = await CreateAsync(fixture, "existing-copies", "retained shared contents");
@@ -819,32 +835,6 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		Assert.Equal("other computer private version", await File.ReadAllTextAsync(privatePeer.File("exception-reshare")));
 		Assert.Empty(await privatePeer.Sync.ListPendingAsync(CancellationToken.None));
 		Assert.Empty(await source.Sync.ListPendingAsync(CancellationToken.None));
-	}
-
-	private static Task<LibraryMutationResponse> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture,
-		string name, string text, byte[]? binary = null) => fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-		"/api/library/skills", new(Guid.NewGuid(), name, Inputs(text, binary), null));
-
-	private static LibraryFileInput[] Inputs(string text, byte[]? binary) => binary is null
-		? [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)))]
-		: [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text))), new("assets/blob.bin", Convert.ToBase64String(binary))];
-
-	private static async Task WriteSkillAsync(Agent agent, string name, string text, byte[]? binary = null) {
-		Directory.CreateDirectory(agent.Directory(name));
-		await File.WriteAllTextAsync(agent.File(name), text);
-		if (binary is not null) {
-			Directory.CreateDirectory(Path.GetDirectoryName(agent.File(name, "assets/blob.bin"))!);
-			await File.WriteAllBytesAsync(agent.File(name, "assets/blob.bin"), binary);
-		}
-	}
-
-	private static async Task SetActionAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, Agent agent,
-		LibraryMutationResponse shared, string action, Skillhold.Contracts.Transport.LocalSkillInventoryItem? local = null) {
-		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
-		var desired = Assert.Single(state.Desired, item => item.SkillId == shared.SkillId);
-		await fixture.SendOwnerMutationAsync<DeviceSkillActionRequest, DeploymentSelection>(
-			$"/api/devices/{agent.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action",
-			new(Guid.NewGuid(), desired.OperationId, action, shared.RevisionId!.Value, local?.RevisionId, local?.SkillId));
 	}
 
 	private sealed class PromotionPullFailureHandler : DelegatingHandler {

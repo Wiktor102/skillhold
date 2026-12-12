@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Skillhold.Contracts.Transport;
 using Skillhold.Server.Devices;
@@ -76,7 +75,7 @@ public sealed class DeploymentApiIntegrationTests {
 		using (var denied = await fixture.DeviceClient.SendAsync(deviceAttempt)) Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
 		using (var noCsrf = await fixture.Client.PostAsJsonAsync(path, initial)) Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
 		using (var retired = await fixture.OwnerPostAsync($"/api/devices/{first.DeviceId:D}/deployment/targets/codex/skills/{shared.SkillId:D}",
-			new SetDeploymentRequest(Guid.NewGuid(), null, "shared", true))) Assert.Equal(HttpStatusCode.Gone, retired.StatusCode);
+			new { operationId = Guid.NewGuid(), expectedOperationId = (Guid?)null, scope = "shared", enabled = true })) Assert.Equal(HttpStatusCode.Gone, retired.StatusCode);
 		var separate = await fixture.ActionAsync(path, initial);
 		Assert.Equal("keep-local", separate.Action);
 		var newer = initial with { OperationId = Guid.NewGuid(), ExpectedOperationId = separate.OperationId, Action = "use-shared" };
@@ -264,22 +263,11 @@ public sealed class DeploymentApiIntegrationTests {
 			Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
 	}
 
-	private sealed class Fixture : IAsyncDisposable {
-		private readonly ServerTestFactory factory;
+	private sealed class Fixture(string root, ServerTestFactory factory, HttpClient client, HttpClient deviceClient, string csrfToken) : IAsyncDisposable {
 		private long reportSequence;
-
-		private Fixture(string root, ServerTestFactory factory, HttpClient client, HttpClient deviceClient, string csrfToken) {
-			Root = root;
-			this.factory = factory;
-			Client = client;
-			DeviceClient = deviceClient;
-			CsrfToken = csrfToken;
-		}
-
-		public string Root { get; }
-		public HttpClient Client { get; }
-		public HttpClient DeviceClient { get; }
-		public string CsrfToken { get; }
+		public string Root { get; } = root;
+		public HttpClient Client { get; } = client;
+		public HttpClient DeviceClient { get; } = deviceClient;
 
 		public static async Task<Fixture> CreateAsync() {
 			var root = Path.Combine(Path.GetTempPath(), "skillhold-deployment-" + Guid.NewGuid().ToString("N"));
@@ -289,18 +277,12 @@ public sealed class DeploymentApiIntegrationTests {
 			var deviceClient = factory.CreateClient(new WebApplicationFactoryClientOptions {
 				HandleCookies = false,
 			});
-			using var setup = new HttpRequestMessage(HttpMethod.Post, "/api/setup") {
-				Content = JsonContent.Create(new SetupRequest(BootstrapSecret, OwnerPassword)),
-			};
-			setup.Headers.Add("X-Skillhold-Bootstrap", BootstrapSecret);
-			using var response = await client.SendAsync(setup);
-			response.EnsureSuccessStatusCode();
-			var session = await response.Content.ReadFromJsonAsync<SessionResponse>();
-			return new(root, factory, client, deviceClient, session!.CsrfToken!);
+			var session = await ServerEnrollment.SetupOwnerAsync(client, BootstrapSecret, OwnerPassword);
+			return new(root, factory, client, deviceClient, session.CsrfToken!);
 		}
 
 		public Task<ClaimPairingResponse> EnrollAsync(string name) =>
-			ServerEnrollment.EnrollAsync(Client, DeviceClient, CsrfToken, name);
+			ServerEnrollment.EnrollAsync(Client, DeviceClient, csrfToken, name);
 
 		public async Task<DeploymentStateResponse> OwnerStateAsync(Guid deviceId) =>
 			(await Client.GetFromJsonAsync<DeploymentStateResponse>(
@@ -326,7 +308,7 @@ public sealed class DeploymentApiIntegrationTests {
 
 		public HttpRequestMessage OwnerRequest<T>(string path, T body) {
 			var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
-			request.Headers.Add("X-CSRF-Token", CsrfToken);
+			request.Headers.Add("X-CSRF-Token", csrfToken);
 			return request;
 		}
 
@@ -355,7 +337,7 @@ public sealed class DeploymentApiIntegrationTests {
 		public async Task RevokeAsync(Guid deviceId) {
 			using var request = new HttpRequestMessage(HttpMethod.Post,
 				$"/api/devices/{deviceId:D}/revoke");
-			request.Headers.Add("X-CSRF-Token", CsrfToken);
+			request.Headers.Add("X-CSRF-Token", csrfToken);
 			using var response = await Client.SendAsync(request);
 			response.EnsureSuccessStatusCode();
 		}

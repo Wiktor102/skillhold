@@ -77,15 +77,12 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		delivery.Parameters.AddWithValue("$d", deviceId.ToString("D"));
 		await using (var reader = await delivery.ExecuteReaderAsync(ct)) {
 			while (await reader.ReadAsync(ct)) {
-				var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), Json)!;
+				var (selection, report) = ReadDelivery(reader);
 				selections.Add(selection);
-				var report = reader.IsDBNull(1) ? null : JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), Json);
 				var revision = reader.IsDBNull(2) ? Guid.Empty : reader.GetGuid(2);
 				var deleted = !reader.IsDBNull(3) && reader.GetBoolean(3);
 				var stopped = !reader.IsDBNull(4);
-				if (report?.OperationId != selection.OperationId)
-					report = new(selection.TargetId, selection.SkillId, selection.OperationId, report?.LocalRevisionId, report?.AppliedRevisionId, "pending");
-				else if (report.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
+				if (report.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
 					revision != report.AppliedRevisionId) report = report with { Status = "pending" };
 
 				var local = copies[(selection.SkillId, "exception")].FirstOrDefault()
@@ -110,6 +107,14 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		return new(inventory.Targets, inventory.LocalSkills, selections, projected, reported, sequence);
 	}
 
+	internal static (DeploymentSelection Selection, DeploymentObservation Report) ReadDelivery(SqliteDataReader reader) {
+		var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), Json)!;
+		var report = reader.IsDBNull(1) ? null : JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), Json);
+		// Earlier revisions are useful history, but only the current operation can confirm delivery.
+		if (report?.OperationId != selection.OperationId)
+			report = new(selection.TargetId, selection.SkillId, selection.OperationId, report?.LocalRevisionId, report?.AppliedRevisionId, "pending");
+		return (selection, report);
+	}
 
 	public async Task ObserveAsync(Guid deviceId, DeploymentObservationsRequest request, CancellationToken ct) {
 		Invalid(request.Sequence <= 0 || request.Sequence == long.MaxValue);

@@ -10,56 +10,88 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("opens folders and actions directly from their computer row", async () => {
-	const reports = {
-		laptop: new Date().toISOString(),
-		desktop: "2020-01-01T00:00:00Z",
-		spare: null
-	};
+const target = { targetId: "agents", skillId: "shared", operationId: "previous" };
+const original = {
+	skillId: "unrelated",
+	sharedSkillId: "shared",
+	relationship: "source",
+	location: "/fixture/.claude/skills/foo"
+};
+
+function renderDelivery(
+	deployment: (id: string) => object,
+	{
+		names = ["Laptop"],
+		sharingStopped = false,
+		isDeleted = false,
+		post
+	}: {
+		names?: string[];
+		sharingStopped?: boolean;
+		isDeleted?: boolean;
+		post?: (init: RequestInit) => Response | Promise<Response>;
+	} = {}
+) {
+	const devices = names.map(name => ({
+		deviceId: name.toLowerCase(),
+		name,
+		revokedAt: null,
+		state: "online",
+		platform: "Linux",
+		agentVersion: "1",
+		negotiatedProtocol: 1,
+		capabilities: [],
+		createdAt: "2026-10-15T00:00:00Z",
+		lastSeenAt: null
+	}));
 	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-		if (init?.method === "POST") return Response.json({});
-		if (url === "/api/devices") {
-			return Response.json({
-				devices: ["Laptop", "Desktop", "Spare"].map(name => ({
-					deviceId: name.toLowerCase(),
-					name,
-					revokedAt: null,
-					state: "online",
-					platform: "Linux",
-					agentVersion: "1",
-					negotiatedProtocol: 1,
-					capabilities: [],
-					createdAt: "2026-10-15T00:00:00Z",
-					lastSeenAt: null
-				})),
-				pairings: []
-			});
-		}
-		const id = url.split("/")[3] as keyof typeof reports;
+		if (init?.method === "POST") return post?.(init) ?? Response.json({});
+		if (url === "/api/devices") return Response.json({ devices, pairings: [] });
 		return Response.json({
-			targets: [{ targetId: "agents", deploymentRoot: `/fixture/${id}/skills` }],
-			desired: [],
-			observed: [
-				{
-					targetId: "agents",
-					skillId: "shared",
-					allowedActions: ["keep-local"],
-					status: id === "laptop" ? "applied" : "offline"
-				}
-			],
+			targets: [],
+			desired: [target],
 			localSkills: [],
-			lastReportedAt: reports[id]
+			lastReportedAt: new Date().toISOString(),
+			...deployment(url.split("/")[3])
 		});
 	});
 	vi.stubGlobal("fetch", fetchMock);
 	render(
 		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
 			<MemoryRouter>
-				<SkillDelivery skillId="shared" name="foo" revisionId="shared-base" csrfToken="csrf" />
+				<SkillDelivery
+					skillId="shared"
+					name="foo"
+					revisionId="shared-base"
+					csrfToken="csrf"
+					sharingStopped={sharingStopped}
+					isDeleted={isDeleted}
+				/>
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByText("applied", { exact: true });
+	return fetchMock;
+}
+
+it("opens folders and actions directly from their computer row", async () => {
+	const reports = {
+		laptop: new Date().toISOString(),
+		desktop: "2020-01-01T00:00:00Z",
+		spare: null
+	};
+	let finish!: (response: Response) => void;
+	const result = new Promise<Response>(resolve => {
+		finish = resolve;
+	});
+	const fetchMock = renderDelivery(
+		id => ({
+			targets: [{ targetId: "agents", deploymentRoot: `/fixture/${id}/skills` }],
+			observed: [{ ...target, allowedActions: ["keep-local"], status: id === "laptop" ? "applied" : "offline" }],
+			lastReportedAt: reports[id as keyof typeof reports]
+		}),
+		{ names: ["Laptop", "Desktop", "Spare"], post: () => result }
+	);
+	await screen.findByText("Applied", { exact: true });
 	const user = userEvent.setup();
 	const laptopFolder = screen.getByRole("button", { name: "Skill folders for Laptop" });
 	const desktopFolder = screen.getByRole("button", { name: "Skill folders for Desktop" });
@@ -84,6 +116,10 @@ it("opens folders and actions directly from their computer row", async () => {
 	await user.click(screen.getByRole("button", { name: "Skill actions for Laptop" }));
 	expect(screen.queryByText("/fixture/laptop/skills")).not.toBeInTheDocument();
 	await user.click(screen.getByRole("button", { name: "Keep a local version on this computer" }));
+	expect(await screen.findByText("Requesting Keep local…")).toBeVisible();
+	expect(screen.queryByText("Using a computer-specific version")).toBeNull();
+	finish(Response.json({}));
+	await waitFor(() => expect(screen.queryByText("Requesting Keep local…")).toBeNull());
 	const write = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
 	expect(write?.[0]).toBe("/api/devices/laptop/deployment/skills/shared/action");
 	expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({ action: "keep-local" });
@@ -94,89 +130,34 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 	const isDeleted = state === "deleted";
 	const writes: Record<string, unknown>[] = [];
 	vi.spyOn(window, "confirm").mockReturnValue(true);
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string, init?: RequestInit) => {
-			if (init?.method === "POST") {
+	const allowedActions = isDeleted
+		? ["keep-local", "discard-local"]
+		: sharingStopped
+			? ["keep-local", "use-shared"]
+			: ["keep-local", "use-shared", "use-local-everywhere"];
+	renderDelivery(
+		() => ({
+			localSkills: [original],
+			observed: [
+				{
+					...target,
+					status: "conflict",
+					needsAttention: true,
+					allowedActions,
+					localSkillId: "local",
+					localRevisionId: "local-base"
+				}
+			]
+		}),
+		{
+			sharingStopped,
+			isDeleted,
+			post(init) {
 				writes.push(JSON.parse(String(init.body)));
 				if (writes.length === 1) throw new Error("Lost response");
 				return Response.json({ operationId: writes[0]?.operationId });
 			}
-			if (url === "/api/devices")
-				return Response.json({
-					devices: [
-						{
-							deviceId: "laptop",
-							name: "Laptop",
-							state: "online",
-							revokedAt: null,
-							platform: "Linux",
-							agentVersion: "1",
-							negotiatedProtocol: 1,
-							capabilities: [],
-							createdAt: "2026-10-15T00:00:00Z",
-							lastSeenAt: null
-						}
-					],
-					pairings: []
-				});
-			return Response.json({
-				targets: [],
-				localSkills: [
-					{
-						skillId: "unrelated",
-						name: "foo",
-						revisionId: "other-base",
-						kind: "personal",
-						status: "available",
-						location: "/fixture/.claude/skills/foo",
-						sharedSkillId: "shared",
-						relationship: "source"
-					},
-					{
-						skillId: "local",
-						name: "foo",
-						revisionId: "local-base",
-						kind: "personal",
-						status: isDeleted ? "conflict" : "available",
-						sharedSkillId: isDeleted ? "shared" : null,
-						relationship: isDeleted ? "following" : null
-					}
-				],
-				desired: [{ targetId: "agents", skillId: "shared", operationId: "previous" }],
-				observed: [
-					{
-						targetId: "agents",
-						skillId: "shared",
-						status: "conflict",
-						operationId: "previous",
-						needsAttention: true,
-						allowedActions: isDeleted
-							? ["keep-local", "discard-local"]
-							: sharingStopped
-								? ["keep-local", "use-shared"]
-								: ["keep-local", "use-shared", "use-local-everywhere"],
-						localSkillId: "local",
-						localRevisionId: "local-base"
-					}
-				],
-				lastReportedAt: new Date().toISOString()
-			});
-		})
-	);
-	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<MemoryRouter>
-				<SkillDelivery
-					skillId="shared"
-					name="foo"
-					revisionId="shared-base"
-					csrfToken="csrf"
-					sharingStopped={sharingStopped}
-					isDeleted={isDeleted}
-				/>
-			</MemoryRouter>
-		</QueryClientProvider>
+		}
 	);
 	await screen.findByText("Needs attention");
 	expect(screen.queryByText("/fixture/.claude/skills/foo")).not.toBeInTheDocument();
@@ -216,91 +197,12 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 it.each(["revision_pending", "publishing_local_version"])(
 	"keeps normal wait %s pending without conflict controls",
 	async errorCode => {
-		const sharingStopped = false;
-		const isDeleted = false;
-		const writes: Record<string, unknown>[] = [];
-		vi.spyOn(window, "confirm").mockReturnValue(true);
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (url: string, init?: RequestInit) => {
-				if (init?.method === "POST") {
-					writes.push(JSON.parse(String(init.body)));
-					if (writes.length === 1) throw new Error("Lost response");
-					return Response.json({ operationId: writes[0]?.operationId });
-				}
-				if (url === "/api/devices")
-					return Response.json({
-						devices: [
-							{
-								deviceId: "laptop",
-								name: "Laptop",
-								state: "online",
-								revokedAt: null,
-								platform: "Linux",
-								agentVersion: "1",
-								negotiatedProtocol: 1,
-								capabilities: [],
-								createdAt: "2026-10-15T00:00:00Z",
-								lastSeenAt: null
-							}
-						],
-						pairings: []
-					});
-				return Response.json({
-					targets: [{ targetId: "agents", deploymentRoot: "/fixture/.agents/skills" }],
-					localSkills: [
-						{
-							skillId: "unrelated",
-							name: "foo",
-							revisionId: "other-base",
-							kind: "personal",
-							status: "available",
-							location: "/fixture/.claude/skills/original-folder",
-							sharedSkillId: "shared",
-							relationship: "source"
-						},
-						{
-							skillId: "local",
-							name: "foo",
-							revisionId: "local-base",
-							kind: "personal",
-							status: isDeleted ? "conflict" : "available",
-							sharedSkillId: isDeleted ? "shared" : null,
-							relationship: isDeleted ? "following" : null
-						}
-					],
-					desired: [{ targetId: "agents", skillId: "shared", operationId: "previous" }],
-					observed: [
-						{
-							targetId: "agents",
-							skillId: "shared",
-							status: "pending",
-							allowedActions: ["keep-local"],
-							needsAttention: false,
-							errorCode,
-							localSkillId: "local",
-							localRevisionId: "local-base"
-						}
-					],
-					lastReportedAt: new Date().toISOString()
-				});
-			})
-		);
-		render(
-			<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-				<MemoryRouter>
-					<SkillDelivery
-						skillId="shared"
-						name="foo"
-						revisionId="shared-base"
-						csrfToken="csrf"
-						sharingStopped={sharingStopped}
-						isDeleted={isDeleted}
-					/>
-				</MemoryRouter>
-			</QueryClientProvider>
-		);
-		await screen.findByText("pending");
+		renderDelivery(() => ({
+			targets: [{ targetId: "agents", deploymentRoot: "/fixture/.agents/skills" }],
+			localSkills: [{ ...original, location: "/fixture/.claude/skills/original-folder" }],
+			observed: [{ ...target, status: "pending", errorCode, needsAttention: false, allowedActions: ["keep-local"] }]
+		}));
+		await screen.findByText("Pending");
 		expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
 		expect(screen.queryByText(errorCode)).not.toBeInTheDocument();
 		await userEvent.hover(screen.getByRole("button", { name: /Delivery details for Laptop/ }));
@@ -321,59 +223,19 @@ it.each(["revision_pending", "publishing_local_version"])(
 );
 
 it.each([
-	["pending", "pending"],
+	["pending", "Pending"],
 	["offline", "Pending delivery check"],
-	["conflict", "conflict"],
-	["failed", "failed"],
+	["conflict", "Conflict"],
+	["failed", "Failed"],
 	["local", "Using a computer-specific version"]
 ])("shows the reported %s outcome for a keep-local request", async (status, label) => {
-	const target = { targetId: "agents", skillId: "shared", operationId: "keep" };
-	vi.stubGlobal("fetch", async (url: string) =>
-		Response.json(
-			url === "/api/devices"
-				? {
-						devices: [
-							{
-								deviceId: "laptop",
-								name: "Laptop",
-								revokedAt: null,
-								state: "online",
-								platform: "Linux",
-								agentVersion: "1",
-								negotiatedProtocol: 1,
-								capabilities: [],
-								createdAt: "2026-10-15T00:00:00Z",
-								lastSeenAt: null
-							}
-						],
-						pairings: []
-					}
-				: {
-						targets: [],
-						desired: [{ ...target, action: "keep-local" }],
-						observed: [
-							{
-								...target,
-								status,
-								localSkillId: "copy",
-								allowedActions: status === "local" ? ["use-shared"] : []
-							}
-						],
-						localSkills: [
-							{ skillId: "copy", sharedSkillId: "shared", relationship: "exception", status: "available" }
-						],
-						lastReportedAt: status === "offline" ? "2020-01-01T00:00:00Z" : new Date().toISOString()
-					}
-		)
-	);
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter>
-				<SkillDelivery skillId="shared" name="foo" revisionId="base" csrfToken="csrf" />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	await screen.findByText("Laptop");
-	expect(screen.getByText(label)).toBeVisible();
+	renderDelivery(() => ({
+		desired: [{ ...target, action: "keep-local" }],
+		observed: [{ ...target, status, localSkillId: "copy", allowedActions: status === "local" ? ["use-shared"] : [] }],
+		localSkills: [{ skillId: "copy", sharedSkillId: "shared", relationship: "exception", status: "available" }],
+		lastReportedAt: status === "offline" ? "2020-01-01T00:00:00Z" : new Date().toISOString()
+	}));
+	expect(await screen.findByText(label)).toBeVisible();
+	if (status === "pending" || status === "offline") expect(screen.getByText("Keep local requested")).toBeVisible();
 	if (status !== "local") expect(screen.queryByText("Using a computer-specific version")).toBeNull();
 });
