@@ -44,21 +44,23 @@ internal sealed class BackgroundServiceRunner(
 			try {
 				if (updates.ShouldStop) return 0;
 				status.Publish("syncing");
+				// Installed edits become durable outbox rows before any step that needs the server.
+				await deployments.CaptureAsync(cancellationToken);
 				await SendHeartbeatIfDueAsync(cancellationToken);
 				if (!once && connection is null) await ConnectPromptsAsync(cancellationToken);
-				await deployments.CaptureAsync(cancellationToken);
 				var result = await reconciler.ReconcileAsync(cancellationToken);
 				await deployments.ReconcileAsync(cancellationToken);
 				await deployments.PollCommandsAsync(cancellationToken);
 				await updates.PollAsync(cancellationToken);
-				status.Publish("completed", result, deployments.LastObservations);
+				var totals = SyncTotals.From(await reconciler.ListPendingAsync(cancellationToken), deployments.LastObservations);
+				status.Publish("completed", totals);
 				Console.WriteLine(
 					$"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
-					$"{result.Conflicts} conflicts, {result.FailedOperations} failed, " +
-					$"{result.PendingOperations} pending, cursor {result.Cursor}.");
+					$"{totals.Conflicts} conflicts, {totals.Failed} failed, " +
+					$"{totals.Pending} pending, cursor {result.Cursor}.");
 				retry = TimeSpan.FromSeconds(1);
 				if (once) {
-					return result.Conflicts == 0 && result.FailedOperations == 0 ? 0 : 5;
+					return totals.Conflicts == 0 && totals.Failed == 0 ? 0 : 5;
 				}
 
 				await WaitForPromptAsync(cancellationToken);

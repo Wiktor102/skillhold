@@ -93,7 +93,8 @@ public sealed class DevelopmentTransportTests {
 				var rejected = await Assert.ThrowsAsync<BackgroundServiceApiException>(() => resumed.RunAsync(true, CancellationToken.None));
 				Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
 			}
-			Assert.Equal(1, handler.AuthenticatedRequests);
+			// Local capture reads the sharing policy before the rejected heartbeat.
+			Assert.Equal(2, handler.AuthenticatedRequests);
 		} finally {
 			if (Directory.Exists(root)) Directory.Delete(root, true);
 		}

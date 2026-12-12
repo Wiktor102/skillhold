@@ -716,6 +716,13 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		} else {
 			Assert.False(Directory.Exists(agent.Directory("deleted-dirty")));
 			Assert.DoesNotContain(resolved.LocalSkills, i => i.Status == "available" && i.Location == personal.Location);
+			// A completed discard only answered that deletion; restoring the skill installs it again.
+			await fixture.SendOwnerMutationAsync<RestoreSkillRequest, LibraryMutationResponse>(
+				$"/api/library/skills/{shared.SkillId:D}/restore", new(Guid.NewGuid(), deleted.RevisionId!.Value, shared.RevisionId!.Value));
+			await agent.CycleAsync();
+			await agent.CycleAsync();
+			Assert.Equal("shared original", await File.ReadAllTextAsync(agent.File("deleted-dirty")));
+			Assert.Equal("applied", Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
 		}
 	}
 

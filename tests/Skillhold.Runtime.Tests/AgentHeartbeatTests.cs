@@ -48,7 +48,9 @@ public sealed class AgentHeartbeatTests {
 		var error = await Assert.ThrowsAsync<BackgroundServiceApiException>(() =>
 			runner.RunAsync(once: true, CancellationToken.None));
 		Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
-		Assert.Single(fixture.Handler.Requests);
+		// Local capture reads the sharing policy first; its rejection stops the runner before any upload.
+		Assert.Equal(["/api/devices/me/deployment/"], fixture.Handler.Rejected);
+		Assert.Empty(fixture.Handler.Requests);
 	}
 
 	private sealed class Fixture : IDisposable {
@@ -83,6 +85,7 @@ public sealed class AgentHeartbeatTests {
 	private sealed class HeartbeatHandler : HttpMessageHandler {
 		public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 		public List<HeartbeatRequest> Requests { get; } = [];
+		public List<string> Rejected { get; } = [];
 
 		protected override async Task<HttpResponseMessage> SendAsync(
 			HttpRequestMessage request, CancellationToken cancellationToken) {
@@ -91,6 +94,10 @@ public sealed class AgentHeartbeatTests {
 				return new HttpResponseMessage(HttpStatusCode.OK) {
 					Content = JsonContent.Create(new BootstrapResponse("0.7.0", new(1, 1, 1), [], true)),
 				};
+			}
+			if (Status != HttpStatusCode.OK && request.RequestUri.AbsolutePath != "/api/devices/me/heartbeat") {
+				Rejected.Add(request.RequestUri.AbsolutePath);
+				return new HttpResponseMessage(Status) { Content = JsonContent.Create(new { code = "device_revoked", message = "Synthetic failure" }) };
 			}
 			Assert.Equal("/api/devices/me/heartbeat", request.RequestUri.AbsolutePath);
 			Assert.Equal(HttpMethod.Post, request.Method);

@@ -114,13 +114,13 @@ def main():
                 return b'Sync complete:' in output or b'Sync offline' in output
         wait(reconciled, 'client opened durable state and reconciled ' + device['label'])
 
-    def shared(device, skill_id):
-        matches = list((device['data'] / 'shared').glob('*--' + skill_id.replace('-', '')))
-        return matches[0] if len(matches) == 1 else None
+    # A shared skill has one editable copy per computer: its folder in .agents/skills.
+    def installed(device, name):
+        return device['home'] / '.agents/skills' / name
 
-    def has_bytes(device, skill_id, content):
-        folder = shared(device, skill_id)
-        return folder and (folder / 'SKILL.md').read_bytes() == content and (folder / 'asset.bin').read_bytes() == bytes([0, 1, 128, 254, 255]) and (folder / 'references/empty.txt').read_bytes() == b''
+    def has_bytes(device, name, content):
+        folder = installed(device, name)
+        return (folder / 'SKILL.md').read_bytes() == content and (folder / 'asset.bin').read_bytes() == bytes([0, 1, 128, 254, 255]) and (folder / 'references/empty.txt').read_bytes() == b''
 
     def local_revision(device, skill_id):
         with closing(sqlite3.connect(device['data'] / 'state/sync.sqlite3', timeout=1)) as database:
@@ -159,13 +159,13 @@ def main():
         skill_id = created['skillId']
         skill_path = '/api/library/skills/' + skill_id
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, content), 'complete shared bytes on ' + device['label'])
+            wait(lambda: has_bytes(device, 'shared-fixture', content), 'complete shared bytes on ' + device['label'])
             prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
             wait(lambda: any(target['targetId'] == 'agents' for target in request(prefix)['targets']), 'automatic destination discovery')
             wait(lambda: any(item['skillId'] == skill_id and item['status'] == 'applied' for item in request(prefix)['observed']), 'automatic delivery acknowledgement')
         print('PASS approved pairing, protocol-compatible enrollment and complete shared folder bytes', flush=True)
         def deployed(device):
-            return device['home'] / '.agents/skills/shared-fixture/SKILL.md'
+            return installed(device, 'shared-fixture') / 'SKILL.md'
 
         def wait_for_target(device, expected, previous_revision, description):
             prefix = '/api/devices/' + device['claim']['deviceId'] + '/deployment/'
@@ -199,71 +199,81 @@ def main():
             assert not list((device['home'] / '.claude/skills').iterdir())
         edited = content.replace(b'Original', b'Copied filesystem edit')
         deployed(a).write_bytes(edited)
-        wait(lambda: has_bytes(b, skill_id, edited), 'copy-mode edit uploaded and delivered')
+        wait(lambda: has_bytes(b, 'shared-fixture', edited), 'installed edit uploaded and delivered')
         assert request(skill_path + '/files/SKILL.md', raw=True) == edited
         edited_revision = wait_for_target(b, edited, created['revisionId'], 'peer applied latest target copy before next edit')
-        print('PASS target-copy filesystem edit reaches peer and canonical revision', flush=True)
+        print('PASS installed-folder edit reaches peer and canonical revision', flush=True)
         # Keep A running across a server outage so the durable outbox is observed
         # before terminating/restarting that process. No queue is fabricated by the test.
         stop(server)
         queued = content.replace(b'Original', b'Durable outage edit')
-        (shared(a, skill_id) / 'SKILL.md').write_bytes(queued)
+        deployed(a).write_bytes(queued)
         def pending_outbox():
             with closing(sqlite3.connect(a['data'] / 'state/sync.sqlite3', timeout=1)) as database:
                 return database.execute("SELECT COUNT(*) FROM local_outbox WHERE skill_id=? AND state IN ('Pending','InFlight','Failed') AND expected_base_revision_id IS NOT NULL", (skill_id,)).fetchone()[0]
-        wait(pending_outbox, 'real outage edit durably queued')
+        wait(pending_outbox, 'running client queues its edit while the server is down')
         stop(a['process'])
         start_client(a)
         wait(pending_outbox, 'queue survives offline process restart')
-        assert (shared(a, skill_id) / 'SKILL.md').read_bytes() == queued
+        assert deployed(a).read_bytes() == queued
         server = launch('server', 'server', ['--urls', url], env)
         wait(lambda: request('/api/setup/status'), 'server reconnect')
         csrf = request('/api/auth/login', {'password': password})['csrfToken']
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, queued), 'durable outage edit delivered on ' + device['label'])
+            wait(lambda: has_bytes(device, 'shared-fixture', queued), 'durable outage edit delivered on ' + device['label'])
             wait_for_target(device, queued, edited_revision, 'outage revision applied to target')
         print('PASS real server outage, durable outbox, terminated client restart and reconnect', flush=True)
         # A stopped client's startup captures its edit before fetching B's newer revision.
         stop(a['process'])
         offline = content.replace(b'Original', b'Offline competing edit')
-        (shared(a, skill_id) / 'SKILL.md').write_bytes(offline)
+        deployed(a).write_bytes(offline)
         online = content.replace(b'Original', b'Online competing edit')
         deployed(b).write_bytes(online)
         wait(lambda: request(skill_path + '/files/SKILL.md', raw=True) == online, 'online competing revision')
         start_client(a)
         conflict = wait(lambda: next((item for item in request('/api/library/conflicts')['conflicts'] if item['skillId'] == skill_id), None), 'durable concurrent conflict')
-        assert (shared(a, skill_id) / 'SKILL.md').read_bytes() == offline
+        assert deployed(a).read_bytes() == offline
         stop(a['process'])
         start_client(a)
-        assert (shared(a, skill_id) / 'SKILL.md').read_bytes() == offline
+        assert deployed(a).read_bytes() == offline
         current = request(skill_path)['skill']['revisionId']
         request('/api/library/conflicts/' + conflict['conflictId'] + '/resolve', operation(expectedBaseRevisionId=current, resolution=2, newSkillName='preserved-offline'))
         preserved = wait(lambda: next((item for item in request('/api/library/skills')['skills'] if item['name'] == 'preserved-offline'), None), 'keep-both preserved skill')
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, online) and has_bytes(device, preserved['skillId'], offline), 'both conflicting versions preserved')
+            wait(lambda: has_bytes(device, 'shared-fixture', online) and has_bytes(device, 'preserved-offline', offline), 'both conflicting versions preserved')
         print('PASS offline/concurrent conflict, process restart and keep-both resolution', flush=True)
         current = request(skill_path)['skill']['revisionId']
         renamed = request(skill_path + '/rename', operation(expectedBaseRevisionId=current, name='renamed-fixture'))
         for device in devices:
-            wait(lambda: local_revision(device, skill_id) == renamed['revisionId'] and has_bytes(device, skill_id, online), 'stable identity rename revision')
+            wait(lambda: local_revision(device, skill_id) == renamed['revisionId'] and has_bytes(device, 'renamed-fixture', online)
+                 and not installed(device, 'shared-fixture').exists(), 'stable identity rename moves the clean folder')
         stop(a['process'])
         delete_competitor = content.replace(b'Original', b'Offline delete competitor')
-        (shared(a, skill_id) / 'SKILL.md').write_bytes(delete_competitor)
+        (installed(a, 'renamed-fixture') / 'SKILL.md').write_bytes(delete_competitor)
         deleted = request(skill_path + '/delete', operation(expectedBaseRevisionId=renamed['revisionId']))
-        wait(lambda: shared(b, skill_id) is None, 'online tombstone applied')
+        wait(lambda: not installed(b, 'renamed-fixture').exists(), 'dashboard deletion removes the clean peer copy')
         start_client(a)
-        deletion_conflict = wait(lambda: next((item for item in request('/api/library/conflicts')['conflicts'] if item['skillId'] == skill_id), None), 'offline edit versus tombstone conflict')
+        # Deletion cannot accept an unsent edit: the computer keeps its folder and asks to keep or discard it.
+        prefix = '/api/devices/' + a['claim']['deviceId'] + '/deployment/'
+        held = wait(lambda: next((item for item in request(prefix)['observed'] if item['skillId'] == skill_id and item['status'] == 'conflict'), None), 'edited copy held after deletion')
+        assert sorted(held['allowedActions']) == ['discard-local', 'keep-local']
+        assert (installed(a, 'renamed-fixture') / 'SKILL.md').read_bytes() == delete_competitor
         assert request(skill_path)['skill']['isDeleted']
-        assert (shared(a, skill_id) / 'SKILL.md').read_bytes() == delete_competitor
-        request('/api/library/conflicts/' + deletion_conflict['conflictId'] + '/resolve', operation(expectedBaseRevisionId=deleted['revisionId'], resolution=2, newSkillName='preserved-delete-edit'))
-        preserved_delete = wait(lambda: next((item for item in request('/api/library/skills')['skills'] if item['name'] == 'preserved-delete-edit'), None), 'delete competitor preserved separately')
-        for device in devices:
-            wait(lambda: shared(device, skill_id) is None and has_bytes(device, preserved_delete['skillId'], delete_competitor), 'tombstone and competing bytes preserved')
+        assert not any(item['skillId'] == skill_id for item in request('/api/library/conflicts')['conflicts'])
+        stop(a['process'])
+        start_client(a)
+        assert (installed(a, 'renamed-fixture') / 'SKILL.md').read_bytes() == delete_competitor
+        state = request(prefix)
+        held_copy = next(item for item in state['localSkills'] if Path(item['location']) == installed(a, 'renamed-fixture'))
+        selection = next(item for item in state['desired'] if item['skillId'] == skill_id)
+        request(prefix + 'skills/' + skill_id + '/action', operation(expectedOperationId=selection['operationId'], action='discard-local',
+                expectedSharedRevisionId=deleted['revisionId'], expectedLocalRevisionId=held_copy['revisionId'], localSkillId=held_copy['skillId']))
+        wait(lambda: not installed(a, 'renamed-fixture').exists(), 'explicit discard removes the held copy')
         assert request(skill_path)['skill']['isDeleted']
-        print('PASS tombstone prevents offline resurrection and preserves competing edit as a separate skill', flush=True)
+        print('PASS dashboard deletion keeps an unsent edit until an explicit discard, without resurrection', flush=True)
         request(skill_path + '/restore', operation(expectedBaseRevisionId=deleted['revisionId'], revisionId=renamed['revisionId']))
         for device in devices:
-            wait(lambda: has_bytes(device, skill_id, online), 'restored complete folder')
+            wait(lambda: has_bytes(device, 'renamed-fixture', online), 'restored complete folder')
         # Discovery registers personal metadata automatically, without importing or uploading bytes.
         prefix = '/api/devices/' + a['claim']['deviceId'] + '/deployment/'
         original = wait(lambda: next((item for item in request(prefix)['localSkills'] if item['name'] == 'local-a'), None), 'local inventory')
@@ -306,7 +316,7 @@ def main():
         csrf = request('/api/auth/login', {'password': password})['csrfToken']
         for device in devices:
             start_client(device)
-            wait(lambda: has_bytes(device, skill_id, online) and has_bytes(device, preserved['skillId'], offline), 'durable restart bytes')
+            wait(lambda: has_bytes(device, 'renamed-fixture', online) and has_bytes(device, 'preserved-offline', offline), 'durable restart bytes')
             assert device['process'].poll() is None
         print('PASS rename/delete/restore, local-only isolation, protocol rejection and durable server/client restart', flush=True)
         print('LIMIT native tray notifications, OS lifecycle, updater replacement and physical multi-machine operation are separate checks', flush=True)

@@ -190,7 +190,7 @@ def main():
         background = launch([str(agent)] + agent_args, 'agent')
         wait(lambda: 'remote-updates-v1' in request('/api/devices')['devices'][0]['capabilities'], 'remote update heartbeat')
         skill = request('/api/library/skills', {'operationId': str(uuid.uuid4()), 'name': 'Synthetic pending edit', 'files': [{'relativePath': 'SKILL.md', 'contentBase64': base64.b64encode(b'Original synthetic fixture\n').decode()}]})
-        shared = wait(lambda: list((data / 'shared').rglob('SKILL.md')), 'shared skill download')[0]
+        shared = wait(lambda: list((root / 'target-home' / '.agents' / 'skills').rglob('SKILL.md')), 'installed skill download')[0]
         edited = b'Outstanding synthetic offline edit survives process replacement.\n'
 
         def publish(version, broken=False, tampered=False, state_schema=1):

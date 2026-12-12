@@ -131,6 +131,50 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		Assert.Equal("winner\n", await File.ReadAllTextAsync(firstFile));
 	}
 
+	[Fact]
+	public async Task RunnerStartedOfflineQueuesAnInstalledEditOnceAndPublishesOnReconnect() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Offline capture", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Offline runner");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		var file = runner.File("Offline capture");
+		Assert.Equal("base\n", await File.ReadAllTextAsync(file));
+
+		// The server and its heartbeat are unreachable from the first request of each start.
+		runner.Network.Offline = true;
+		await File.WriteAllTextAsync(file, "offline edit\n");
+		for (var start = 0; start < 2; start++) {
+			await runner.RunUntilOfflineRetriesAsync(3);
+			await using var database = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+			var queued = Assert.Single(await database.ListOutstandingOutboxAsync(CancellationToken.None));
+			Assert.Equal(Skillhold.SyncCore.LocalOperationKind.Publish, queued.Kind);
+		}
+		Assert.Equal("base\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+
+		runner.Network.Offline = false;
+		Assert.Equal(0, await runner.RunOnceAsync());
+		Assert.Equal("offline edit\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+		await using var reconnected = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+		Assert.Empty(await reconnected.ListOutstandingOutboxAsync(CancellationToken.None));
+	}
+
+	[Fact]
+	public async Task RunOnceReportsADeliveryConflictInItsExitStatusAndCountsItOnce() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Deleted while edited", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Exit status");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		await File.WriteAllTextAsync(runner.File("Deleted while edited"), "unsent edit\n");
+		_ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{created.SkillId:D}/delete", new(Guid.NewGuid(), created.RevisionId!.Value));
+
+		Assert.Equal(5, await runner.RunOnceAsync());
+		Assert.Equal("unsent edit\n", await File.ReadAllTextAsync(runner.File("Deleted while edited")));
+		var status = BackgroundServiceStatusStore.Read(runner.Paths, runner.DeviceId, DateTimeOffset.UtcNow)!;
+		Assert.Equal("conflict", status.State);
+		Assert.Equal(1, status.Conflicts);
+	}
+
 	[Theory]
 	[InlineData(LibraryConflictResolution.KeepCanonical)]
 	[InlineData(LibraryConflictResolution.UseIncoming)]
@@ -467,6 +511,67 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		await agent.CycleAsync();
 		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
 		Assert.False(Directory.Exists(agent.Directory("Synchronized name")));
+	}
+
+	/// <summary>Drives the real background runner against the in-process server with a switchable network.</summary>
+	private sealed class RunnerFixture : IAsyncDisposable {
+		private readonly BackgroundServiceConfig config;
+		private readonly BackgroundServiceApiClient api;
+		private readonly string home;
+		private RunnerFixture(BackgroundServicePaths paths, BackgroundServiceConfig config, BackgroundServiceApiClient api,
+			string home, SwitchableNetwork network) {
+			Paths = paths;
+			this.config = config;
+			this.api = api;
+			this.home = home;
+			Network = network;
+		}
+		public BackgroundServicePaths Paths { get; }
+		public SwitchableNetwork Network { get; }
+		public Guid DeviceId => config.DeviceId;
+		public string File(string name) => Path.Combine(home, ".agents", "skills", name, "SKILL.md");
+
+		public static async Task<RunnerFixture> CreateAsync(Fixture fixture, string name) {
+			var enrolled = await fixture.EnrollAsync(name);
+			var (paths, options, home) = ImportDeploymentTestSupport.IsolatedAgent(fixture.Root);
+			Directory.CreateDirectory(paths.ConfigRoot);
+			await System.IO.File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"), JsonSerializer.Serialize(options));
+			var network = new SwitchableNetwork();
+			return new(paths, new(fixture.Client.BaseAddress!, enrolled.DeviceId, name, enrolled.Credential,
+				enrolled.CredentialExpiresAt, enrolled.NegotiatedProtocol, AllowInsecureHttp: true),
+				fixture.CreateApi(enrolled.Credential, network), home, network);
+		}
+
+		public async Task<int> RunOnceAsync() {
+			await using var runner = new BackgroundServiceRunner(Paths, config, api);
+			return await runner.RunAsync(true, CancellationToken.None);
+		}
+
+		/// <summary>Starts the runner offline and stops it once it has retried the given number of times.</summary>
+		public async Task RunUntilOfflineRetriesAsync(int failures) {
+			using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+			Network.Failures = 0;
+			Network.OnFailure = count => { if (count >= failures) stop.Cancel(); };
+			await using var runner = new BackgroundServiceRunner(Paths, config, api);
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(true, stop.Token));
+			Assert.True(Network.Failures >= failures);
+		}
+
+		public ValueTask DisposeAsync() {
+			api.Dispose();
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private sealed class SwitchableNetwork : DelegatingHandler {
+		public volatile bool Offline;
+		public int Failures;
+		public Action<int>? OnFailure;
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (!Offline) return base.SendAsync(request, cancellationToken);
+			OnFailure?.Invoke(Interlocked.Increment(ref Failures));
+			throw new HttpRequestException("Synthetic network outage.");
+		}
 	}
 
 	private static async Task<SessionResponse> SetupOwnerAsync(HttpClient client) {

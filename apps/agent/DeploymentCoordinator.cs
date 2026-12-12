@@ -72,7 +72,8 @@ public sealed class DeploymentCoordinator {
 		try {
 			policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
 			SavePolicy();
-		} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
+		} catch (Exception ex) when (ex is HttpRequestException or BackgroundServiceApiException ||
+			(ex is OperationCanceledException && !ct.IsCancellationRequested)) { policyFailure = ex; }
 		sync.SetDeliveryPolicies(policy.Desired);
 		foreach (var released in policy.Desired.Where(selection => selection.Action == "reshared-local"))
 			await ReleaseResharedExceptionAsync(released, ct);
