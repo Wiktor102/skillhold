@@ -5,16 +5,12 @@ using Skillhold.Contracts;
 namespace Skillhold.SyncCore;
 
 /// <summary>
-/// The operation a background service keeps in its durable outbound queue.
+/// The operation a background service keeps in its durable outbound queue: sharing a
+/// personal skill for the first time, or publishing an edit made in its installed folder.
 /// </summary>
 public enum LocalOperationKind {
 	Create,
 	Publish,
-	Rename,
-	Delete,
-	Restore,
-	ResolveConflict,
-	DeploymentPublish,
 }
 
 /// <summary>
@@ -31,9 +27,9 @@ public enum LocalOutboxState {
 }
 
 /// <summary>
-/// A complete immutable local snapshot.  It is deliberately separate from a
-/// working directory.  A caller may edit the working tree after creating this
-/// value without changing the bytes that a retry will send.
+/// A complete immutable local snapshot.  It is deliberately separate from the
+/// installed folder.  A caller may edit that folder after creating this value
+/// without changing the bytes that a retry will send.
 /// </summary>
 public sealed class LocalSnapshot {
 	private readonly IReadOnlyList<LocalSnapshotFile> files;
@@ -263,17 +259,15 @@ public sealed record LocalOutboxEntry(
 	DateTimeOffset CreatedAt,
 	DateTimeOffset UpdatedAt);
 
-/// <summary>Per-skill local synchronization metadata.</summary>
+/// <summary>
+/// The latest server revision this computer stores for a shared skill. A tombstone revision
+/// records an explicit deletion; it has no snapshot.
+/// </summary>
 public sealed record LocalSkillState(
 	SkillId SkillId,
-	RevisionId? LocalRevisionId,
 	RevisionId? AppliedRevisionId,
-	RevisionId? BaseRevisionId,
-	string? ConflictId,
 	RevisionId? TombstoneRevisionId,
 	string? Name,
-	string? WorkingDirectory,
-	bool IsDirty,
 	DateTimeOffset UpdatedAt);
 
 /// <summary>One idempotently recorded server operation result.</summary>

@@ -252,8 +252,6 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		await first.CycleAsync();
 		await second.CycleAsync();
 		var personal = Assert.Single((await first.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
-		Assert.Empty(Directory.GetFiles(first.Paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
-		Assert.Empty(Directory.GetFiles(second.Paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
 		using (var unavailable = await fixture.Client.GetAsync($"/api/library/skills/{personal.SkillId:D}"))
 			Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
 		var promoted = await CommandAsync(fixture, first.DeviceId, first.Coordinator,
@@ -569,7 +567,7 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		Assert.Equal(expectedStatus, Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
 		Assert.Empty(await engine.ListAsync());
 		// Recreate the durable state after policy completion was saved but before outbox retirement.
-		await agent.Sync.QueueDeploymentEditAsync(Skillhold.Contracts.OperationId.New(),
+		await agent.Sync.QueueEditAsync(Skillhold.Contracts.OperationId.New(),
 			captured.Deployment.AppliedRevision, captured.Snapshot, CancellationToken.None);
 		Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None));
 		await agent.RestartAsync();
@@ -598,8 +596,6 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		await source.CycleAsync();
 		Assert.True(File.Exists(source.File("offline-retention")));
 		Assert.False(File.Exists(keeper.File("offline-retention")));
-		Assert.False(Directory.Exists(keeper.Paths.SharedRoot) &&
-			Directory.EnumerateFiles(keeper.Paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Any());
 		await fixture.SendOwnerMutationAsync<StopSharingRequest, SkillSharingState>(
 			$"/api/library/skills/{shared.SkillId:D}/stop-sharing",
 			new(Guid.NewGuid(), shared.RevisionId!.Value, "keep-one", keeper.DeviceId));

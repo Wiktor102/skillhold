@@ -30,7 +30,7 @@ public sealed class DeploymentCoordinatorTests {
 		await File.WriteAllTextAsync(Path.Combine(copyPath, "SKILL.md"), "external copy edit");
 		await coordinator.CaptureAsync(CancellationToken.None);
 		var pending = Assert.Single(await sync.ListPendingAsync(CancellationToken.None));
-		Assert.Equal(LocalOperationKind.DeploymentPublish, pending.Kind);
+		Assert.Equal(LocalOperationKind.Publish, pending.Kind);
 		Assert.Equal(created.RevisionId, pending.ExpectedBaseRevisionId?.Value);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
 		await coordinator.ReconcileAsync(CancellationToken.None);
@@ -136,7 +136,6 @@ public sealed class DeploymentCoordinatorTests {
 		Assert.Equal("ok", edited.Status);
 		Assert.Equal(discovered.SkillId, edited.SkillId);
 		Assert.Equal("edited local bytes", await File.ReadAllTextAsync(Path.Combine(source, "SKILL.md")));
-		Assert.Empty(Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
 		using (var unavailable = await fixture.Client.GetAsync($"/api/library/skills/{discovered.SkillId:D}"))
 			Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
 		Assert.DoesNotContain("edited local bytes", await File.ReadAllTextAsync(Path.Combine(paths.DataRoot, "local-only", "inventory.json")), StringComparison.Ordinal);
@@ -150,7 +149,6 @@ public sealed class DeploymentCoordinatorTests {
 		await otherCoordinator.CaptureAsync(CancellationToken.None);
 		await otherCoordinator.ReconcileAsync(CancellationToken.None);
 		Assert.Empty((await otherApi.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
-		Assert.Empty(Directory.GetFiles(otherPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
 
 		var promoted = await CommandAsync(fixture, enrolled.DeviceId, coordinator,
 			new(Guid.NewGuid(), "promote", discovered.SkillId, edited.RevisionId));
@@ -199,7 +197,7 @@ public sealed class DeploymentCoordinatorTests {
 		Assert.Single((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
 		Assert.Equal("first computer edit", await File.ReadAllTextAsync(firstCopy));
 		Assert.Equal("second computer edit", await File.ReadAllTextAsync(secondCopy));
-		Assert.Single(await secondSync.ListPendingAsync(CancellationToken.None), item => item.Kind == LocalOperationKind.DeploymentPublish && item.State == LocalOutboxState.Conflict);
+		Assert.Single(await secondSync.ListPendingAsync(CancellationToken.None), item => item.Kind == LocalOperationKind.Publish && item.State == LocalOutboxState.Conflict);
 	}
 
 	[Theory]
@@ -228,7 +226,7 @@ public sealed class DeploymentCoordinatorTests {
 		await coordinator.CaptureAsync(CancellationToken.None);
 		_ = await sync.ReconcileAsync(CancellationToken.None);
 		var conflicted = Assert.Single(await sync.ListPendingAsync(CancellationToken.None),
-			item => item.Kind == LocalOperationKind.DeploymentPublish && item.State == LocalOutboxState.Conflict);
+			item => item.Kind == LocalOperationKind.Publish && item.State == LocalOutboxState.Conflict);
 		var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
 		var conflict = Assert.Single(conflicts!.Conflicts);
 		if (editedAgainAfterConflict)
@@ -250,7 +248,7 @@ public sealed class DeploymentCoordinatorTests {
 		if (editedAgainAfterConflict) {
 			await coordinator.CaptureAsync(CancellationToken.None);
 			var later = Assert.Single(await sync.ListPendingAsync(CancellationToken.None),
-				item => item.Kind == LocalOperationKind.DeploymentPublish && item.State == LocalOutboxState.Pending);
+				item => item.Kind == LocalOperationKind.Publish && item.State == LocalOutboxState.Pending);
 			Assert.NotEqual(conflicted.OperationId, later.OperationId);
 			_ = await sync.ReconcileAsync(CancellationToken.None);
 			Assert.Contains(await sync.ListPendingAsync(CancellationToken.None),

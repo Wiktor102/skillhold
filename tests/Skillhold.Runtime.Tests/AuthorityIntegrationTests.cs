@@ -403,9 +403,7 @@ public sealed class AuthorityIntegrationTests {
 		var args = new[] { "--config-root", paths.ConfigRoot, "--data-root", paths.DataRoot };
 
 		clock.Advance(TimeSpan.FromMinutes(15));
-		var working = Path.Combine(paths.SharedRoot, "queued-fixture");
-		Directory.CreateDirectory(working);
-		await File.WriteAllTextAsync(Path.Combine(working, "SKILL.md"), "# Synthetic pending edit\n");
+		await ImportDeploymentTestSupport.QueueCreateAsync(paths, "queued-fixture", "# Synthetic pending edit\n");
 		Assert.Equal(4, await Skillhold.Agent.Program.Main(["run", "--once", .. args]));
 
 		await using var database = new LocalSyncDatabase(paths.StateDatabasePath);

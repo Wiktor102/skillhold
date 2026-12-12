@@ -71,7 +71,7 @@ Client install options:
   --release-version VERSION    Fetch VERSION from ORIGIN/VERSION (pinned install)
   --install-root DIR           Versioned application root
   --config-root DIR            Agent configuration root
-  --data-root DIR              Agent data root (shared skills and outbox)
+  --data-root DIR              Agent data root (sync state and outbox)
   --systemd-user-dir DIR       User unit directory
   --systemd-system-dir DIR     System unit directory (root companion only)
   --allow-root                Explicitly authorize a root-owned companion

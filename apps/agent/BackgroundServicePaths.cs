@@ -4,7 +4,6 @@ public sealed record BackgroundServicePaths(
 	string ConfigRoot,
 	string DataRoot,
 	string StateRoot,
-	string SharedRoot,
 	string StateDatabasePath,
 	string ConfigPath) {
 	public static BackgroundServicePaths Resolve(string? configOverride, string? dataOverride) {
@@ -16,7 +15,6 @@ public sealed record BackgroundServicePaths(
 			configRoot,
 			dataRoot,
 			stateRoot,
-			Path.Combine(dataRoot, "shared"),
 			Path.Combine(stateRoot, "sync.sqlite3"),
 			Path.Combine(configRoot, "device.json"));
 	}

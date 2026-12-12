@@ -59,6 +59,5 @@ public sealed class PortableImportCollisionTests {
 		Assert.Equal(original, local.Location);
 		Assert.Empty(Directory.GetDirectories(Path.Combine(home, ".agents", "skills")));
 		Assert.Equal("private\r\n"u8.ToArray(), await File.ReadAllBytesAsync(Path.Combine(original, "SKILL.md")));
-		Assert.Empty(Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories));
 	}
 }
