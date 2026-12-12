@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Skillhold.Agent;
+using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
+using Skillhold.SyncCore;
 
 namespace Skillhold.Runtime.Tests;
 
@@ -40,13 +42,13 @@ public sealed class BackgroundServiceStatusTests {
 		var store = new BackgroundServiceStatusStore(fixture.Paths, fixture.Device);
 		store.Publish("syncing");
 		Assert.Equal("syncing", fixture.Read()!.State);
-		store.Publish("completed", new(1, 2, 0, 3, 0, 4));
+		store.Publish("completed", new SyncTotals(3, 0, 0));
 		var pending = fixture.Read()!;
 		Assert.Equal("pending", pending.State);
 		Assert.Equal(3, pending.Pending);
 		store.Publish("offline");
 		Assert.Equal("offline", fixture.Read()!.State);
-		store.Publish("completed", new(0, 0, 0, 0, 0, 4));
+		store.Publish("completed", new SyncTotals(0, 0, 0));
 		Assert.Equal("applied", fixture.Read()!.State);
 		var contents = File.ReadAllText(fixture.Path);
 		Assert.True(contents.Length < 4096);
@@ -67,7 +69,7 @@ public sealed class BackgroundServiceStatusTests {
 	[InlineData("oversized")]
 	public void InvalidOrPreviousOwnerProgressCannotLookApplied(string fault) {
 		using var fixture = new Fixture();
-		new BackgroundServiceStatusStore(fixture.Paths, fixture.Device).Publish("completed", new(0, 0, 0, 0, 0, 1));
+		new BackgroundServiceStatusStore(fixture.Paths, fixture.Device).Publish("completed", new SyncTotals(0, 0, 0));
 		var status = fixture.Read()!;
 		status = fault switch {
 			"stale" => status with { UpdatedAt = DateTimeOffset.UtcNow.AddMinutes(-3) },
@@ -96,13 +98,21 @@ public sealed class BackgroundServiceStatusTests {
 	}
 
 	[Fact]
-	public void DeliveryConflictsAndFailuresContributeToCompletedStatus() {
+	public void DeliveryConflictsAndFailuresCountOncePerSkill() {
 		using var fixture = new Fixture();
-		var store = new BackgroundServiceStatusStore(fixture.Paths, fixture.Device);
-		store.Publish("completed", new(0, 0, 0, 0, 0, 1), [
-			new("agents", Guid.NewGuid(), Guid.NewGuid(), null, null, "conflict"),
-			new("agents", Guid.NewGuid(), Guid.NewGuid(), null, null, "failed")
+		var conflicted = SkillId.New();
+		var snapshot = PortableSkillSnapshot.Create(conflicted, RevisionId.New(), "fixture", [new PortableSkillFile("SKILL.md", "x"u8.ToArray())]);
+		LocalOutboxEntry Row(LocalOutboxState state) => new(OperationId.New(), conflicted, null, LocalOperationKind.Publish, snapshot,
+			state, 1, null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+		var failedSkill = Guid.NewGuid();
+		var totals = SyncTotals.From([Row(LocalOutboxState.Conflict), Row(LocalOutboxState.Pending)], [
+			new("agents", conflicted.Value, Guid.NewGuid(), null, null, "conflict"),
+			new("agents", failedSkill, Guid.NewGuid(), null, null, "failed"),
+			new("agents", failedSkill, Guid.NewGuid(), null, null, "pending"),
+			new("agents", Guid.NewGuid(), Guid.NewGuid(), null, null, "applied"),
 		]);
+		Assert.Equal(new SyncTotals(0, 1, 1), totals);
+		new BackgroundServiceStatusStore(fixture.Paths, fixture.Device).Publish("completed", totals);
 		var status = fixture.Read()!;
 		Assert.Equal("conflict", status.State);
 		Assert.Equal(1, status.Conflicts);

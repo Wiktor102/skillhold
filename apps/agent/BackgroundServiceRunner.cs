@@ -34,7 +34,7 @@ internal sealed class BackgroundServiceRunner(
 		if (updates.ShouldStop) return 0;
 		deployments = new DeploymentCoordinator(paths, api, reconciler);
 		if (!once) {
-			ConfigureWatcher();
+			ConfigureWatcher(deployments.SharedSkillsRoot);
 			notificationPipe = new NotificationPipeServer(reconciler.NotificationJournal, config.DeviceId);
 			_ = notificationPipe.StartAsync(cancellationToken);
 		}
@@ -44,22 +44,28 @@ internal sealed class BackgroundServiceRunner(
 			try {
 				if (updates.ShouldStop) return 0;
 				status.Publish("syncing");
-				await reconciler.CaptureLocalChangesAsync(cancellationToken);
-				await SendHeartbeatIfDueAsync(cancellationToken);
-				if (!once && connection is null) await ConnectPromptsAsync(cancellationToken);
+				try {
+					await SendHeartbeatIfDueAsync(cancellationToken);
+					if (!once && connection is null) await ConnectPromptsAsync(cancellationToken);
+				} catch (Exception exception) when (IsUnreachable(exception, cancellationToken)) {
+					// Installed edits still become durable outbox rows while the server is unreachable.
+					await deployments.CaptureOfflineAsync(cancellationToken);
+					throw;
+				}
 				await deployments.CaptureAsync(cancellationToken);
 				var result = await reconciler.ReconcileAsync(cancellationToken);
 				await deployments.ReconcileAsync(cancellationToken);
 				await deployments.PollCommandsAsync(cancellationToken);
 				await updates.PollAsync(cancellationToken);
-				status.Publish("completed", result, deployments.LastObservations);
+				var totals = SyncTotals.From(await reconciler.ListPendingAsync(cancellationToken), deployments.LastObservations);
+				status.Publish("completed", totals);
 				Console.WriteLine(
 					$"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
-					$"{result.Conflicts} conflicts, {result.FailedOperations} failed, " +
-					$"{result.PendingOperations} pending, cursor {result.Cursor}.");
+					$"{totals.Conflicts} conflicts, {totals.Failed} failed, " +
+					$"{totals.Pending} pending, cursor {result.Cursor}.");
 				retry = TimeSpan.FromSeconds(1);
 				if (once) {
-					return result.Conflicts == 0 && result.FailedOperations == 0 ? 0 : 5;
+					return totals.Conflicts == 0 && totals.Failed == 0 ? 0 : 5;
 				}
 
 				await WaitForPromptAsync(cancellationToken);
@@ -90,7 +96,7 @@ internal sealed class BackgroundServiceRunner(
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 				status.Publish("failed");
-				Console.Error.WriteLine($"Working tree is not stable: {exception.Message}. Retrying in {retry.TotalSeconds:0} seconds.");
+				Console.Error.WriteLine($"Local files are not stable: {exception.Message}. Retrying in {retry.TotalSeconds:0} seconds.");
 				await Task.Delay(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			}
@@ -99,17 +105,26 @@ internal sealed class BackgroundServiceRunner(
 		return 0;
 	}
 
-	private void ConfigureWatcher() {
-		watcher = new FileSystemWatcher(paths.SharedRoot) {
+	private static bool IsUnreachable(Exception exception, CancellationToken cancellationToken) => exception switch {
+		HttpRequestException => true,
+		BackgroundServiceApiException api => api.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden),
+		OperationCanceledException => !cancellationToken.IsCancellationRequested,
+		_ => false,
+	};
+
+	// Edits in installed shared folders wake the loop; the periodic cycle covers missed events.
+	private void ConfigureWatcher(string sharedSkillsRoot) {
+		Directory.CreateDirectory(sharedSkillsRoot);
+		watcher = new FileSystemWatcher(sharedSkillsRoot) {
 			IncludeSubdirectories = true,
 			NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
 				NotifyFilters.LastWrite | NotifyFilters.Size,
 			EnableRaisingEvents = true,
 		};
-		watcher.Changed += OnFileSystemHint;
-		watcher.Created += OnFileSystemHint;
-		watcher.Deleted += OnFileSystemHint;
-		watcher.Renamed += OnFileSystemHint;
+		watcher.Changed += (_, _) => Signal();
+		watcher.Created += (_, _) => Signal();
+		watcher.Deleted += (_, _) => Signal();
+		watcher.Renamed += (_, _) => Signal();
 		watcher.Error += (_, _) => Signal();
 	}
 
@@ -212,28 +227,6 @@ internal sealed class BackgroundServiceRunner(
 			}
 			break;
 		}
-	}
-
-	private void OnFileSystemHint(object sender, FileSystemEventArgs args) {
-		if (ShouldSignalFileSystemHint(paths.SharedRoot, args)) {
-			Signal();
-		}
-	}
-
-	internal static bool ShouldSignalFileSystemHint(string sharedRoot, FileSystemEventArgs args) {
-		if (!IsMetadataPath(sharedRoot, args.FullPath)) {
-			return true;
-		}
-
-		return args is RenamedEventArgs renamed && !IsMetadataPath(sharedRoot, renamed.OldFullPath);
-	}
-
-	private static bool IsMetadataPath(string sharedRoot, string path) {
-		var relative = Path.GetRelativePath(sharedRoot, path);
-		var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-		return parts.Length >= 2 && string.Equals(
-			parts[1], ".skillhold",
-			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 	}
 
 	private void Signal() {

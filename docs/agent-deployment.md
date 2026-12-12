@@ -2,6 +2,18 @@
 
 Share a personal skill from the dashboard to sync its entire folder, including scripts, references and hidden files. Each paired computer receives it in `.agents/skills` under the companion user's home directory. Offline computers catch up when they reconnect. An **Applied** status means the files are in place. A running coding agent may still need to reload them.
 
+## Editing a shared skill
+
+Edit the folder in `.agents/skills` directly. It is the only editable copy on that computer. Changed, added and removed files reach the other computers at the next sync. If two computers edit the same version, one edit is published. The other stays in its folder until you resolve the conflict in the dashboard.
+
+Edits made while a computer is offline are kept and sent when it reconnects.
+
+A new folder you create in `.agents/skills` stays on that computer until you share it. The same applies if you replace a shared folder with a different folder of the same name. Skillhold doesn't upload the replacement. The dashboard shows both versions so you can choose which one to keep.
+
+If a shared folder disappears from a computer, Skillhold restores it at the next sync. It never treats a missing folder as a deletion. To remove a skill from every computer, delete it in the dashboard. A computer with unsent edits to that skill keeps its folder and asks whether to keep or discard it.
+
+## Personal skills
+
 Other personal skills stay on their owning computer. You can see their names and locations in the dashboard and open or edit them while that computer is online. Their contents stay out of shared-library backups. Built-in and plugin-managed skills are read-only.
 
 ## When two copies have the same name

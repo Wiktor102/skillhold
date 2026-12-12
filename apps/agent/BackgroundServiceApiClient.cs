@@ -107,16 +107,6 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 			request,
 			cancellationToken);
 
-	public Task<LibraryMutationResponse> DeleteAsync(
-		Guid skillId,
-		DeleteSkillRequest request,
-		CancellationToken cancellationToken) =>
-		SendAsync<LibraryMutationResponse>(
-			HttpMethod.Post,
-			$"api/devices/me/library/skills/{skillId:D}/delete",
-			request,
-			cancellationToken);
-
 	public async Task AcknowledgeAsync(
 		DeviceLibraryAcknowledgementRequest request,
 		CancellationToken cancellationToken) =>

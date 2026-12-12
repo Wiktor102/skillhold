@@ -33,8 +33,6 @@ public sealed record LocalSkillInventoryItem(
 	SkillId? SourceDiscoveryId = null,
 	string? Directory = null);
 
-public sealed record LocalSkillProvenance(SkillId LocalSkillId, SkillId SharedSkillId);
-
 public sealed record LocalSkillPromotion(PortableSkillSnapshot Snapshot, SkillId LocalSkillId, RevisionId LocalRevisionId);
 
 public sealed class LocalSkillRevisionConflictException(RevisionId? currentRevision)
@@ -73,7 +71,7 @@ public sealed class LocalSkillInventory {
 		indexPath = Path.Combine(root, "inventory.json");
 		this.limits = limits ?? PortableLibraryLimits.Default;
 		this.limits.Validate();
-		scanner = new LocalSkillScanner(new LocalSkillScannerOptions { Limits = this.limits, ExcludeSkillholdMetadata = false });
+		scanner = new LocalSkillScanner(new LocalSkillScannerOptions { Limits = this.limits });
 		Directory.CreateDirectory(contentRoot);
 		Directory.CreateDirectory(promotionRoot);
 		RejectLinkedAncestors(contentRoot);
@@ -313,19 +311,6 @@ public sealed class LocalSkillInventory {
 		Save();
 		return new LocalSkillPromotion(CopyAs(local, sharedId, sharedRevision, SkillScope.Shared), skillId, expectedRevision);
 	}
-
-	/// <summary>Returns only recorded pre-redesign promotion relationships, without reading skill contents.</summary>
-	public IReadOnlyList<LocalSkillProvenance> ListLegacyPromotions() => UnderLock(() =>
-		index.Operations.Values.Select(operation => {
-			var parts = operation.Signature.Split(':');
-			if (parts.Length != 3 || parts[0] != "promote" ||
-				!Guid.TryParseExact(parts[1], "D", out var localId) || localId == Guid.Empty ||
-				!Guid.TryParseExact(parts[2], "D", out var revision) || revision == Guid.Empty ||
-				!Guid.TryParseExact(operation.ResultSkillId, "D", out var sharedId) || sharedId == Guid.Empty ||
-				localId == sharedId)
-				return null;
-			return new LocalSkillProvenance(new SkillId(localId), new SkillId(sharedId));
-		}).OfType<LocalSkillProvenance>().Distinct().ToArray(), recoverPending: false);
 
 	/// <summary>Returns import provenance even when the unmanaged original is no longer present.</summary>
 	public string? GetImportedOriginalDirectory(SkillId skillId) => UnderLock(() => {

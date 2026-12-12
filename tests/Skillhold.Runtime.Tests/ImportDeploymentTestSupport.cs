@@ -2,7 +2,9 @@ using System.Data;
 using Microsoft.Data.Sqlite;
 using Skillhold.Agent;
 using Skillhold.AgentAdapters;
+using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
+using Skillhold.SyncCore;
 
 namespace Skillhold.Runtime.Tests;
 
@@ -46,6 +48,15 @@ internal static class ImportDeploymentTestSupport {
 			await Task.Delay(20, timeout.Token);
 		}
 		return await waiting;
+	}
+
+	internal static async Task QueueCreateAsync(BackgroundServicePaths paths, string name, string text) {
+		var skillId = SkillId.New();
+		var snapshot = PortableSkillSnapshot.Create(skillId, RevisionId.New(), name,
+			[new PortableSkillFile("SKILL.md", System.Text.Encoding.UTF8.GetBytes(text))]);
+		System.IO.Directory.CreateDirectory(Path.GetDirectoryName(paths.StateDatabasePath)!);
+		await using var database = new LocalSyncDatabase(paths.StateDatabasePath);
+		_ = await database.EnqueueAsync(new LocalOutboxRequest(OperationId.New(), skillId, null, LocalOperationKind.Create, snapshot));
 	}
 
 	internal static (BackgroundServicePaths Paths, TargetDiscoveryOptions Options, string Home) IsolatedAgent(string fixtureRoot) {

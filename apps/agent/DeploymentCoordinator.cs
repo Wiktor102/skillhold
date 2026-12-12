@@ -20,6 +20,8 @@ public sealed class DeploymentCoordinator {
 	private readonly TargetDiscoveryOptions options;
 	private readonly string sequencePath;
 	private IReadOnlyList<TargetDiscoveryResult> targets = [];
+	/// <summary>The one editable location of every shared skill on this computer.</summary>
+	public string SharedSkillsRoot => TargetDiscovery.Discover(options).Single(t => t.TargetId.Value == "agents").DeploymentRoot;
 	internal IReadOnlyList<DeploymentObservation> LastObservations { get; private set; } = [];
 
 
@@ -62,24 +64,22 @@ public sealed class DeploymentCoordinator {
 		File.Move(temporary, PolicyPath, true);
 	}
 
-	public async Task CaptureAsync(CancellationToken ct) {
+	public Task CaptureAsync(CancellationToken ct) => CaptureAsync(refreshPolicy: true, ct);
+
+	/// <summary>Queues installed edits under the last saved policy, without contacting the server.</summary>
+	public Task CaptureOfflineAsync(CancellationToken ct) => CaptureAsync(refreshPolicy: false, ct);
+
+	private async Task CaptureAsync(bool refreshPolicy, CancellationToken ct) {
 		LoadPolicy();
 		await engine.RecoverAsync(ct);
 		targets = TargetDiscovery.Discover(options);
-		// Retire the former target registry without deleting installations. Links become
-		// independent copies before the shared cache can receive another revision.
-		foreach (var previous in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value != "agents")) {
-			try {
-				if (previous.Scope == SkillScope.Shared && SamePath(Path.GetDirectoryName(previous.Path)!, Path.Combine(options.HomeDirectory, ".agents", "skills")))
-					await engine.ReassignTargetAsync(previous.TargetId, new TargetId("agents"), previous.SkillId, ct);
-				else await engine.RelinquishAsync(previous.TargetId, previous.SkillId, ct);
-			} catch (IOException) when (previous.Mode != DeploymentMode.Link) { /* Independent copies cannot follow cache updates. */ }
-		}
 		Exception? policyFailure = null;
-		try {
-			policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
-			SavePolicy();
-		} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
+		if (refreshPolicy) {
+			try {
+				policy.Desired = (await api.GetDeploymentsAsync(ct)).Desired.Where(d => d.TargetId == "agents").ToList();
+				SavePolicy();
+			} catch (HttpRequestException ex) { policyFailure = ex; } catch (BackgroundServiceApiException ex) when ((int)ex.StatusCode >= 500) { policyFailure = ex; } catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { policyFailure = ex; }
+		}
 		sync.SetDeliveryPolicies(policy.Desired);
 		foreach (var released in policy.Desired.Where(selection => selection.Action == "reshared-local"))
 			await ReleaseResharedExceptionAsync(released, ct);
@@ -87,7 +87,7 @@ public sealed class DeploymentCoordinator {
 		foreach (var selection in policy.Desired.Where(d => d.Action is "keep-local" or "stop-retain")) {
 			var id = new SkillId(selection.SkillId);
 			if (policy.IsComplete(selection)) {
-				await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+				await sync.RetainEditsLocallyAsync(id, ct);
 				continue;
 			}
 			var owned = await engine.ListAsync(ct);
@@ -102,38 +102,35 @@ public sealed class DeploymentCoordinator {
 			if (retainedPath is null) continue;
 			await RetainAsync(selection, retainedPath, owned, ct, capturing: true);
 		}
-		foreach (var edit in (await engine.ScanDetailedAsync(ct)).Edits) {
+		var scan = await engine.ScanDetailedAsync(ct);
+		foreach (var edit in scan.Edits) {
 			if (policy.LocalExceptionPaths.Values.Any(path => SameDeploymentEntry(path, edit.Deployment.Path))) {
-				await sync.RetainDeploymentEditsLocallyAsync(edit.Deployment.SkillId, ct);
+				await sync.RetainEditsLocallyAsync(edit.Deployment.SkillId, ct);
 				continue;
 			}
-			if (edit.Deployment.Mode == DeploymentMode.Link) continue;
 			var selected = policy.Desired.FirstOrDefault(d => d.SkillId == edit.Snapshot.SkillId.Value);
 			if (selected?.Action is "keep-local" or "stop-retain" or "stop-remove" or "delete" or "discard-local" or "reshared-local") continue;
-			if (edit.Snapshot.Scope == SkillScope.Shared)
-				await sync.QueueDeploymentEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, edit.Snapshot, ct);
+			if (edit.Snapshot.Scope != SkillScope.Shared) continue;
+			var snapshot = await WithInstalledExecutableBitsAsync(edit, ct);
+			// A pending "use local everywhere" choice queues its own publication of this skill.
+			if (IsPublishingLocalVersion(selected))
+				await sync.QueueEditAsync(EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
+			else await sync.ReplaceUnsentEditAsync(edit.Deployment.SkillId, EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
+		}
+		// A folder edited back to its installed revision no longer has anything to send.
+		foreach (var clean in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" &&
+			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d))) {
+			if (!IsPublishingLocalVersion(policy.Desired.FirstOrDefault(d => d.SkillId == clean.SkillId.Value)))
+				await sync.ReplaceUnsentEditAsync(clean.SkillId, null, null, null, ct);
 		}
 		// Preserve offline edits, but never publish against a stale scope policy.
 		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
 	}
 
-	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(CancellationToken ct) {
-		var scan = await engine.ScanDetailedAsync(ct);
+	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(
+		DeploymentScanResult scan, CancellationToken ct) {
 		var owned = (await engine.ListAsync(ct)).Where(d => !scan.Issues.Any(i => i.Deployment == d) && !scan.Edits.Any(e => e.Deployment == d)).ToArray();
 		var items = local.List(DiscoverLocalEntries(owned));
-		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
-		foreach (var provenance in local.ListLegacyPromotions()) {
-			if (policy.Associations.ContainsKey(provenance.SharedSkillId.Value) ||
-				!states.TryGetValue(provenance.SharedSkillId, out var state) || state.AppliedRevisionId is not { } revision || state.TombstoneRevisionId is not null) continue;
-			var original = items.FirstOrDefault(i => i.SkillId == provenance.LocalSkillId && i.Status == LocalSkillInventoryStatus.Available);
-			if (original is null) continue;
-			var shared = await snapshots.ReadAsync(provenance.SharedSkillId, revision, ct);
-			var localSnapshot = local.Read(original.SkillId);
-			if (Equivalent(localSnapshot, shared)) {
-				policy.Associations[provenance.SharedSkillId.Value] = new(original.SkillId.Value, "source");
-				SavePolicy();
-			}
-		}
 		var aliases = new HashSet<Guid>();
 		foreach (var item in items.Where(i => i.SourceDiscoveryId is not null && i.Status == LocalSkillInventoryStatus.Available)) {
 			var original = items.FirstOrDefault(i => i.SkillId == item.SourceDiscoveryId && i.Status == LocalSkillInventoryStatus.Available);
@@ -173,9 +170,14 @@ public sealed class DeploymentCoordinator {
 
 	public async Task ReconcileAsync(CancellationToken ct) {
 		targets = TargetDiscovery.Discover(options);
-		var items = await ReportInventoryAsync(ct);
+		// One scan serves the whole pass. The engine re-reads each copy before changing it,
+		// so an edit made after this scan is refused there and captured next cycle.
+		var scan = await engine.ScanDetailedAsync(ct);
+		var edits = scan.Edits.Where(e => e.Deployment.TargetId.Value == "agents").ToDictionary(e => e.Deployment.SkillId);
+		var items = await ReportInventoryAsync(scan, ct);
 		var desired = await api.GetDeploymentsAsync(ct);
 		policy.Desired = desired.Desired.Where(d => d.TargetId == "agents").ToList(); SavePolicy();
+		var before = await LocalStateFingerprintAsync(ct);
 		var states = (await sync.ListSkillStatesAsync(ct)).ToDictionary(s => s.SkillId);
 		var reports = new List<DeploymentObservation>();
 		var target = targets.Single(t => t.TargetId.Value == "agents");
@@ -233,7 +235,7 @@ public sealed class DeploymentCoordinator {
 							}
 							if (action == "stop-retain" || !EntryExists(path)) {
 								await engine.ApplyAsync(new(target.TargetId, id, StableOperation($"materialize:{selection.OperationId}"),
-									target.DeploymentRoot, entryName, true, state.WorkingDirectory, snapshot, ExpectedExistingManifestSha256: expectedRetained), ct);
+									target.DeploymentRoot, entryName, true, snapshot, ExpectedExistingManifestSha256: expectedRetained), ct);
 								existing = (await engine.ListAsync(ct)).First(d => d.SkillId == id && d.TargetId.Value == "agents");
 							}
 						}
@@ -241,7 +243,7 @@ public sealed class DeploymentCoordinator {
 						items = await RetainAsync(selection, pathToKeep, await engine.ListAsync(ct), ct);
 					} else {
 						// Repair completion receipts written by an interrupted older run.
-						await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+						await sync.RetainEditsLocallyAsync(id, ct);
 					}
 					var copy = policy.Associations.TryGetValue(selection.SkillId, out var association)
 						? local.Refresh(new SkillId(association.LocalSkillId)) : null;
@@ -267,20 +269,17 @@ public sealed class DeploymentCoordinator {
 						local.Delete(discardedItem.SkillId, new RevisionId(expected), new OperationId(selection.OperationId));
 						if (existing is not null) await engine.RelinquishAsync(existing.TargetId, id, ct);
 						await CompleteResolutionAsync(selection, ct);
-					} else await sync.RetainDeploymentEditsLocallyAsync(id, ct);
+					} else await sync.RetainEditsLocallyAsync(id, ct);
 					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled")); continue;
 				}
 				if (action is "stop-remove" or "delete") {
 					if (existing is not null) {
-						var dirty = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
-						var unsent = (await sync.ListPendingAsync(ct)).Any(e => e.SkillId == id);
-						if (dirty is not null || unsent) throw new DeploymentDirtyException("This computer has unsent edits. Keep a local version before removing it.");
+						if (edits.ContainsKey(id) || (await sync.ListPendingAsync(ct)).Any(e => e.SkillId == id)) throw new DeploymentDirtyException("This computer has unsent edits. Keep a local version before removing it.");
 						await engine.ApplyAsync(new(target.TargetId, id, new OperationId(selection.OperationId), target.DeploymentRoot, existing.Name, false), ct);
 					}
 					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled")); continue;
 				}
 				if (state?.AppliedRevisionId is not { } revision) throw new DeploymentUnavailableException("revision_pending");
-				if (state.IsDirty || state.ConflictId is not null) throw new DeploymentDirtyException("Shared revisions need attention.");
 				var shared = await snapshots.ReadAsync(id, revision, ct);
 				var name = EntryName(id, shared.Name, existing);
 				var associatedId = selection.LocalSkillId ?? (policy.Associations.TryGetValue(selection.SkillId, out var previousAssociation)
@@ -295,7 +294,7 @@ public sealed class DeploymentCoordinator {
 				if (action is "use-shared" or "use-local-everywhere") {
 					if (candidate?.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
 						throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
-					var published = action == "use-local-everywhere" && await sync.IsDeploymentEditReplaceableAsync(new OperationId(selection.OperationId), ct);
+					var published = action == "use-local-everywhere" && await sync.IsEditReplaceableAsync(new OperationId(selection.OperationId), ct);
 					if (!published && revision.Value != selection.ExpectedSharedRevisionId) throw new DeploymentDirtyException("The shared revision changed.");
 					if (candidate is not null && !published) {
 						if (candidate.SkillId.Value != selection.LocalSkillId || candidate.RevisionId?.Value != selection.ExpectedLocalRevisionId)
@@ -305,7 +304,7 @@ public sealed class DeploymentCoordinator {
 							throw new DeploymentDirtyException("The local version changed while reading.");
 						if (action == "use-local-everywhere") {
 							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name, localSnapshot.Files, SkillScope.Shared);
-							await sync.QueueDeploymentEditAsync(new OperationId(selection.OperationId), new RevisionId(selection.ExpectedSharedRevisionId!.Value), update, ct);
+							await sync.QueueEditAsync(new OperationId(selection.OperationId), new RevisionId(selection.ExpectedSharedRevisionId!.Value), update, ct);
 							throw new DeploymentUnavailableException("publishing_local_version");
 						}
 						if (!IsDestination(candidate.Directory!, target.DeploymentRoot, name)) {
@@ -324,12 +323,12 @@ public sealed class DeploymentCoordinator {
 						throw new DeploymentDirtyException("The retained local version changed after publication.");
 					retireLocal = candidate.SkillId; retireRevision = new RevisionId(selection.ExpectedLocalRevisionId!.Value);
 				}
-				var dirtyEdit = (await engine.ScanDetailedAsync(ct)).Edits.FirstOrDefault(e => e.Deployment.SkillId == id && e.Deployment.TargetId.Value == "agents");
-				var replaceable = dirtyEdit is not null && await sync.IsDeploymentEditReplaceableAsync(EditOperation(dirtyEdit), ct)
+				var dirtyEdit = edits.GetValueOrDefault(id);
+				var replaceable = dirtyEdit is not null && await sync.IsEditReplaceableAsync(EditOperation(dirtyEdit), ct)
 					? dirtyEdit.Snapshot.ManifestSha256 : null;
 				var result = await engine.ApplyAsync(new(target.TargetId, id,
-					StableOperation($"automatic:{selection.OperationId}:{shared.RevisionId}"), target.DeploymentRoot, name, true, state.WorkingDirectory, shared,
-					false, resolvedOwned ?? replaceable, expectedExisting), ct);
+					StableOperation($"automatic:{selection.OperationId}:{shared.RevisionId}"), target.DeploymentRoot, name, true, shared,
+					resolvedOwned ?? replaceable, expectedExisting), ct);
 				if (retireLocal is { } retired && retireRevision is { } retainedRevision)
 					local.Delete(retired, retainedRevision, StableOperation($"rejoin-retain:{selection.OperationId}"));
 				if (action is "use-shared" or "use-local-everywhere") {
@@ -350,8 +349,13 @@ public sealed class DeploymentCoordinator {
 		foreach (var report in reports) await RecordNotificationAsync(report, states.GetValueOrDefault(new SkillId(report.SkillId))?.Name, ct);
 		await api.ReportDeploymentsAsync(new(reports, NextObservationSequence(desired.ObservationSequence)), ct);
 		LastObservations = reports.ToArray();
-		await ReportInventoryAsync(ct);
+		// Report again only when this pass changed what the dashboard shows.
+		if (await LocalStateFingerprintAsync(ct) != before)
+			await ReportInventoryAsync(await engine.ScanDetailedAsync(ct), ct);
 	}
+
+	private async Task<string> LocalStateFingerprintAsync(CancellationToken ct) =>
+		JsonSerializer.Serialize(new object[] { await engine.ListAsync(ct), policy }, Json);
 
 	// Capture must detach before uploading edits. Reconciliation can also arrive here
 	// after materializing a missing copy or receiving a newer selection.
@@ -365,15 +369,16 @@ public sealed class DeploymentCoordinator {
 		var claims = owned.Where(d => path is not null && SameDeploymentEntry(d.Path, path)).ToArray();
 		var existing = claims.FirstOrDefault(d => d.SkillId.Value == selection.SkillId) ?? (keep ? claims.FirstOrDefault() : null);
 		if (existing is not null) {
-			try { await engine.RelinquishAsync(existing.TargetId, existing.SkillId, ct); } catch (IOException) when (capturing && existing.Mode != DeploymentMode.Link) { return []; }
+			try { await engine.RelinquishAsync(existing.TargetId, existing.SkillId, ct); } catch (IOException) when (capturing) { return []; }
 			foreach (var claim in claims.Where(c => c.SkillId.Value != selection.SkillId))
-				await sync.RetainDeploymentEditsLocallyAsync(claim.SkillId, ct);
+				await sync.RetainEditsLocallyAsync(claim.SkillId, ct);
 		}
 		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
 		var item = !capturing && selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
 			: items.FirstOrDefault(i => path is not null && SameDeploymentEntry(i.Directory!, path));
-		// A cached revision may have been downloaded before the first installation.
-		if (keep && item is null) {
+		// A cached revision may have been downloaded before the first installation. A chosen
+		// keeper whose folder went missing is rebuilt by reconciliation before it completes.
+		if (item is null && (keep || selection.ExpectedSharedRevisionId is not null)) {
 			if (capturing) return items;
 			throw new DeploymentDirtyException("The computer-specific copy is unavailable.");
 		}
@@ -384,7 +389,7 @@ public sealed class DeploymentCoordinator {
 			}
 			policy.Associations[selection.SkillId] = new(item.SkillId.Value, keep ? "exception" : "stopped");
 		}
-		await sync.RetainDeploymentEditsLocallyAsync(new SkillId(selection.SkillId), ct);
+		await sync.RetainEditsLocallyAsync(new SkillId(selection.SkillId), ct);
 		policy.Completed[selection.SkillId] = selection.OperationId;
 		SavePolicy();
 		return items;
@@ -398,7 +403,7 @@ public sealed class DeploymentCoordinator {
 	}
 
 	private async Task CompleteResolutionAsync(DeploymentSelection selection, CancellationToken ct) {
-		await sync.RetainDeploymentEditsLocallyAsync(new SkillId(selection.SkillId), ct);
+		await sync.RetainEditsLocallyAsync(new SkillId(selection.SkillId), ct);
 		policy.LocalExceptionPaths.Remove(selection.SkillId);
 		policy.Associations.Remove(selection.SkillId);
 		policy.Completed[selection.SkillId] = selection.OperationId;
@@ -526,8 +531,22 @@ public sealed class DeploymentCoordinator {
 		try { _ = File.GetAttributes(path); return true; } catch (FileNotFoundException) { return false; } catch (DirectoryNotFoundException) { return false; }
 	}
 
+	// Windows cannot record executable bits, so files keep the flags of the installed revision.
+	private async Task<PortableSkillSnapshot> WithInstalledExecutableBitsAsync(DeploymentEdit edit, CancellationToken ct) {
+		if (!OperatingSystem.IsWindows()) return edit.Snapshot;
+		var executable = (await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct)).Files
+			.Where(file => file.IsExecutable).Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
+		return executable.Count == 0 ? edit.Snapshot : PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId,
+			edit.Snapshot.Name, edit.Snapshot.Files.Select(file => new PortableSkillFile(file.RelativePath, file.Content.ToArray(),
+				executable.Contains(file.RelativePath))), edit.Snapshot.Scope);
+	}
+
+	private bool IsPublishingLocalVersion(DeploymentSelection? selection) =>
+		selection is { Action: "use-local-everywhere" } && !policy.IsComplete(selection);
+
+	// The installation's own operation separates an edit from the same bytes in an earlier installation.
 	private static OperationId EditOperation(DeploymentEdit edit) => StableOperation(
-		$"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
+		$"copy:{edit.Deployment.TargetId}:{edit.Snapshot.SkillId}:{edit.Deployment.OperationId}:{edit.Deployment.AppliedRevision}:{edit.Snapshot.ManifestSha256}");
 	private static OperationId StableOperation(string text) => new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16)));
 	private static TargetInventoryItem ToTransport(TargetDiscoveryResult target) => new(target.TargetId.Value,
 		target.IsInstalledOrConfigured || target.HasExplicitRootOverride ? "available" : "unavailable", target.DeploymentRoot,

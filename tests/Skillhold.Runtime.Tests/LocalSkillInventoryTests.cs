@@ -550,42 +550,6 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal("original", File.ReadAllText(Path.Combine(fixture.LocalRoot, "deletions", operation.ToString(), "SKILL.md")));
 	}
 
-	[Fact]
-	public void LegacyPromotionProvenanceReadsOnlyStrictRecordedDifferentIdentities() {
-		using var fixture = new Fixture();
-		var source = fixture.Skill("personal", "original");
-		var inventory = fixture.Open();
-		var item = Assert.Single(inventory.List([
-			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
-		]));
-		inventory.PreparePromotion(item.SkillId, item.RevisionId!.Value, OperationId.New());
-		Assert.Empty(inventory.ListLegacyPromotions());
-		var sharedId = SkillId.New();
-		var indexPath = Path.Combine(fixture.LocalRoot, "inventory.json");
-		var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexPath))!;
-		var operations = index["operations"]!.AsObject();
-		operations[OperationId.New().ToString()] = System.Text.Json.JsonSerializer.SerializeToNode(new {
-			signature = $"promote:{item.SkillId}:{item.RevisionId.Value}",
-			resultSkillId = sharedId.ToString(),
-			resultRevisionId = RevisionId.New().ToString(),
-			resultName = item.Name
-		});
-		operations[OperationId.New().ToString()] = System.Text.Json.JsonSerializer.SerializeToNode(new {
-			signature = $"promote:{item.SkillId}:invalid-revision",
-			resultSkillId = SkillId.New().ToString(),
-			resultRevisionId = RevisionId.New().ToString(),
-			resultName = item.Name
-		});
-		File.WriteAllText(indexPath, index.ToJsonString());
-		// The metadata query does not need access to the personal or frozen content.
-		Directory.Move(source, source + "-unavailable");
-		Directory.Delete(Path.Combine(fixture.LocalRoot, "promotions"), recursive: true);
-		var provenance = Assert.Single(fixture.Open().ListLegacyPromotions());
-		Assert.Equal(item.SkillId, provenance.LocalSkillId);
-		Assert.Equal(sharedId, provenance.SharedSkillId);
-		Assert.Equal("original", File.ReadAllText(Path.Combine(source + "-unavailable", "SKILL.md")));
-	}
-
 	[Theory]
 	[InlineData(false, false, false)]
 	[InlineData(true, false, false)]

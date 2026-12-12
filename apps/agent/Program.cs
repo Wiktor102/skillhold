@@ -187,7 +187,6 @@ public static class Program {
 
 		using var stopping = CreateConsoleCancellation();
 		using var api = new BackgroundServiceApiClient(config.ServerUri, config.Credential);
-		Directory.CreateDirectory(paths.SharedRoot);
 		Console.WriteLine($"{AgentVersion.DisplayName} initialized for {config.ServerUri.Host}.");
 		await using var runner = new BackgroundServiceRunner(paths, config, api);
 		return await runner.RunAsync(command.Once, stopping.Token);
@@ -295,7 +294,6 @@ public static class Program {
 		Console.WriteLine("Configuration: valid");
 		Console.WriteLine("Server authorization: valid");
 		Console.WriteLine($"Protocol: {config.ProtocolVersion}");
-		Console.WriteLine($"Shared root: {paths.SharedRoot}");
 		Console.WriteLine($"State root: {paths.StateRoot}");
 		Console.WriteLine($"State database: {paths.StateDatabasePath}");
 		return 0;

@@ -40,7 +40,7 @@ public sealed partial class DeploymentStore {
 					var chosen = !reader.IsDBNull(4) && reader.GetGuid(4) == deviceId;
 					action = chosen || reader.GetString(3) == "keep-all" ? "stop-retain" : "stop-remove";
 					if (chosen) retainedRevision = revision;
-				} else if (!deleted && previous is not null && previous.Action is not ("stop-retain" or "stop-remove" or "delete" or "reshared-local")) continue;
+				} else if (!deleted && previous is not null && previous.Action is not ("stop-retain" or "stop-remove" or "delete" or "discard-local" or "reshared-local")) continue;
 
 				var id = reader.GetGuid(0);
 				var op = StableId($"automatic:{deviceId:D}:{id:D}:{stop}:{action}");

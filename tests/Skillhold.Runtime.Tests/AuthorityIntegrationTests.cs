@@ -403,9 +403,7 @@ public sealed class AuthorityIntegrationTests {
 		var args = new[] { "--config-root", paths.ConfigRoot, "--data-root", paths.DataRoot };
 
 		clock.Advance(TimeSpan.FromMinutes(15));
-		var working = Path.Combine(paths.SharedRoot, "queued-fixture");
-		Directory.CreateDirectory(working);
-		await File.WriteAllTextAsync(Path.Combine(working, "SKILL.md"), "# Synthetic pending edit\n");
+		await ImportDeploymentTestSupport.QueueCreateAsync(paths, "queued-fixture", "# Synthetic pending edit\n");
 		Assert.Equal(4, await Skillhold.Agent.Program.Main(["run", "--once", .. args]));
 
 		await using var database = new LocalSyncDatabase(paths.StateDatabasePath);
@@ -468,8 +466,13 @@ public sealed class AuthorityIntegrationTests {
 
 		using var resumedHandler = fixture.Factory.Server.CreateHandler();
 		using var resumedApi = new BackgroundServiceApiClient(staged.ServerUri, staged.Credential, resumedHandler);
+		var home = Path.Combine(fixture.Root, "target-home");
+		Directory.CreateDirectory(Path.Combine(home, ".agents", "skills"));
+		await File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"),
+			JsonSerializer.Serialize(new Skillhold.AgentAdapters.TargetDiscoveryOptions(home)));
 		await using var resumed = new BackgroundServiceRunner(paths, staged, resumedApi);
-		await resumed.SendHeartbeatIfDueAsync(CancellationToken.None);
+		// A whole cycle completes the renewal before any other authenticated request.
+		Assert.Equal(0, await resumed.RunAsync(once: true, CancellationToken.None));
 
 		var saved = (await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None))!;
 		Assert.Null(saved.PendingCredential);

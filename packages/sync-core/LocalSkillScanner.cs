@@ -6,13 +6,6 @@ namespace Skillhold.SyncCore;
 public sealed record LocalSkillScannerOptions {
 	public PortableLibraryLimits Limits { get; init; } = PortableLibraryLimits.Default;
 
-	/// <summary>
-	/// Metadata created by Skillhold and the former SkillSync build is not skill
-	/// content.  It is excluded by default and cannot be disabled by the shared
-	/// synchronization scanner.
-	/// </summary>
-	public bool ExcludeSkillholdMetadata { get; init; } = true;
-
 	/// <summary>Whether the skill directory itself may be a symbolic link or junction.</summary>
 	public bool AllowLinkedRoot { get; init; } = true;
 
@@ -20,10 +13,6 @@ public sealed record LocalSkillScannerOptions {
 		Limits.Validate();
 	}
 }
-
-public sealed record LocalSkillScanResult(
-	PortableSkillSnapshot Snapshot,
-	IReadOnlyList<string> ExcludedMetadataPaths);
 
 /// <summary>
 /// Indicates that a file changed during a working-tree scan. The caller can
@@ -47,14 +36,6 @@ public sealed class LocalSkillScanner {
 	}
 
 	public PortableSkillSnapshot Scan(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null) {
-		return ScanDetailed(workingDirectory, skillId, name, revisionId).Snapshot;
-	}
-
-	public LocalSkillScanResult ScanDetailed(
 		string workingDirectory,
 		SkillId skillId,
 		string? name = null,
@@ -93,7 +74,6 @@ public sealed class LocalSkillScanner {
 
 		var root = rootInfo.FullName;
 		var files = new List<PortableSkillFile>();
-		var excluded = new List<string>();
 		var pendingDirectories = new Stack<string>();
 		pendingDirectories.Push(root);
 		long totalBytes = 0;
@@ -115,11 +95,6 @@ public sealed class LocalSkillScanner {
 						PortableLibraryErrorCode.Symlink,
 						$"Reparse points and symbolic links are not permitted: '{relativePath}'.",
 						relativePath);
-				}
-
-				if (options.ExcludeSkillholdMetadata && IsSkillholdMetadata(relativePath)) {
-					excluded.Add(relativePath);
-					continue;
 				}
 
 				if ((attributes & FileAttributes.Directory) != 0) {
@@ -155,38 +130,13 @@ public sealed class LocalSkillScanner {
 			}
 		}
 
-		var snapshot = PortableSkillSnapshot.Create(
+		return PortableSkillSnapshot.Create(
 			skillId,
 			revisionId ?? RevisionId.New(),
 			name ?? defaultName,
 			files,
 			SkillScope.Shared,
 			options.Limits);
-		return new LocalSkillScanResult(snapshot, Array.AsReadOnly(excluded.ToArray()));
-	}
-
-	public Task<PortableSkillSnapshot> ScanAsync(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null,
-		CancellationToken cancellationToken = default) {
-		cancellationToken.ThrowIfCancellationRequested();
-		return Task.Run(
-			() => Scan(workingDirectory, skillId, name, revisionId),
-			cancellationToken);
-	}
-
-	public Task<LocalSkillScanResult> ScanDetailedAsync(
-		string workingDirectory,
-		SkillId skillId,
-		string? name = null,
-		RevisionId? revisionId = null,
-		CancellationToken cancellationToken = default) {
-		cancellationToken.ThrowIfCancellationRequested();
-		return Task.Run(
-			() => ScanDetailed(workingDirectory, skillId, name, revisionId),
-			cancellationToken);
 	}
 
 	private static byte[] ReadFileStable(
@@ -220,29 +170,6 @@ public sealed class LocalSkillScanner {
 		}
 
 		return content.ToArray();
-	}
-
-	private static bool IsSkillholdMetadata(string relativePath) {
-		foreach (var segment in relativePath.Split('/')) {
-			if (string.Equals(segment, ".skillhold", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillsync", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillhold-manifest.json", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillsync-manifest.json", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillhold-tmp-", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillsync-tmp-", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillhold-journal-", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillsync-journal-", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillhold-snapshot-", StringComparison.OrdinalIgnoreCase) ||
-				segment.StartsWith(".skillsync-snapshot-", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillhold-staging", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillsync-staging", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillhold-journals", StringComparison.OrdinalIgnoreCase) ||
-				string.Equals(segment, ".skillsync-journals", StringComparison.OrdinalIgnoreCase)) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	private string ToPortableRelativePath(string root, string path) {
