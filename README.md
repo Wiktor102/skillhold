@@ -5,8 +5,8 @@ Skillhold is a single-user, self-hosted service for keeping personal coding-agen
 ## Getting started
 
 1. Set up your server using the [first rollout procedure](operations/runbook.md#first-rollout).
-2. Open **Devices** in the dashboard and follow the pairing instructions for each computer you want to connect.
-3. Share a skill from the dashboard. Skillhold syncs its folder to `.agents/skills` in your home directory on every paired computer. Other personal skills stay local.
+2. In **Library**, create a skill or import a ZIP. You can edit and manage shared skills in the dashboard before pairing a computer.
+3. For local editing or coding-agent access, open **Devices** and install and pair the companion on each computer you use, including the server host. Edit the installed folder in `~/.agents/skills`. You can also share existing local skills from a paired computer.
 
 See [sharing skills](docs/agent-deployment.md) for skill locations and conflict choices and [server configuration](docs/server-configuration.md) for storage and HTTPS settings.
 

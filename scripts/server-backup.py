@@ -4,7 +4,7 @@
 The --server-stopped flag is an operator assertion, not a live-backup lock.
 Keep the service disabled/stopped until the command finishes. Restore never
 changes credentials: use the same trusted server identity and protect the bundle.
-Configuration, TLS keys, approved import roots and device-local data are excluded.
+Configuration, TLS keys and device-local data are excluded.
 """
 import argparse
 from contextlib import closing
@@ -122,7 +122,7 @@ def assert_offline(paths):
     if incomplete_visibility:
         warnings.warn(
             "Linux process inspection was incomplete because some same-user descriptors were inaccessible. "
-            "Keep the server and canonical editors stopped; this check cannot prove they are stopped.",
+            "Keep the server stopped. This check cannot prove it is stopped.",
             RuntimeWarning,
             stacklevel=2,
         )
@@ -147,24 +147,17 @@ def make_fresh(path):
     path.mkdir(mode=0o700)  # Fail even when an existing destination is empty.
 
 
-def backup(database, store, canonical, destination, stopped):
+def backup(database, store, destination, stopped):
     if not stopped:
         raise BackupError("Stop the server and pass --server-stopped")
-    database, store, canonical, destination = map(checked_path, (database, store, canonical, destination))
-    disjoint([database, store, canonical, destination])
-    if not database.is_file() or not store.is_dir() or not canonical.is_dir():
-        raise BackupError("Database and both complete Library roots must exist")
+    database, store, destination = map(checked_path, (database, store, destination))
+    disjoint([database, store, destination])
+    if not database.is_file() or not store.is_dir():
+        raise BackupError("Database and complete revision store must exist")
     if database.stat().st_nlink != 1:
         raise BackupError("Hard-linked database is not permitted")
-    siblings = {'.library' + suffix: checked_path(canonical.parent / ('.' + canonical.name + suffix))
-                for suffix in ('-staging', '-projection-quarantine', '-delete-quarantine')}
-    roots = {'library-store': store, 'library': canonical, **siblings}
-    for path in siblings.values():
-        if path.exists() and not path.is_dir():
-            raise BackupError("Canonical recovery roots must be directories")
-    disjoint([database, destination, *roots.values()])
-    assert_offline([database, *roots.values()])
-    before = {name: inventory(path) if path.exists() else None for name, path in roots.items()}
+    assert_offline([database, store])
+    before = inventory(store)
     db_before = digest(database)
     # Include WAL bytes in the change detection, even after an unclean shutdown.
     wal = checked_path(str(database) + '-wal')
@@ -179,15 +172,17 @@ def backup(database, store, canonical, destination, stopped):
             with closing(sqlite3.connect(destination / 'authority.sqlite3')) as target:
                 source.backup(target)
                 target.execute("PRAGMA journal_mode=DELETE")
-        for name, path in roots.items():
-            if path.exists():
-                shutil.copytree(path, destination / name, symlinks=True, copy_function=copy_file)
-        assert_offline([database, *roots.values()])
-        if before != {name: inventory(path) if path.exists() else None for name, path in roots.items()} or db_before != digest(database) or wal_before != (digest(wal) if wal.exists() and wal.stat().st_size else None):
-            raise BackupError("Source changed during backup; keep server stopped")
+        copied = destination / 'library-store'
+        shutil.copytree(store, copied, symlinks=True, copy_function=copy_file)
+        assert_offline([database, store])
+        wal_after = digest(wal) if wal.exists() and wal.stat().st_size else None
+        if before != inventory(store) or db_before != digest(database) or wal_before != wal_after:
+            raise BackupError("Source changed during backup. Keep the server stopped.")
+        if inventory(copied) != before:
+            raise BackupError("Copied revision store differs from source")
         validate_database(destination / 'authority.sqlite3')
         private_tree(destination)
-        manifest = {'format': 1, 'files': inventory(destination)}
+        manifest = {'format': 2, 'files': inventory(destination)}
         (destination / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True), encoding='utf-8')
         os.chmod(destination / 'manifest.json', 0o600)
     except BaseException:
@@ -201,13 +196,15 @@ def verify(bundle):
     manifest = json.loads((bundle / 'manifest.json').read_text(encoding='utf-8'))
     if not isinstance(manifest, dict):
         raise BackupError('Invalid backup manifest')
-    allowed = {'authority.sqlite3', 'library-store', 'library', '.library-staging', '.library-projection-quarantine', '.library-delete-quarantine', 'manifest.json'}
+    if manifest.get('format') != 2:
+        raise BackupError('Unsupported backup format. Create a new backup with this version.')
+    allowed = {'authority.sqlite3', 'library-store', 'manifest.json'}
     if any(item.name not in allowed for item in bundle.iterdir()):
         raise BackupError('Unexpected backup root')
     actual.pop('manifest.json', None)
-    if manifest.get('format') != 1 or manifest.get('files') != actual:
+    if manifest.get('files') != actual:
         raise BackupError("Backup inventory or hash mismatch")
-    if not (bundle / 'authority.sqlite3').is_file() or not (bundle / 'library-store').is_dir() or not (bundle / 'library').is_dir():
+    if not (bundle / 'authority.sqlite3').is_file() or not (bundle / 'library-store').is_dir():
         raise BackupError("Incomplete backup")
     validate_database(bundle / 'authority.sqlite3')
     return bundle
@@ -243,7 +240,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     create = sub.add_parser('backup')
-    for name in ('database', 'store', 'canonical', 'destination'):
+    for name in ('database', 'store', 'destination'):
         create.add_argument('--' + name, required=True)
     create.add_argument('--server-stopped', action='store_true')
     check = sub.add_parser('verify')

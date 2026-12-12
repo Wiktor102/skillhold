@@ -104,35 +104,6 @@ public sealed class RevisionFileStoreTests {
 		}
 	}
 
-	[Fact]
-	public async Task HistoricalSnapshotsKeepTheirDecomposedUnicodeSpelling() {
-		var root = CreateTemporaryRoot();
-		try {
-			var request = CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
-				[new RevisionFileContent("café.txt", "legacy"u8.ToArray())]);
-			await using (var store = new RevisionFileStore(root)) {
-				await store.StageAsync(request);
-				await store.PublishAsync(request.OperationId);
-			}
-			var revisionRoot = Path.Combine(root, "revisions", request.SkillId.ToString(), request.RevisionId.ToString());
-			File.Move(Path.Combine(revisionRoot, "café.txt"), Path.Combine(revisionRoot, "cafe\u0301.txt"));
-			foreach (var document in new[] {
-				Path.Combine(revisionRoot, ".skillhold-manifest.json"),
-				Path.Combine(root, "journal", request.OperationId + ".json"),
-			}) {
-				var json = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(document))!;
-				json["manifest"]![0]!["relativePath"] = "cafe\u0301.txt";
-				await File.WriteAllTextAsync(document, json.ToJsonString());
-			}
-			await using var restarted = new RevisionFileStore(root);
-			var recovery = await restarted.RecoverAsync();
-			Assert.DoesNotContain(recovery.Operations, operation => operation.State == RevisionStoreOperationState.Corrupt);
-			Assert.Equal("legacy"u8.ToArray(), await restarted.ReadFileAsync(request.SkillId, request.RevisionId, "cafe\u0301.txt"));
-		} finally {
-			DeleteTemporaryRoot(root);
-		}
-	}
-
 	[Theory]
 	[InlineData("Ａ.txt", "A.txt")]
 	[InlineData("COM¹.txt", "safe.txt")]

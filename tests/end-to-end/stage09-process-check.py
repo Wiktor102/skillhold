@@ -66,7 +66,6 @@ def main():
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', DOTNET_ENVIRONMENT='Development',
                    Authority__BootstrapSecret=secret, Authority__AllowInsecureCookies='true',
                    Authority__DatabasePath=str(root / 'authority.db'), Library__StoreRoot=str(root / 'store'),
-                   Library__CanonicalRoot=str(root / 'canonical'),
                    DevelopmentPackages__Root=str(args.packages.resolve()),
                    DevelopmentPackages__PublicKeyPath=str(args.public_key.resolve()),
                    DevelopmentPackages__CurrentBuildPath=str(args.current_build.resolve()))

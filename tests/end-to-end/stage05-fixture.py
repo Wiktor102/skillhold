@@ -49,7 +49,7 @@ def main():
     try:
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__DatabasePath=str(root / 'authority.sqlite3'),
                    Authority__BootstrapSecret=bootstrap, Authority__AllowInsecureCookies='true',
-                   Library__StoreRoot=str(root / 'store'), Library__CanonicalRoot=str(root / 'canonical'), Library__ReconcileSeconds='3600')
+                   Library__StoreRoot=str(root / 'store'))
         server = launch('server', [DOTNET, str(REPO / 'apps/server/bin/Release/net10.0/Skillhold.Server.dll'), '--urls', SERVER], env)
         for _ in range(100):
             try:

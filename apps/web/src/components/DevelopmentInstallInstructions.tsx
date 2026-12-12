@@ -25,8 +25,7 @@ export function DevelopmentInstallInstructions({
 	);
 	const windowsAvailable = platforms.some(platform => platform.platform === "windows");
 	return (
-		<details className={styles.panel}>
-			<summary>Install on a computer</summary>
+		<>
 			<p>
 				{packages
 					? developmentIdentity(packages)
@@ -154,6 +153,6 @@ export function DevelopmentInstallInstructions({
 					isolated test-root options.
 				</p>
 			</details>
-		</details>
+		</>
 	);
 }

@@ -53,7 +53,7 @@ def main():
         password = 'Fixture-only-' + uuid.uuid4().hex
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__BootstrapSecret=secret,
                    Authority__AllowInsecureCookies='true', Authority__DatabasePath=str(root / 'authority.sqlite3'),
-                   Library__StoreRoot=str(root / 'store'), Library__CanonicalRoot=str(root / 'canonical'))
+                   Library__StoreRoot=str(root / 'store'))
         api = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         csrf = None
 

@@ -22,19 +22,17 @@ Skillhold stores owner sessions, pairing requests, device credentials, library m
 
 ## Library storage
 
-The server keeps immutable revision bytes in `Library__StoreRoot` and an editable canonical projection in `Library__CanonicalRoot`. Both default under `apps/server/data` for repository runs. Set absolute paths in hosted installations. Keep the revision store, its `journal` directory and SQLite database together in backup and restore procedures. A SQLite-only backup does not contain skill bytes.
+Use a fresh server data directory for this release. There is no migration from servers with editable library folders, and the server refuses to start on their data. Keep those installations and their backups separate.
 
-When a library delete races an edit in the canonical projection, the server moves the folder into an owner-only sibling named `.<canonical-root-name>-delete-quarantine`. It records changed bytes as an incoming conflict revision while the tombstone stays canonical. Include this quarantine directory in backups and inspect it before deleting retained copies. Even matching folders remain there because an editor may still hold an open handle after the move.
+The dashboard can create, edit, import and export skills without a paired computer. For local editing or coding-agent access, pair the companion on each computer, including the server host. Edit the installed folder under `~/.agents/skills`.
 
-Owner revisions also move the previous projected folder into the owner-only sibling `.<canonical-root-name>-projection-quarantine`. A write through a file handle held across the move can arrive after the server checks the folder hash. The server retains these folders, including rejected and rolled-back projections, so those late bytes remain available for inspection and recovery. Include this directory in backups. Inspect retained folders before manual cleanup; the server does not prune them automatically, so they can consume disk space over time.
+Skillhold stores immutable revisions in `Library__StoreRoot` (default `apps/server/data/library-store` in the repository). Keep that directory private and set an absolute path for hosted installations. [Back up and restore](../operations/runbook.md) the complete store, including its journal and staging files, together with the SQLite database. SQLite alone contains no skill bytes.
 
-Each revision accepts at most 2,000 files, 16 MiB per file and 64 MiB total by default. Configure `Library__MaximumFileCount`, `Library__MaximumFileBytes` and `Library__MaximumTotalBytes` to change those limits. One full canonical scan is capped at four times the configured per-revision file count and total bytes, 8,000 files and 256 MiB by default. The server also raises Kestrel's request-body limit enough to carry the configured bytes as base64 JSON. A reverse proxy must allow the same request size.
+Each revision accepts at most 2,000 files, 16 MiB per file and 64 MiB total by default. Configure `Library__MaximumFileCount`, `Library__MaximumFileBytes` and `Library__MaximumTotalBytes` to change those limits. The server also raises Kestrel's request-body limit enough to carry the configured bytes as base64 JSON. A reverse proxy must allow the same request size.
 
 ZIP imports reject traversal, absolute and device paths, alternate data streams, unsafe Windows names, symlinks, unsupported file types, case or Unicode collisions and oversized content before publication. ZIP export preserves raw bytes and Unix executable metadata. Skill files are data. The server does not run imported scripts.
 
-Server-side folder import is disabled until at least one root is listed in `Library__ApprovedImportRoots`. Configure indexed entries such as `Library__ApprovedImportRoots__0=/srv/skills-import`. The requested folder must stay inside an approved root, and neither the root nor any traversed directory may be a symlink or reparse point. The API accepts an explicit path; it does not list or browse server directories.
-
-The canonical watcher reconciles at startup and every 30 seconds by default. Set `Library__ReconcileSeconds` to change the interval. Invalid or unstable folders leave the last valid revision published. File watcher events only prompt a full scan, so a lost event is found by periodic reconciliation.
+To import an existing folder, upload a ZIP in the dashboard or share the folder from a paired computer. The server never reads a folder path supplied by a dashboard user.
 
 ## HTTPS and proxies
 

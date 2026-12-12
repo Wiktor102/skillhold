@@ -200,7 +200,11 @@ describe("web shell authentication and device routes", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		renderRoute();
 		expect(await screen.findByText(/No skills/)).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Create or import" })).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Pair a computer for local use" })).toHaveAttribute("href", "/devices");
+		await userEvent.click(screen.getByRole("button", { name: "Create skill or import ZIP" }));
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+		expect(screen.getByLabelText("Import ZIP, optional")).toBeInTheDocument();
+		expect(screen.queryByText("No skills yet")).not.toBeInTheDocument();
 		expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("type");
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
 		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=false").credentials).toBe("same-origin");
@@ -248,6 +252,7 @@ describe("web shell authentication and device routes", () => {
 
 		expect(await screen.findByRole("heading", { name: "Pending pairings" })).toBeInTheDocument();
 		expect(screen.getByText("Travel laptop")).toBeInTheDocument();
+		expect(screen.getByText("Install the companion").closest("details")).not.toHaveAttribute("open");
 		await user.click(screen.getByRole("button", { name: "Approve" }));
 
 		await waitFor(() => expect(screen.getByRole("heading", { name: "Enrolled devices" })).toBeInTheDocument());
@@ -434,6 +439,8 @@ describe("web shell authentication and device routes", () => {
 		await user.click(screen.getByRole("button", { name: "Try again" }));
 		expect(await screen.findByText("No pending pairings")).toBeInTheDocument();
 		expect(screen.getByText("No enrolled devices")).toBeInTheDocument();
+		expect(screen.getByText("Install the companion").closest("details")).toHaveAttribute("open");
+		expect(screen.getByText(/even on the server host/)).toBeVisible();
 	});
 	it("refetches retained domain queries when another tab restores the owner session", async () => {
 		let authenticated = true;

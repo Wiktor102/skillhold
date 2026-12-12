@@ -97,7 +97,7 @@ def main():
 
     env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__BootstrapSecret=secret,
                Authority__AllowInsecureCookies='true', Authority__DatabasePath=str(root / 'authority.sqlite3'),
-               Library__StoreRoot=str(root / 'store'), Library__CanonicalRoot=str(root / 'canonical'))
+               Library__StoreRoot=str(root / 'store'))
     devices = []
 
     def start_client(device):

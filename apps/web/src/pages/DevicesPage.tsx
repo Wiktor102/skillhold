@@ -408,7 +408,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 				</p>
 			)}
 
-			<InstallInstructions />
+			<InstallInstructions open={devices.devices.length === 0 && devices.pairings.length === 0} />
 			<ClientUpdates devices={devices.devices} csrfToken={csrfToken} onSessionExpired={onSessionExpired} />
 
 			<PairingsSection

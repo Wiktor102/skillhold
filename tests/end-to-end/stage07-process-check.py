@@ -138,7 +138,7 @@ def main():
         secret, password = uuid.uuid4().hex * 2, 'Fixture-' + uuid.uuid4().hex
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__BootstrapSecret=secret,
                    Authority__AllowInsecureCookies='true', Authority__DatabasePath=str(root / 'authority.sqlite3'),
-                   Library__StoreRoot=str(root / 'store'), Library__CanonicalRoot=str(root / 'canonical'),
+                   Library__StoreRoot=str(root / 'store'),
                    Skillhold__Updates__CatalogRoot=str(catalog), Skillhold__Updates__PublicKeyPath=str(public_key),
                    Skillhold__Updates__ReleaseOrigin=origin, Skillhold__Updates__AllowDevelopment='true',
                    SSL_CERT_FILE=str(cert), SKILLHOLD_TARGET_HOME=str(root / 'target-home'),

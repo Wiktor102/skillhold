@@ -165,7 +165,6 @@ try {
 					Authority__AllowInsecureCookies: environment === "Development" ? "true" : "false",
 					Authority__DatabasePath: join(dataRoot, "authority.sqlite3"),
 					Library__StoreRoot: join(dataRoot, "store"),
-					Library__CanonicalRoot: join(dataRoot, "canonical"),
 					DevelopmentPackages__Root: devRoot,
 					DevelopmentPackages__PublicKeyPath: keyPath,
 					DevelopmentPackages__CurrentBuildPath: currentBuild,
@@ -208,7 +207,7 @@ try {
 			await page.goto(url + "/devices");
 			await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
 			await page.waitForLoadState("networkidle", { timeout: 15_000 });
-			await page.getByText("Install on a computer", { exact: true }).click();
+			await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();
@@ -265,11 +264,11 @@ try {
 					})
 				);
 				await page.reload();
-				await page.getByText("Install on a computer", { exact: true }).click();
+				await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
 				await page.getByText(/Downloads are stale/).waitFor();
 				await manifestAt(join(devRoot, "assets"), true, false);
 				await page.reload();
-				await page.getByText("Install on a computer", { exact: true }).click();
+				await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
 				await page.getByRole("link", { name: "Download Linux installer", exact: true }).waitFor();
 				assert.equal(await page.getByRole("link", { name: "Download Windows installer" }).count(), 0);
 				await page.getByText(/Windows x64 MSIX packages require/).waitFor();

@@ -105,8 +105,7 @@ async function openDirtyEditor() {
 					revisionId: "synthetic-revision",
 					isDeleted: false,
 					updatedAt: "2026-10-03T00:00:00Z",
-					description: "",
-					validationStatus: "valid"
+					description: ""
 				},
 				files: [],
 				provenance: null
@@ -302,8 +301,7 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 							skillId: "synthetic-shared",
 							name: "Synthetic shared skill",
 							isDeleted: false,
-							isShared: true,
-							validationStatus: "valid"
+							isShared: true
 						}
 					]
 				});

@@ -1078,26 +1078,6 @@
         }
       }
     },
-    "/api/library/watcher": {
-      "get": {
-        "tags": [
-          "Skillhold.Server"
-        ],
-        "operationId": "GetLibraryWatcherStatus",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryWatcherStatusResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/library/skills/{skillId}/revisions": {
       "post": {
         "tags": [
@@ -1273,36 +1253,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportSkillArchiveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryMutationResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/library/imports/path": {
-      "post": {
-        "tags": [
-          "LibraryEndpointRouteBuilderExtensions"
-        ],
-        "operationId": "ImportLibraryApprovedPath",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportSkillPathRequest"
               }
             }
           },
@@ -2972,32 +2922,6 @@
           }
         }
       },
-      "ImportSkillPathRequest": {
-        "required": [
-          "operationId",
-          "name",
-          "approvedPath"
-        ],
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "approvedPath": {
-            "type": "string"
-          },
-          "provenance": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
       "LibraryChange": {
         "required": [
           "cursor",
@@ -3334,7 +3258,7 @@
           "isDeleted",
           "updatedAt",
           "description",
-          "validationStatus"
+          "isShared"
         ],
         "type": "object",
         "properties": {
@@ -3362,84 +3286,8 @@
               "string"
             ]
           },
-          "validationStatus": {
-            "type": "string"
-          },
           "isShared": {
-            "type": "boolean",
-            "default": true
-          }
-        }
-      },
-      "LibraryWatcherIssue": {
-        "required": [
-          "code",
-          "relativePath",
-          "message",
-          "isTransient"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "relativePath": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "isTransient": {
             "type": "boolean"
-          }
-        }
-      },
-      "LibraryWatcherStatusResponse": {
-        "required": [
-          "state",
-          "at",
-          "lastValidScanAt",
-          "lastPublishedChangeAt",
-          "issues",
-          "message"
-        ],
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastValidScanAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "lastPublishedChangeAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryWatcherIssue"
-            }
-          },
-          "message": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },

@@ -87,7 +87,6 @@ try {
 					Authority__AllowInsecureCookies: environment === "Development" ? "true" : "false",
 					Authority__DatabasePath: join(dataRoot, "authority.sqlite3"),
 					Library__StoreRoot: join(dataRoot, "store"),
-					Library__CanonicalRoot: join(dataRoot, "canonical"),
 					DevelopmentPackages__Root: resolve(process.env.DEV_PACKAGES_ROOT ?? ".dev/packages"),
 					DevelopmentPackages__PublicKeyPath: resolve(
 						process.env.DEV_PUBLIC_KEY ??
@@ -129,7 +128,7 @@ try {
 			page.on("pageerror", error => errors.push(error.message));
 			await page.goto(url + "/devices");
 			await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
-			await page.getByText("Install on a computer", { exact: true }).click();
+			await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();

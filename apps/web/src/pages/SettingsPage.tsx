@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
-import { bootstrapQuery, watcherQuery } from "../api/queries";
+import { bootstrapQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import styles from "./SettingsPage.module.css";
@@ -19,8 +19,7 @@ export function SettingsPage({
 }) {
 	const bootstrap = useQuery(bootstrapQuery);
 	const { isUnavailable } = useServerConnection();
-	const watcher = useQuery(watcherQuery);
-	const error = [bootstrap.error, watcher.error].find(error => error && !isNetworkError(error));
+	const error = bootstrap.error;
 	useEffect(() => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
@@ -50,7 +49,7 @@ export function SettingsPage({
 					Manage computers and client updates
 				</Link>
 			</section>
-			{!isUnavailable && (bootstrap.isPending || watcher.isPending) ? (
+			{!isUnavailable && bootstrap.isPending ? (
 				<p role="status" className={styles.notice}>
 					Loading server settings...
 				</p>
@@ -58,40 +57,16 @@ export function SettingsPage({
 			{error && !isNetworkError(error) ? (
 				<p role="alert" className={styles.error}>
 					{describeApiError(error)}{" "}
-					<button
-						className={styles.secondaryButton}
-						onClick={() => void Promise.all([bootstrap.refetch(), watcher.refetch()])}
-					>
+					<button className={styles.secondaryButton} onClick={() => void bootstrap.refetch()}>
 						Try again
 					</button>
 				</p>
 			) : null}
-			{bootstrap.data && watcher.data ? (
-				<>
-					<section className={styles.card}>
-						<h2>Server</h2>
-						<p>Version {bootstrap.data.serverVersion}</p>
-					</section>
-					<section className={styles.card}>
-						<h2>Library watcher</h2>
-						<p>
-							<span className={styles.statusChip}>{watcher.data.state}</span>
-						</p>
-						{watcher.data.message ? <p>{watcher.data.message}</p> : null}
-						<p>
-							Last valid scan{" "}
-							{watcher.data.lastValidScanAt
-								? new Date(watcher.data.lastValidScanAt).toLocaleString()
-								: "None reported"}
-						</p>
-						{watcher.data.issues.map((issue, index) => (
-							<p role="alert" className={styles.error} key={`${issue.code}-${index}`}>
-								{issue.relativePath ? `${issue.relativePath}: ` : ""}
-								{issue.message}
-							</p>
-						))}
-					</section>
-				</>
+			{bootstrap.data ? (
+				<section className={styles.card}>
+					<h2>Server</h2>
+					<p>Version {bootstrap.data.serverVersion}</p>
+				</section>
 			) : null}
 		</div>
 	);

@@ -36,7 +36,7 @@ try {
         Assert ($settings.Authority__AllowInsecureCookies -ceq ($environmentName -eq 'Development').ToString().ToLowerInvariant()) 'Cookie policy mismatch.'
         Assert ($settings.Authority__PairingMinutes -ceq '0.25') 'Pairing lifetime mismatch.'
         Assert ($settings.Authority__BootstrapSecret -ceq 'inert-fixture-value') 'Child secret setting missing.'
-        foreach ($key in @('Authority__DatabasePath','Library__StoreRoot','Library__CanonicalRoot','DevelopmentPackages__Root','DevelopmentPackages__PublicKeyPath','DevelopmentPackages__CurrentBuildPath')) {
+        foreach ($key in @('Authority__DatabasePath','Library__StoreRoot','DevelopmentPackages__Root','DevelopmentPackages__PublicKeyPath','DevelopmentPackages__CurrentBuildPath')) {
             Assert ($settings[$key].StartsWith($fixture + [IO.Path]::DirectorySeparatorChar)) 'State escaped private root.'
         }
     }

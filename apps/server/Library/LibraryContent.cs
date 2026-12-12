@@ -7,14 +7,8 @@ using Skillhold.SyncCore;
 
 namespace Skillhold.Server.Library;
 
-internal sealed class LibraryContent(LibraryOptions options) {
+internal sealed class LibraryContent(PortableLibraryLimits limits) {
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-	private readonly PortableLibraryLimits limits = new() {
-		MaxFileCount = options.MaximumFileCount,
-		MaxFileBytes = options.MaximumFileBytes,
-		MaxTotalBytes = options.MaximumTotalBytes,
-		MaxArchiveBytes = options.MaximumTotalBytes,
-	};
 
 	public PortableSkillSnapshot FromInputs(
 		Guid skillId,
@@ -29,8 +23,8 @@ internal sealed class LibraryContent(LibraryOptions options) {
 			throw Invalid("invalid_content", "A complete file list is required.");
 		}
 
-		if (files.Count > options.MaximumFileCount) {
-			throw Invalid("content_limit", $"A skill can contain at most {options.MaximumFileCount} files.");
+		if (files.Count > limits.MaxFileCount) {
+			throw Invalid("content_limit", $"A skill can contain at most {limits.MaxFileCount} files.");
 		}
 
 		var portableFiles = new List<PortableSkillFile>(files.Count);
@@ -46,7 +40,7 @@ internal sealed class LibraryContent(LibraryOptions options) {
 				}
 
 				encodedBytes = checked(encodedBytes + file.ContentBase64.Length);
-				if (encodedBytes > checked((options.MaximumTotalBytes * 4 / 3) + 16_384)) {
+				if (encodedBytes > checked((limits.MaxTotalBytes * 4 / 3) + 16_384)) {
 					throw Invalid("content_limit", "The encoded skill content exceeds the configured limit.");
 				}
 

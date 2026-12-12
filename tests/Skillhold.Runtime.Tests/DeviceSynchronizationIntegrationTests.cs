@@ -712,8 +712,6 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		start.Environment["Authority__BootstrapSecret"] = BootstrapSecret;
 		start.Environment["Authority__AllowInsecureCookies"] = "true";
 		start.Environment["Library__StoreRoot"] = Path.Combine(root, "store");
-		start.Environment["Library__CanonicalRoot"] = Path.Combine(root, "canonical");
-		start.Environment["Library__ReconcileSeconds"] = "3600";
 		return Process.Start(start) ?? throw new InvalidOperationException("The server process did not start.");
 	}
 

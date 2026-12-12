@@ -548,22 +548,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	"/api/library/watcher": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get: operations["GetLibraryWatcherStatus"];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	"/api/library/skills/{skillId}/revisions": {
 		parameters: {
 			query?: never;
@@ -638,22 +622,6 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post: operations["ImportLibraryArchive"];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	"/api/library/imports/path": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["ImportLibraryApprovedPath"];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1252,13 +1220,6 @@ export interface components {
 			archiveBase64: string;
 			provenance?: null | string;
 		};
-		ImportSkillPathRequest: {
-			/** Format: uuid */
-			operationId: string;
-			name: string;
-			approvedPath: string;
-			provenance?: null | string;
-		};
 		LibraryChange: {
 			/** Format: int64 */
 			cursor: number | string;
@@ -1362,26 +1323,7 @@ export interface components {
 			/** Format: date-time */
 			updatedAt: string;
 			description: null | string;
-			validationStatus: string;
-			/** @default true */
 			isShared: boolean;
-		};
-		LibraryWatcherIssue: {
-			code: string;
-			relativePath: null | string;
-			message: string;
-			isTransient: boolean;
-		};
-		LibraryWatcherStatusResponse: {
-			state: string;
-			/** Format: date-time */
-			at: string;
-			/** Format: date-time */
-			lastValidScanAt: null | string;
-			/** Format: date-time */
-			lastPublishedChangeAt: null | string;
-			issues: components["schemas"]["LibraryWatcherIssue"][];
-			message: null | string;
 		};
 		LocalActivityItem: {
 			/** Format: uuid */
@@ -2424,26 +2366,6 @@ export interface operations {
 			};
 		};
 	};
-	GetLibraryWatcherStatus: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LibraryWatcherStatusResponse"];
-				};
-			};
-		};
-	};
 	PublishLibrarySkillRevision: {
 		parameters: {
 			query?: never;
@@ -2558,30 +2480,6 @@ export interface operations {
 		requestBody: {
 			content: {
 				"application/json": components["schemas"]["ImportSkillArchiveRequest"];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LibraryMutationResponse"];
-				};
-			};
-		};
-	};
-	ImportLibraryApprovedPath: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["ImportSkillPathRequest"];
 			};
 		};
 		responses: {

@@ -79,7 +79,6 @@ const server = spawn(
 			Authority__AllowInsecureCookies: "true",
 			Authority__DatabasePath: join(root, "authority.sqlite3"),
 			Library__StoreRoot: join(root, "store"),
-			Library__CanonicalRoot: join(root, "canonical"),
 			Skillhold__Updates__CatalogRoot: join(root, "catalog"),
 			Skillhold__Updates__PublicKeyPath: join(root, "public.pem"),
 			Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"

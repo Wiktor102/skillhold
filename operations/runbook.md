@@ -4,6 +4,8 @@ This runbook covers a single-owner server and enrolled personal computers. A suc
 
 ## Before rollout
 
+Start with fresh server configuration and data roots. This release has no upgrade path from a server with editable library folders. Preserve any previous installation separately. The dashboard works without pairing. Install and pair a companion wherever you want local files or coding-agent access, including on the server host.
+
 Use Linux x64 for the server and Linux x64 or Windows x64 for clients. Windows clients require PowerShell 7.4 or newer for installation. ARM64 packages are unavailable. Windows agent and tray tasks run in the enrolled user's interactive session; synchronization while fully logged out is unsupported. Linux user-scope logout survival requires a functioning user systemd manager and explicitly authorized lingering. A companion explicitly installed as root with `--allow-root` uses root-owned system services and boot startup.
 
 Complete the [release checklist](release-checklist.md). Native Windows toasts, quiet settings, activation, session recovery, locked-file replacement and real Linux systemd recovery require host acceptance. CI process tests do not demonstrate those behaviors. Keep the server and clients stopped during storage restore. Run synchronization as the account owning the coding agents' personal skills. Linux root companions require explicit `--allow-root`; server installation remains unprivileged and Windows LocalSystem sync remains unsupported.
@@ -109,7 +111,7 @@ Stop repeated editing when a conflict appears. Inspect the canonical and incomin
 
 Preserve the entire client config/data/state roots before troubleshooting. The durable outbox contains pending immutable snapshots and their bases. Do not delete its database, reset a cursor, replace `device.json` by hand or remove conflict rows to clear a status. Copied deployment changes use their applied base; a later canonical revision must not silently replace modified bytes.
 
-Server canonical replacements retain sibling `.<canonical-name>-projection-quarantine` and `.<canonical-name>-delete-quarantine` folders. Clients retain displaced working folders, previous local revisions and deployment copies outside discovery roots. Late writes through open handles may be reachable only there. There is no automatic safe expiry. Inspect and export useful bytes before intentional cleanup. Monitor disk use and leave room for complete revision staging, updater packages and retained releases.
+Clients retain displaced working folders, previous local revisions and deployment copies outside discovery roots. Late writes through open handles may be reachable only there. There is no automatic safe expiry. Inspect and export useful bytes before intentional cleanup. Monitor disk use and leave room for complete revision staging, updater packages and retained releases.
 
 ## Notifications and status
 
@@ -129,16 +131,15 @@ Protocol range 1 to 1 controls sync compatibility, independently of product vers
 
 ## Backup and restore
 
-Use the repository's offline backup tool with Python 3.12 or newer. Stop the server and prevent restart for the entire operation; stop editor processes that can modify canonical folders too. Its `--server-stopped` flag is an operator assertion, not a service stopper. Linux inspects readable descriptors for the same effective user and checks before/after inventories for observed races. Protected same-user processes can deny descriptor access; the tool warns about incomplete visibility and continues scanning accessible descriptors. Other users and hidden process namespaces also remain outside that check. Process inspection cannot prove downtime or make a running-server backup safe.
+Use the repository's offline backup tool with Python 3.12 or newer. Stop the server and prevent restart for the entire operation. Its `--server-stopped` flag is an operator assertion, not a service stopper. Linux inspects readable descriptors for the same effective user and checks before/after inventories for observed races. Protected same-user processes can deny descriptor access; the tool warns about incomplete visibility and continues scanning accessible descriptors. Other users and hidden process namespaces also remain outside that check. Process inspection cannot prove downtime or make a running-server backup safe.
 
-Back up the configured SQLite database, complete revision store, canonical projection and both canonical sibling quarantines together. SQLite's backup API folds committed WAL into the copied database. The tool checks database integrity and hashes every regular file. It rejects links and special files and restores only into a new destination. Back up protected server configuration, TLS material and signing configuration separately under equivalent access controls; these are not inside the bundle.
+Back up the configured SQLite database and complete revision store together, including staging and journals. Use backup format 2 with this release. SQLite's backup API folds committed WAL into the copied database. The tool checks database integrity and hashes every regular file. It rejects links and special files and restores only into a new destination. Back up protected server configuration, TLS material and signing configuration separately under equivalent access controls; these are not inside the bundle.
 
 ```sh
 systemctl --user stop skillhold-server.service
 python3 scripts/server-backup.py backup --server-stopped \
   --database /srv/skillhold/data/authority.sqlite3 \
   --store /srv/skillhold/data/library-store \
-  --canonical /srv/skillhold/data/library \
   --destination /secure/backups/skillhold-2026-10-10
 python3 scripts/server-backup.py verify --bundle /secure/backups/skillhold-2026-10-10
 systemctl --user start skillhold-server.service
@@ -154,7 +155,7 @@ python3 scripts/server-backup.py restore \
   --destination /srv/skillhold-restored
 ```
 
-Point `Authority__DatabasePath`, `Library__StoreRoot` and `Library__CanonicalRoot` to `/srv/skillhold-restored/authority.sqlite3`, `/srv/skillhold-restored/library-store` and `/srv/skillhold-restored/library` respectively. Start the compatible server under its original unprivileged account and HTTPS authority. Sign in anew, check history, conflicts, tombstones and exact file bytes before allowing any client to run. Never run old and restored servers against one storage root. Restored migrations must be supported by the selected binary; rollback after a new server schema can require a pre-upgrade bundle.
+Set `Authority__DatabasePath` to `/srv/skillhold-restored/authority.sqlite3` and `Library__StoreRoot` to `/srv/skillhold-restored/library-store`. Start the compatible server under its original unprivileged account and HTTPS authority. Sign in anew, check history, conflicts, tombstones and exact file bytes before allowing any client to run. Never run old and restored servers against one storage root. Restored migrations must be supported by the selected binary; rollback after a new server schema can require a pre-upgrade bundle.
 
 A historical restore can lower the server's durable cursor. Existing clients only advance their cursor and cannot infer that history was rolled back. The bundle also restores authority to its snapshot time, including credentials revoked later. Before reconnect, revoke restored old device enrollments and clear restored browser sessions with the server stopped using the controlled maintenance procedure below. Preserve each old client's config/data unchanged, export pending/shared/local-only/retained edits to private storage, then enroll into fresh config/data roots. Reimport intended recovered shared edits explicitly and restore selections. Do not attach a new credential to an old database or discard old roots before comparing bytes. Revoked or rotated credentials missing from the snapshot require re-pairing; copying credential files is not a full resync.
 
@@ -171,10 +172,10 @@ PY
 
 Check the actual restored schema before running maintenance SQL; the session table name is documented by the committed migrations. Use Devices after a fresh owner login to revoke restored device enrollments. Keep all clients paused until revocation completes. If any restored enrollment belonged to a compromised device, isolate the restored endpoint from device traffic during this step. Queued/claimed update records also rewind to the snapshot; inspect them before reenrolling. Never replay an old update job against a new installation blindly.
 
-## Server upgrade and uninstall
+## Server replacement and uninstall
 
-Dashboard updates replace device clients only. For a server upgrade, stop the service, make and verify a complete offline backup, retain the old binary/config, retain a copy of the previous signed package outside the install root, uninstall the owned server while preserving config/data, then install the new signed server package into the same roots and let startup run migrations. The installer refuses changing an active version; dashboard replacement is for clients only. Verify login, library bytes, conflicts and pilot reconciliation before allowing all clients back. Keep the pre-upgrade backup. An older binary must not open a schema it cannot read; roll back with the paired database/file bundle if needed and use the historical-restore reconnect procedure.
+Dashboard updates replace device clients only. Keep the signed package, configuration and a verified offline backup together. Restore only with a compatible server build. Use fresh roots for a new installation and follow the historical-restore procedure when rolling back.
 
 Uninstall through the original owned installer. Linux uses `sh ./skillhold-install.sh uninstall` with the same mode and custom roots; Windows uses `pwsh -NoProfile -File .\skillhold-install.ps1 -Operation Uninstall` with the same roots. Uninstall preserves config, credentials and skills by default and refuses pending update recovery. Modified owned copies and unrelated files remain. Credential revocation is a separate dashboard action. Inspect retained content before deleting data manually.
 
-For diagnostics, use the installed agent's `status` and `diagnostics` with its config/data roots, the server watcher status in Settings and the owned service/task status. Keep diagnostic output metadata-only. Share error codes, operation/revision IDs and platform information, never credential/config files, skill bodies or full sensitive HTTP logs.
+For diagnostics, use the installed agent's `status` and `diagnostics` with its config/data roots, the server version in Settings and the owned service/task status. Keep diagnostic output metadata-only. Share error codes, operation/revision IDs and platform information, never credential/config files, skill bodies or full sensitive HTTP logs.
