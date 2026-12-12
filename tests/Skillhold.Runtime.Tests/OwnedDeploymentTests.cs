@@ -69,6 +69,12 @@ public sealed class OwnedDeploymentTests {
 		Assert.Null(adopted.RetainedPath);
 		File.WriteAllText(Path.Combine(path, "SKILL.md"), "ordinary edit");
 		Assert.Single(await fixture.Engine().ScanEditsAsync());
+
+		// A folder deleted and created again may reuse the old inode number; it is still a different folder.
+		Directory.Delete(path, recursive: true);
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "recreated");
+		Assert.Empty((await fixture.Engine().ScanDetailedAsync()).Edits);
 	}
 
 	[Fact]

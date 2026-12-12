@@ -6,16 +6,19 @@ namespace Skillhold.AgentAdapters;
 
 /// <summary>
 /// Identifies a directory independently of its path. Editing files keeps the identity; moving the
-/// folder away and creating another one at the same path does not. Null when the platform or
-/// filesystem cannot say.
+/// folder away, or deleting it and creating another one at the same path, does not. On Linux the
+/// creation time is included where the filesystem records it, so a reused inode number differs.
+/// Null when the platform or filesystem cannot say.
 /// </summary>
 internal static partial class DirectoryIdentity {
 	public static string? Read(string path) {
 		if (OperatingSystem.IsLinux()) {
 			const int CurrentDirectory = -100, NoFollow = 0x100;
-			const uint Inode = 0x100;
-			if (Statx(CurrentDirectory, path, NoFollow, Inode, out var status) != 0 || (status.Mask & Inode) == 0) return null;
-			return string.Create(CultureInfo.InvariantCulture, $"{status.DeviceMajor}:{status.DeviceMinor}:{status.Inode}");
+			const uint Inode = 0x100, Created = 0x800;
+			if (Statx(CurrentDirectory, path, NoFollow, Inode | Created, out var status) != 0 || (status.Mask & Inode) == 0) return null;
+			var identity = string.Create(CultureInfo.InvariantCulture, $"{status.DeviceMajor}:{status.DeviceMinor}:{status.Inode}");
+			return (status.Mask & Created) == 0 ? identity
+				: string.Create(CultureInfo.InvariantCulture, $"{identity}:{status.CreatedSeconds}.{status.CreatedNanoseconds}");
 		}
 		if (OperatingSystem.IsWindows()) {
 			const uint ShareAll = 7, OpenExisting = 3, BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000;
@@ -41,6 +44,8 @@ internal static partial class DirectoryIdentity {
 	private struct LinuxFileStatus {
 		[FieldOffset(0)] public uint Mask;
 		[FieldOffset(32)] public ulong Inode;
+		[FieldOffset(80)] public long CreatedSeconds;
+		[FieldOffset(88)] public uint CreatedNanoseconds;
 		[FieldOffset(136)] public uint DeviceMajor;
 		[FieldOffset(140)] public uint DeviceMinor;
 	}

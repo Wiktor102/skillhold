@@ -347,8 +347,9 @@ public sealed class OwnedDeploymentEngine {
 	/// <summary>An owned copy is the recorded plain directory, never a link or a path through one.</summary>
 	private static bool IsOwned(StoredDeployment entry) => IsPlainDirectory(entry.Path) && !IsReplaced(entry);
 
-	private static bool IsReplaced(StoredDeployment entry) =>
-		entry.DirectoryId is { } recorded && DirectoryIdentity.Read(entry.Path) is { } current && current != recorded;
+	// Only another plain directory can replace an installation; files and links stay unsafe.
+	private static bool IsReplaced(StoredDeployment entry) => entry.DirectoryId is { } recorded && IsPlainDirectory(entry.Path) &&
+		DirectoryIdentity.Read(entry.Path) is { } current && current != recorded;
 
 	private static bool IsPlainDirectory(string path) {
 		if (!Directory.Exists(path)) return false;
