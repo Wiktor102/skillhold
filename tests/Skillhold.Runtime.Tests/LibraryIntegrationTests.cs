@@ -136,6 +136,13 @@ public sealed class LibraryIntegrationTests {
 			Assert.NotEqual(0u, mode & 0x49u);
 		}
 
+		var imported = await SendMutationAsync<ImportSkillArchiveRequest, LibraryMutationResponse>(
+			fixture, HttpMethod.Post, "/api/library/imports/archive",
+			new(Guid.NewGuid(), "Imported skill", Convert.ToBase64String(archiveBytes)));
+		Assert.NotEqual(created.SkillId, imported.SkillId);
+		Assert.Equal(binary, await fixture.Client.GetByteArrayAsync(
+			$"/api/library/skills/{imported.SkillId:D}/files/assets/blob.bin"));
+
 		var renamed = await SendMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
 			fixture,
 			HttpMethod.Post,

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Skillhold.SyncCore;
 
 namespace Skillhold.Server.Library;
 
@@ -6,20 +7,23 @@ public static class LibraryServiceCollectionExtensions {
 	public static IServiceCollection AddSkillholdLibrary(
 		this IServiceCollection services,
 		LibraryOptions options,
+		string connectionString,
+		string contentRoot,
 		bool startRuntimeServices = true) {
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(options);
-		options.Validate();
-
-		services.AddSingleton(options);
+		services.AddSingleton(new PortableLibraryLimits {
+			MaxFileCount = options.MaximumFileCount,
+			MaxFileBytes = options.MaximumFileBytes,
+			MaxTotalBytes = options.MaximumTotalBytes,
+			MaxArchiveBytes = options.MaximumTotalBytes,
+		});
 		services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-		services.AddSingleton(new LibraryDatabase(options.ConnectionString));
+		services.AddSingleton(new LibraryDatabase(connectionString));
 		services.AddSingleton<LibraryRepository>();
 		services.AddSingleton<LibraryMutationStore>();
 		services.AddSingleton<DeviceLibraryObservationStore>();
 		services.AddSingleton<LibraryContent>();
 		services.AddSingleton(sp => new RevisionFileStore(
-			options.StoreRoot,
+			Path.GetFullPath(options.StoreRoot, contentRoot),
 			new RevisionFileStoreOptions {
 				MaxFileCount = options.MaximumFileCount,
 				MaxFileBytes = options.MaximumFileBytes,

@@ -38,12 +38,6 @@ public sealed record ImportSkillArchiveRequest(
 	string ArchiveBase64,
 	string? Provenance = null);
 
-public sealed record ImportSkillPathRequest(
-	Guid OperationId,
-	string Name,
-	string ApprovedPath,
-	string? Provenance = null);
-
 public enum LibraryConflictResolution {
 	KeepCanonical,
 	UseIncoming,

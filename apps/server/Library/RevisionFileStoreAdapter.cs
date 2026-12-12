@@ -5,14 +5,7 @@ namespace Skillhold.Server.Library;
 
 internal sealed class RevisionFileStoreAdapter(
 	RevisionFileStore store,
-	LibraryOptions options) {
-	private readonly PortableLibraryLimits limits = new() {
-		MaxFileCount = options.MaximumFileCount,
-		MaxFileBytes = options.MaximumFileBytes,
-		MaxTotalBytes = options.MaximumTotalBytes,
-		MaxArchiveBytes = options.MaximumTotalBytes,
-	};
-
+	PortableLibraryLimits limits) {
 	public async Task PrepareAsync(
 		PortableSkillSnapshot snapshot,
 		Guid operationId,

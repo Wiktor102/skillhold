@@ -1,11 +1,7 @@
 namespace Skillhold.Server.Library;
 
 public sealed class LibraryOptions {
-	public required string ConnectionString { get; init; }
-
-	public required string StoreRoot { get; init; }
-
-	public IReadOnlyList<string> ApprovedImportRoots { get; init; } = [];
+	public string StoreRoot { get; init; } = "data/library-store";
 
 	public int MaximumFileCount { get; init; } = 2_000;
 
@@ -14,10 +10,6 @@ public sealed class LibraryOptions {
 	public long MaximumTotalBytes { get; init; } = 64 * 1024 * 1024;
 
 	public void Validate() {
-		if (string.IsNullOrWhiteSpace(ConnectionString)) {
-			throw new InvalidOperationException("The library database connection string is required.");
-		}
-
 		if (string.IsNullOrWhiteSpace(StoreRoot)) {
 			throw new InvalidOperationException("The library store root is required.");
 		}

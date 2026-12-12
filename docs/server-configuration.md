@@ -32,7 +32,7 @@ Each revision accepts at most 2,000 files, 16 MiB per file and 64 MiB total by d
 
 ZIP imports reject traversal, absolute and device paths, alternate data streams, unsafe Windows names, symlinks, unsupported file types, case or Unicode collisions and oversized content before publication. ZIP export preserves raw bytes and Unix executable metadata. Skill files are data. The server does not run imported scripts.
 
-Server-side folder import is disabled until at least one root is listed in `Library__ApprovedImportRoots`. Configure indexed entries such as `Library__ApprovedImportRoots__0=/srv/skills-import`. The requested folder must stay inside an approved root, and neither the root nor any traversed directory may be a symlink or reparse point. The API accepts an explicit path; it does not list or browse server directories.
+To import an existing folder, upload a ZIP in the dashboard or share the folder from a paired computer. The server never reads a folder path supplied by a dashboard user.
 
 ## HTTPS and proxies
 

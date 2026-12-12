@@ -11,15 +11,8 @@ internal sealed class LibraryService(
 	LibraryMutationStore mutations,
 	LibraryContent content,
 	RevisionFileStoreAdapter storage,
-	LibraryOptions options,
+	PortableLibraryLimits limits,
 	TimeProvider timeProvider) {
-	private readonly PortableLibraryLimits limits = new() {
-		MaxFileCount = options.MaximumFileCount,
-		MaxFileBytes = options.MaximumFileBytes,
-		MaxTotalBytes = options.MaximumTotalBytes,
-		MaxArchiveBytes = options.MaximumTotalBytes,
-	};
-
 	public Task<LibraryListResponse> ListAsync(
 		string? search,
 		bool includeDeleted,
@@ -280,7 +273,7 @@ internal sealed class LibraryService(
 				throw new LibraryException(400, "invalid_archive", "An archive and skill name are required.");
 			}
 
-			if (request.ArchiveBase64.Length > checked((options.MaximumTotalBytes * 4 / 3) + 16_384)) {
+			if (request.ArchiveBase64.Length > checked((limits.MaxTotalBytes * 4 / 3) + 16_384)) {
 				throw new LibraryException(413, "archive_limit", "The encoded archive exceeds the configured limit.");
 			}
 
@@ -308,44 +301,6 @@ internal sealed class LibraryService(
 			request.OperationId,
 			request.Provenance,
 			"archive-import",
-			requestHash,
-			cancellationToken);
-	}
-
-	public async Task<LibraryMutationResponse> ImportPathAsync(
-		ImportSkillPathRequest request,
-		CancellationToken cancellationToken) {
-		EnsureOperationId(request.OperationId);
-		var requestHash = LibraryContent.RequestHash("import-path", request);
-		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
-		if (replay is not null) {
-			return replay;
-		}
-
-		var approvedPath = ResolveApprovedPath(request.ApprovedPath);
-		if (string.IsNullOrWhiteSpace(request.Name)) {
-			throw new LibraryException(400, "invalid_name", "A skill name is required.");
-		}
-		PortableSkillSnapshot snapshot;
-		try {
-			snapshot = await PortableLibraryIngestor.IngestDirectoryAsync(
-				approvedPath,
-				request.Name,
-				new SkillId(DeterministicGuid(request.OperationId, "skill")),
-				new RevisionId(DeterministicGuid(request.OperationId, "revision")),
-				limits: limits,
-				cancellationToken: cancellationToken);
-		} catch (PortableLibraryValidationException exception) {
-			throw new LibraryException(400, "invalid_directory", exception.Message, exception);
-		} catch (DirectoryNotFoundException exception) {
-			throw new LibraryException(404, "import_path_not_found", "The approved import directory was not found.", exception);
-		}
-
-		return await StoreAndCreateAsync(
-			snapshot,
-			request.OperationId,
-			request.Provenance,
-			"path-import",
 			requestHash,
 			cancellationToken);
 	}
@@ -500,50 +455,6 @@ internal sealed class LibraryService(
 				snapshotLimits);
 		} catch (PortableLibraryValidationException exception) {
 			throw new LibraryException(400, "invalid_skill", exception.Message, exception);
-		}
-	}
-
-	private string ResolveApprovedPath(string requestedPath) {
-		if (string.IsNullOrWhiteSpace(requestedPath) || !Path.IsPathFullyQualified(requestedPath)) {
-			throw new LibraryException(400, "import_path_not_approved", "The import path must be absolute and inside a configured approved root.");
-		}
-
-		var candidate = Path.GetFullPath(requestedPath);
-		foreach (var configuredRoot in options.ApprovedImportRoots) {
-			var root = Path.GetFullPath(configuredRoot);
-			var relative = Path.GetRelativePath(root, candidate);
-			if (relative != ".." &&
-				!relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
-				!Path.IsPathFullyQualified(relative)) {
-				RejectReparsePath(root, candidate);
-				return candidate;
-			}
-		}
-
-		throw new LibraryException(403, "import_path_not_approved", "The import path is outside the configured approved roots.");
-	}
-
-	private static void RejectReparsePath(string root, string candidate) {
-		var current = root;
-		try {
-			if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) {
-				throw new LibraryException(403, "import_path_not_approved", "Approved import paths cannot cross a symlink or reparse point.");
-			}
-
-			var relative = Path.GetRelativePath(root, candidate);
-			foreach (var segment in relative.Split(
-						 [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
-						 StringSplitOptions.RemoveEmptyEntries)) {
-				current = Path.Combine(current, segment);
-				if (Directory.Exists(current) &&
-					(File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) {
-					throw new LibraryException(403, "import_path_not_approved", "Approved import paths cannot cross a symlink or reparse point.");
-				}
-			}
-		} catch (IOException exception) {
-			throw new LibraryException(400, "import_path_unreadable", "The approved import path could not be inspected.", exception);
-		} catch (UnauthorizedAccessException exception) {
-			throw new LibraryException(403, "import_path_unreadable", "The approved import path is not readable.", exception);
 		}
 	}
 

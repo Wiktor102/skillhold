@@ -343,7 +343,6 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 		CancellationToken cancellationToken) {
 		var sourceDeviceId = ParseSourceDeviceId(change.Source);
 		var isWebEditor = string.Equals(change.Source, "owner", StringComparison.OrdinalIgnoreCase) ||
-			string.Equals(change.Source, "path-import", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(change.Source, "archive-import", StringComparison.OrdinalIgnoreCase) ||
 			string.Equals(change.Source, "conflict-resolution", StringComparison.OrdinalIgnoreCase);
 		var origin = sourceDeviceId is not null

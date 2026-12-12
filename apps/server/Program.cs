@@ -36,7 +36,7 @@ public partial class Program {
 			builder.Configuration.GetValue<bool>("OpenApi:ExportOnly");
 		var authority = builder.Configuration.GetSection("Authority").Get<AuthorityServerSettings>() ?? new();
 		authority.Validate(builder.Environment);
-		var library = builder.Configuration.GetSection("Library").Get<LibraryServerSettings>() ?? new();
+		var library = builder.Configuration.GetSection("Library").Get<LibraryOptions>() ?? new();
 		library.Validate();
 		var libraryRequestLimit = checked((library.MaximumTotalBytes * 4 / 3) + (4 * 1024 * 1024));
 		builder.WebHost.ConfigureKestrel(options =>
@@ -95,16 +95,8 @@ public partial class Program {
 				options.OwnerPolicyName = OwnerSessionAuthenticationDefaults.Policy;
 				options.HubPath = authority.HubPath;
 			});
-		builder.Services.AddSkillholdLibrary(new LibraryOptions {
-			ConnectionString = connectionString,
-			StoreRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.StoreRoot),
-			ApprovedImportRoots = library.ApprovedImportRoots
-				.Select(path => ResolveConfiguredPath(builder.Environment.ContentRootPath, path))
-				.ToArray(),
-			MaximumFileCount = library.MaximumFileCount,
-			MaximumFileBytes = library.MaximumFileBytes,
-			MaximumTotalBytes = library.MaximumTotalBytes,
-		}, startRuntimeServices: !exportOpenApi);
+		builder.Services.AddSkillholdLibrary(
+			library, connectionString, builder.Environment.ContentRootPath, startRuntimeServices: !exportOpenApi);
 
 		builder.Services.AddSingleton(builder.Configuration.GetSection("Skillhold:Updates").Get<UpdateSettings>() ?? new());
 		builder.Services.AddSingleton<UpdateCatalog>();
@@ -210,29 +202,6 @@ public partial class Program {
 			}
 		});
 		return true;
-	}
-
-	private static string ResolveConfiguredPath(string contentRoot, string configuredPath) =>
-		Path.GetFullPath(Path.IsPathRooted(configuredPath)
-			? configuredPath
-			: Path.Combine(contentRoot, configuredPath));
-}
-
-public sealed class LibraryServerSettings {
-	public string StoreRoot { get; init; } = "data/library-store";
-
-	public List<string> ApprovedImportRoots { get; init; } = [];
-
-	public int MaximumFileCount { get; init; } = 2_000;
-
-	public long MaximumFileBytes { get; init; } = 16 * 1024 * 1024;
-
-	public long MaximumTotalBytes { get; init; } = 64 * 1024 * 1024;
-
-	public void Validate() {
-		if (string.IsNullOrWhiteSpace(StoreRoot)) {
-			throw new InvalidOperationException("The library store root is required.");
-		}
 	}
 }
 

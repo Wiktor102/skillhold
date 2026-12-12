@@ -628,22 +628,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	"/api/library/imports/path": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["ImportLibraryApprovedPath"];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	"/api/library/conflicts/{conflictId}/resolve": {
 		parameters: {
 			query?: never;
@@ -1234,13 +1218,6 @@ export interface components {
 			operationId: string;
 			name: string;
 			archiveBase64: string;
-			provenance?: null | string;
-		};
-		ImportSkillPathRequest: {
-			/** Format: uuid */
-			operationId: string;
-			name: string;
-			approvedPath: string;
 			provenance?: null | string;
 		};
 		LibraryChange: {
@@ -2503,30 +2480,6 @@ export interface operations {
 		requestBody: {
 			content: {
 				"application/json": components["schemas"]["ImportSkillArchiveRequest"];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LibraryMutationResponse"];
-				};
-			};
-		};
-	};
-	ImportLibraryApprovedPath: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["ImportSkillPathRequest"];
 			};
 		};
 		responses: {

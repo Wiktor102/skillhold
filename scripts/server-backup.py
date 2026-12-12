@@ -4,7 +4,7 @@
 The --server-stopped flag is an operator assertion, not a live-backup lock.
 Keep the service disabled/stopped until the command finishes. Restore never
 changes credentials: use the same trusted server identity and protect the bundle.
-Configuration, TLS keys, approved import roots and device-local data are excluded.
+Configuration, TLS keys and device-local data are excluded.
 """
 import argparse
 from contextlib import closing
