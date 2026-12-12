@@ -51,6 +51,22 @@ public sealed class DeploymentApiIntegrationTests {
 		Assert.Equal(["use-shared", "use-local-everywhere"], confirmed.AllowedActions);
 	}
 
+	[Theory]
+	[InlineData("pending", "revision_pending", false)]
+	[InlineData("pending", "publishing_local_version", false)]
+	[InlineData("pending", "unknown_error", true)]
+	[InlineData("conflict", null, true)]
+	[InlineData("failed", null, true)]
+	[InlineData("pending", null, false)]
+	public async Task OnlyUnexpectedReportsNeedAttention(string status, string? errorCode, bool expected) {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = await fixture.EnrollAsync("Fixture computer");
+		await fixture.CreateSharedAsync();
+		var follow = Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Observed);
+		await fixture.ObserveAsync(device.Credential, follow with { Status = status, ErrorCode = errorCode });
+		Assert.Equal(expected, Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Observed).NeedsAttention);
+	}
+
 	[Fact]
 	public async Task OnlyOwnerCanChangeScopeAndStaleActionsCannotReplaceNewerState() {
 		await using var fixture = await Fixture.CreateAsync();
@@ -74,8 +90,6 @@ public sealed class DeploymentApiIntegrationTests {
 		using (var deviceAttempt = Fixture.DeviceRequest(first.Credential, HttpMethod.Post, path, JsonContent.Create(initial)))
 		using (var denied = await fixture.DeviceClient.SendAsync(deviceAttempt)) Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
 		using (var noCsrf = await fixture.Client.PostAsJsonAsync(path, initial)) Assert.Equal(HttpStatusCode.Forbidden, noCsrf.StatusCode);
-		using (var retired = await fixture.OwnerPostAsync($"/api/devices/{first.DeviceId:D}/deployment/targets/codex/skills/{shared.SkillId:D}",
-			new { operationId = Guid.NewGuid(), expectedOperationId = (Guid?)null, scope = "shared", enabled = true })) Assert.Equal(HttpStatusCode.Gone, retired.StatusCode);
 		var separate = await fixture.ActionAsync(path, initial);
 		Assert.Equal("keep-local", separate.Action);
 		var newer = initial with { OperationId = Guid.NewGuid(), ExpectedOperationId = separate.OperationId, Action = "use-shared" };

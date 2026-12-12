@@ -1,4 +1,3 @@
-import { deploymentNeedsAttention } from "../api/deploymentStatus";
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -63,7 +62,7 @@ export function DeviceStatus({
 	const data = inventory.data;
 	const attention = data
 		? new Set([
-				...data.observed.filter(deploymentNeedsAttention).map(item => item.skillId),
+				...data.observed.filter(item => item.needsAttention).map(item => item.skillId),
 				...data.localSkills
 					.filter(item => item.status === "conflict" || item.status === "invalid")
 					.map(item => item.sharedSkillId ?? item.skillId)

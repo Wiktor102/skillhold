@@ -1068,9 +1068,7 @@ export interface components {
 			targetId: string;
 			/** Format: uuid */
 			skillId: string;
-			scope: string;
 			enabled: boolean;
-			mode: string;
 			/** Format: uuid */
 			operationId: string;
 			/** @default follow */

@@ -1,4 +1,4 @@
-import { deliveryLabel, deploymentNeedsAttention } from "../api/deploymentStatus";
+import { deliveryLabel } from "../api/deploymentStatus";
 import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
@@ -143,7 +143,7 @@ export function SkillDelivery({
 				{computers.map(({ device, inventory }) => {
 					const state = inventory.data;
 					const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
-					const attention = deploymentNeedsAttention(observed);
+					const attention = observed?.needsAttention === true;
 					const separate = observed?.status === "local";
 					const actionLabels: Record<string, string> = {
 						"keep-local": attention ? "Keep this computer's version" : "Keep a local version on this computer",

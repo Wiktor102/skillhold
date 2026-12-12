@@ -36,14 +36,7 @@ public sealed class OwnerSessionAuthenticationHandler : AuthenticationHandler<Au
 	}
 
 	protected override async Task<AuthenticateResult> HandleAuthenticateAsync() {
-		string? token = null;
-		foreach (var cookieName in AuthSecurityConstants.GetSessionCookieNames(authOptions.AllowInsecureCookies)) {
-			if (Request.Cookies.TryGetValue(cookieName, out token)) {
-				break;
-			}
-		}
-
-		if (token is null) {
+		if (!Request.Cookies.TryGetValue(AuthSecurityConstants.GetSessionCookieName(authOptions.AllowInsecureCookies), out var token)) {
 			return AuthenticateResult.NoResult();
 		}
 

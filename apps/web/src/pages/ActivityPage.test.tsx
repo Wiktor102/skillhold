@@ -104,14 +104,16 @@ it("opens Delivery from its URL and puts actionable reports ahead of normal pend
 		{ ...deviceMetadata, deviceId: "waiting", name: "Waiting computer" },
 		{ ...deviceMetadata, deviceId: "collision", name: "Computer with conflict" }
 	];
-	const desired = [{ skillId: "shared", targetId: "agents", scope: "shared", enabled: true }];
+	const desired = [{ skillId: "shared", targetId: "agents", enabled: true }];
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) => {
 			const delivery = (status: string, errorCode: string) => ({
 				targets: [],
 				desired: status === "pending" ? [{ ...desired[0], action: "keep-local" }] : desired,
-				observed: [{ skillId: "shared", targetId: "agents", status, errorCode }],
+				observed: [
+					{ skillId: "shared", targetId: "agents", status, errorCode, needsAttention: status !== "pending" }
+				],
 				localSkills: []
 			});
 			const data = url.startsWith("/api/library/skills")

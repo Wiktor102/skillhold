@@ -159,27 +159,6 @@
 	background: var(--brand);
 }
 
-.stateDegraded {
-	border-color: var(--sun);
-}
-
-.stateDegraded .dot {
-	background: var(--sun);
-}
-
-.stateError {
-	border-color: var(--berry);
-	color: var(--berry);
-}
-
-.stateError .dot {
-	background: var(--berry);
-}
-
-.stateRevoked {
-	color: var(--ink-soft);
-}
-
 .displayCode {
 	margin: 1rem 0 0;
 }
