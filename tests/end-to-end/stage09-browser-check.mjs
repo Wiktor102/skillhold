@@ -128,7 +128,7 @@ try {
 			page.on("pageerror", error => errors.push(error.message));
 			await page.goto(url + "/devices");
 			await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
-			await page.getByText("Install on a computer", { exact: true }).click();
+			await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();

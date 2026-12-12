@@ -32,7 +32,7 @@ it("generates pairing commands with no credentials from explicit HTTPS origins",
 			<InstallInstructions serverOrigin="https://dashboard.example.invalid" />
 		</QueryClientProvider>
 	);
-	fireEvent.click(screen.getByText("Install on a computer"));
+	fireEvent.click(screen.getByText("Install the companion"));
 	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
 		target: { value: "https://releases.example.invalid/skillhold" }
 	});

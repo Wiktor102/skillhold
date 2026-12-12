@@ -11,6 +11,14 @@
 	font-weight: 700;
 }
 
+.hint {
+	display: block;
+	margin-top: 0.3rem;
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+	font-weight: 400;
+}
+
 .panel summary:focus-visible,
 .input:focus-visible {
 	outline: 3px solid var(--sky);

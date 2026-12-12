@@ -239,6 +239,20 @@
 	color: var(--ink-soft);
 }
 
+.actions {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-top: 1rem;
+}
+
+.actions a {
+	color: var(--brand-strong);
+	font-weight: 700;
+}
+
 .empty {
 	background: var(--card);
 	border: 2px dashed var(--line-strong);

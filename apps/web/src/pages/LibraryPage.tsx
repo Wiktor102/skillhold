@@ -177,6 +177,14 @@ export function LibraryPage({
 	const inventoriesPending =
 		inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending);
 
+	const firstSkill =
+		!hasFilters &&
+		!creating &&
+		query.isSuccess &&
+		!query.data.skills.length &&
+		inventory.devices.isSuccess &&
+		!inventory.enrolledComputers.length;
+
 	function renderGroup(id: string, title: string, count: number, defaultOpen: boolean, contents: ReactNode) {
 		if (!count) return null;
 		const open = searching || (openGroups[id] ?? defaultOpen);
@@ -238,9 +246,11 @@ export function LibraryPage({
 				<div className={styles.titleBlock}>
 					<h1>Library</h1>
 				</div>
-				<button className={styles.primary} onClick={() => setCreating(!creating)}>
-					{creating ? "Close" : "Create or import"}
-				</button>
+				{!firstSkill && (
+					<button className={styles.primary} onClick={() => setCreating(!creating)}>
+						{creating ? "Close" : "Create or import"}
+					</button>
+				)}
 			</header>
 
 			<div className={styles.filters}>
@@ -347,6 +357,7 @@ export function LibraryPage({
 					<label>
 						Name
 						<input
+							autoFocus
 							required
 							value={name}
 							onChange={event => setName(event.target.value)}
@@ -466,12 +477,21 @@ export function LibraryPage({
 								: "No skills to show on this computer."}
 						</p>
 					)
-				) : (
+				) : firstSkill ? (
+					<div className={styles.empty}>
+						No skills yet
+						<div className={styles.actions}>
+							<button className={styles.primary} onClick={() => setCreating(true)}>
+								Create skill or import ZIP
+							</button>
+							<Link to="/devices">Pair a computer for local use</Link>
+						</div>
+					</div>
+				) : !creating && (deleted || !inventoriesPending) ? (
 					<p className={styles.empty}>
-						No {deleted ? "deleted " : ""}skills
-						{searching ? " match your search" : ". Create a skill or import a ZIP"}.
+						No {deleted ? "deleted " : ""}skills{searching ? " match your search" : ""}.
 					</p>
-				))}
+				) : null)}
 		</div>
 	);
 }

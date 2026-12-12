@@ -59,11 +59,11 @@ Use `status` for connectivity, queued work and conflicts, or `diagnostics` for
 configuration, authorization and protocol compatibility. For isolated tests,
 set `--config-root` and `--data-root`. Use `run --once` for one reconciliation.
 
-## Install on another computer
+## Install the companion
 
-On the installing computer, open the host's dashboard through its LAN address.
-A `localhost` URL refers to the computer opening it, not the host. Devices >
-Install on a computer has an editable server address, download buttons and
+You can manage shared skills in the dashboard without pairing. To edit installed files or use skills with coding agents, pair the companion on each computer, including the server host.
+
+On the host you can use `localhost`. From another computer, open the dashboard through the host's LAN address. **Devices > Install the companion** has an editable server address, download buttons and
 complete commands for available packages. Download the installer and public
 verification key, run the command as the enrolled user, then approve its
 short-lived code in Devices. Downloads and URLs contain no device credentials.

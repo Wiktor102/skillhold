@@ -7,12 +7,30 @@ import { releaseOrigin } from "./releaseOrigin";
 import { useDevelopment } from "../hooks/useDevelopment";
 import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions";
 
-export function InstallInstructions({ serverOrigin = window.location.origin }: { serverOrigin?: string }) {
+export function InstallInstructions({
+	serverOrigin = window.location.origin,
+	open = false
+}: {
+	serverOrigin?: string;
+	open?: boolean;
+}) {
 	const { isDevelopment, packages } = useDevelopment();
-	return isDevelopment ? (
-		<DevelopmentInstallInstructions serverOrigin={serverOrigin} packages={packages.data} error={packages.isError} />
-	) : (
-		<ProductionInstallInstructions serverOrigin={serverOrigin} />
+	return (
+		<details className={styles.panel} open={open}>
+			<summary>
+				Install the companion
+				<span className={styles.hint}>For local editing and coding agents, even on the server host</span>
+			</summary>
+			{isDevelopment ? (
+				<DevelopmentInstallInstructions
+					serverOrigin={serverOrigin}
+					packages={packages.data}
+					error={packages.isError}
+				/>
+			) : (
+				<ProductionInstallInstructions serverOrigin={serverOrigin} />
+			)}
+		</details>
 	);
 }
 
@@ -45,8 +63,7 @@ function ProductionInstallInstructions({ serverOrigin }: { serverOrigin: string 
 	const selected = nativeReleases.find(item => item.release.releaseId === releaseId);
 
 	return (
-		<details className={styles.panel}>
-			<summary>Install on a computer</summary>
+		<>
 			<label className={styles.label} htmlFor="release-origin">
 				Trusted release origin
 			</label>
@@ -128,6 +145,6 @@ function ProductionInstallInstructions({ serverOrigin }: { serverOrigin: string 
 							: "Configure a signed release host to generate install commands."}
 				</p>
 			)}
-		</details>
+		</>
 	);
 }

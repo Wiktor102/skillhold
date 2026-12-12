@@ -47,7 +47,6 @@ describe("development server addresses", () => {
 
 it("offers only built platforms and shows stale identity with loopback guidance", () => {
 	render(<DevelopmentInstallInstructions serverOrigin="http://localhost:5173" packages={packages} error={false} />);
-	fireEvent.click(screen.getByText("Install on a computer"));
 	expect(screen.getByText(/0.1.0 · 01234567 · dirty/)).toBeInTheDocument();
 	expect(screen.getByText(/Downloads are stale/)).toBeInTheDocument();
 	expect(screen.getByText(/host's LAN IP/)).toBeInTheDocument();
@@ -88,7 +87,6 @@ it("offers graphical Windows setup only when a native package exists", () => {
 			error={false}
 		/>
 	);
-	fireEvent.click(screen.getByText("Install on a computer"));
 	expect(screen.getByRole("link", { name: "Download Windows installer" })).toBeInTheDocument();
 	expect(screen.getByRole("link", { name: "Download Windows installer" })).toHaveAttribute(
 		"href",
