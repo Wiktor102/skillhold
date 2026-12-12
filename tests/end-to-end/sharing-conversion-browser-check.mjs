@@ -3,9 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { controlClient } from "./stage05-client.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const root = resolve(process.argv[2]);
 assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
@@ -95,12 +93,7 @@ try {
 		data: request
 	});
 	assert.deepEqual(await replay.json(), shared);
-	await promisify(execFile)(process.execPath, [
-		fileURLToPath(new URL("stage05-client.mjs", import.meta.url)),
-		root,
-		"A",
-		"restart"
-	]);
+	await controlClient(root, "A", "restart");
 	await applied(a, personal.skillId);
 	console.log("Sharing preserves identity, adopts both complete folders without rewriting, and replays safely");
 	await writeFile(join(b.home, ".agents/skills", name, "SKILL.md"), "# Continued edit from the joined computer\r\n");
