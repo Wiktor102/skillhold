@@ -15,9 +15,6 @@ public sealed record DeploymentInventoryRequest(
 	IReadOnlyList<TargetInventoryItem> Targets,
 	IReadOnlyList<LocalSkillInventoryItem> LocalSkills);
 
-public sealed record SetDeploymentRequest(
-	Guid OperationId, Guid? ExpectedOperationId, string Scope, bool Enabled, string Mode = "auto");
-
 public sealed record DeploymentSelection(
 	string TargetId, Guid SkillId, string Scope, bool Enabled, string Mode, Guid OperationId,
 	string Action = "follow", Guid? ExpectedSharedRevisionId = null,
@@ -25,7 +22,8 @@ public sealed record DeploymentSelection(
 
 public sealed record DeploymentObservation(
 	string TargetId, Guid SkillId, Guid OperationId, Guid? LocalRevisionId,
-	Guid? AppliedRevisionId, string Status, string? ErrorCode = null, Guid? LocalSkillId = null);
+	Guid? AppliedRevisionId, string Status, string? ErrorCode = null, Guid? LocalSkillId = null,
+	bool? NeedsAttention = null, IReadOnlyList<string>? AllowedActions = null);
 
 public sealed record DeploymentStateResponse(
 	IReadOnlyList<TargetInventoryItem> Targets,

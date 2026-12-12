@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Skillhold.Contracts.Transport;
+using Skillhold.Server.Devices;
 
 namespace Skillhold.Server.Library;
 
@@ -104,10 +105,8 @@ internal sealed class LibraryMutationStore(
 			candidates.Parameters.AddWithValue("$d", deviceId.ToString("D"));
 			await using var reader = await candidates.ExecuteReaderAsync(cancellationToken);
 			while (await reader.ReadAsync(cancellationToken)) {
-				var selection = JsonSerializer.Deserialize<DeploymentSelection>(reader.GetString(0), JsonOptions);
-				var observation = JsonSerializer.Deserialize<DeploymentObservation>(reader.GetString(1), JsonOptions);
-				if (selection?.Action != "keep-local" || observation?.Status != "local" ||
-					observation.OperationId != selection.OperationId || observation.LocalSkillId != revision.SkillId) continue;
+				var (selection, observation) = DeploymentStore.ReadDelivery(reader);
+				if (selection.Action != "keep-local" || observation.Status != "local" || observation.LocalSkillId != revision.SkillId) continue;
 
 				// Explicit promotion retires only this computer's completed exception for this identity.
 				// A same-identity promotion rejoins only after complete-folder equality is checked.
@@ -122,17 +121,8 @@ internal sealed class LibraryMutationStore(
 				});
 			}
 		}
-		foreach (var selection in replacements) {
-			await ExecuteAsync(connection, transaction, """
-                UPDATE device_deployment_selections
-                   SET selection_json=$j, operation_id=$o
-                 WHERE device_id=$d AND target_id='agents' AND skill_id=$s;
-                """, cancellationToken,
-				("$j", JsonSerializer.Serialize(selection, JsonOptions)),
-				("$o", revision.OperationId.ToString("D")),
-				("$d", deviceId.ToString("D")),
-				("$s", selection.SkillId.ToString("D")));
-		}
+		foreach (var selection in replacements)
+			await DeploymentStore.WriteSelectionAsync(connection, transaction, deviceId, selection, cancellationToken);
 	}
 
 	public async Task<LibraryMutationResponse> PublishAsync(
@@ -250,25 +240,23 @@ internal sealed class LibraryMutationStore(
 			if (await sharing.ExecuteScalarAsync(cancellationToken) is not null && !isTombstone)
 				throw new LibraryException(409, "sharing_stopped", "Sharing has stopped. The pending edit remains on its computer.");
 		}
-		if (source.StartsWith("device:", StringComparison.Ordinal)) {
-			await using var following = connection.CreateCommand(); following.Transaction = transaction;
-			following.CommandText = "SELECT selection_json FROM device_deployment_selections WHERE device_id=$d AND target_id='agents' AND skill_id=$s";
-			following.Parameters.AddWithValue("$d", source[7..]); following.Parameters.AddWithValue("$s", skillId.ToString("D"));
-			if (await following.ExecuteScalarAsync(cancellationToken) is string selected) {
-				var policy = JsonSerializer.Deserialize<DeploymentSelection>(selected, JsonOptions);
-				if (policy?.Action == "keep-local")
-					throw new LibraryException(409, "computer_specific", "This computer keeps its own version. Its edit remains local.");
-				if (policy?.Action is "use-shared" or "use-local-everywhere" && policy.OperationId != operationId) {
-					await using var applied = connection.CreateCommand(); applied.Transaction = transaction;
-					applied.CommandText = "SELECT observation_json FROM device_deployment_observations WHERE device_id=$d AND target_id='agents' AND skill_id=$s";
-					applied.Parameters.AddWithValue("$d", source[7..]); applied.Parameters.AddWithValue("$s", skillId.ToString("D"));
-					var observed = await applied.ExecuteScalarAsync(cancellationToken) as string;
-					var observation = observed is null ? null : JsonSerializer.Deserialize<DeploymentObservation>(observed, JsonOptions);
-					if (observation?.OperationId != policy.OperationId || observation.Status != "applied")
-						throw new LibraryException(409, "scope_change_pending", "This computer must finish its scope change before publishing another edit.");
-				}
-			}
-		}
+		if (!source.StartsWith("device:", StringComparison.Ordinal)) return;
+		await using var command = connection.CreateCommand();
+		command.Transaction = transaction;
+		command.CommandText = """
+            SELECT selection_json, observation_json FROM device_deployment_selections
+            LEFT JOIN device_deployment_observations USING(device_id,target_id,skill_id)
+            WHERE device_id=$d AND target_id='agents' AND skill_id=$s
+            """;
+		command.Parameters.AddWithValue("$d", source[7..]);
+		command.Parameters.AddWithValue("$s", skillId.ToString("D"));
+		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+		if (!await reader.ReadAsync(cancellationToken)) return;
+		var (selection, report) = DeploymentStore.ReadDelivery(reader);
+		if (selection.Action == "keep-local")
+			throw new LibraryException(409, "computer_specific", "This computer keeps its own version. Its edit remains local.");
+		if (selection.Action is "use-shared" or "use-local-everywhere" && selection.OperationId != operationId && report.Status != "applied")
+			throw new LibraryException(409, "scope_change_pending", "This computer must finish its scope change before publishing another edit.");
 	}
 
 	public async Task<CurrentSkill?> GetCurrentAsync(

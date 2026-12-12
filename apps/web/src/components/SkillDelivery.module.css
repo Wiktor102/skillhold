@@ -86,10 +86,6 @@
 	white-space: nowrap;
 }
 
-.deliveryStatus::first-letter {
-	text-transform: uppercase;
-}
-
 .deliveryStatus,
 .lastSeen,
 .attention {

@@ -7,6 +7,32 @@ using Skillhold.Contracts.Transport;
 namespace Skillhold.Runtime.Tests;
 
 internal static class ImportDeploymentTestSupport {
+	internal static Task<LibraryMutationResponse> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture,
+		string name, string text, byte[]? binary = null) => fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+		"/api/library/skills", new(Guid.NewGuid(), name, Inputs(text, binary), null));
+
+	internal static LibraryFileInput[] Inputs(string text, byte[]? binary = null) => binary is null
+		? [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)))]
+		: [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text))), new("assets/blob.bin", Convert.ToBase64String(binary))];
+
+	internal static async Task WriteSkillAsync(DeploymentTestAgent agent, string name, string text, byte[]? binary = null) {
+		Directory.CreateDirectory(agent.Directory(name));
+		await File.WriteAllTextAsync(agent.File(name), text);
+		if (binary is not null) {
+			Directory.CreateDirectory(Path.GetDirectoryName(agent.File(name, "assets/blob.bin"))!);
+			await File.WriteAllBytesAsync(agent.File(name, "assets/blob.bin"), binary);
+		}
+	}
+
+	internal static async Task SetActionAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, DeploymentTestAgent agent,
+		LibraryMutationResponse shared, string action, Skillhold.Contracts.Transport.LocalSkillInventoryItem? local = null) {
+		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
+		var desired = Assert.Single(state.Desired, item => item.SkillId == shared.SkillId);
+		await fixture.SendOwnerMutationAsync<DeviceSkillActionRequest, DeploymentSelection>(
+			$"/api/devices/{agent.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action",
+			new(Guid.NewGuid(), desired.OperationId, action, shared.RevisionId!.Value, local?.RevisionId, local?.SkillId));
+	}
+
 	internal static async Task<LocalSkillCommandResponse> CommandAsync(
 		DeviceSynchronizationIntegrationTests.Fixture fixture, Guid deviceId,
 		DeploymentCoordinator coordinator, LocalSkillCommandRequest request) {

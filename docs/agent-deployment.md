@@ -10,7 +10,7 @@ Skillhold compares the complete folders. If they match, it can use the existing 
 
 - **Use shared** applies the shared version on this computer.
 - **Use local everywhere** publishes this computer's version to the other paired computers.
-- **Keep local** keeps this computer's version independent. Later shared edits leave it alone until you change that choice.
+- **Keep local** keeps this computer's version independent. The dashboard shows **Keep local requested** until the companion reports back. Once you see **Using a computer-specific version**, later shared edits leave the copy alone until you change that choice.
 
 ## When you stop sharing
 

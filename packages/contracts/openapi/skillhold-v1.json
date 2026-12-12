@@ -1629,36 +1629,6 @@
         }
       }
     },
-    "/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
-      "post": {
-        "tags": [
-          "Skillhold.Server"
-        ],
-        "operationId": "SetDeviceDeployment",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetDeploymentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentSelection"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/devices/{deviceId}/deployment/skills/{skillId}/action": {
       "post": {
         "tags": [
@@ -2375,6 +2345,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "needsAttention": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowedActions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -4127,38 +4112,6 @@
               "null",
               "string"
             ]
-          }
-        }
-      },
-      "SetDeploymentRequest": {
-        "required": [
-          "operationId",
-          "expectedOperationId",
-          "scope",
-          "enabled"
-        ],
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "expectedOperationId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string",
-            "default": "auto"
           }
         }
       },
