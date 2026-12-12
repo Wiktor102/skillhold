@@ -87,7 +87,6 @@ try {
 					Authority__AllowInsecureCookies: environment === "Development" ? "true" : "false",
 					Authority__DatabasePath: join(dataRoot, "authority.sqlite3"),
 					Library__StoreRoot: join(dataRoot, "store"),
-					Library__CanonicalRoot: join(dataRoot, "canonical"),
 					DevelopmentPackages__Root: resolve(process.env.DEV_PACKAGES_ROOT ?? ".dev/packages"),
 					DevelopmentPackages__PublicKeyPath: resolve(
 						process.env.DEV_PUBLIC_KEY ??

@@ -27,34 +27,28 @@ class BackupTests(unittest.TestCase):
             db.execute("INSERT INTO revisions VALUES ('synthetic-revision', X'000102FF')")
         db.close()
         self.store = self.root / 'store'
-        self.canonical = self.root / 'custom-library'
-        for directory in (self.store / 'revisions', self.store / 'journal', self.store / 'staging', self.canonical):
+        for directory in (self.store / 'revisions', self.store / 'journal', self.store / 'staging'):
             directory.mkdir(parents=True)
             (directory / 'synthetic.bin').write_bytes(b'\x00\xffsynthetic\r\n')
-        for suffix in ('-staging', '-projection-quarantine', '-delete-quarantine'):
-            directory = self.root / ('.custom-library' + suffix)
-            directory.mkdir()
-            (directory / 'preserved.bin').write_bytes(b'preserved competing bytes')
         self.bundle = self.root / 'bundle'
 
     def create(self):
-        backup.backup(self.database, self.store, self.canonical, self.bundle, True)
+        backup.backup(self.database, self.store, self.bundle, True)
 
     def test_complete_roundtrip_private_modes_and_executable(self):
-        executable = self.canonical / 'synthetic.bin'
+        executable = self.store / 'revisions/synthetic.bin'
         executable.chmod(0o755)
         self.create()
         target = self.root / 'restored'
         backup.restore(self.bundle, target)
         self.assertEqual(backup.inventory(self.store), backup.inventory(target / 'library-store'))
-        self.assertEqual(backup.inventory(self.canonical), backup.inventory(target / 'library'))
-        self.assertEqual((target / '.library-delete-quarantine/preserved.bin').read_bytes(), b'preserved competing bytes')
+        self.assertEqual({item.name for item in target.iterdir()}, {'authority.sqlite3', 'library-store'})
         with sqlite3.connect(target / 'authority.sqlite3') as db:
             self.assertEqual(db.execute('SELECT * FROM revisions').fetchall(), [('synthetic-revision', b'\x00\x01\x02\xff')])
         if os.name == 'posix':
             self.assertEqual((target / 'authority.sqlite3').stat().st_mode & 0o777, 0o600)
             self.assertEqual(target.stat().st_mode & 0o777, 0o700)
-            self.assertEqual((target / 'library/synthetic.bin').stat().st_mode & 0o777, 0o700)
+            self.assertEqual((target / 'library-store/revisions/synthetic.bin').stat().st_mode & 0o777, 0o700)
 
     def test_committed_wal_after_crash_is_included(self):
         code = "import sqlite3,os; c=sqlite3.connect(__import__('sys').argv[1]); c.execute('PRAGMA journal_mode=WAL'); c.execute(\"INSERT INTO revisions VALUES ('wal-revision', X'1122')\"); c.commit(); os._exit(0)"
@@ -66,7 +60,7 @@ class BackupTests(unittest.TestCase):
 
     def test_offline_assertion_and_live_process_rejected(self):
         with self.assertRaises(backup.BackupError):
-            backup.backup(self.database, self.store, self.canonical, self.bundle, False)
+            backup.backup(self.database, self.store, self.bundle, False)
         if Path('/proc/self/fd').exists():
             process = subprocess.Popen([sys.executable, '-c', "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('SELECT * FROM revisions').fetchall(); print('ready',flush=True); sys.stdin.read()", str(self.database)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             try:
@@ -77,7 +71,7 @@ class BackupTests(unittest.TestCase):
                 process.communicate('done')
 
     def test_links_existing_targets_and_overlap_rejected(self):
-        (self.store / 'escape').symlink_to(self.canonical, target_is_directory=True)
+        (self.store / 'escape').symlink_to(self.root, target_is_directory=True)
         with self.assertRaises(backup.BackupError):
             self.create()
         (self.store / 'escape').unlink()
@@ -92,11 +86,11 @@ class BackupTests(unittest.TestCase):
             backup.restore(self.bundle, linked / 'restored')
 
     def test_hard_links_sidecar_links_and_corrupt_database_rejected(self):
-        os.link(self.canonical / 'synthetic.bin', self.store / 'hard-link')
+        os.link(self.store / 'revisions/synthetic.bin', self.store / 'hard-link')
         with self.assertRaises(backup.BackupError):
             self.create()
         (self.store / 'hard-link').unlink()
-        Path(str(self.database) + '-wal').symlink_to(self.canonical / 'synthetic.bin')
+        Path(str(self.database) + '-wal').symlink_to(self.store / 'revisions/synthetic.bin')
         with self.assertRaises(backup.BackupError):
             self.create()
         Path(str(self.database) + '-wal').unlink()
@@ -109,8 +103,8 @@ class BackupTests(unittest.TestCase):
         original = backup.copy_file
         def change_after_copy(source, destination):
             result = original(source, destination)
-            if Path(source).parent == self.canonical:
-                (self.canonical / 'concurrent.bin').write_bytes(b'concurrent edit')
+            if Path(source).parent == self.store / 'revisions':
+                (self.store / 'concurrent.bin').write_bytes(b'concurrent edit')
             return result
         backup.copy_file = change_after_copy
         try:
@@ -144,10 +138,10 @@ class BackupTests(unittest.TestCase):
         process.name = str(os.getpid() + 10000)
         process.stat.return_value = SimpleNamespace(st_uid=os.geteuid())
         process.__truediv__ = Mock(return_value=Mock(iterdir=Mock(return_value=['denied', 'readable'])))
-        for target in (self.database, Path(str(self.database) + '-wal'), self.store / 'revisions/synthetic.bin', self.canonical / 'synthetic.bin'):
+        for target in (self.database, Path(str(self.database) + '-wal'), self.store / 'revisions/synthetic.bin', self.store / 'journal/synthetic.bin'):
             with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([process])), patch.object(os, 'readlink', side_effect=[PermissionError(), str(target)]):
                 with self.assertRaisesRegex(backup.BackupError, 'storage is open'):
-                    backup.assert_offline([self.database, self.store, self.canonical])
+                    backup.assert_offline([self.database, self.store])
         with patch.object(Path, 'exists', return_value=True), patch.object(Path, 'iterdir', return_value=iter([process])), patch.object(os, 'readlink', side_effect=PermissionError()):
             with warnings.catch_warnings(record=True) as reported:
                 warnings.simplefilter('always')
@@ -188,7 +182,7 @@ class BackupTests(unittest.TestCase):
 
     def test_tamper_added_file_and_manifest_traversal_rejected(self):
         self.create()
-        (self.bundle / 'library/synthetic.bin').write_bytes(b'tampered')
+        (self.bundle / 'library-store/revisions/synthetic.bin').write_bytes(b'tampered')
         with self.assertRaises(backup.BackupError):
             backup.restore(self.bundle, self.root / 'restored')
         self.assertFalse((self.root / 'restored').exists())

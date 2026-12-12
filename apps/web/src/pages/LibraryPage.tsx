@@ -195,8 +195,7 @@ export function LibraryPage({
 	}
 	function renderSharedRow(skill: (typeof sortedRows)[number]) {
 		const needsAttention = reportedAttention.has(skill.skillId);
-		const status = skill.isDeleted ? "Deleted" : needsAttention ? "Needs attention" : skill.validationStatus;
-		const warning = needsAttention || status.toLowerCase() === "invalid";
+		const status = skill.isDeleted ? "Deleted" : needsAttention ? "Needs attention" : "Shared";
 		return (
 			<CompactListRow
 				key={skill.skillId}
@@ -205,7 +204,7 @@ export function LibraryPage({
 				title={skill.name}
 				description={skill.description || undefined}
 				secondary={skill.isShared === false && !skill.isDeleted ? "Sharing stopped" : undefined}
-				end={<CompactListStatus tone={warning ? "danger" : "good"}>{status}</CompactListStatus>}
+				end={<CompactListStatus tone={needsAttention ? "danger" : "good"}>{status}</CompactListStatus>}
 			/>
 		);
 	}

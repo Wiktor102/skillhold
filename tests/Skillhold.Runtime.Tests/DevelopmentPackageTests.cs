@@ -114,7 +114,6 @@ public sealed class DevelopmentPackageTests {
 				["Authority:DatabasePath"] = Path.Combine(fixture.Root, environment + ".db"),
 				["Authority:AllowInsecureCookies"] = "false",
 				["Library:StoreRoot"] = Path.Combine(fixture.Root, environment, "store"),
-				["Library:CanonicalRoot"] = Path.Combine(fixture.Root, environment, "canonical"),
 				["DevelopmentPackages:Root"] = fixture.PackageRoot,
 				["DevelopmentPackages:PublicKeyPath"] = fixture.KeyPath,
 				["DevelopmentPackages:CurrentBuildPath"] = fixture.CurrentPath,

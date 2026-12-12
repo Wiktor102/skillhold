@@ -41,9 +41,6 @@ public static class LibraryEndpointRouteBuilderExtensions {
 		owner.MapGet("/changes", ChangesAsync)
 			.WithName("ListOwnerLibraryChanges")
 			.Produces<LibraryChangeListResponse>();
-		owner.MapGet("/watcher", static (CanonicalWatcherStatusStore status) => Results.Ok(status.Get()))
-			.WithName("GetLibraryWatcherStatus")
-			.Produces<LibraryWatcherStatusResponse>();
 
 		owner.MapPost("/skills", CreateAsync)
 			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())

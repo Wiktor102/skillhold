@@ -59,7 +59,6 @@ async function main() {
 		Authority__BootstrapSecret: secret,
 		Authority__DatabasePath: process.env.Authority__DatabasePath ?? join(dataRoot, "authority.db"),
 		Library__StoreRoot: process.env.Library__StoreRoot ?? join(dataRoot, "store"),
-		Library__CanonicalRoot: process.env.Library__CanonicalRoot ?? join(dataRoot, "canonical"),
 		DevelopmentPackages__Root: join(devRoot, "packages"),
 		DevelopmentPackages__PublicKeyPath: join(stateRoot, "trust/release-public-key.pem"),
 		DevelopmentPackages__CurrentBuildPath: join(devRoot, "current-build.json"),

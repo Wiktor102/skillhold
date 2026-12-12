@@ -10,8 +10,7 @@ internal sealed class LibraryService(
 	LibraryRepository repository,
 	LibraryMutationStore mutations,
 	LibraryContent content,
-	ILibraryRevisionStorage storage,
-	CanonicalLibraryProjection projection,
+	RevisionFileStoreAdapter storage,
 	LibraryOptions options,
 	TimeProvider timeProvider) {
 	private readonly PortableLibraryLimits limits = new() {
@@ -116,11 +115,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("create", request);
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(
-				replay,
-				request.OperationId,
-				project: !string.Equals(source, "external-directory", StringComparison.Ordinal),
-				cancellationToken);
 			return replay;
 		}
 
@@ -144,7 +138,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("device-create", request);
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -172,11 +165,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("publish", new { skillId, request });
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(
-				replay,
-				request.OperationId,
-				project: !string.Equals(source, "external-directory", StringComparison.Ordinal),
-				cancellationToken);
 			return replay;
 		}
 
@@ -192,7 +180,6 @@ internal sealed class LibraryService(
 			request.Provenance,
 			source,
 			requestHash,
-			"publish",
 			cancellationToken);
 	}
 
@@ -205,7 +192,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("rename", new { skillId, request });
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -224,7 +210,6 @@ internal sealed class LibraryService(
 			null,
 			source,
 			requestHash,
-			"rename",
 			cancellationToken);
 	}
 
@@ -237,44 +222,17 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("delete", new { skillId, request });
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
 		var current = await mutations.GetCurrentAsync(skillId, cancellationToken) ??
 			throw new LibraryException(404, "skill_not_found", "The skill was not found.");
-		var revisionId = DeterministicGuid(request.OperationId, "revision");
-		var manifest = new SkillManifest(
-			new SkillId(skillId),
-			new RevisionId(revisionId),
-			current.Name,
-			SkillScope.Shared,
-			[],
-			new RevisionId(revisionId));
-		var prepared = new PreparedLibraryRevision(
-			skillId,
-			revisionId,
-			request.OperationId,
-			current.Name,
-			PortableManifestSerializer.Serialize(manifest),
-			null,
-			true,
-			null,
-			null,
-			source,
-			timeProvider.GetUtcNow(),
-			OwnsStorage: false);
-		var response = await mutations.PublishAsync(
+		var prepared = Tombstone(skillId, request.OperationId, current.Name, null, source);
+		return await mutations.PublishAsync(
 			prepared,
 			request.ExpectedBaseRevisionId,
 			requestHash,
-			"delete",
 			cancellationToken);
-		if (response.Outcome == "published") {
-			await projection.DeleteAsync(skillId, request.OperationId, cancellationToken);
-		}
-
-		return response;
 	}
 
 	public async Task<LibraryMutationResponse> RestoreAsync(
@@ -285,7 +243,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("restore", new { skillId, request });
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -304,7 +261,6 @@ internal sealed class LibraryService(
 			null,
 			"restore",
 			requestHash,
-			"restore",
 			cancellationToken);
 	}
 
@@ -315,7 +271,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("import-archive", request);
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -364,7 +319,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("import-path", request);
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -404,7 +358,6 @@ internal sealed class LibraryService(
 		var requestHash = LibraryContent.RequestHash("resolve-conflict", new { conflictId, request });
 		var replay = await mutations.ReplayAsync(request.OperationId, requestHash, cancellationToken);
 		if (replay is not null) {
-			await RepairReplayAsync(replay, request.OperationId, project: true, cancellationToken);
 			return replay;
 		}
 
@@ -436,47 +389,19 @@ internal sealed class LibraryService(
 			throw new LibraryException(400, "new_skill_name_required", "Keeping both versions requires a name for the new skill.");
 		}
 
-		PortableSkillSnapshot? resolved = null;
 		PreparedLibraryRevision prepared;
 		if (sourceRevision.IsTombstone) {
-			var revisionId = DeterministicGuid(request.OperationId, "revision");
-			var manifest = new SkillManifest(
-				new SkillId(resultSkillId),
-				new RevisionId(revisionId),
-				name!,
-				SkillScope.Shared,
-				[],
-				new RevisionId(revisionId));
-			prepared = new(
-				resultSkillId,
-				revisionId,
-				request.OperationId,
-				name!,
-				PortableManifestSerializer.Serialize(manifest),
-				null,
-				true,
-				null,
-				sourceRevision.Provenance,
-				"conflict-resolution",
-				timeProvider.GetUtcNow(),
-				OwnsStorage: false);
+			prepared = Tombstone(resultSkillId, request.OperationId, name!, sourceRevision.Provenance, "conflict-resolution");
 		} else {
 			var source = await storage.ReadAsync(conflict.SkillId, sourceRevision.RevisionId, cancellationToken);
-			resolved = CreateSnapshot(
+			var resolved = CreateSnapshot(
 				new SkillId(resultSkillId),
 				new RevisionId(DeterministicGuid(request.OperationId, "revision")),
 				name!,
 				source.Files,
 				SkillScope.Shared,
 				limits);
-			var storageKey = await storage.PrepareAsync(resolved, request.OperationId, cancellationToken);
-			prepared = Prepare(
-				resolved,
-				request.OperationId,
-				storageKey,
-				source.Frontmatter?.Description,
-				sourceRevision.Provenance,
-				"conflict-resolution");
+			prepared = await PrepareAsync(resolved, request.OperationId, sourceRevision.Provenance, "conflict-resolution", cancellationToken);
 		}
 
 		var response = await mutations.ResolveConflictAsync(
@@ -487,11 +412,8 @@ internal sealed class LibraryService(
 			prepared,
 			requestHash,
 			cancellationToken);
-		if (resolved is null) {
-			await projection.DeleteAsync(resultSkillId, request.OperationId, cancellationToken);
-		} else {
-			await CompleteStorageAsync(request.OperationId, cancellationToken);
-			await projection.ApplyAsync(resolved, request.OperationId, cancellationToken);
+		if (!prepared.IsTombstone) {
+			await storage.CompleteAsync(request.OperationId, cancellationToken);
 		}
 
 		return response;
@@ -504,21 +426,9 @@ internal sealed class LibraryService(
 		string source,
 		string requestHash,
 		CancellationToken cancellationToken) {
-		var storageKey = await storage.PrepareAsync(snapshot, operationId, cancellationToken);
-		var prepared = Prepare(
-			snapshot,
-			operationId,
-			storageKey,
-			snapshot.Frontmatter?.Description,
-			provenance,
-			source);
+		var prepared = await PrepareAsync(snapshot, operationId, provenance, source, cancellationToken);
 		var response = await mutations.CreateAsync(prepared, requestHash, cancellationToken);
-		await CompleteStorageAsync(operationId, cancellationToken);
-		if (response.Outcome == "published" &&
-			!string.Equals(source, "external-directory", StringComparison.Ordinal)) {
-			await projection.ApplyAsync(snapshot, operationId, cancellationToken);
-		}
-
+		await storage.CompleteAsync(operationId, cancellationToken);
 		return response;
 	}
 
@@ -529,69 +439,18 @@ internal sealed class LibraryService(
 		string? provenance,
 		string source,
 		string requestHash,
-		string kind,
 		CancellationToken cancellationToken) {
 		// Refuse stopped/exception publications before staging any incoming bytes.
 		// The mutation repeats this check inside its acceptance transaction.
 		await mutations.ValidatePublishingScopeAsync(snapshot.SkillId.Value, source, operationId, false, cancellationToken);
-		var storageKey = await storage.PrepareAsync(snapshot, operationId, cancellationToken);
-		var prepared = Prepare(
-			snapshot,
-			operationId,
-			storageKey,
-			snapshot.Frontmatter?.Description,
-			provenance,
-			source);
+		var prepared = await PrepareAsync(snapshot, operationId, provenance, source, cancellationToken);
 		var response = await mutations.PublishAsync(
 			prepared,
 			expectedBaseRevisionId,
 			requestHash,
-			kind,
 			cancellationToken);
-		await CompleteStorageAsync(operationId, cancellationToken);
-		if (response.Outcome == "published" &&
-			!string.Equals(source, "external-directory", StringComparison.Ordinal)) {
-			await projection.ApplyAsync(snapshot, operationId, cancellationToken);
-		}
-
+		await storage.CompleteAsync(operationId, cancellationToken);
 		return response;
-	}
-
-	private async Task CompleteStorageAsync(Guid operationId, CancellationToken cancellationToken) {
-		await storage.MarkDatabaseCommittedAsync(operationId, cancellationToken);
-		await storage.AcknowledgeAsync(operationId, cancellationToken);
-		await mutations.AcknowledgeJournalAsync(operationId, cancellationToken);
-	}
-
-	private async Task RepairReplayAsync(
-		LibraryMutationResponse replay,
-		Guid operationId,
-		bool project,
-		CancellationToken cancellationToken) {
-		if (replay.RevisionId is not { } revisionId) {
-			return;
-		}
-
-		var revision = await repository.GetRevisionAsync(
-			replay.SkillId,
-			revisionId,
-			allowTombstone: true,
-			cancellationToken);
-		if (revision.StorageKey is not null) {
-			await CompleteStorageAsync(operationId, cancellationToken);
-		}
-
-		if (!project || replay.Outcome == "conflict") {
-			return;
-		}
-
-		if (revision.IsTombstone) {
-			await projection.DeleteAsync(replay.SkillId, operationId, cancellationToken);
-			return;
-		}
-
-		var snapshot = await storage.ReadAsync(replay.SkillId, revisionId, cancellationToken);
-		await projection.ApplyAsync(snapshot, operationId, cancellationToken);
 	}
 
 	private async Task<PortableSkillSnapshot> LoadSnapshotAsync(
@@ -606,24 +465,23 @@ internal sealed class LibraryService(
 		return await storage.ReadAsync(skillId, revision.RevisionId, cancellationToken);
 	}
 
-	private PreparedLibraryRevision Prepare(
+	private PreparedLibraryRevision Tombstone(Guid skillId, Guid operationId, string name, string? provenance, string source) {
+		var revisionId = new RevisionId(DeterministicGuid(operationId, "revision"));
+		var manifest = new SkillManifest(new SkillId(skillId), revisionId, name, SkillScope.Shared, [], revisionId);
+		return new(skillId, revisionId.Value, operationId, name, PortableManifestSerializer.Serialize(manifest),
+			true, null, provenance, source, timeProvider.GetUtcNow());
+	}
+
+	private async Task<PreparedLibraryRevision> PrepareAsync(
 		PortableSkillSnapshot snapshot,
 		Guid operationId,
-		string storageKey,
-		string? description,
 		string? provenance,
-		string source) => new(
-		snapshot.SkillId.Value,
-		snapshot.RevisionId.Value,
-		operationId,
-		snapshot.Name,
-		snapshot.ManifestJson,
-		storageKey,
-		false,
-		description,
-		provenance,
-		source,
-		timeProvider.GetUtcNow());
+		string source,
+		CancellationToken cancellationToken) {
+		await storage.PrepareAsync(snapshot, operationId, cancellationToken);
+		return new(snapshot.SkillId.Value, snapshot.RevisionId.Value, operationId, snapshot.Name, snapshot.ManifestJson,
+			false, snapshot.Frontmatter?.Description, provenance, source, timeProvider.GetUtcNow());
+	}
 
 	private static PortableSkillSnapshot CreateSnapshot(
 		SkillId skillId,

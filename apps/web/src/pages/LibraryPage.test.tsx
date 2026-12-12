@@ -37,9 +37,7 @@ it.each(["laptop", "other", "missing"])("opens the computer from the URL by ID: 
 				});
 			}
 			return Response.json({
-				skills: [
-					{ skillId: "shared", name: "shared-helper", isShared: true, isDeleted: false, validationStatus: "valid" }
-				]
+				skills: [{ skillId: "shared", name: "shared-helper", isShared: true, isDeleted: false }]
 			});
 		})
 	);
@@ -127,8 +125,7 @@ it.each([false, true])("groups shared and computer-specific skills, with built-i
 										skillId: "shared",
 										name: "foo",
 										isDeleted: dirty,
-										isShared: true,
-										validationStatus: "valid"
+										isShared: true
 									},
 									{ skillId: "stopped", name: "stopped-copy", isDeleted: false, isShared: false }
 								]
@@ -149,8 +146,8 @@ it.each([false, true])("groups shared and computer-specific skills, with built-i
 		"href",
 		"/devices/laptop/local/local"
 	);
-	if (dirty) expect(screen.queryByRole("link", { name: /foo.*valid/ })).not.toBeInTheDocument();
-	else expect(screen.getByRole("link", { name: /foo.*valid/ })).toHaveAttribute("href", "/skills/shared");
+	if (dirty) expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
+	else expect(screen.getByRole("link", { name: /foo.*Shared/ })).toHaveAttribute("href", "/skills/shared");
 	expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
 	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
 	const builtins = screen.getByRole("checkbox", { name: "Show built-in skills" });
@@ -208,8 +205,7 @@ it.each(["active", "stopped", "deleted"])("lists original copies after sharing e
 										skillId: "shared",
 										name: "shared-name",
 										isDeleted: state === "deleted",
-										isShared: state !== "stopped",
-										validationStatus: "valid"
+										isShared: state !== "stopped"
 									}
 								]
 							}
@@ -287,8 +283,7 @@ it.each([
 										skillId: "shared",
 										name: "foo",
 										isDeleted: false,
-										isShared: false,
-										validationStatus: "valid"
+										isShared: false
 									},
 									{ skillId: "stopped", name: "stopped-copy", isDeleted: false, isShared: false }
 								]

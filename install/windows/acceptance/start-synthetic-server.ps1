@@ -19,7 +19,7 @@ function Get-PairingServerSettings($Root, $SecretPath, $Environment, [double]$Pa
         Authority__BootstrapSecret = [IO.File]::ReadAllText($SecretPath)
         Authority__PairingMinutes = $PairingMinutes.ToString('R', [Globalization.CultureInfo]::InvariantCulture)
         Authority__AllowInsecureCookies = ($Environment -eq 'Development').ToString().ToLowerInvariant()
-        Library__StoreRoot = (Join-Path $Root 'store'); Library__CanonicalRoot = (Join-Path $Root 'canonical')
+        Library__StoreRoot = (Join-Path $Root 'store')
         DevelopmentPackages__Root = (Join-Path $Root 'no-packages')
         DevelopmentPackages__PublicKeyPath = (Join-Path $Root 'no-release-key.pem')
         DevelopmentPackages__CurrentBuildPath = (Join-Path $Root 'no-current-build.json')

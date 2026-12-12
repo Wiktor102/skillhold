@@ -76,8 +76,7 @@ it("retains an editable draft when the server deletes the skill and submits its 
 					revisionId: deleted ? "tombstone" : "old-revision",
 					isDeleted: deleted,
 					updatedAt: "2026-10-03T00:00:00Z",
-					description: "fixture",
-					validationStatus: "valid"
+					description: "fixture"
 				},
 				files: [],
 				provenance: null

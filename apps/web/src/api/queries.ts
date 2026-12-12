@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { fetchRecentChanges, fetchLocalActivity, fetchWatcher } from "./activity";
+import { fetchRecentChanges, fetchLocalActivity } from "./activity";
 import { fetchBootstrap } from "./bootstrap";
 import { listSkills } from "./library";
 import { fetchDevices } from "./devices";
@@ -30,11 +30,6 @@ export const deploymentQuery = (deviceId: string) =>
 		...mutableResource
 	});
 
-export const watcherQuery = queryOptions({
-	queryKey: ["library-watcher"],
-	queryFn: ({ signal }) => fetchWatcher(signal),
-	...mutableResource
-});
 export const recentChangesQuery = queryOptions({
 	queryKey: ["activity", "shared"],
 	queryFn: ({ signal }) => fetchRecentChanges(signal),

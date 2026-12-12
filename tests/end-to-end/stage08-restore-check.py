@@ -70,7 +70,7 @@ def main():
             logs.append(log)
             env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__BootstrapSecret=secret,
                        Authority__AllowInsecureCookies='true', Authority__DatabasePath=str(data / 'authority.sqlite3'),
-                       Library__StoreRoot=str(data / 'library-store'), Library__CanonicalRoot=str(data / 'library'))
+                       Library__StoreRoot=str(data / 'library-store'))
             process = subprocess.Popen([DOTNET, str(dll), '--urls', url], cwd=REPO, env=env,
                                        stdout=log, stderr=subprocess.STDOUT)
             processes.append(process)
@@ -135,18 +135,13 @@ def main():
             assert next(item for item in skills['skills'] if item['skillId'] == first['skillId'])['isDeleted']
             assert any(item['revisionId'] == deleted['revisionId'] and item['isTombstone'] for item in history['revisions'])
             stop(server)
-            # Put synthetic recovery bytes outside the watched canonical tree.
-            for suffix in ('-staging', '-projection-quarantine', '-delete-quarantine'):
-                sibling = original / ('.library' + suffix)
-                sibling.mkdir(exist_ok=True)
-                (sibling / 'synthetic-preserved.bin').write_bytes(b'quarantined synthetic bytes\x00\xff')
+            assert not (original / 'library').exists()
             bundle, restored = root / 'bundle', root / 'restored'
             cli('backup', '--database', original / 'authority.sqlite3', '--store', original / 'library-store',
-                '--canonical', original / 'library', '--destination', bundle, '--server-stopped')
+                '--destination', bundle, '--server-stopped')
             cli('verify', '--bundle', bundle)
             cli('restore', '--bundle', bundle, '--destination', restored)
-            for suffix in ('-staging', '-projection-quarantine', '-delete-quarantine'):
-                assert (restored / ('.library' + suffix) / 'synthetic-preserved.bin').read_bytes() == b'quarantined synthetic bytes\x00\xff'
+            assert {item.name for item in restored.iterdir()} == {'authority.sqlite3', 'library-store'}
             # Discard owner cookies to prove a fresh login against restored authority.
             api = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
             csrf = None

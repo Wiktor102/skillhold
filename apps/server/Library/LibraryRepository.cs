@@ -15,7 +15,7 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		await using var command = connection.CreateCommand();
 		command.CommandText = """
             SELECT s.skill_id, s.name, s.canonical_revision_id, s.is_deleted,
-                   s.updated_at, r.description, s.validation_status,
+                   s.updated_at, r.description,
                    NOT EXISTS(SELECT 1 FROM skill_sharing_policy p WHERE p.skill_id=s.skill_id)
               FROM skills s
               JOIN skill_revisions r ON r.revision_id = s.canonical_revision_id
@@ -41,7 +41,7 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		await using var command = connection.CreateCommand();
 		command.CommandText = """
             SELECT s.skill_id, s.name, s.canonical_revision_id, s.is_deleted,
-                   s.updated_at, r.description, s.validation_status,
+                   s.updated_at, r.description,
                    r.manifest_json, r.provenance,
                    NOT EXISTS(SELECT 1 FROM skill_sharing_policy p WHERE p.skill_id=s.skill_id)
               FROM skills s
@@ -54,15 +54,15 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 			throw NotFound("skill_not_found", "The skill was not found.");
 		}
 
-		var files = ReadManifest(reader.GetString(7));
+		var files = ReadManifest(reader.GetString(6));
 		return new(
-			ReadSummary(reader, 9),
+			ReadSummary(reader, 8),
 			files.Select(static file => new LibraryFileEntry(
 				file.RelativePath,
 				file.Sha256,
 				file.SizeBytes,
 				file.IsExecutable)).ToArray(),
-			reader.IsDBNull(8) ? null : reader.GetString(8));
+			reader.IsDBNull(7) ? null : reader.GetString(7));
 	}
 
 	public async Task<LibraryHistoryResponse> HistoryAsync(
@@ -181,9 +181,7 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		await using var connection = await database.OpenConnectionAsync(cancellationToken);
 		await using var command = connection.CreateCommand();
 		command.CommandText = """
-            SELECT r.revision_id, r.skill_id, r.parent_revision_id, r.operation_id,
-                   r.name, r.manifest_json, r.storage_key, r.is_tombstone,
-                   r.description, r.provenance, r.source, r.created_at
+            SELECT r.revision_id, r.name, r.is_tombstone, r.provenance
               FROM skill_revisions r
               JOIN skills s ON s.skill_id = r.skill_id
              WHERE r.skill_id = $skillId
@@ -200,17 +198,9 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 
 		var revision = new StoredRevision(
 			ReadGuid(reader, 0),
-			ReadGuid(reader, 1),
-			reader.IsDBNull(2) ? null : ReadGuid(reader, 2),
-			ReadGuid(reader, 3),
-			reader.GetString(4),
-			ReadManifest(reader.GetString(5)),
-			reader.IsDBNull(6) ? null : reader.GetString(6),
-			reader.GetInt64(7) != 0,
-			reader.IsDBNull(8) ? null : reader.GetString(8),
-			reader.IsDBNull(9) ? null : reader.GetString(9),
-			reader.GetString(10),
-			ReadTimestamp(reader, 11));
+			reader.GetString(1),
+			reader.GetInt64(2) != 0,
+			reader.IsDBNull(3) ? null : reader.GetString(3));
 		if (revision.IsTombstone && !allowTombstone) {
 			throw new LibraryException(410, "skill_deleted", "The requested skill revision is a tombstone.");
 		}
@@ -218,16 +208,16 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		return revision;
 	}
 
-	private static LibrarySkillSummary ReadSummary(SqliteDataReader reader, int sharedOrdinal = 7) => new(
+	private static LibrarySkillSummary ReadSummary(SqliteDataReader reader, int sharedOrdinal = 6) => new(
 		ReadGuid(reader, 0),
 		reader.GetString(1),
 		ReadGuid(reader, 2),
 		reader.GetInt64(3) != 0,
 		ReadTimestamp(reader, 4),
 		reader.IsDBNull(5) ? null : reader.GetString(5),
-		reader.GetString(6), reader.GetInt64(sharedOrdinal) != 0);
+		reader.GetInt64(sharedOrdinal) != 0);
 
-	internal static IReadOnlyList<SkillFileManifestEntry> ReadManifest(string json) {
+	private static List<SkillFileManifestEntry> ReadManifest(string json) {
 		using var document = JsonDocument.Parse(json);
 		if (!document.RootElement.TryGetProperty("files", out var files) ||
 			files.ValueKind != JsonValueKind.Array) {
@@ -262,14 +252,6 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 
 internal sealed record StoredRevision(
 	Guid RevisionId,
-	Guid SkillId,
-	Guid? ParentRevisionId,
-	Guid OperationId,
 	string Name,
-	IReadOnlyList<SkillFileManifestEntry> Manifest,
-	string? StorageKey,
 	bool IsTombstone,
-	string? Description,
-	string? Provenance,
-	string Source,
-	DateTimeOffset CreatedAt);
+	string? Provenance);

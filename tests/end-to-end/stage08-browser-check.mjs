@@ -37,8 +37,7 @@ const server = spawn(
 			Authority__BootstrapSecret: secret,
 			Authority__AllowInsecureCookies: "true",
 			Authority__DatabasePath: join(root, "authority.sqlite3"),
-			Library__StoreRoot: join(root, "store"),
-			Library__CanonicalRoot: join(root, "canonical")
+			Library__StoreRoot: join(root, "store")
 		},
 		stdio: ["ignore", log.fd, log.fd]
 	}

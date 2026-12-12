@@ -98,14 +98,12 @@ public partial class Program {
 		builder.Services.AddSkillholdLibrary(new LibraryOptions {
 			ConnectionString = connectionString,
 			StoreRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.StoreRoot),
-			CanonicalRoot = ResolveConfiguredPath(builder.Environment.ContentRootPath, library.CanonicalRoot),
 			ApprovedImportRoots = library.ApprovedImportRoots
 				.Select(path => ResolveConfiguredPath(builder.Environment.ContentRootPath, path))
 				.ToArray(),
 			MaximumFileCount = library.MaximumFileCount,
 			MaximumFileBytes = library.MaximumFileBytes,
 			MaximumTotalBytes = library.MaximumTotalBytes,
-			ReconciliationInterval = TimeSpan.FromSeconds(library.ReconcileSeconds),
 		}, startRuntimeServices: !exportOpenApi);
 
 		builder.Services.AddSingleton(builder.Configuration.GetSection("Skillhold:Updates").Get<UpdateSettings>() ?? new());
@@ -223,8 +221,6 @@ public partial class Program {
 public sealed class LibraryServerSettings {
 	public string StoreRoot { get; init; } = "data/library-store";
 
-	public string CanonicalRoot { get; init; } = "data/library";
-
 	public List<string> ApprovedImportRoots { get; init; } = [];
 
 	public int MaximumFileCount { get; init; } = 2_000;
@@ -233,15 +229,9 @@ public sealed class LibraryServerSettings {
 
 	public long MaximumTotalBytes { get; init; } = 64 * 1024 * 1024;
 
-	public double ReconcileSeconds { get; init; } = 30;
-
 	public void Validate() {
-		if (string.IsNullOrWhiteSpace(StoreRoot) || string.IsNullOrWhiteSpace(CanonicalRoot)) {
-			throw new InvalidOperationException("Library storage paths are required.");
-		}
-
-		if (ReconcileSeconds < 1) {
-			throw new InvalidOperationException("Library:ReconcileSeconds must be at least one second.");
+		if (string.IsNullOrWhiteSpace(StoreRoot)) {
+			throw new InvalidOperationException("The library store root is required.");
 		}
 	}
 }
@@ -313,7 +303,6 @@ public static class BootstrapResponseFactory {
 		"device-pairing",
 		"device-heartbeat",
 		"device-authority-events",
-		"canonical-library",
 		"library-revisions",
 		"library-change-cursor",
 	];

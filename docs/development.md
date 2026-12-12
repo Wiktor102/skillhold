@@ -1,5 +1,7 @@
 # Local development and companion downloads
 
+Use a fresh clone if your worktrees share data from a server with editable library folders. This version requires a new database and revision store.
+
 Install Node 26.12.1, pnpm 11.9.0, .NET SDK 10.0.404 and Python 3. Linux
 installation also uses curl, OpenSSL and Python 3. Restore once, then start:
 
@@ -23,7 +25,7 @@ worktrees in `skillhold-dev/` under `git rev-parse --path-format=absolute
 independent clones remain separate. Stop one dev server before starting another
 worktree, keeping the same dashboard address and ports. No re-pairing is needed.
 
-Within that shared directory, `data/` holds the database and library,
+Within that shared directory, `data/` holds the database and private revision store,
 `bootstrap-secret` holds the setup secret, and `trust/` holds the RSA-3072 signing
 material. Never share the private key, bootstrap secret or server data. Protect
 the directory with the current user's ACL on Windows. Unix state directories

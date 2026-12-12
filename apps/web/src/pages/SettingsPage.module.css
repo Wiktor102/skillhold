@@ -74,18 +74,6 @@
 	outline-offset: 2px;
 }
 
-.statusChip {
-	display: inline-block;
-	border: 2px solid var(--pine);
-	border-radius: 999px;
-	padding: 0.15rem 0.75rem;
-	color: var(--pine);
-	background: var(--pine-ink);
-	font-size: 0.78rem;
-	font-weight: 700;
-	text-transform: capitalize;
-}
-
 .notice {
 	composes: notice from "../styles/Page.module.css";
 }

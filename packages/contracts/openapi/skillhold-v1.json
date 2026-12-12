@@ -1078,26 +1078,6 @@
         }
       }
     },
-    "/api/library/watcher": {
-      "get": {
-        "tags": [
-          "Skillhold.Server"
-        ],
-        "operationId": "GetLibraryWatcherStatus",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryWatcherStatusResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/library/skills/{skillId}/revisions": {
       "post": {
         "tags": [
@@ -3334,7 +3314,7 @@
           "isDeleted",
           "updatedAt",
           "description",
-          "validationStatus"
+          "isShared"
         ],
         "type": "object",
         "properties": {
@@ -3362,84 +3342,8 @@
               "string"
             ]
           },
-          "validationStatus": {
-            "type": "string"
-          },
           "isShared": {
-            "type": "boolean",
-            "default": true
-          }
-        }
-      },
-      "LibraryWatcherIssue": {
-        "required": [
-          "code",
-          "relativePath",
-          "message",
-          "isTransient"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "relativePath": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "isTransient": {
             "type": "boolean"
-          }
-        }
-      },
-      "LibraryWatcherStatusResponse": {
-        "required": [
-          "state",
-          "at",
-          "lastValidScanAt",
-          "lastPublishedChangeAt",
-          "issues",
-          "message"
-        ],
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastValidScanAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "lastPublishedChangeAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryWatcherIssue"
-            }
-          },
-          "message": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
