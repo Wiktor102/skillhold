@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { DeviceSummary } from "../api/devices";
@@ -11,10 +11,12 @@ import styles from "./DeviceStatus.module.css";
 export function DeviceStatus({
 	device,
 	observedAt,
+	children,
 	onSessionExpired
 }: {
 	device: DeviceSummary;
 	observedAt: number;
+	children?: (status: ReactNode, online: boolean, count: number | undefined) => ReactNode;
 	onSessionExpired?: () => void;
 }) {
 	const inventory = useQuery({ ...deploymentQuery(device.deviceId), refetchInterval: 30_000 });
@@ -58,7 +60,9 @@ export function DeviceStatus({
 				? health
 					? `Online · ${health}`
 					: "Online"
-				: "Offline";
+				: device.lastSeenAt
+					? lastSeenLabel(device.lastSeenAt)
+					: "Offline";
 	const data = inventory.data;
 	const attention = data
 		? new Set([
@@ -69,7 +73,7 @@ export function DeviceStatus({
 			]).size
 		: 0;
 	const pending = data?.observed.filter(item => item.status === "pending").length ?? 0;
-	return (
+	const status = (
 		<div
 			ref={wrapper}
 			className={styles.wrapper}
@@ -92,18 +96,17 @@ export function DeviceStatus({
 				}}
 				onClick={event => setOpen(event.detail === 0 ? !open : !pointerWasOpen.current)}
 			>
-				<span className={styles.dot} aria-hidden="true" />
 				{label}
 			</button>
 			{open && (
 				<div id={id} className={styles.popover}>
 					{revoked ? (
-						<p>Access revoked. This computer can no longer sync.</p>
+						<p>Access revoked. This device can no longer sync.</p>
 					) : !isUnavailable && (!online || health) ? (
 						<p>
 							{online
 								? health
-									? `The companion reports ${health.toLowerCase()} health.`
+									? `The device reports ${health.toLowerCase()} health.`
 									: ""
 								: "No current connection. Delivery cannot be confirmed."}
 						</p>
@@ -140,4 +143,14 @@ export function DeviceStatus({
 			)}
 		</div>
 	);
+
+	const count = data?.lastReportedAt
+		? new Set([
+				...data.observed
+					.filter(item => !["disabled", "retained", "not-present"].includes(item.status))
+					.map(item => item.skillId),
+				...data.localSkills.map(item => item.sharedSkillId ?? item.skillId)
+			]).size
+		: undefined;
+	return children ? children(status, online, count) : status;
 }

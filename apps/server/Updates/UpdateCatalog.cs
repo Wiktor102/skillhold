@@ -28,7 +28,15 @@ public sealed class UpdateCatalog(UpdateSettings settings, IHostEnvironment envi
 	}
 
 	public ReleaseCatalogResponse Read() {
-		try { return new(Load().Select(r => new ReleaseSummaryResponse(r.ReleaseId, r.Manifest.Version, r.TrustKeyId, r.Manifest.Protocol.Minimum, r.Manifest.Protocol.Maximum, r.Manifest.Artifacts)).ToArray(), null); } catch (LibraryException exception) { return new([], exception.Message); }
+		try {
+			var releases = Load();
+			var summaries = releases.Select(r => new ReleaseSummaryResponse(
+				r.ReleaseId, r.Manifest.Version, r.TrustKeyId, r.Manifest.Protocol.Minimum,
+				r.Manifest.Protocol.Maximum, r.Manifest.Artifacts)).ToArray();
+			return new(summaries, null, releases.Count == 0 ? settings.ReleaseOrigin : releases[0].ReleaseOrigin);
+		} catch (LibraryException exception) {
+			return new([], exception.Message, null);
+		}
 	}
 
 	public void Verify(UpdateCommandResponse envelope) {

@@ -128,11 +128,13 @@ try {
 			page.on("pageerror", error => errors.push(error.message));
 			await page.goto(url + "/devices");
 			await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
-			await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
+
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();
 				assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).innerText(), "Sign out");
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
+				await page.getByText("Troubleshooting").click();
 				await page.getByText(/host's LAN IP/).waitFor();
 				const status = await context.request.get(url + "/api/development/packages");
 				assert.ok(status.ok());
@@ -143,19 +145,25 @@ try {
 				);
 				for (const platform of metadata.platforms) {
 					const name = platform.platform === "windows" ? "Windows" : "Linux";
-					const link = page.getByRole("link", { name: `Download ${name} installer`, exact: true });
+					await page.getByRole("button", { name, exact: true }).click();
+					if (name === "Linux") await page.getByText("Development files").click();
+					const link = page.getByRole("link", {
+						name: name === "Linux" ? "Download Linux installer" : "Download Skillhold for Windows",
+						exact: true
+					});
 					await link.waitFor();
 					assert.equal((await context.request.get(await link.getAttribute("href"))).status(), 200);
 				}
 				if (!metadata.platforms.some(platform => platform.platform === "windows"))
-					assert.equal(await page.getByRole("link", { name: "Download Windows installer" }).count(), 0);
+					assert.equal(await page.getByRole("link", { name: "Download Skillhold for Windows" }).count(), 0);
 				await page.screenshot({ path: join(evidence, "development-desktop.png"), fullPage: true });
 				await page.setViewportSize({ width: 390, height: 844 });
 				await page.screenshot({ path: join(evidence, "development-narrow.png"), fullPage: true });
 				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				await page.getByRole("button", { name: "Linux", exact: true }).click();
 				await page.getByLabel("Development server address").fill("http://192.0.2.10:5173");
 				assert.ok(
-					(await page.locator("pre").first().textContent()).includes(
+					(await page.locator("code").filter({ hasText: "curl -fsSL" }).textContent()).includes(
 						"http://192.0.2.10:5173/api/development/downloads"
 					)
 				);
@@ -163,8 +171,11 @@ try {
 				await page.getByRole("alert").filter({ hasText: "without credentials" }).waitFor();
 				assert.equal(await page.getByRole("link", { name: /Download .*installer/ }).count(), 0);
 			} else {
-				await page.getByLabel("Trusted release origin").waitFor();
 				assert.equal(await page.getByRole("link", { name: "DEV", exact: true }).count(), 0);
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
+				await page.getByRole("dialog").waitFor();
+				await page.getByText(/Downloads are unavailable/).waitFor();
+				assert.equal(await page.getByLabel("Trusted release origin").count(), 0);
 				assert.equal((await context.request.get(url + "/api/development/packages")).status(), 404);
 				assert.equal((await context.request.get(url + "/api/development/downloads/install.sh")).status(), 404);
 				await page.screenshot({ path: join(evidence, "production-desktop.png"), fullPage: true });

@@ -93,12 +93,15 @@ try {
 	assert.equal(await page.getByRole("button", { name: /update/i }).count(), 0);
 	await page.screenshot({ path: resolve(evidence, "settings.png") });
 	await page.getByRole("link", { name: "Devices", exact: true }).click();
-	const deviceB = page.locator("article").filter({
+	const deviceB = page.locator("li").filter({
 		has: page.getByRole("heading", { name: "Fixture B", exact: true })
 	});
 	await deviceB.waitFor();
-	if (await deviceB.getByRole("button", { name: "Revoke credential", exact: true }).count())
-		await deviceB.getByRole("button", { name: "Revoke credential", exact: true }).click();
+	if (!(await deviceB.getByText("Revoked", { exact: true }).count())) {
+		await deviceB.getByRole("button", { name: "Actions for Fixture B" }).click();
+		await deviceB.getByRole("button", { name: "Revoke", exact: true }).click();
+		await page.getByRole("button", { name: "Revoke access", exact: true }).click();
+	}
 	await deviceB.getByText("Revoked", { exact: true }).first().waitFor();
 	assert.equal(await deviceB.locator("input[type=checkbox]:not([disabled])").count(), 0);
 	const config = JSON.parse(await readFile(resolve(root, "B/config/device.json"), "utf8"));

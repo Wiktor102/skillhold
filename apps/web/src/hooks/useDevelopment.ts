@@ -19,7 +19,7 @@ export function useDevelopment() {
 		refetchInterval: 10_000,
 		retry: false
 	});
-	return { isDevelopment, packages };
+	return { isDevelopment, packages, checking: bootstrap.isPending };
 }
 
 export function developmentIdentity(packages: DevelopmentPackagesResponse): string {

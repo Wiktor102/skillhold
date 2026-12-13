@@ -1445,6 +1445,7 @@ export interface components {
 		ReleaseCatalogResponse: {
 			releases: components["schemas"]["ReleaseSummaryResponse"][];
 			unavailableReason: null | string;
+			releaseOrigin: null | string;
 		};
 		ReleaseSummaryResponse: {
 			releaseId: string;

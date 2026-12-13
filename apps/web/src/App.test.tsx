@@ -250,12 +250,10 @@ describe("web shell authentication and device routes", () => {
 		const user = userEvent.setup();
 		renderRoute("/devices");
 
-		expect(await screen.findByRole("heading", { name: "Pending pairings" })).toBeInTheDocument();
+		expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
 		expect(screen.getByText("Travel laptop")).toBeInTheDocument();
-		expect(screen.getByText("Install the companion").closest("details")).not.toHaveAttribute("open");
-		await user.click(screen.getByRole("button", { name: "Approve" }));
+		await user.click(screen.getByRole("button", { name: "Codes match" }));
 
-		await waitFor(() => expect(screen.getByRole("heading", { name: "Enrolled devices" })).toBeInTheDocument());
 		expect(await screen.findByText("Office desktop")).toBeInTheDocument();
 		const approveOptions = getRequestOptions(fetchMock, "/api/pairings/pairing-1/approve", "POST");
 		expect(approveOptions.credentials).toBe("same-origin");
@@ -285,10 +283,11 @@ describe("web shell authentication and device routes", () => {
 		);
 		renderRoute("/devices");
 
-		expect(await screen.findByText(/Credential recovery for Office desktop/)).toBeInTheDocument();
-		expect(screen.getByText(/Device credential expired/)).toHaveTextContent("Pending edits stay queued.");
-		expect(screen.getByText("Skillhold.Agent.exe pair --recover")).toBeInTheDocument();
-		expect(screen.getByText(/Device credential expires soon/)).toBeInTheDocument();
+		expect(await screen.findByText(/Reconnect Office desktop/)).toBeInTheDocument();
+		await userEvent.click(screen.getByText("Needs to reconnect"));
+		expect(screen.getByRole("dialog")).toHaveTextContent("ABCD-1234");
+		expect(screen.getByRole("dialog")).toHaveTextContent("Codes match");
+		expect(screen.getByText(/Expires soon/)).toBeInTheDocument();
 	});
 
 	it("rejects a pending pairing through the owner endpoint", async () => {
@@ -385,7 +384,10 @@ describe("web shell authentication and device routes", () => {
 		renderRoute("/devices");
 
 		expect(await screen.findByText("Office desktop")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Revoke credential" }));
+		await user.click(screen.getByRole("button", { name: /Actions for/ }));
+		await user.click(screen.getByText("Revoke"));
+		expect(fetchMock.mock.calls.some(c => c[0] === "/api/devices/device-1/revoke")).toBe(false);
+		await user.click(screen.getByText("Revoke access"));
 		expect(getRequestOptions(fetchMock, "/api/devices/device-1/revoke", "POST").credentials).toBe("same-origin");
 
 		await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -437,10 +439,8 @@ describe("web shell authentication and device routes", () => {
 		expect(alert).toHaveTextContent("Devices unavailable");
 		expect(alert).toHaveTextContent("HTTP 503");
 		await user.click(screen.getByRole("button", { name: "Try again" }));
-		expect(await screen.findByText("No pending pairings")).toBeInTheDocument();
-		expect(screen.getByText("No enrolled devices")).toBeInTheDocument();
-		expect(screen.getByText("Install the companion").closest("details")).toHaveAttribute("open");
-		expect(screen.getByText(/even on the server host/)).toBeVisible();
+		expect(await screen.findByText(/Add your first device/)).toBeInTheDocument();
+		expect(screen.getByText("Add device")).toBeInTheDocument();
 	});
 	it("refetches retained domain queries when another tab restores the owner session", async () => {
 		let authenticated = true;

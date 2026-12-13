@@ -63,10 +63,7 @@ set `--config-root` and `--data-root`. Use `run --once` for one reconciliation.
 
 You can manage shared skills in the dashboard without pairing. To edit installed files or use skills with coding agents, pair the companion on each computer, including the server host.
 
-On the host you can use `localhost`. From another computer, open the dashboard through the host's LAN address. **Devices > Install the companion** has an editable server address, download buttons and
-complete commands for available packages. Download the installer and public
-verification key, run the command as the enrolled user, then approve its
-short-lived code in Devices. Downloads and URLs contain no device credentials.
+Open **Devices > Add device** and choose Windows or Linux. If you opened the dashboard on `localhost`, use the development server address field to enter the host's LAN address when installing on another device. Download the Windows package or run the Linux command as the enrolled user. Compare the code on the new device with the one in the dialog before selecting **Codes match**. If the dialog is closed, you can also confirm the request in the Devices banner. Downloads and URLs contain no device credentials.
 
 The downloaded Linux installer stays POSIX shell. Windows uses a signed native
 MSIX and graphical first-run setup, with no PowerShell 7 prerequisite. Configure

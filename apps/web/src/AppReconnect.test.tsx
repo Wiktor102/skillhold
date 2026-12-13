@@ -401,7 +401,8 @@ it("keeps cached device status visible while disabling revocation", async () => 
 	await screen.findByRole("button", { name: "Retry now" });
 	expect(screen.getByRole("heading", { name: "Synthetic computer" })).toBeInTheDocument();
 	expect(screen.queryByText(/On this computer/)).not.toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Revoke credential" })).toBeDisabled();
+	await userEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+	expect(screen.getByRole("button", { name: "Revoke" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: /Last seen/ })).toBeInTheDocument();
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);
 });

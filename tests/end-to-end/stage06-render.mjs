@@ -11,7 +11,6 @@ const require = createRequire(path.join(app, "package.json"));
 const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { createServer } = await import(pathToFileURL(require.resolve("vite")));
-process.env.VITE_RELEASE_ORIGIN = "https://releases.example.invalid/skillhold";
 globalThis.window = {
 	location: { origin: "https://dashboard.example.invalid" }
 };
@@ -22,11 +21,19 @@ const vite = await createServer({
 });
 try {
 	const { InstallInstructions } = await vite.ssrLoadModule("/src/components/InstallInstructions.tsx");
+	const { QueryClient, QueryClientProvider } = await vite.ssrLoadModule("@tanstack/react-query");
+	const client = new QueryClient();
+	client.setQueryData(["bootstrap"], { isDevelopment: false });
+	client.setQueryData(["releases"], { releaseOrigin: "https://releases.example.invalid/skillhold", releases: [] });
 	const html = renderToStaticMarkup(
-		React.createElement(InstallInstructions, {
-			serverOrigin: "https://dashboard.example.invalid"
-		})
-	).replace("<details ", "<details open ");
+		React.createElement(
+			QueryClientProvider,
+			{ client },
+			React.createElement(InstallInstructions, {
+				serverOrigin: "https://dashboard.example.invalid"
+			})
+		)
+	).replace("<dialog ", "<dialog open ");
 	const assets = path.join(app, "dist/assets");
 	const cssFile = (await readdir(assets)).find(name => /^index-.*\.css$/.test(name));
 	const css = await readFile(path.join(assets, cssFile), "utf8");

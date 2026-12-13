@@ -121,7 +121,7 @@ Applied indicates verified disk deployment. It does not prove that an already ru
 
 ## Client updates and recovery
 
-Configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). Queue a strictly newer trusted compatible release from Devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
+Configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
 
 The independent helper verifies, stages, stops the owned lifecycle, switches versioned binaries and checks actual process/version health. Failed health restores the recorded previous installation. Identity, local-only content, outbox, notification journal and tray preferences remain in their original roots. Keep previous binaries until recovery has been verified. A pending or unreadable update journal blocks uninstall and helper replacement; keep recovery registration intact.
 
