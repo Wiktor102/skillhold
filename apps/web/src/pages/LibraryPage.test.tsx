@@ -1,17 +1,19 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { UnsavedChangesProvider } from "../components/UnsavedChangesProvider";
 import { LibraryPage } from "./LibraryPage";
+
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 });
-const device = {
-	deviceId: "laptop",
-	name: "Laptop",
+
+const computer = (deviceId: string, name: string) => ({
+	deviceId,
+	name,
 	platform: "Linux",
 	agentVersion: "1",
 	state: "online",
@@ -20,325 +22,362 @@ const device = {
 	createdAt: "2026-10-15T00:00:00Z",
 	lastSeenAt: null,
 	revokedAt: null
-};
-it.each(["laptop", "other", "missing"])("opens the computer from the URL by ID: %s", async deviceId => {
-	const other = { ...device, deviceId: "other" };
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) => {
-			if (url === "/api/devices") return Response.json({ devices: [device, other], pairings: [] });
-			if (url.includes("/deployment")) {
-				const name = url.includes("/laptop/") ? "first-helper" : "second-helper";
-				return Response.json({
-					targets: [],
-					desired: [],
-					observed: [],
-					localSkills: [{ skillId: name, name, kind: "system", status: "available", targetIds: ["codex"] }]
-				});
-			}
+});
+const laptop = computer("laptop", "Laptop");
+const workstation = computer("workstation", "Workstation");
+const now = () => new Date().toISOString();
+type Inventory = { observed?: unknown[]; localSkills?: unknown[]; lastReportedAt?: string | null };
+const local = (skillId: string, name: string, extra: Record<string, unknown> = {}) => ({
+	skillId,
+	name,
+	kind: "personal",
+	status: "available",
+	revisionId: `${skillId}-revision`,
+	...extra
+});
+const delivered = (skillId: string, status = "applied", extra: Record<string, unknown> = {}) => ({
+	skillId,
+	targetId: "agents",
+	operationId: `${skillId}-operation`,
+	status,
+	appliedRevisionId: `${skillId}-revision`,
+	...extra
+});
+const shared = (skillId: string, name: string, extra: Record<string, unknown> = {}) => ({
+	skillId,
+	name,
+	revisionId: `${skillId}-revision`,
+	description: `${name} description`,
+	isShared: true,
+	isDeleted: false,
+	...extra
+});
+
+function stubServer({
+	devices = [laptop, workstation],
+	inventories,
+	skills,
+	onPost
+}: {
+	devices?: ReturnType<typeof computer>[];
+	inventories: Record<string, Inventory>;
+	skills: unknown[] | ((includeDeleted: boolean) => unknown[]);
+	onPost?: (url: string, body: unknown) => unknown;
+}) {
+	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+		if (init?.method === "POST") return Response.json(onPost?.(url, JSON.parse(String(init.body))) ?? {});
+		if (url === "/api/devices") return Response.json({ devices, pairings: [] });
+		const device = /\/api\/devices\/([^/]+)\/deployment/.exec(url)?.[1];
+		if (device) {
+			const inventory = inventories[device] ?? {};
 			return Response.json({
-				skills: [{ skillId: "shared", name: "shared-helper", isShared: true, isDeleted: false }]
+				targets: [],
+				desired: [],
+				observed: inventory.observed ?? [],
+				localSkills: inventory.localSkills ?? [],
+				lastReportedAt: inventory.lastReportedAt === undefined ? now() : inventory.lastReportedAt
 			});
-		})
-	);
-	const router = createMemoryRouter([{ path: "/", element: <LibraryPage /> }], {
-		initialEntries: [`/?group=computer&device=${deviceId}&builtins=1`]
+		}
+		const includeDeleted = url.includes("includeDeleted=true");
+		return Response.json({ skills: typeof skills === "function" ? skills(includeDeleted) : skills });
 	});
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<RouterProvider router={router} />
-		</QueryClientProvider>
-	);
-	expect(screen.getByRole("checkbox", { name: "Show built-in skills" })).toBeChecked();
-	const computer = screen.getByRole("combobox", { name: "Computer" });
-	expect(computer).toHaveValue(deviceId);
-	if (deviceId === "missing") {
-		expect(await screen.findByText(/This computer is no longer available/)).toBeInTheDocument();
-		await userEvent.selectOptions(computer, "");
-		expect(await screen.findByRole("link", { name: /shared-helper/ })).toBeInTheDocument();
-		return;
-	}
-	const selected = deviceId === "laptop" ? "first-helper" : "second-helper";
-	const unselected = deviceId === "laptop" ? "second-helper" : "first-helper";
-	expect(await screen.findByRole("link", { name: new RegExp(selected) })).toHaveAttribute(
-		"href",
-		`/devices/${deviceId}/local/${selected}`
-	);
-	expect(screen.getByRole("button", { name: /Laptop/ })).toHaveAttribute("aria-expanded", "true");
-	expect(screen.queryByText(new RegExp(`${unselected}|shared-helper`))).not.toBeInTheDocument();
-	await userEvent.type(screen.getByRole("searchbox"), "unknown");
-	expect(await screen.findByText("No skills on this computer match your search.")).toBeInTheDocument();
-	expect(new URLSearchParams(router.state.location.search).get("q")).toBe("unknown");
-});
+	vi.stubGlobal("fetch", fetchMock);
+	return fetchMock;
+}
 
-it.each([false, true])("groups shared and computer-specific skills, with built-ins opt-in: %s", async dirty => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) =>
-			Response.json(
-				url === "/api/devices"
-					? { devices: [device], pairings: [] }
-					: url.includes("/deployment")
-						? {
-								targets: [],
-								desired: [],
-								observed: dirty
-									? [
-											{
-												skillId: "shared",
-												targetId: "agents",
-												status: "conflict",
-												errorCode: "versions_differ"
-											}
-										]
-									: [],
-								lastReportedAt: null,
-								localSkills: [
-									{
-										skillId: "following",
-										name: "shared-alias",
-										kind: "personal",
-										status: "available",
-										sharedSkillId: "shared",
-										relationship: "following"
-									},
-									{
-										skillId: "local",
-										name: "foo",
-										kind: "personal",
-										status: "available",
-										sharedSkillId: "shared",
-										relationship: "exception"
-									},
-									{
-										skillId: "builtin",
-										name: "system-helper",
-										kind: "system",
-										status: "available",
-										targetIds: ["codex"]
-									}
-								]
-							}
-						: {
-								skills: [
-									{
-										skillId: "shared",
-										name: "foo",
-										isDeleted: dirty,
-										isShared: true
-									},
-									{ skillId: "stopped", name: "stopped-copy", isDeleted: false, isShared: false }
-								]
-							}
-			)
-		)
-	);
-	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<MemoryRouter>
-				<LibraryPage csrfToken="csrf" />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	await screen.findByRole("button", { name: /Local/ });
-	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
-	expect(screen.getByRole("link", { name: /foo.*Computer-specific.*Laptop/ })).toHaveAttribute(
-		"href",
-		"/devices/laptop/local/local"
-	);
-	if (dirty) expect(screen.queryByRole("link", { name: /foo.*Shared/ })).not.toBeInTheDocument();
-	else expect(screen.getByRole("link", { name: /foo.*Shared/ })).toHaveAttribute("href", "/skills/shared");
-	expect(screen.queryByText(/shared-alias/)).not.toBeInTheDocument();
-	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
-	const builtins = screen.getByRole("checkbox", { name: "Show built-in skills" });
-	await userEvent.click(builtins);
-	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeVisible();
-	await userEvent.click(screen.getByRole("button", { name: /Built-in/ }));
-	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
-	expect(screen.queryByText(/stopped-copy/)).not.toBeInTheDocument();
-	await userEvent.type(screen.getByRole("searchbox"), "system");
-	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
-	await userEvent.clear(screen.getByRole("searchbox"));
-	expect(screen.queryByRole("link", { name: /system-helper/ })).not.toBeInTheDocument();
-	await userEvent.click(builtins);
-	await userEvent.click(builtins);
-	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeVisible();
-	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Group by" }), "computer");
-	expect(screen.getByRole("button", { name: /Laptop/ })).toHaveAttribute("aria-expanded", "false");
-	await userEvent.type(screen.getByRole("searchbox"), "system");
-	expect(await screen.findByRole("link", { name: /system-helper.*Built-in · Codex/ })).toBeInTheDocument();
-	expect(screen.queryByRole("heading", { name: /Shared/ })).not.toBeInTheDocument();
-	if (dirty) {
-		await userEvent.clear(screen.getByRole("searchbox"));
-		await userEvent.selectOptions(screen.getByRole("combobox", { name: "Show" }), "deleted");
-		expect(screen.getByRole("link", { name: /foo.*Deleted/ })).toHaveAttribute("href", "/skills/shared");
-	}
-});
-
-it.each(["active", "stopped", "deleted"])("lists original copies after sharing ends: %s", async state => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) =>
-			Response.json(
-				url === "/api/devices"
-					? { devices: [device], pairings: [] }
-					: url.includes("/deployment")
-						? {
-								targets: [],
-								desired: [],
-								observed: [],
-								lastReportedAt: null,
-								localSkills: [
-									{
-										skillId: "original",
-										name: "cursor-original",
-										kind: "personal",
-										status: "available",
-										sharedSkillId: "shared",
-										relationship: "source"
-									}
-								]
-							}
-						: {
-								skills: [
-									{
-										skillId: "shared",
-										name: "shared-name",
-										isDeleted: state === "deleted",
-										isShared: state !== "stopped"
-									}
-								]
-							}
-			)
-		)
-	);
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<MemoryRouter>
-				<LibraryPage csrfToken="csrf" />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	if (state === "active") {
-		expect(await screen.findByRole("link", { name: /shared-name/ })).toHaveAttribute("href", "/skills/shared");
-		expect(screen.queryByRole("button", { name: /Local/ })).not.toBeInTheDocument();
-		return;
-	}
-	await screen.findByRole("button", { name: /Local/ });
-	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
-	expect(screen.getByRole("link", { name: /cursor-original.*Original · Laptop/ })).toHaveAttribute(
-		"href",
-		"/devices/laptop/local/original"
-	);
-});
-
-it.each([
-	["pending", "revision_pending", false],
-	["pending", "publishing_local_version", false],
-	["pending", "unknown_error", true],
-	["failed", "revision_pending", true],
-	["conflict", "publishing_local_version", true]
-])("keeps stopped sharing recoverable for %s / %s", async (status, errorCode, dirty) => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) =>
-			Response.json(
-				url === "/api/devices"
-					? { devices: [device], pairings: [] }
-					: url.includes("/deployment")
-						? {
-								targets: [],
-								desired: [],
-								observed: [
-									{ skillId: "shared", targetId: "agents", status, errorCode, needsAttention: dirty }
-								],
-								lastReportedAt: null,
-								localSkills: [
-									{
-										skillId: "following",
-										name: "shared-alias",
-										kind: "personal",
-										status: "available",
-										sharedSkillId: "shared",
-										relationship: "following"
-									},
-									{
-										skillId: "local",
-										name: "foo",
-										kind: "personal",
-										status: "available",
-										sharedSkillId: "shared",
-										relationship: "exception"
-									},
-									{
-										skillId: "builtin",
-										name: "system-helper",
-										kind: "system",
-										status: "available",
-										targetIds: ["codex"]
-									}
-								]
-							}
-						: {
-								skills: [
-									{
-										skillId: "shared",
-										name: "foo",
-										isDeleted: false,
-										isShared: false
-									},
-									{ skillId: "stopped", name: "stopped-copy", isDeleted: false, isShared: false }
-								]
-							}
-			)
-		)
-	);
-	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<MemoryRouter>
-				<LibraryPage csrfToken="csrf" />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	await screen.findByRole("button", { name: /Local/ });
-	await userEvent.click(screen.getByRole("button", { name: /Local/ }));
-	expect(screen.getByRole("link", { name: /foo.*Computer-specific.*Laptop/ })).toHaveAttribute(
-		"href",
-		"/devices/laptop/local/local"
-	);
-	const recovery = screen.queryByRole("link", { name: /foo.*Sharing stopped.*Needs attention/ });
-	if (dirty) expect(recovery).toHaveAttribute("href", "/skills/shared");
-	else expect(recovery).not.toBeInTheDocument();
-	expect(screen.queryByText(/shared-alias|stopped-copy/)).not.toBeInTheDocument();
-});
-
-it("clears Library filters and returns focus to search while preserving the create draft", async () => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) => Response.json(url === "/api/devices" ? { devices: [], pairings: [] } : { skills: [] }))
-	);
+function renderLibrary(entry = "/", csrfToken: string | null = "csrf") {
 	const router = createMemoryRouter(
 		[
 			{
 				path: "/",
 				element: (
 					<UnsavedChangesProvider>
-						<LibraryPage />
+						<LibraryPage csrfToken={csrfToken} />
 					</UnsavedChangesProvider>
 				)
 			}
 		],
-		{
-			initialEntries: ["/?q=helper&group=computer&device=laptop&builtins=1&show=deleted&source=shortcut"]
-		}
+		{ initialEntries: [entry] }
 	);
 	render(
-		<QueryClientProvider client={new QueryClient()}>
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
 			<RouterProvider router={router} />
 		</QueryClientProvider>
 	);
+	return router;
+}
+
+const row = async (name: string) => (await screen.findByRole("link", { name })).closest("li")!;
+const rowNames = () =>
+	screen
+		.getAllByRole("listitem")
+		.map(item => item.querySelector("strong")?.textContent)
+		.filter(Boolean);
+
+it("lists every skill once, sorted by name, with one slot per computer", async () => {
+	stubServer({
+		inventories: {
+			laptop: {
+				observed: [delivered("review")],
+				localSkills: [
+					local("following", "code-review", { sharedSkillId: "review", relationship: "following" }),
+					local("sql-laptop", "sql-review"),
+					local("retained", "old-copy", { relationship: "alias" })
+				]
+			},
+			workstation: {
+				observed: [delivered("review")],
+				localSkills: [local("sql-workstation", "sql-review"), local("commit", "commit-message")]
+			}
+		},
+		skills: [shared("review", "code-review")]
+	});
+	renderLibrary();
+	const review = await row("code-review");
+	expect(await screen.findByRole("link", { name: "sql-review" })).toBeInTheDocument();
+	expect(rowNames()).toEqual(["code-review", "commit-message", "sql-review"]);
+	expect(within(review).getByText("code-review description")).toBeInTheDocument();
+	expect(within(review).getByRole("link", { name: "code-review" })).toHaveAttribute("href", "/skills/review");
+	expect(within(review).getByRole("link", { name: "code-review on Laptop: shared copy, online" })).toHaveAttribute(
+		"href",
+		"/skills/review#computer-laptop"
+	);
+	expect(within(review).getByRole("link", { name: /on Workstation: shared copy/ })).toBeInTheDocument();
+	expect(within(review).queryByRole("status")).not.toBeInTheDocument();
+	expect(within(review).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
+
+	const sql = await row("sql-review");
+	expect(within(sql).getByText("2 separate copies")).toBeInTheDocument();
+	expect(within(sql).getByRole("link", { name: "sql-review on Laptop: copy only on this computer" })).toHaveAttribute(
+		"href",
+		"/devices/laptop/local/sql-laptop"
+	);
+	expect(within(sql).getByRole("link", { name: /sql-review on Workstation/ })).toHaveAttribute(
+		"href",
+		"/devices/workstation/local/sql-workstation"
+	);
+	expect(within(sql).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
+
+	// The Laptop slot stays empty for a Workstation-only skill, so Workstation keeps its column.
+	const commit = await row("commit-message");
+	const cells = commit.querySelector('[data-cell="secondary"]')!.children;
+	expect(cells).toHaveLength(2);
+	expect(cells[0]).toHaveAttribute("aria-hidden", "true");
+	expect(cells[1]).toHaveAccessibleName("commit-message on Workstation: copy only on this computer");
+	expect(within(commit).getByRole("button", { name: "Share commit-message" })).toBeEnabled();
+	expect(screen.queryByText(/old-copy/)).not.toBeInTheDocument();
+});
+
+it("shows status only for attention, computer-specific copies and pending delivery", async () => {
+	stubServer({
+		inventories: {
+			laptop: {
+				observed: [
+					delivered("specific", "local"),
+					delivered("waiting"),
+					delivered("attention", "conflict", { needsAttention: true }),
+					delivered("healthy")
+				],
+				localSkills: [local("exception", "specific", { sharedSkillId: "specific", relationship: "exception" })]
+			},
+			workstation: {
+				lastReportedAt: "2026-01-01T00:00:00Z",
+				observed: [
+					delivered("specific", "offline"),
+					delivered("waiting", "offline", { appliedRevisionId: "older" }),
+					delivered("attention", "offline"),
+					delivered("healthy", "offline")
+				]
+			}
+		},
+		skills: [
+			shared("specific", "specific"),
+			shared("waiting", "waiting"),
+			shared("attention", "attention"),
+			shared("healthy", "healthy")
+		]
+	});
+	renderLibrary();
+	expect(within(await row("specific")).getByText("Computer-specific copy")).toBeInTheDocument();
+	expect(within(await row("waiting")).getByText("Waiting for Workstation")).toBeInTheDocument();
+	const attention = await row("attention");
+	expect(within(attention).getByText("Needs attention")).toBeInTheDocument();
+	expect(within(attention).getByRole("link", { name: /on Laptop: shared copy/ })).toHaveAttribute("data-attention");
+	const healthy = await row("healthy");
+	expect(healthy.querySelector('[data-cell="end"]')).toBeNull();
+	expect(within(healthy).getByRole("link", { name: "healthy on Workstation: shared copy, offline" })).toBeInTheDocument();
+	// The computer-specific copy folds into the shared skill instead of appearing as its own row.
+	expect(screen.getAllByRole("link", { name: "specific" })).toHaveLength(1);
+
+	const filters = screen.getByRole("group", { name: "Show" });
+	expect(within(filters).getByRole("button", { name: /All\s*4/ })).toHaveAttribute("aria-pressed", "true");
+	await userEvent.click(within(filters).getByRole("button", { name: /Needs attention\s*1/ }));
+	expect(rowNames()).toEqual(["attention"]);
+});
+
+it("filters by category and keeps rarely used options in the menu and URL", async () => {
+	stubServer({
+		inventories: {
+			laptop: {
+				observed: [delivered("review")],
+				localSkills: [
+					local("lint", "lint-rules"),
+					local("builtin", "system-helper", { kind: "system", targetIds: ["codex"] })
+				]
+			}
+		},
+		skills: includeDeleted =>
+			includeDeleted
+				? [shared("review", "code-review"), shared("gone", "retired-skill", { isDeleted: true })]
+				: [shared("review", "code-review")]
+	});
+	const router = renderLibrary();
+	await row("lint-rules");
+	const filters = screen.getByRole("group", { name: "Show" });
+	await userEvent.click(within(filters).getByRole("button", { name: /Shared\s*1/ }));
+	expect(rowNames()).toEqual(["code-review"]);
+	await userEvent.click(within(filters).getByRole("button", { name: /On one computer\s*1/ }));
+	expect(rowNames()).toEqual(["lint-rules"]);
+	expect(new URLSearchParams(router.state.location.search).get("filter")).toBe("local");
+	expect(screen.queryByText("system-helper")).not.toBeInTheDocument();
+
+	await userEvent.click(screen.getByRole("button", { name: "More Library options" }));
+	await userEvent.click(screen.getByRole("button", { name: "Show built-in skills" }));
+	const builtin = await row("system-helper");
+	expect(within(builtin).getByText("Built-in · Codex")).toBeInTheDocument();
+	expect(within(builtin).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
+	expect(new URLSearchParams(router.state.location.search).get("builtins")).toBe("1");
+	await userEvent.click(screen.getByRole("button", { name: "Remove filter: Built-in skills shown" }));
+	expect(screen.queryByText("system-helper")).not.toBeInTheDocument();
+
+	await userEvent.click(screen.getByRole("button", { name: "More Library options" }));
+	await userEvent.click(screen.getByRole("button", { name: "Show deleted skills" }));
+	expect(await screen.findByRole("link", { name: "retired-skill" })).toHaveAttribute("href", "/skills/gone");
+	expect(screen.queryByRole("group", { name: "Show" })).not.toBeInTheDocument();
+	expect(new URLSearchParams(router.state.location.search).get("show")).toBe("deleted");
+	await userEvent.click(screen.getByRole("button", { name: "More Library options" }));
+	expect(screen.getByRole("button", { name: "Show deleted skills" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it.each(["laptop", "workstation", "missing"])("keeps Devices links filtered to a computer: %s", async deviceId => {
+	stubServer({
+		inventories: {
+			laptop: { observed: [delivered("review")], localSkills: [local("lint", "lint-rules")] },
+			workstation: { localSkills: [local("commit", "commit-message")] }
+		},
+		skills: [shared("review", "code-review")]
+	});
+	const router = renderLibrary(`/?group=computer&device=${deviceId}`);
+	if (deviceId === "missing") {
+		expect(await screen.findByText(/This computer is no longer available/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Remove filter: Unavailable computer" }));
+		expect(await screen.findByRole("link", { name: "commit-message" })).toBeInTheDocument();
+		return;
+	}
+	const name = deviceId === "laptop" ? "Laptop" : "Workstation";
+	expect(await screen.findByRole("button", { name: `Remove filter: On ${name}` })).toBeInTheDocument();
+	expect(router.state.location.search).toBe(`?device=${deviceId}`);
+	await screen.findByRole("link", { name: deviceId === "laptop" ? "lint-rules" : "commit-message" });
+	expect(rowNames()).toEqual(deviceId === "laptop" ? ["code-review", "lint-rules"] : ["commit-message"]);
+	await userEvent.type(screen.getByRole("searchbox"), "unknown");
+	expect(await screen.findByText(`No skills match your search on ${name}.`)).toBeInTheDocument();
+});
+
+it.each(["active", "stopped", "deleted"])("lists original copies after sharing ends: %s", async state => {
+	stubServer({
+		devices: [laptop],
+		inventories: {
+			laptop: {
+				localSkills: [local("original", "cursor-original", { sharedSkillId: "shared", relationship: "source" })]
+			}
+		},
+		skills: [shared("shared", "shared-name", { isDeleted: state === "deleted", isShared: state !== "stopped" })]
+	});
+	renderLibrary();
+	if (state === "active") {
+		expect(await screen.findByRole("link", { name: "shared-name" })).toHaveAttribute("href", "/skills/shared");
+		expect(screen.queryByText("cursor-original")).not.toBeInTheDocument();
+		return;
+	}
+	const original = await row("cursor-original");
+	expect(within(original).getByRole("link", { name: "cursor-original" })).toHaveAttribute(
+		"href",
+		"/devices/laptop/local/original"
+	);
+	// Only a stopped (not deleted) shared skill can be shared again from its original.
+	if (state === "stopped") expect(within(original).getByRole("button", { name: /Share/ })).toBeInTheDocument();
+	else expect(within(original).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
+});
+
+it.each([
+	["pending", "revision_pending", false],
+	["pending", "unknown_error", true],
+	["conflict", "publishing_local_version", true]
+])("keeps stopped sharing recoverable for %s / %s", async (status, errorCode, dirty) => {
+	stubServer({
+		devices: [laptop],
+		inventories: {
+			laptop: {
+				observed: [delivered("shared", status, { errorCode, needsAttention: dirty })],
+				localSkills: [local("local", "foo", { sharedSkillId: "shared", relationship: "exception" })]
+			}
+		},
+		skills: [shared("shared", "foo", { isShared: false }), shared("stopped", "stopped-copy", { isShared: false })]
+	});
+	renderLibrary();
+	await screen.findByRole("link", { name: /foo on Laptop/ });
+	const links = screen.getAllByRole("link", { name: "foo" });
+	expect(links).toHaveLength(1);
+	expect(screen.queryByText("stopped-copy")).not.toBeInTheDocument();
+	if (dirty) {
+		expect(links[0]).toHaveAttribute("href", "/skills/shared");
+		expect(screen.getByText("Sharing stopped")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /foo on Laptop: shared copy/ })).toHaveAttribute("data-attention");
+	} else {
+		expect(links[0]).toHaveAttribute("href", "/devices/laptop/local/local");
+		expect(screen.queryByText("Sharing stopped")).not.toBeInTheDocument();
+	}
+});
+
+it("shares a one-computer skill from its row with the local promote command", async () => {
+	let published = false;
+	const fetchMock = stubServer({
+		inventories: {
+			laptop: { localSkills: [local("lint", "lint-rules")] },
+			workstation: { lastReportedAt: null, localSkills: [local("commit", "commit-message")] }
+		},
+		skills: () => (published ? [shared("new-shared", "lint-rules")] : []),
+		onPost: () => {
+			published = true;
+			return { status: "ok", skillId: "new-shared" };
+		}
+	});
+	renderLibrary();
+	const offline = await row("commit-message");
+	expect(within(offline).getByRole("button", { name: "Share commit-message" })).toBeDisabled();
+	expect(within(offline).getByRole("button", { name: "Share commit-message" })).toHaveAttribute(
+		"title",
+		"Workstation is offline"
+	);
+	await userEvent.click(within(await row("lint-rules")).getByRole("button", { name: "Share lint-rules" }));
+	const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+	expect(post[0]).toBe("/api/devices/laptop/deployment/local-commands");
+	expect(JSON.parse(String(post[1]!.body))).toMatchObject({
+		skillId: "lint",
+		action: "promote",
+		expectedRevisionId: "lint-revision"
+	});
+	expect(await screen.findByRole("link", { name: "lint-rules" })).toHaveAttribute("href", "/skills/new-shared");
+});
+
+it("clears Library filters and returns focus to search while preserving the create draft", async () => {
+	stubServer({ devices: [], inventories: {}, skills: [] });
+	const router = renderLibrary(
+		"/?q=helper&group=computer&device=laptop&builtins=1&show=deleted&filter=shared&source=shortcut",
+		null
+	);
 	const user = userEvent.setup();
-	await user.click(screen.getByRole("button", { name: "Create or import" }));
+	await user.click(screen.getByRole("button", { name: "New skill" }));
 	const name = screen.getByRole("textbox", { name: "Name" });
 	await user.type(name, "draft-skill");
 	const search = screen.getByRole("searchbox");
@@ -347,9 +386,7 @@ it("clears Library filters and returns focus to search while preserving the crea
 	expect(router.state.location.search).toBe("?source=shortcut");
 	expect(search).toHaveValue("");
 	expect(search).toHaveFocus();
-	expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("type");
-	expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("live");
-	expect(screen.getByRole("checkbox", { name: "Show built-in skills" })).not.toBeChecked();
+	expect(screen.queryByRole("button", { name: /Remove filter/ })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
 	expect(name).toHaveValue("draft-skill");
 });

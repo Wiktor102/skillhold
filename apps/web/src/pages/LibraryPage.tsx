@@ -1,17 +1,29 @@
-import { builtinLabel, isBuiltin } from "../api/skillLabels";
 import { newOperationId } from "../api/operationId";
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
+import { localCommand } from "../api/deployments";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
-import { CompactList, CompactListGroup, CompactListRow, CompactListStatus } from "../components/CompactList";
+import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
+import { SkillActions } from "../components/SkillActions";
 import styles from "./LibraryPage.module.css";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
+import { buildLibraryRows, type LibraryRow, type SkillCopy } from "./libraryRows";
+
+const categories = [
+	{ id: "", label: "All", matches: () => true },
+	{ id: "shared", label: "Shared", matches: (row: LibraryRow) => !!row.shared },
+	{ id: "local", label: "On one computer", matches: (row: LibraryRow) => !row.shared },
+	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
+];
+// Every computer keeps one column. Past this many, the last column counts the remaining computers.
+const maxSlots = 4;
+
 export function LibraryPage({
 	csrfToken = null,
 	onSessionExpired
@@ -30,14 +42,17 @@ export function LibraryPage({
 	const searchInput = useRef<HTMLInputElement>(null);
 	const deferredSearch = useDeferredValue(search);
 	const deleted = params.get("show") === "deleted";
-	const grouping = params.get("group") === "computer" ? "computer" : "type";
 	const showBuiltins = params.get("builtins") === "1";
-	const computerId = !deleted && grouping === "computer" ? params.get("device") || null : null;
-	const hasFilters = search !== "" || deleted || grouping === "computer" || showBuiltins;
+	// The deleted view has no categories, so a remembered category must not hide its rows.
+	const category = (!deleted && categories.find(item => item.id === params.get("filter"))) || categories[0];
+	const computerId = deleted ? null : params.get("device") || null;
+	const hasFilters = search !== "" || deleted || showBuiltins || !!category.id || params.has("device");
 	const librarySearch = params.toString();
-	const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ shared: true, local: false });
-	const inventory = useComputerInventory(computerId);
-	const selectedComputer = computerId ? inventory.computers[0] : undefined;
+	const inventory = useComputerInventory();
+	const computers = [...inventory.computers].sort((left, right) => left.device.name.localeCompare(right.device.name));
+	const selectedComputer = computerId
+		? inventory.enrolledComputers.find(device => device.deviceId === computerId)
+		: undefined;
 	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
@@ -46,6 +61,8 @@ export function LibraryPage({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
 	const [createdId, setCreatedId] = useState<string | null>(null);
+	const [sharing, setSharing] = useState<{ name: string; skillId?: string } | null>(null);
+	const [shareError, setShareError] = useState<unknown>(null);
 	const clearUnsaved = useUnsavedChanges(!createdId && !!(name || description || archive));
 	const operation = useRef<{ key: string; id: string } | null>(null);
 	const navigate = useNavigate();
@@ -56,7 +73,25 @@ export function LibraryPage({
 			navigate(`/skills/${createdId}`);
 		}
 	}, [createdId, navigate, clearUnsaved]);
-	const query = useQuery(libraryQuery(deleted));
+	// Devices links still use the earlier `group=computer&device=<id>` form; the device alone selects the filter now.
+	useEffect(() => {
+		if (!params.has("group")) return;
+		const next = new URLSearchParams(params);
+		next.delete("group");
+		setParams(next, { replace: true });
+	}, [params, setParams]);
+	const isPublished = (skills: { skillId: string; isShared: boolean; isDeleted: boolean }[] = []) =>
+		skills.some(skill => skill.skillId === sharing?.skillId && skill.isShared && !skill.isDeleted);
+	// Poll like the computer's skill page does until the shared skill appears.
+	const query = useQuery({
+		...libraryQuery(deleted),
+		refetchInterval: ({ state }) => (sharing?.skillId && !isPublished(state.data?.skills) ? 1_000 : false)
+	});
+	const published = isPublished(query.data?.skills);
+	const pendingShare = sharing && !published ? sharing : null;
+	useEffect(() => {
+		if (published) void client.invalidateQueries({ queryKey: ["deployment"] });
+	}, [published, client]);
 	useEffect(() => {
 		if (
 			[query.error, inventory.devices.error, ...inventory.computers.map(({ inventory }) => inventory.error)].some(
@@ -80,7 +115,7 @@ export function LibraryPage({
 			searchInput.current.value = "";
 			searchInput.current.focus();
 		}
-		updateFilters({ q: "", show: "", group: "", device: "", builtins: "" });
+		updateFilters({ q: "", show: "", group: "", device: "", builtins: "", filter: "" });
 	}
 
 	async function create() {
@@ -120,59 +155,50 @@ export function LibraryPage({
 			setBusy(false);
 		}
 	}
-	const searchTerm = deferredSearch.trim().toLowerCase();
-	const searching = searchTerm !== "";
-	const reportedAttention = new Set<string>();
-	for (const { inventory: computerInventory } of inventory.computers) {
-		for (const observation of computerInventory.data?.observed ?? []) {
-			if (observation.needsAttention) reportedAttention.add(observation.skillId);
-		}
-		for (const skill of computerInventory.data?.localSkills ?? []) {
-			if (skill.sharedSkillId && (skill.status === "conflict" || skill.status === "invalid"))
-				reportedAttention.add(skill.sharedSkillId);
+
+	// The same local "promote" command the computer's skill page sends when it starts sharing.
+	async function share(row: LibraryRow, copy: SkillCopy) {
+		if (!csrfToken || isUnavailable || pendingShare || !copy.local) return;
+		setSharing({ name: row.name });
+		setShareError(null);
+		try {
+			const result = await localCommand(
+				copy.device.deviceId,
+				{
+					operationId: newOperationId(),
+					skillId: copy.local.skillId,
+					action: "promote",
+					expectedRevisionId: copy.local.revisionId ?? null
+				},
+				csrfToken
+			);
+			if (!result.skillId) throw new Error("The device returned no shared skill identity.");
+			setSharing({ name: row.name, skillId: result.skillId });
+			void client.invalidateQueries({ queryKey: ["library"] });
+		} catch (failure) {
+			setSharing(null);
+			setShareError(failure);
+			if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
 		}
 	}
-	const activeSharedIds = new Set(
-		query.data?.skills.filter(skill => !skill.isDeleted && skill.isShared !== false).map(skill => skill.skillId)
+
+	const searchTerm = deferredSearch.trim().toLowerCase();
+	const searching = searchTerm !== "";
+	const rows = buildLibraryRows({
+		skills: query.data?.skills,
+		computers: computers.map(({ device, inventory }) => ({ device, state: inventory.data })),
+		deleted,
+		showBuiltins
+	});
+	const scoped = rows.filter(
+		row =>
+			(!computerId || row.copies.has(computerId)) &&
+			`${row.name} ${row.description ?? ""}`.toLowerCase().includes(searchTerm)
 	);
-	const localRows = deleted
-		? []
-		: inventory.computers
-				.flatMap(({ device, inventory }) =>
-					(inventory.data?.localSkills ?? [])
-						.filter(skill => {
-							if (skill.relationship === "alias" || (!showBuiltins && isBuiltin(skill))) return false;
-							const independent =
-								!skill.sharedSkillId ||
-								skill.relationship === "exception" ||
-								(skill.relationship === "source" &&
-									query.data !== undefined &&
-									!activeSharedIds.has(skill.sharedSkillId));
-							return (
-								independent &&
-								`${skill.name} ${device.name} ${isBuiltin(skill) ? builtinLabel(skill) : skill.kind}`
-									.toLowerCase()
-									.includes(searchTerm)
-							);
-						})
-						.map(skill => ({ skill, device }))
-				)
-				.sort(
-					(left, right) =>
-						left.skill.name.localeCompare(right.skill.name) || left.device.name.localeCompare(right.device.name)
-				);
-	const sortedRows = (computerId ? [] : (query.data?.skills ?? []))
-		.filter(
-			skill =>
-				(deleted
-					? skill.isDeleted
-					: !skill.isDeleted && (skill.isShared !== false || reportedAttention.has(skill.skillId))) &&
-				`${skill.name} ${skill.description ?? ""}`.toLowerCase().includes(searchTerm)
-		)
-		.sort((left, right) => left.name.localeCompare(right.name));
-	const computerGroups = inventory.computers
-		.map(({ device }) => ({ device, rows: localRows.filter(row => row.device.deviceId === device.deviceId) }))
-		.sort((left, right) => left.device.name.localeCompare(right.device.name));
+	const visibleRows = scoped.filter(category.matches);
+	const overflow = computers.length > maxSlots;
+	const slots = overflow ? computers.slice(0, maxSlots - 1) : computers;
+	const slotCount = Math.max(1, slots.length + Number(overflow));
 	const inventoriesPending =
 		inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending);
 
@@ -184,61 +210,119 @@ export function LibraryPage({
 		inventory.devices.isSuccess &&
 		!inventory.enrolledComputers.length;
 
-	function renderGroup(id: string, title: string, count: number, defaultOpen: boolean, contents: ReactNode) {
-		if (!count) return null;
-		const open = searching || (openGroups[id] ?? defaultOpen);
+	function renderCopy(row: LibraryRow, copy: SkillCopy) {
+		const label =
+			copy.kind === "shared"
+				? `${copy.device.name}: shared copy, ${copy.online ? "online" : "offline"}`
+				: `${copy.device.name}: copy only on this computer`;
 		return (
-			<CompactListGroup
-				key={id}
-				title={title}
-				meta={count}
-				disclosure={
-					searching ? undefined : { open, onToggle: () => setOpenGroups(current => ({ ...current, [id]: !open })) }
-				}
+			<Link
+				key={copy.device.deviceId}
+				className={styles.chip}
+				data-kind={copy.kind}
+				data-attention={copy.attention || undefined}
+				to={copy.to}
+				state={{ librarySearch }}
+				aria-label={`${row.name} on ${label}`}
+				title={label}
 			>
-				<CompactList>{contents}</CompactList>
-			</CompactListGroup>
+				{copy.kind === "shared" && (
+					<span className={styles.chipDot} data-online={copy.online || undefined} aria-hidden="true" />
+				)}
+				<span className={styles.chipLabel}>{copy.device.name}</span>
+			</Link>
 		);
 	}
-	function renderSharedRow(skill: (typeof sortedRows)[number]) {
-		const needsAttention = reportedAttention.has(skill.skillId);
-		const status = skill.isDeleted ? "Deleted" : needsAttention ? "Needs attention" : "Shared";
+
+	function renderRow(row: LibraryRow) {
+		const others = overflow
+			? computers.slice(slots.length).flatMap(({ device }) => row.copies.get(device.deviceId) ?? [])
+			: [];
+		const rowSharing = pendingShare?.name === row.name;
+		const status = rowSharing ? { label: "Sharing…" } : row.status;
+		const shareable = row.shareable;
+		const shareBlocked = !shareable
+			? null
+			: !csrfToken
+				? "Sign in again to share this skill"
+				: isUnavailable
+					? "Sharing is available when the connection returns"
+					: !shareable.online
+						? `${shareable.device.name} is offline`
+						: null;
 		return (
 			<CompactListRow
-				key={skill.skillId}
-				to={`/skills/${skill.skillId}`}
+				key={row.key}
+				to={row.to}
 				linkState={{ librarySearch }}
-				title={skill.name}
-				description={skill.description || undefined}
-				secondary={skill.isShared === false && !skill.isDeleted ? "Sharing stopped" : undefined}
-				end={<CompactListStatus tone={needsAttention ? "danger" : "good"}>{status}</CompactListStatus>}
+				title={row.name}
+				description={row.description}
+				secondary={
+					<>
+						{slots.map(({ device }) => {
+							const copy = row.copies.get(device.deviceId);
+							return copy ? (
+								renderCopy(row, copy)
+							) : (
+								<span key={device.deviceId} className={styles.emptySlot} aria-hidden="true" />
+							);
+						})}
+						{overflow &&
+							(others.length ? (
+								<span
+									className={styles.chip}
+									data-kind="more"
+									title={others.map(copy => copy.device.name).join(", ")}
+								>
+									+{others.length}
+									<span className="visually-hidden">
+										{" "}
+										more: {others.map(copy => copy.device.name).join(", ")}
+									</span>
+								</span>
+							) : (
+								<span className={styles.emptySlot} aria-hidden="true" />
+							))}
+					</>
+				}
+				end={
+					status && (
+						<span className={styles.statusCell} title={status.title}>
+							<CompactListStatus tone={status.tone}>{status.label}</CompactListStatus>
+						</span>
+					)
+				}
+				action={
+					shareable && (
+						<button
+							type="button"
+							className={styles.share}
+							disabled={!!shareBlocked || !!pendingShare}
+							title={shareBlocked ?? `Share ${row.name} with all computers`}
+							aria-label={`Share ${row.name}`}
+							onClick={() => void share(row, shareable)}
+						>
+							Share
+						</button>
+					)
+				}
 			/>
 		);
 	}
-	function renderLocalRow({ skill, device }: (typeof localRows)[number]) {
-		const builtin = isBuiltin(skill);
-		const destination = `/devices/${device.deviceId}/local/${skill.skillId}`;
-		const kindLabel = builtin
-			? builtinLabel(skill)
-			: skill.relationship === "source"
-				? "Original"
-				: skill.sharedSkillId
-					? "Computer-specific"
-					: null;
-		const source =
-			grouping === "computer" ? kindLabel : kindLabel ? `${kindLabel} · ${device.name}` : `Only on ${device.name}`;
-		const invalid = skill.status === "invalid" || skill.status === "conflict";
-		return (
-			<CompactListRow
-				key={`${device.deviceId}:${skill.skillId}`}
-				to={destination}
-				linkState={{ librarySearch }}
-				title={skill.name}
-				secondary={source}
-				end={<CompactListStatus tone={invalid ? "danger" : "good"}>{skill.status}</CompactListStatus>}
-			/>
-		);
-	}
+
+	const activeOptions = [
+		computerId && {
+			param: "device",
+			label: selectedComputer
+				? `On ${selectedComputer.name}`
+				: missingComputer
+					? "Unavailable computer"
+					: "Selected computer"
+		},
+		deleted && { param: "show", label: "Deleted skills" },
+		showBuiltins && !deleted && { param: "builtins", label: "Built-in skills shown" }
+	].filter(option => !!option);
+
 	return (
 		<div className={styles.page}>
 			<header className={styles.header}>
@@ -247,7 +331,7 @@ export function LibraryPage({
 				</div>
 				{!firstSkill && (
 					<button className={styles.primary} onClick={() => setCreating(!creating)}>
-						{creating ? "Close" : "Create or import"}
+						{creating ? "Close" : "New skill"}
 					</button>
 				)}
 			</header>
@@ -277,73 +361,60 @@ export function LibraryPage({
 						</button>
 					)}
 				</div>
-				<div className={styles.segmented}>
-					<label>
-						<span className="visually-hidden">Group by</span>
-						<select
-							value={grouping}
-							onChange={event =>
-								updateFilters(
-									event.target.value === "computer" ? { group: "computer" } : { group: "", device: "" }
-								)
-							}
+				<div className={styles.more}>
+					<SkillActions label="More Library options">
+						<button
+							type="button"
+							aria-pressed={deleted}
+							onClick={() => updateFilters(deleted ? { show: "" } : { show: "deleted", device: "" })}
 						>
-							<option value="type">Group by type</option>
-							<option value="computer">Group by computer</option>
-						</select>
-					</label>
-				</div>
-				<div className={styles.segmented}>
-					<label>
-						<span className="visually-hidden">Show</span>
-						<select
-							value={deleted ? "deleted" : "live"}
-							onChange={event =>
-								updateFilters(
-									event.target.value === "deleted" ? { show: "deleted", device: "" } : { show: "" }
-								)
-							}
+							<Check on={deleted} />
+							Show deleted skills
+						</button>
+						<button
+							type="button"
+							aria-pressed={showBuiltins}
+							onClick={() => updateFilters({ builtins: showBuiltins ? "" : "1" })}
 						>
-							<option value="live">Live skills</option>
-							<option value="deleted">Deleted skills</option>
-						</select>
-					</label>
+							<Check on={showBuiltins} />
+							Show built-in skills
+						</button>
+					</SkillActions>
 				</div>
-				{!deleted && grouping === "computer" && (
-					<div className={styles.segmented}>
-						<label>
-							<span className="visually-hidden">Computer</span>
-							<select
-								value={computerId ?? ""}
-								onChange={event => updateFilters({ device: event.target.value })}
-							>
-								<option value="">All computers</option>
-								{computerId && !selectedComputer && (
-									<option value={computerId} disabled>
-										{missingComputer ? "Unavailable computer" : "Selected computer"}
-									</option>
-								)}
-								{inventory.enrolledComputers.map(device => (
-									<option key={device.deviceId} value={device.deviceId}>
-										{device.name}
-									</option>
-								))}
-							</select>
-						</label>
+			</div>
+			<div className={styles.chips}>
+				{!deleted && query.data && (
+					<div className={styles.chipGroup} role="group" aria-label="Show">
+						{categories.map(item => {
+							const total = scoped.filter(item.matches).length;
+							return (
+								<button
+									key={item.id || "all"}
+									type="button"
+									className={styles.filterChip}
+									aria-pressed={item === category}
+									data-alert={(item.id === "attention" && total > 0) || undefined}
+									onClick={() => updateFilters({ filter: item.id })}
+								>
+									{item.label}
+									<span className={styles.count}>{total}</span>
+								</button>
+							);
+						})}
 					</div>
 				)}
-				<label className={styles.builtinToggle}>
-					<input
-						type="checkbox"
-						checked={showBuiltins}
-						onChange={event => {
-							const checked = event.target.checked;
-							if (checked) setOpenGroups(current => ({ ...current, builtin: true }));
-							updateFilters({ builtins: checked ? "1" : "" });
-						}}
-					/>
-					Show built-in skills
-				</label>
+				{activeOptions.map(option => (
+					<button
+						key={option.param}
+						type="button"
+						className={styles.optionChip}
+						aria-label={`Remove filter: ${option.label}`}
+						onClick={() => updateFilters({ [option.param]: "" })}
+					>
+						{option.label}
+						<span aria-hidden="true">×</span>
+					</button>
+				))}
 			</div>
 			{creating && (
 				<form
@@ -393,6 +464,13 @@ export function LibraryPage({
 					<Link to="/conflicts">Conflicts</Link>
 				</p>
 			)}
+			{!!shareError && (
+				<p role="alert" className={styles.alert}>
+					{isNetworkError(shareError)
+						? "The connection interrupted sharing. Share again to check its result."
+						: describeApiError(shareError)}
+				</p>
+			)}
 			{inventory.devices.isError && !isNetworkError(inventory.devices.error) && (
 				<p role="alert">
 					{describeApiError(inventory.devices.error)}{" "}
@@ -428,54 +506,38 @@ export function LibraryPage({
 			{isUnavailable && !query.data && (
 				<p className={styles.statusLine}>This library will load when the connection returns.</p>
 			)}
-			{(missingComputer || query.data || localRows.length > 0) &&
-				(sortedRows.length || localRows.length ? (
-					<>
-						{renderGroup(
-							"shared",
-							deleted ? "Deleted" : "Shared",
-							sortedRows.length,
-							true,
-							sortedRows.map(renderSharedRow)
+			{(missingComputer || query.data || rows.length > 0) &&
+				(visibleRows.length && !missingComputer ? (
+					<div className={styles.listFrame}>
+						<CompactList
+							aligned
+							className={styles.skillList}
+							style={{ "--slots": slotCount, "--stack-columns": Math.max(2, slotCount) } as CSSProperties}
+						>
+							{visibleRows.map(renderRow)}
+						</CompactList>
+						{!deleted && (
+							<p className={styles.legend}>
+								<span>
+									<span className={styles.chip} data-kind="shared" aria-hidden="true">
+										<span className={styles.chipDot} data-online />
+										Computer
+									</span>
+									Shared copy, kept in sync (dot shows online)
+								</span>
+								<span>
+									<span className={styles.chip} data-kind="local" aria-hidden="true">
+										Computer
+									</span>
+									Only on that computer
+								</span>
+							</p>
 						)}
-						{grouping === "type" ? (
-							<>
-								{[false, true].map(builtIn => {
-									const rows = localRows.filter(row => isBuiltin(row.skill) === builtIn);
-									return renderGroup(
-										builtIn ? "builtin" : "local",
-										builtIn ? "Built-in" : "Local",
-										rows.length,
-										builtIn,
-										rows.map(renderLocalRow)
-									);
-								})}
-							</>
-						) : (
-							computerGroups.map(({ device, rows }) =>
-								renderGroup(
-									`${computerId ? "selected" : "computer"}-${device.deviceId}`,
-									device.name,
-									rows.length,
-									device.deviceId === computerId,
-									rows.map(renderLocalRow)
-								)
-							)
-						)}
-					</>
+					</div>
 				) : missingComputer ? (
 					<p className={styles.empty}>
-						This computer is no longer available. Choose another computer or view all computers.
+						This computer is no longer available. Remove the filter to see all skills.
 					</p>
-				) : computerId ? (
-					selectedComputer?.inventory.data &&
-					query.data && (
-						<p className={styles.empty}>
-							{searching
-								? "No skills on this computer match your search."
-								: "No skills to show on this computer."}
-						</p>
-					)
 				) : firstSkill ? (
 					<div className={styles.empty}>
 						No skills yet
@@ -488,9 +550,25 @@ export function LibraryPage({
 					</div>
 				) : !creating && (deleted || !inventoriesPending) ? (
 					<p className={styles.empty}>
-						No {deleted ? "deleted " : ""}skills{searching ? " match your search" : ""}.
+						{searching
+							? `No ${deleted ? "deleted " : ""}skills match your search${selectedComputer ? ` on ${selectedComputer.name}` : ""}.`
+							: category.id === "attention"
+								? "Nothing needs attention."
+								: deleted
+									? "No deleted skills."
+									: selectedComputer
+										? `No skills to show on ${selectedComputer.name}.`
+										: "No skills to show."}
 					</p>
 				) : null)}
 		</div>
+	);
+}
+
+function Check({ on }: { on: boolean }) {
+	return (
+		<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" style={{ visibility: on ? "visible" : "hidden" }}>
+			<path d="m5 12 5 5L20 7" />
+		</svg>
 	);
 }

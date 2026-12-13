@@ -112,8 +112,28 @@
 	text-align: right;
 }
 
+.action {
+	min-width: 0;
+}
+
 .link {
+	position: relative;
+}
+
+.primary .rowLink {
+	color: inherit;
 	text-decoration: none;
+}
+
+.rowLink::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+.link :is(a, button):not(.rowLink) {
+	position: relative;
+	z-index: 1;
 }
 
 .link:hover,
@@ -122,11 +142,79 @@
 }
 
 .toggle:focus-visible,
-.row a:focus-visible,
+.row a:not(.rowLink):focus-visible,
 .row summary:focus-visible,
-.link:focus-visible {
+.link:has(.rowLink:focus-visible) {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
+}
+
+.link .rowLink:focus-visible {
+	outline: none;
+}
+
+/* One grid for the whole list: rows are subgrids, so every cell sits on the same tracks. */
+.aligned {
+	display: grid;
+	grid-template-columns: var(--compact-columns);
+	column-gap: 0.75rem;
+}
+
+.aligned > .item,
+.aligned .row {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: subgrid;
+	grid-template-areas: none;
+}
+
+.aligned .row {
+	min-height: 3.6rem;
+	align-items: center;
+	overflow-wrap: normal;
+}
+
+.aligned .row > *,
+.aligned .secondary > * {
+	grid-row: 1;
+}
+
+.aligned .primary {
+	grid-column: 1;
+}
+
+.aligned .primary > strong,
+.aligned .description {
+	display: block;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.aligned .secondary {
+	display: contents;
+}
+
+.aligned .end {
+	grid-column: -3 / -2;
+	justify-self: stretch;
+	text-align: start;
+}
+
+.aligned .action {
+	grid-column: -2 / -1;
+	justify-self: end;
+}
+
+.aligned .status {
+	max-width: 100%;
+}
+
+.aligned .statusLabel {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .status {

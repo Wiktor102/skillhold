@@ -63,10 +63,9 @@
 
 .filters {
 	display: flex;
-	gap: 1rem;
-	margin: 1rem 0 1.25rem;
-	align-items: flex-end;
-	flex-wrap: wrap;
+	gap: 0.65rem;
+	margin: 1rem 0 0.85rem;
+	align-items: center;
 }
 
 .search {
@@ -116,32 +115,243 @@
 	stroke-linejoin: round;
 }
 
-.segmented {
-	display: flex;
-	align-items: center;
-	min-width: 0;
-	max-width: 100%;
+.more {
+	flex: none;
+	--skill-actions-max-width: calc(100vw - 2rem);
 }
 
-.segmented label {
-	display: flex;
-	align-items: center;
-	width: 100%;
-}
-
-.segmented select {
-	min-width: 0;
+.more [aria-expanded] {
+	min-width: 3rem;
 	min-height: 3rem;
-	width: 100%;
-	font: inherit;
-	font-size: 0.9rem;
-	font-weight: 600;
-	color: var(--ink);
-	background: var(--card);
+	border-radius: 50%;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
+	margin-bottom: 1rem;
+}
+
+.chipGroup {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+}
+
+.filterChip,
+.optionChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: 2.25rem;
+	padding: 0.3rem 0.85rem;
 	border: 1px solid var(--line-strong);
 	border-radius: 999px;
-	padding: 0.7rem 1rem;
-	cursor: pointer;
+	background: var(--card);
+	color: var(--ink-soft);
+	font-size: 0.85rem;
+	font-weight: 650;
+}
+
+.filterChip:hover,
+.optionChip:hover {
+	color: var(--ink);
+	background: var(--paper-deep);
+}
+
+.filterChip[aria-pressed="true"] {
+	border-color: var(--ink);
+	background: var(--ink);
+	color: var(--paper);
+}
+
+.count {
+	font-weight: 500;
+	opacity: 0.7;
+	font-variant-numeric: tabular-nums;
+}
+
+.filterChip[data-alert] .count {
+	color: var(--berry);
+	font-weight: 700;
+	opacity: 1;
+}
+
+.filterChip[data-alert][aria-pressed="true"] .count {
+	color: inherit;
+}
+
+.optionChip {
+	border-style: dashed;
+	color: var(--ink);
+}
+
+.optionChip span {
+	font-size: 1.05rem;
+	line-height: 1;
+	color: var(--ink-soft);
+}
+
+/*
+ * Every row uses the same tracks: name, one fixed slot per computer, status, action.
+ * Computers keep their slot even when a skill is absent, so each computer sits at the same x in every row.
+ */
+.listFrame {
+	container: skill-list / inline-size;
+	--slot-width: minmax(6rem, 7.5rem);
+	--status-width: 12rem;
+	--action-width: 4.75rem;
+}
+
+.skillList {
+	border-block: 1px solid var(--line-strong);
+	--compact-columns: minmax(10rem, 1fr) repeat(var(--slots), var(--slot-width)) var(--status-width) var(--action-width);
+}
+
+.skillList > li:first-child {
+	border-top: 0;
+}
+
+.chip {
+	position: relative;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	justify-self: start;
+	max-width: 100%;
+	min-width: 0;
+	padding: 0.15rem 0.55rem;
+	border: 1px solid transparent;
+	border-radius: 0.45rem;
+	background: var(--paper-deep);
+	color: var(--ink);
+	font-size: 0.78rem;
+	font-weight: 600;
+	line-height: 1.5;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+a.chip:hover {
+	border-color: var(--line-strong);
+}
+
+.chip[data-kind="local"] {
+	border: 1px dashed var(--line-strong);
+	background: transparent;
+	color: var(--ink-soft);
+}
+
+.chip[data-kind="more"] {
+	background: transparent;
+	color: var(--ink-soft);
+}
+
+.chip[data-attention] {
+	border: 1px solid var(--berry);
+	color: var(--berry);
+}
+
+.chipDot {
+	flex: none;
+	width: 0.42rem;
+	height: 0.42rem;
+	border-radius: 50%;
+	background: var(--line-strong);
+}
+
+.chipDot[data-online] {
+	background: var(--pine);
+}
+
+.chipLabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.emptySlot {
+	justify-self: start;
+	width: 1.25rem;
+	margin-left: 0.55rem;
+	border-top: 1px dashed var(--line);
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem 1rem;
+	margin: 0.6rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.8rem;
+}
+
+.legend span:has(> .chip) {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.statusCell {
+	display: flex;
+	min-width: 0;
+}
+
+.share {
+	min-height: 2rem;
+	padding: 0.2rem 0.85rem;
+	border-radius: 999px;
+	font-size: 0.82rem;
+	font-weight: 700;
+}
+
+.share:not(:disabled):hover {
+	border-color: var(--brand);
+	background: color-mix(in srgb, var(--brand) 12%, var(--card));
+}
+
+/*
+ * Below the width four computer slots need (55rem), rows stack: name with its action, the slots on equal
+ * tracks, then the status. Each computer still keeps one column.
+ */
+@container skill-list (max-width: 55rem) {
+	.listFrame .skillList {
+		--compact-columns: repeat(var(--stack-columns), minmax(0, 1fr));
+		column-gap: 0.3rem;
+	}
+	.listFrame .skillList > li > div {
+		padding-inline: 0.4rem;
+	}
+	.listFrame .skillList [data-cell="primary"] {
+		grid-column: 1 / -1;
+	}
+	.listFrame .skillList li:has([data-cell="action"]) [data-cell="primary"] {
+		grid-column: 1 / -2;
+	}
+	.listFrame .skillList [data-cell="action"] {
+		grid-column: -2 / -1;
+	}
+	.listFrame .skillList [data-cell="secondary"] > * {
+		grid-row: 2;
+		margin-top: 0.4rem;
+	}
+	.listFrame .skillList [data-cell="end"] {
+		grid-row: 3;
+		grid-column: 1 / -1;
+		margin-top: 0.35rem;
+	}
+	.chip {
+		gap: 0.2rem;
+		padding-inline: 0.35rem;
+		font-size: 0.75rem;
+	}
+	.emptySlot {
+		margin-left: 0.4rem;
+	}
 }
 
 .form {
@@ -220,26 +430,9 @@
 	text-align: center;
 }
 
-.builtinToggle {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	min-height: 3rem;
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-	white-space: nowrap;
-}
-
-.builtinToggle input {
-	width: 1rem;
-	height: 1rem;
-	accent-color: var(--pine);
-}
-
 .page a:focus-visible,
 .page button:focus-visible,
-.page input:focus-visible,
-.page select:focus-visible {
+.page input:focus-visible {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
@@ -248,32 +441,12 @@
 	.form {
 		grid-template-columns: 1fr;
 	}
-	.filters {
-		display: grid;
-		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-		gap: 0.65rem;
-	}
 	.search {
-		grid-column: 1 / -1;
 		min-width: 0;
-	}
-	.segmented select {
-		font-size: 0.84rem;
-		padding-inline: 0.65rem;
-	}
-	.builtinToggle {
-		grid-column: 1 / -1;
-		min-height: 2rem;
 	}
 	.header {
 		align-items: stretch;
 		flex-direction: column;
-	}
-}
-
-@media (max-width: 365px) {
-	.filters {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

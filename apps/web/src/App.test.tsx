@@ -205,7 +205,7 @@ describe("web shell authentication and device routes", () => {
 		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
 		expect(screen.getByLabelText("Import ZIP, optional")).toBeInTheDocument();
 		expect(screen.queryByText("No skills yet")).not.toBeInTheDocument();
-		expect(screen.getByRole("combobox", { name: "Group by" })).toHaveValue("type");
+		expect(screen.getByRole("button", { name: "More Library options" })).toBeInTheDocument();
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
 		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=false").credentials).toBe("same-origin");
 	});

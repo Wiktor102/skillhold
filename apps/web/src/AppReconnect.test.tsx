@@ -370,19 +370,16 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 });
 
 it("retains shared and local Library rows after every backing query loses its connection", async () => {
-	const user = userEvent.setup();
 	const fixture = await openLocalSkillPage("/");
-	await screen.findByRole("link", { name: /Synthetic shared skill/ });
-	await screen.findByRole("button", { name: /Local/ });
-	await user.click(screen.getByRole("button", { name: /Local/ }));
-	await screen.findByRole("link", { name: /Synthetic local skill/ });
+	await screen.findByRole("link", { name: "Synthetic shared skill" });
+	await screen.findByRole("link", { name: "Synthetic local skill" });
 	fixture.setOffline(true);
 	await act(async () => {
 		await fixture.client.invalidateQueries();
 	});
 	await screen.findByRole("button", { name: "Retry now" });
-	expect(screen.getByRole("link", { name: /Synthetic shared skill/ })).toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /Synthetic local skill/ })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: "Synthetic shared skill" })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: "Synthetic local skill" })).toBeInTheDocument();
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);
 	expect(screen.getAllByText(/Connection lost/)).toHaveLength(1);
 });
