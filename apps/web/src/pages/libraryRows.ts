@@ -13,6 +13,8 @@ export type SkillCopy = {
 	device: DeviceSummary;
 	online: boolean;
 	attention: boolean;
+	/** False for a shared copy the computer has never applied yet. Local copies always exist. */
+	delivered: boolean;
 	to: string;
 	local?: LocalInventory;
 };
@@ -96,6 +98,10 @@ export function buildLibraryRows({
 				kind: "shared",
 				device,
 				online: deviceOnline(state),
+				delivered: !(
+					observed.appliedRevisionId == null &&
+					(observed.status === "pending" || observed.status === "offline")
+				),
 				attention:
 					observed.needsAttention === true ||
 					localCopies.some(item => item.status === "conflict" || item.status === "invalid"),
@@ -151,6 +157,7 @@ export function buildLibraryRows({
 					device,
 					online: deviceOnline(state),
 					attention,
+					delivered: true,
 					to: `/devices/${device.deviceId}/local/${skill.skillId}`,
 					local: skill
 				});

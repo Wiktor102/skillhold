@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -65,7 +65,10 @@ function stubServer({
 	onPost?: (url: string, body: unknown) => unknown;
 }) {
 	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-		if (init?.method === "POST") return Response.json(onPost?.(url, JSON.parse(String(init.body))) ?? {});
+		if (init?.method === "POST") {
+			const result = onPost?.(url, JSON.parse(String(init.body)));
+			return result instanceof Response ? result : Response.json(result ?? {});
+		}
 		if (url === "/api/devices") return Response.json({ devices, pairings: [] });
 		const device = /\/api\/devices\/([^/]+)\/deployment/.exec(url)?.[1];
 		if (device) {
@@ -340,14 +343,21 @@ it.each([
 });
 
 it("shares a one-computer skill from its row with the local promote command", async () => {
+	let posts = 0;
+	let libraryReads = 0;
 	let published = false;
 	const fetchMock = stubServer({
 		inventories: {
-			laptop: { localSkills: [local("lint", "lint-rules")] },
+			laptop: { localSkills: [local("lint", "lint-rules"), local("notes", "release-notes")] },
 			workstation: { lastReportedAt: null, localSkills: [local("commit", "commit-message")] }
 		},
-		skills: () => (published ? [shared("new-shared", "lint-rules")] : []),
+		skills: () => {
+			// Publication lands a few polls after the device accepted the command.
+			if (published && ++libraryReads > 2) return [shared("new-shared", "lint-rules")];
+			return [];
+		},
 		onPost: () => {
+			if (++posts === 1) return Response.json({ title: "Device busy" }, { status: 503 });
 			published = true;
 			return { status: "ok", skillId: "new-shared" };
 		}
@@ -359,15 +369,55 @@ it("shares a one-computer skill from its row with the local promote command", as
 		"title",
 		"Workstation is offline"
 	);
-	await userEvent.click(within(await row("lint-rules")).getByRole("button", { name: "Share lint-rules" }));
-	const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
-	expect(post[0]).toBe("/api/devices/laptop/deployment/local-commands");
-	expect(JSON.parse(String(post[1]!.body))).toMatchObject({
-		skillId: "lint",
-		action: "promote",
-		expectedRevisionId: "lint-revision"
+	const share = within(await row("lint-rules")).getByRole("button", { name: "Share lint-rules" });
+	await userEvent.click(share);
+	expect(await screen.findByRole("alert")).toBeInTheDocument();
+	await userEvent.click(share);
+	const posted = fetchMock.mock.calls
+		.filter(([, init]) => init?.method === "POST")
+		.map(([url, init]) => ({ url, body: JSON.parse(String(init!.body)) }));
+	expect(posted).toHaveLength(2);
+	expect(posted[1].url).toBe("/api/devices/laptop/deployment/local-commands");
+	expect(posted[1].body).toMatchObject({ skillId: "lint", action: "promote", expectedRevisionId: "lint-revision" });
+	// A retry of the same copy replays the same operation, so a lost response cannot promote twice.
+	expect(posted[1].body.operationId).toBe(posted[0].body.operationId);
+
+	expect(await screen.findByText("Sharing…")).toBeInTheDocument();
+	expect(within(await row("release-notes")).getByRole("button", { name: "Share release-notes" })).toBeDisabled();
+	await waitFor(
+		() => expect(screen.getByRole("link", { name: "lint-rules" })).toHaveAttribute("href", "/skills/new-shared"),
+		{ timeout: 5_000 }
+	);
+	expect(screen.queryByText("Sharing…")).not.toBeInTheDocument();
+	expect(within(await row("release-notes")).getByRole("button", { name: "Share release-notes" })).toBeEnabled();
+});
+
+it("keeps a filtered computer in a named column past four computers", async () => {
+	const devices = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map(name => computer(name.toLowerCase(), name));
+	stubServer({
+		devices,
+		inventories: { echo: { localSkills: [local("e", "only-echo")] } },
+		skills: []
 	});
-	expect(await screen.findByRole("link", { name: "lint-rules" })).toHaveAttribute("href", "/skills/new-shared");
+	renderLibrary("/?device=echo");
+	const cells = (await row("only-echo")).querySelector('[data-cell="secondary"]')!.children;
+	expect(cells).toHaveLength(4);
+	expect(cells[2]).toHaveAccessibleName("only-echo on Echo: copy only on this computer");
+	expect(cells[3]).toHaveAttribute("aria-hidden", "true");
+});
+
+it("marks a shared copy that has not reached its computer yet", async () => {
+	stubServer({
+		devices: [laptop],
+		inventories: { laptop: { observed: [delivered("fresh", "pending", { appliedRevisionId: null })] } },
+		skills: [shared("fresh", "fresh-skill")]
+	});
+	renderLibrary();
+	const fresh = await row("fresh-skill");
+	expect(
+		within(fresh).getByRole("link", { name: "fresh-skill on Laptop: shared copy not delivered yet, online" })
+	).toBeInTheDocument();
+	expect(within(fresh).getByText("Waiting for Laptop")).toBeInTheDocument();
 });
 
 it("clears Library filters and returns focus to search while preserving the create draft", async () => {

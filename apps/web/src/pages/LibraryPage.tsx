@@ -62,6 +62,8 @@ export function LibraryPage({
 	const [error, setError] = useState<unknown>(null);
 	const [createdId, setCreatedId] = useState<string | null>(null);
 	const [sharing, setSharing] = useState<{ name: string; skillId?: string } | null>(null);
+	const [sharedId, setSharedId] = useState<string | null>(null);
+	const shareOperation = useRef<{ key: string; id: string } | null>(null);
 	const [shareError, setShareError] = useState<unknown>(null);
 	const clearUnsaved = useUnsavedChanges(!createdId && !!(name || description || archive));
 	const operation = useRef<{ key: string; id: string } | null>(null);
@@ -87,11 +89,14 @@ export function LibraryPage({
 		...libraryQuery(deleted),
 		refetchInterval: ({ state }) => (sharing?.skillId && !isPublished(state.data?.skills) ? 1_000 : false)
 	});
-	const published = isPublished(query.data?.skills);
-	const pendingShare = sharing && !published ? sharing : null;
+	if (sharing?.skillId && isPublished(query.data?.skills)) {
+		setSharing(null);
+		setSharedId(sharing.skillId);
+	}
+	// Refresh computers once so the shared original folds into the new shared row.
 	useEffect(() => {
-		if (published) void client.invalidateQueries({ queryKey: ["deployment"] });
-	}, [published, client]);
+		if (sharedId) void client.invalidateQueries({ queryKey: ["deployment"] });
+	}, [sharedId, client]);
 	useEffect(() => {
 		if (
 			[query.error, inventory.devices.error, ...inventory.computers.map(({ inventory }) => inventory.error)].some(
@@ -158,14 +163,17 @@ export function LibraryPage({
 
 	// The same local "promote" command the computer's skill page sends when it starts sharing.
 	async function share(row: LibraryRow, copy: SkillCopy) {
-		if (!csrfToken || isUnavailable || pendingShare || !copy.local) return;
+		if (!csrfToken || isUnavailable || sharing || !copy.local) return;
 		setSharing({ name: row.name });
 		setShareError(null);
+		// Retrying the same copy and revision replays the operation, so the device reports the earlier result.
+		const key = JSON.stringify([copy.device.deviceId, copy.local.skillId, copy.local.revisionId]);
+		if (shareOperation.current?.key !== key) shareOperation.current = { key, id: newOperationId() };
 		try {
 			const result = await localCommand(
 				copy.device.deviceId,
 				{
-					operationId: newOperationId(),
+					operationId: shareOperation.current.id,
 					skillId: copy.local.skillId,
 					action: "promote",
 					expectedRevisionId: copy.local.revisionId ?? null
@@ -173,6 +181,7 @@ export function LibraryPage({
 				csrfToken
 			);
 			if (!result.skillId) throw new Error("The device returned no shared skill identity.");
+			shareOperation.current = null;
 			setSharing({ name: row.name, skillId: result.skillId });
 			void client.invalidateQueries({ queryKey: ["library"] });
 		} catch (failure) {
@@ -197,7 +206,10 @@ export function LibraryPage({
 	);
 	const visibleRows = scoped.filter(category.matches);
 	const overflow = computers.length > maxSlots;
-	const slots = overflow ? computers.slice(0, maxSlots - 1) : computers;
+	// A filtered computer always keeps a named column, taking the last one if it would fall into "+N".
+	const named = computers.slice(0, maxSlots - 1);
+	const selected = computers.find(({ device }) => device.deviceId === computerId);
+	const slots = !overflow ? computers : selected && !named.includes(selected) ? [...named.slice(0, -1), selected] : named;
 	const slotCount = Math.max(1, slots.length + Number(overflow));
 	const inventoriesPending =
 		inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending);
@@ -213,7 +225,7 @@ export function LibraryPage({
 	function renderCopy(row: LibraryRow, copy: SkillCopy) {
 		const label =
 			copy.kind === "shared"
-				? `${copy.device.name}: shared copy, ${copy.online ? "online" : "offline"}`
+				? `${copy.device.name}: shared copy${copy.delivered ? "" : " not delivered yet"}, ${copy.online ? "online" : "offline"}`
 				: `${copy.device.name}: copy only on this computer`;
 		return (
 			<Link
@@ -227,7 +239,12 @@ export function LibraryPage({
 				title={label}
 			>
 				{copy.kind === "shared" && (
-					<span className={styles.chipDot} data-online={copy.online || undefined} aria-hidden="true" />
+					<span
+						className={styles.chipDot}
+						data-online={copy.online || undefined}
+						data-delivered={copy.delivered || undefined}
+						aria-hidden="true"
+					/>
 				)}
 				<span className={styles.chipLabel}>{copy.device.name}</span>
 			</Link>
@@ -236,9 +253,9 @@ export function LibraryPage({
 
 	function renderRow(row: LibraryRow) {
 		const others = overflow
-			? computers.slice(slots.length).flatMap(({ device }) => row.copies.get(device.deviceId) ?? [])
+			? computers.filter(item => !slots.includes(item)).flatMap(({ device }) => row.copies.get(device.deviceId) ?? [])
 			: [];
-		const rowSharing = pendingShare?.name === row.name;
+		const rowSharing = sharing?.name === row.name;
 		const status = rowSharing ? { label: "Sharing…" } : row.status;
 		const shareable = row.shareable;
 		const shareBlocked = !shareable
@@ -297,7 +314,7 @@ export function LibraryPage({
 						<button
 							type="button"
 							className={styles.share}
-							disabled={!!shareBlocked || !!pendingShare}
+							disabled={!!shareBlocked || !!sharing}
 							title={shareBlocked ?? `Share ${row.name} with all computers`}
 							aria-label={`Share ${row.name}`}
 							onClick={() => void share(row, shareable)}
@@ -520,7 +537,7 @@ export function LibraryPage({
 							<p className={styles.legend}>
 								<span>
 									<span className={styles.chip} data-kind="shared" aria-hidden="true">
-										<span className={styles.chipDot} data-online />
+										<span className={styles.chipDot} data-online data-delivered />
 										Computer
 									</span>
 									Shared copy, kept in sync (dot shows online)
