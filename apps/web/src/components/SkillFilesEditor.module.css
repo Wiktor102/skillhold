@@ -235,7 +235,7 @@
 	height: 100%;
 }
 
-/* One bar across the editor: the open file and its options, then the whole skill's Discard and Save. */
+/* One bar across the editor: the open file with its own tools, then the whole skill's Discard and Save at the end. */
 .toolbar {
 	grid-column: 1 / -1;
 	display: flex;
@@ -252,15 +252,11 @@
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
-	margin-inline-start: 0.6rem;
-}
-
-.toolbar > .skillActions:first-child {
 	margin-inline-start: auto;
 }
 
 .toolbar strong {
-	margin-right: auto;
+	margin-inline-end: 0.25rem;
 	overflow-wrap: anywhere;
 	font-size: 0.95rem;
 	color: var(--ink);
@@ -363,6 +359,21 @@
 	stroke-width: 1.8;
 	stroke-linecap: round;
 	stroke-linejoin: round;
+}
+
+/* File tools stay quiet beside the file name so Save remains the one strong action in the bar. */
+.editor .toolbar .previewToggle:not([aria-pressed="true"]),
+.editor .toolbar .menuTrigger {
+	border-color: transparent;
+	background: transparent;
+	color: var(--ink-soft);
+}
+
+.editor .toolbar .previewToggle:not([aria-pressed="true"]):hover,
+.editor .toolbar .menuTrigger:hover,
+.editor .toolbar .menuTrigger[aria-expanded="true"] {
+	background: var(--paper-deep);
+	color: var(--ink);
 }
 
 .editor .previewToggle {
