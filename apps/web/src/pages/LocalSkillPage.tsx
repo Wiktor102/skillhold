@@ -169,10 +169,11 @@ function LocalSkillSession({
 			...(action === "edit" ? { name, files } : {})
 		});
 	}
+	const canRename = editable && !!csrfToken && online && !busy && pending === null;
 	function rename(next: string) {
+		if (!canRename) return;
 		setName(next);
 		setDirty(true);
-		if (!csrfToken || !online || busy || pending !== null || !editable) return;
 		void execute({
 			operationId: newOperationId(),
 			skillId,
@@ -204,13 +205,13 @@ function LocalSkillSession({
 		<div className={styles.page}>
 			<LibraryBackLink />
 			<SkillHeader
-				title={skill?.name ?? "Skill"}
+				title={(files && name) || skill?.name || "Skill"}
 				description={skillText === null ? undefined : frontmatterDescription(skillText)}
 				menu={
 					skill && (
 						<SkillActions label="Skill actions">
 							{editable && files && (
-								<button type="button" disabled={busy || pending !== null} onClick={() => setRenaming(name)}>
+								<button type="button" disabled={!canRename} onClick={() => setRenaming(name)}>
 									<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
 										<path d="m15 5 4 4M4 20l4-1 12-12a2.83 2.83 0 0 0-4-4L4 15l-1 5h1Z" />
 									</svg>
@@ -440,7 +441,10 @@ function LocalSkillSession({
 							<button className={styles.secondaryButton} type="button" onClick={closeRename}>
 								Cancel
 							</button>
-							<button className={styles.primaryButton} disabled={!renaming.trim() || renaming.trim() === name}>
+							<button
+								className={styles.primaryButton}
+								disabled={!canRename || !renaming.trim() || renaming.trim() === name}
+							>
 								{dirty ? "Save name and draft" : "Save name"}
 							</button>
 						</div>
@@ -460,7 +464,7 @@ function LocalSkillSession({
 						onSave={() => command("edit")}
 						saving={busy}
 						actions={
-							editable && (
+							(editable || dirty) && (
 								<>
 									<span className={styles.draftState} role="status" aria-hidden={!dirty}>
 										Unsaved draft
@@ -473,14 +477,16 @@ function LocalSkillSession({
 									>
 										Discard
 									</button>
-									<button
-										className={styles.primaryButton}
-										type="button"
-										disabled={!csrfToken || !online || busy || !dirty || pending !== null}
-										onClick={() => command("edit")}
-									>
-										{dirty && busy ? "Saving…" : "Save"}
-									</button>
+									{editable && (
+										<button
+											className={styles.primaryButton}
+											type="button"
+											disabled={!csrfToken || !online || busy || !dirty || pending !== null}
+											onClick={() => command("edit")}
+										>
+											{dirty && busy ? "Saving…" : "Save"}
+										</button>
+									)}
 								</>
 							)
 						}

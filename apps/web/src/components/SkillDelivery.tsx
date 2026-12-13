@@ -108,7 +108,7 @@ export function SkillDelivery({
 	const targetDeviceId = computers.find(({ device }) => hash === `#computer-${device.deviceId}`)?.device.deviceId;
 	const targetRow = useRef<HTMLLIElement>(null);
 	const listId = useId();
-	const [expanded, setExpanded] = useState<boolean | null>(null);
+	const [expanded, setExpanded] = useState<{ open: boolean; reason: string } | null>(null);
 	const { isUnavailable } = useServerConnection();
 	const client = useQueryClient();
 	const change = useMutation({
@@ -116,6 +116,8 @@ export function SkillDelivery({
 			if (!csrfToken) throw new Error("Sign in again before changing computer skills.");
 			return skillDeviceAction(action, csrfToken);
 		},
+		// Keep the list open while someone acts on a computer, even once the attention that opened it clears.
+		onMutate: () => setExpanded({ open: true, reason: openReason }),
 		onSuccess: () => client.invalidateQueries({ queryKey: ["deployment"] }),
 		onError: error => {
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
@@ -140,8 +142,11 @@ export function SkillDelivery({
 		};
 	});
 	const anyAttention = rows.some(row => row.attention);
-	// Problems never hide behind the toggle: attention, a failed action or a link to one computer opens the list.
-	const open = expanded ?? (anyAttention || !!targetDeviceId || !!error);
+	// Problems never hide behind the toggle: attention, a failed action or a link to one computer opens the list,
+	// and each new one reopens it after someone closed it.
+	const autoOpen = anyAttention || !!targetDeviceId || !!error;
+	const openReason: string = `${anyAttention}|${targetDeviceId ? key : ""}|${error ? change.submittedAt : ""}`;
+	const open = expanded && (expanded.reason === openReason || !autoOpen) ? expanded.open : autoOpen;
 	useEffect(() => {
 		const row = targetRow.current;
 		if (!targetDeviceId || !row) return;
@@ -204,7 +209,7 @@ export function SkillDelivery({
 						data-link=""
 						aria-expanded={open}
 						aria-controls={listId}
-						onClick={() => setExpanded(!open)}
+						onClick={() => setExpanded({ open: !open, reason: openReason })}
 					>
 						Manage computers
 						<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">

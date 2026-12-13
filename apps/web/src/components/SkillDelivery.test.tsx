@@ -58,8 +58,9 @@ function renderDelivery(
 		});
 	});
 	vi.stubGlobal("fetch", fetchMock);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+		<QueryClientProvider client={client}>
 			<MemoryRouter initialEntries={[path]}>
 				<SkillDelivery
 					skillId="shared"
@@ -72,7 +73,7 @@ function renderDelivery(
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	return fetchMock;
+	return { fetchMock, client };
 }
 
 it("opens folders and actions directly from their computer row", async () => {
@@ -85,7 +86,7 @@ it("opens folders and actions directly from their computer row", async () => {
 	const result = new Promise<Response>(resolve => {
 		finish = resolve;
 	});
-	const fetchMock = renderDelivery(
+	const { fetchMock } = renderDelivery(
 		id => ({
 			targets: [{ targetId: "agents", deploymentRoot: `/fixture/${id}/skills` }],
 			observed: [{ ...target, allowedActions: ["keep-local"], status: id === "laptop" ? "applied" : "offline" }],
@@ -267,4 +268,24 @@ it("opens the list when a link targets one computer, and counts computers past f
 	expect(screen.getByRole("button", { name: /Manage computers/ })).toHaveAttribute("aria-expanded", "true");
 	expect(screen.getAllByRole("img", { name: /: Up to date$/ })).toHaveLength(3);
 	expect(screen.getByRole("img", { name: "2 more computers" })).toHaveTextContent("+2");
+});
+
+it("reopens a closed list when a computer newly needs attention", async () => {
+	let status = "applied";
+	const { client } = renderDelivery(() => ({
+		observed: [{ ...target, status, needsAttention: status === "conflict", appliedRevisionId: "shared-base" }]
+	}));
+	const manage = await screen.findByRole("button", { name: /Manage computers/ });
+	await screen.findByRole("img", { name: "Laptop: Up to date" });
+	await userEvent.click(manage);
+	await userEvent.click(manage);
+	expect(manage).toHaveAttribute("aria-expanded", "false");
+	status = "conflict";
+	await client.refetchQueries();
+	await screen.findByText("Changed on this computer · choose a version");
+	expect(manage).toHaveAttribute("aria-expanded", "true");
+	// Closing it again is respected while the same problem remains.
+	await userEvent.click(manage);
+	await client.refetchQueries();
+	expect(manage).toHaveAttribute("aria-expanded", "false");
 });

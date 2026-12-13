@@ -192,7 +192,7 @@ it.each([
 	expect(screen.getByText("/fixture/codex/system/builtin")).toBeInTheDocument();
 
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
-	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
 	expect(screen.queryByText("•••")).not.toBeInTheDocument();
 	expect(commands[0]).toMatchObject({ action: "read", expectedRevisionId: "revision" });
 });
@@ -413,7 +413,7 @@ it.each(["following", "source"])("explains a %s relationship and protects shared
 
 	if (relationship === "following") {
 		expect(editor).toHaveAttribute("readonly");
-		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+		await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
 	} else {
 		expect(editor).not.toHaveAttribute("readonly");
 		expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
@@ -671,4 +671,36 @@ it("renames from the skill menu and saves the new name on the computer", async (
 	await user.click(within(form).getByRole("button", { name: "Save name" }));
 	await screen.findByText("Saved on this computer.");
 	expect(commands[1]).toMatchObject({ action: "edit", name: "renamed-notes", expectedRevisionId: "loaded-revision" });
+});
+
+it("keeps Discard for a draft once the skill stops being editable, and blocks renaming offline", async () => {
+	let inventory = localInventory();
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (init?.method === "POST") return Response.json(readResult());
+			return Response.json(url === "/api/devices" ? { devices: [owner], pairings: [] } : inventory);
+		})
+	);
+	vi.spyOn(window, "confirm").mockReturnValue(true);
+	const client = mountLocal();
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	await waitFor(() => expect(editor).not.toHaveAttribute("readonly"));
+	await userEvent.type(editor, " edited");
+	inventory = localInventory("2000-01-01T00:00:00Z");
+	await act(async () => {
+		await client.refetchQueries();
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+	inventory = {
+		...localInventory(),
+		localSkills: localInventory().localSkills.map(item => ({ ...item, kind: "system" }))
+	};
+	await act(async () => {
+		await client.refetchQueries();
+	});
+	await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	expect(screen.queryByText("Unsaved draft")).not.toBeInTheDocument();
 });
