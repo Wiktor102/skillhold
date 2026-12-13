@@ -390,3 +390,25 @@ it("clears Library filters and returns focus to search while preserving the crea
 	expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
 	expect(name).toHaveValue("draft-skill");
 });
+
+it("keeps three named computer columns and counts the rest past four computers", async () => {
+	const devices = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map(name => computer(name.toLowerCase(), name));
+	stubServer({
+		devices,
+		inventories: {
+			alpha: { localSkills: [local("a", "spread")] },
+			delta: { localSkills: [local("d", "spread")] },
+			echo: { localSkills: [local("e", "spread")] }
+		},
+		skills: []
+	});
+	renderLibrary();
+	const spread = await row("spread");
+	const cells = spread.querySelector('[data-cell="secondary"]')!.children;
+	expect(cells).toHaveLength(4);
+	expect(cells[0]).toHaveAccessibleName("spread on Alpha: copy only on this computer");
+	expect(cells[1]).toHaveAttribute("aria-hidden", "true");
+	expect(cells[2]).toHaveAttribute("aria-hidden", "true");
+	expect(cells[3]).toHaveTextContent("+2 more: Delta, Echo");
+	expect(within(spread).getByText("3 separate copies")).toBeInTheDocument();
+});
