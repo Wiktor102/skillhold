@@ -1,8 +1,8 @@
 import styles from "./ComputerChip.module.css";
 
 /**
- * One computer in a skill's summary line. Solid: it follows the shared skill, with a dot for online or offline.
- * Dashed: it keeps its own version. "more" counts computers left out of the line.
+ * One device in a skill's summary line. Solid: it follows the shared skill, with a dot for online or offline.
+ * Dashed: it keeps its own version. "more" counts devices left out of the line.
  */
 export function ComputerChip({
 	name,

@@ -20,16 +20,16 @@ import styles from "./SkillDelivery.module.css";
 
 type Observation = DeploymentState["observed"][number];
 
-// Deliveries that leave no copy of the shared skill on the computer.
+// Deliveries that leave no copy of the shared skill on the device.
 const absent = new Set(["disabled", "retained", "not-present"]);
-// Past this many chips, the summary counts the rest; "Manage computers" lists them all.
+// Past this many chips, the summary counts the rest; "Manage devices" lists them all.
 const maxChips = 4;
 
 function needsAttention(observed: Observation | undefined, copies: LocalInventory[]) {
 	return observed?.needsAttention === true || copies.some(item => item.status === "conflict" || item.status === "invalid");
 }
 
-/** What a computer's copy of the skill is doing, in words a person reads at a glance. */
+/** What a device's copy of the skill is doing, in words a person reads at a glance. */
 function describeComputer({
 	name,
 	observed,
@@ -45,7 +45,7 @@ function describeComputer({
 }) {
 	if (attention)
 		return observed?.status === "conflict"
-			? "Changed on this computer · choose a version"
+			? "Changed on this device · choose a version"
 			: observed?.status === "failed"
 				? "Couldn't update · needs attention"
 				: "Needs attention";
@@ -63,13 +63,13 @@ function describeComputer({
 		case "local":
 			return "Uses its own version";
 		case "disabled":
-			return "Turned off on this computer";
+			return "Turned off on this device";
 		case "retained":
 			return "Keeps a copy that no longer syncs";
 		case "not-present":
-			return "Not on this computer";
+			return "Not on this device";
 		case "conflict":
-			return "Changed on this computer";
+			return "Changed on this device";
 		case "failed":
 			return "Couldn't update";
 		default:
@@ -78,8 +78,8 @@ function describeComputer({
 }
 
 /**
- * Where a shared skill lives: a summary line of computers, and a list that opens from "Manage computers" with each
- * computer's status and actions. The list opens by itself when a computer needs attention.
+ * Where a shared skill lives: a summary line of devices, and a list that opens from "Manage devices" with each
+ * device's status and actions. The list opens by itself when a device needs attention.
  */
 export function SkillDelivery({
 	skillId,
@@ -113,10 +113,10 @@ export function SkillDelivery({
 	const client = useQueryClient();
 	const change = useMutation({
 		mutationFn: (action: SkillAction) => {
-			if (!csrfToken) throw new Error("Sign in again before changing computer skills.");
+			if (!csrfToken) throw new Error("Sign in again before changing device skills.");
 			return skillDeviceAction(action, csrfToken);
 		},
-		// Keep the list open while someone acts on a computer, even once the attention that opened it clears.
+		// Keep the list open while someone acts on a device, even once the attention that opened it clears.
 		onMutate: () => setExpanded({ open: true, reason: openReason }),
 		onSuccess: () => client.invalidateQueries({ queryKey: ["deployment"] }),
 		onError: error => {
@@ -142,7 +142,7 @@ export function SkillDelivery({
 		};
 	});
 	const anyAttention = rows.some(row => row.attention);
-	// Problems never hide behind the toggle: attention, a failed action or a link to one computer opens the list,
+	// Problems never hide behind the toggle: attention, a failed action or a link to one device opens the list,
 	// and each new one reopens it after someone closed it.
 	const autoOpen = anyAttention || !!targetDeviceId || !!error;
 	const openReason: string = `${anyAttention}|${targetDeviceId ? key : ""}|${error ? change.submittedAt : ""}`;
@@ -176,11 +176,11 @@ export function SkillDelivery({
 			<SkillSummary>
 				<span>{isDeleted ? "Deleted" : sharingStopped ? "Not shared" : "Shared"}</span>
 				{devices.isPending && !isUnavailable ? (
-					<span role="status">Loading computers…</span>
+					<span role="status">Loading devices…</span>
 				) : devices.isSuccess && rows.length === 0 ? (
-					<span>No paired computers</span>
+					<span>No paired devices</span>
 				) : holding.length === 0 ? (
-					<span>{inventoriesPending ? "Checking computers…" : "Not on any computer yet"}</span>
+					<span>{inventoriesPending ? "Checking devices…" : "Not on any device yet"}</span>
 				) : (
 					<span data-group="">
 						{shownChips.map(row => (
@@ -197,7 +197,7 @@ export function SkillDelivery({
 							<ComputerChip
 								kind="more"
 								name={`+${holding.length - shownChips.length}`}
-								title={`${holding.length - shownChips.length} more computers`}
+								title={`${holding.length - shownChips.length} more devices`}
 							/>
 						)}
 					</span>
@@ -211,7 +211,7 @@ export function SkillDelivery({
 						aria-controls={listId}
 						onClick={() => setExpanded({ open: !open, reason: openReason })}
 					>
-						Manage computers
+						Manage devices
 						<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
 							<path d="m6 9 6 6 6-6" />
 						</svg>
@@ -222,7 +222,7 @@ export function SkillDelivery({
 				<div className={styles.note}>
 					{shareableCopies.length > 0 ? (
 						<>
-							<p>Choose a computer's copy to open it and start sharing.</p>
+							<p>Choose a device's copy to open it and start sharing.</p>
 							<ul>
 								{shareableCopies.map(({ device, item }) => (
 									<li key={`${device.deviceId}:${item.skillId}`}>
@@ -236,8 +236,8 @@ export function SkillDelivery({
 					) : (
 						<p>
 							{inventoriesPending
-								? "Looking for computer copies…"
-								: "Open a computer-specific copy from the Library to start sharing it."}{" "}
+								? "Looking for device copies…"
+								: "Open a device-specific copy from the Library to start sharing it."}{" "}
 							<Link to="/">Open Library</Link>
 						</p>
 					)}
@@ -245,18 +245,18 @@ export function SkillDelivery({
 			)}
 			{isDeleted && (
 				<p className={styles.note}>
-					The shared skill was deleted. Keep a computer's edits as a local skill or discard them.
+					The shared skill was deleted. Keep a device's edits as a local skill or discard them.
 				</p>
 			)}
 			{sharingStopped && !isDeleted && (
 				<p className={styles.note}>
 					Sharing has stopped. Resolve any copies that still need attention. Using the shared version keeps a
-					one-time copy on that computer.
+					one-time copy on that device.
 				</p>
 			)}
 			{devices.isError && !isNetworkError(devices.error) && (
 				<p role="alert" className={styles.note}>
-					{describeApiError(devices.error)} <button onClick={() => void devices.refetch()}>Retry computers</button>
+					{describeApiError(devices.error)} <button onClick={() => void devices.refetch()}>Retry devices</button>
 				</p>
 			)}
 			{!!error && (!isNetworkError(error) || !isUnavailable) && (
@@ -276,18 +276,18 @@ export function SkillDelivery({
 							void client.invalidateQueries({ queryKey: ["deployment"] });
 						}}
 					>
-						Reload computer state
+						Reload device state
 					</button>
 				</p>
 			)}
-			<ul className={styles.computers} id={listId} hidden={!open} aria-label={`Computers with ${name}`}>
+			<ul className={styles.computers} id={listId} hidden={!open} aria-label={`Devices with ${name}`}>
 				{open &&
 					rows.map(({ device, inventory, state, observed, copies, online, attention, separate }) => {
 						const actionLabels: Record<string, string> = {
-							"keep-local": attention ? "Keep this computer's version" : "Keep a separate version here",
+							"keep-local": attention ? "Keep this device's version" : "Keep a separate version here",
 							"use-shared": "Use the shared version",
-							"discard-local": "Discard this computer's version",
-							"use-local-everywhere": "Use this computer's version everywhere"
+							"discard-local": "Discard this device's version",
+							"use-local-everywhere": "Use this device's version everywhere"
 						};
 						const actions =
 							observed?.allowedActions?.filter(action => Object.hasOwn(actionLabels, action)) ?? [];
@@ -331,13 +331,13 @@ export function SkillDelivery({
 										? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
 										: sharingStopped
 											? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
-											: `Use the shared version on ${device.name}? A changed computer-specific version must be checked before replacement.`
+											: `Use the shared version on ${device.name}? A changed device-specific version must be checked before replacement.`
 								)
 							)
 								return;
 							if (
 								action === "use-local-everywhere" &&
-								!window.confirm(`Use the version from ${device.name} on all computers?`)
+								!window.confirm(`Use the version from ${device.name} on all devices?`)
 							)
 								return;
 							change.mutate({
@@ -370,7 +370,7 @@ export function SkillDelivery({
 								<span className={styles.status}>
 									{inventory.isError && !isNetworkError(inventory.error) ? (
 										<span role="alert">
-											Couldn't load this computer.{" "}
+											Couldn't load this device.{" "}
 											<button onClick={() => void inventory.refetch()}>Retry</button>
 										</span>
 									) : observed?.errorCode ? (
@@ -414,7 +414,7 @@ export function SkillDelivery({
 													<dt>
 														{item.relationship === "source"
 															? "Original skill folder"
-															: "Skill folder on this computer"}
+															: "Skill folder on this device"}
 													</dt>
 													<dd>
 														<code>{item.location}</code>
@@ -440,7 +440,7 @@ export function SkillDelivery({
 											))}
 											{canViewLocal && (
 												<Link to={`/devices/${device.deviceId}/local/${canViewLocal}`}>
-													Open this computer's version
+													Open this device's version
 												</Link>
 											)}
 											{originals.map(item => (
@@ -448,7 +448,7 @@ export function SkillDelivery({
 													key={item.skillId}
 													to={`/devices/${device.deviceId}/local/${item.skillId}`}
 												>
-													Open the original on this computer
+													Open the original on this device
 												</Link>
 											))}
 										</SkillActions>

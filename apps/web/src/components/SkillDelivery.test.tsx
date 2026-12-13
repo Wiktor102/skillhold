@@ -76,7 +76,7 @@ function renderDelivery(
 	return { fetchMock, client };
 }
 
-it("opens folders and actions directly from their computer row", async () => {
+it("opens folders and actions directly from their device row", async () => {
 	const reports = {
 		laptop: new Date().toISOString(),
 		desktop: "2020-01-01T00:00:00Z",
@@ -95,7 +95,7 @@ it("opens folders and actions directly from their computer row", async () => {
 		{ names: ["Laptop", "Desktop", "Spare"], post: () => result }
 	);
 	const user = userEvent.setup();
-	const manage = await screen.findByRole("button", { name: /Manage computers/ });
+	const manage = await screen.findByRole("button", { name: /Manage devices/ });
 	expect(manage).toHaveAttribute("aria-expanded", "false");
 	expect(screen.queryByText("Up to date")).toBeNull();
 	expect(screen.getByRole("img", { name: "Laptop: Up to date" })).toBeInTheDocument();
@@ -172,27 +172,27 @@ it.each(["shared", "stopped", "deleted"])("guards conflict actions and exact ret
 			}
 		}
 	);
-	// A computer that needs attention opens the list without a click.
-	await screen.findByText("Changed on this computer · choose a version");
-	expect(screen.getByRole("button", { name: /Manage computers/ })).toHaveAttribute("aria-expanded", "true");
+	// A device that needs attention opens the list without a click.
+	await screen.findByText("Changed on this device · choose a version");
+	expect(screen.getByRole("button", { name: /Manage devices/ })).toHaveAttribute("aria-expanded", "true");
 	expect(screen.queryByText("/fixture/.claude/skills/foo")).not.toBeInTheDocument();
 	expect(screen.queryByText("HOME/.agents/skills")).not.toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Skill folders for Laptop" }));
 	expect(screen.getByText("/fixture/.claude/skills/foo")).toBeVisible();
 	await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
-	expect(screen.getByRole("link", { name: "Open the original on this computer" })).toHaveAttribute(
+	expect(screen.getByRole("link", { name: "Open the original on this device" })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/unrelated"
 	);
-	expect(screen.getByRole("button", { name: "Keep this computer's version" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Keep this device's version" })).toBeInTheDocument();
 	if (sharingStopped || isDeleted) {
 		expect(
 			screen.getByText(isDeleted ? /The shared skill was deleted/ : /Resolve any copies that still need attention/)
 		).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
-	} else expect(screen.getByRole("button", { name: "Use this computer's version everywhere" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Use this device's version everywhere" })).not.toBeInTheDocument();
+	} else expect(screen.getByRole("button", { name: "Use this device's version everywhere" })).toBeInTheDocument();
 	await userEvent.click(
-		screen.getByRole("button", { name: isDeleted ? "Discard this computer's version" : "Use the shared version" })
+		screen.getByRole("button", { name: isDeleted ? "Discard this device's version" : "Use the shared version" })
 	);
 	await screen.findByRole("alert");
 	if (isDeleted) expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("stays deleted"));
@@ -217,7 +217,7 @@ it.each(["revision_pending", "publishing_local_version"])(
 			localSkills: [{ ...original, location: "/fixture/.claude/skills/original-folder" }],
 			observed: [{ ...target, status: "pending", errorCode, needsAttention: false, allowedActions: ["keep-local"] }]
 		}));
-		await userEvent.click(await screen.findByRole("button", { name: /Manage computers/ }));
+		await userEvent.click(await screen.findByRole("button", { name: /Manage devices/ }));
 		await screen.findByText("Waiting for Laptop");
 		expect(screen.queryByText(/Needs attention|choose a version/)).not.toBeInTheDocument();
 		expect(screen.queryByText(errorCode)).not.toBeInTheDocument();
@@ -228,20 +228,20 @@ it.each(["revision_pending", "publishing_local_version"])(
 		expect(screen.getByText("/fixture/.claude/skills/original-folder")).toBeVisible();
 		expect(screen.queryByText("/fixture/.agents/skills/foo")).not.toBeInTheDocument();
 		await userEvent.click(screen.getByLabelText("Skill actions for Laptop"));
-		expect(screen.getByRole("link", { name: "Open the original on this computer" })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: "Open the original on this device" })).toHaveAttribute(
 			"href",
 			"/devices/laptop/local/unrelated"
 		);
 		expect(screen.getByRole("button", { name: "Keep a separate version here" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Use the shared version" })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: "Use this computer's version everywhere" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Use this device's version everywhere" })).not.toBeInTheDocument();
 	}
 );
 
 it.each([
 	["pending", "Separate version requested"],
 	["offline", "Separate version requested"],
-	["conflict", "Changed on this computer"],
+	["conflict", "Changed on this device"],
 	["failed", "Couldn't update"],
 	["local", "Uses its own version"]
 ])("shows the reported %s outcome for a keep-local request", async (status, label) => {
@@ -251,38 +251,38 @@ it.each([
 		localSkills: [{ skillId: "copy", sharedSkillId: "shared", relationship: "exception", status: "available" }],
 		lastReportedAt: status === "offline" ? "2020-01-01T00:00:00Z" : new Date().toISOString()
 	}));
-	await userEvent.click(await screen.findByRole("button", { name: /Manage computers/ }));
+	await userEvent.click(await screen.findByRole("button", { name: /Manage devices/ }));
 	expect(await screen.findByText(label)).toBeVisible();
-	// A computer keeping its own version shows a dashed chip in the summary.
+	// A device keeping its own version shows a dashed chip in the summary.
 	expect(screen.getByRole("img", { name: /^Laptop: / })).toHaveAttribute("data-kind", "local");
 	if (status !== "local") expect(screen.queryByText("Uses its own version")).toBeNull();
 });
 
-it("opens the list when a link targets one computer, and counts computers past four", async () => {
+it("opens the list when a link targets one device, and counts devices past four", async () => {
 	renderDelivery(() => ({ observed: [{ ...target, status: "applied", appliedRevisionId: "shared-base" }] }), {
 		names: ["Alpha", "Bravo", "Charlie", "Delta", "Echo"],
 		path: "/skills/shared#computer-delta"
 	});
 	const row = (await screen.findByRole("button", { name: "Skill folders for Delta" })).closest("li");
 	await waitFor(() => expect(row).toHaveFocus());
-	expect(screen.getByRole("button", { name: /Manage computers/ })).toHaveAttribute("aria-expanded", "true");
+	expect(screen.getByRole("button", { name: /Manage devices/ })).toHaveAttribute("aria-expanded", "true");
 	expect(screen.getAllByRole("img", { name: /: Up to date$/ })).toHaveLength(3);
-	expect(screen.getByRole("img", { name: "2 more computers" })).toHaveTextContent("+2");
+	expect(screen.getByRole("img", { name: "2 more devices" })).toHaveTextContent("+2");
 });
 
-it("reopens a closed list when a computer newly needs attention", async () => {
+it("reopens a closed list when a device newly needs attention", async () => {
 	let status = "applied";
 	const { client } = renderDelivery(() => ({
 		observed: [{ ...target, status, needsAttention: status === "conflict", appliedRevisionId: "shared-base" }]
 	}));
-	const manage = await screen.findByRole("button", { name: /Manage computers/ });
+	const manage = await screen.findByRole("button", { name: /Manage devices/ });
 	await screen.findByRole("img", { name: "Laptop: Up to date" });
 	await userEvent.click(manage);
 	await userEvent.click(manage);
 	expect(manage).toHaveAttribute("aria-expanded", "false");
 	status = "conflict";
 	await client.refetchQueries();
-	await screen.findByText("Changed on this computer · choose a version");
+	await screen.findByText("Changed on this device · choose a version");
 	expect(manage).toHaveAttribute("aria-expanded", "true");
 	// Closing it again is respected while the same problem remains.
 	await userEvent.click(manage);

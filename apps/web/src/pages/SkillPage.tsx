@@ -200,7 +200,7 @@ function SkillEditor({
 			clearDraft();
 			setMessage(
 				action === "save"
-					? "Saved. Changes will sync to your computers."
+					? "Saved. Changes will sync to your devices."
 					: action === "delete"
 						? "Skill deleted. Its history remains available."
 						: "Revision restored."
@@ -285,7 +285,7 @@ function SkillEditor({
 								onClick={() => {
 									if (
 										window.confirm(
-											"Delete this shared skill from the library and all shared installations? Computer-specific versions are preserved."
+											"Delete this shared skill from the library and all shared installations? Device-specific versions are preserved."
 										)
 									)
 										void mutate("delete");
@@ -399,7 +399,7 @@ function SkillEditor({
 					csrfToken={csrfToken}
 					onClose={() => setShowStopSharing(false)}
 					onStopped={() =>
-						setMessage("Sharing stopped. Offline computers will apply your choice when they reconnect.")
+						setMessage("Sharing stopped. Offline devices will apply your choice when they reconnect.")
 					}
 					onSessionExpired={onSessionExpired}
 				/>

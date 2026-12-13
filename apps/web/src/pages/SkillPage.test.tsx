@@ -218,7 +218,7 @@ function mountEditor(sharingStopped = false, hash = "") {
 	);
 }
 
-it("focuses the linked computer when the skill and computers finish loading", async () => {
+it("focuses the linked device when the skill and devices finish loading", async () => {
 	mountEditor(true, "#computer-laptop");
 	const row = (await screen.findByRole("button", { name: "Skill folders for Laptop" })).closest("li");
 	expect(row).toHaveAttribute("id", "computer-laptop");
@@ -271,7 +271,7 @@ it("removes persisted drafts on discard and save without a route revisit resurre
 	await waitFor(async () => expect(await readDraft("skill-one")).toBeNull());
 	await userEvent.setup().type(editor, " saved");
 	await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
-	await screen.findByText(/Changes will sync to your computers/);
+	await screen.findByText(/Changes will sync to your devices/);
 	expect(await readDraft("skill-one")).toBeNull();
 	view.unmount();
 	mountEditor();
@@ -362,7 +362,7 @@ it("keeps editing in memory when the tiny tab identity cannot be read or written
 it("keeps stopped skill delivery available while its canonical editor remains read-only", async () => {
 	mountEditor(true);
 	expect(await screen.findByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
-	expect(await screen.findByRole("button", { name: /Manage computers/ })).toBeInTheDocument();
+	expect(await screen.findByRole("button", { name: /Manage devices/ })).toBeInTheDocument();
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
 	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	expect(screen.getByText("Not shared", { exact: true })).toBeInTheDocument();
@@ -410,7 +410,7 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 	expect(within(files).getByRole("button", { name: "Save" })).toBeInTheDocument();
 	expect(within(header).getByText("Shared", { exact: true })).toBeInTheDocument();
 	expect(within(header).getByText("A fixture skill")).toBeInTheDocument();
-	expect(await within(header).findByText("No paired computers")).toBeInTheDocument();
+	expect(await within(header).findByText("No paired devices")).toBeInTheDocument();
 	expect(screen.queryByRole("textbox", { name: "Skill name" })).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();

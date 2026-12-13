@@ -138,7 +138,7 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 	expect(
 		await screen.findByText("Personal laptop was removed from Skillhold, so this skill can't be read or changed.")
 	).toBeInTheDocument();
-	expect(screen.getByText("Computer removed")).toBeInTheDocument();
+	expect(screen.getByText("Device removed")).toBeInTheDocument();
 });
 
 it.each([
@@ -629,7 +629,7 @@ it("ignores a pending read from the previous skill route and clears drafts on ro
 	expect(commands.map(command => command.skillId)).toEqual(["skill", "second", "skill"]);
 });
 
-it("renames from the skill menu and saves the new name on the computer", async () => {
+it("renames from the skill menu and saves the new name on the device", async () => {
 	const commands: Record<string, unknown>[] = [];
 	vi.stubGlobal(
 		"fetch",
@@ -669,7 +669,7 @@ it("renames from the skill menu and saves the new name on the computer", async (
 	await user.clear(input);
 	await user.type(input, "renamed-notes");
 	await user.click(within(form).getByRole("button", { name: "Save name" }));
-	await screen.findByText("Saved on this computer.");
+	await screen.findByText("Saved on this device.");
 	expect(commands[1]).toMatchObject({ action: "edit", name: "renamed-notes", expectedRevisionId: "loaded-revision" });
 });
 

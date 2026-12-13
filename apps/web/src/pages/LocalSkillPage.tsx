@@ -122,7 +122,7 @@ function LocalSkillSession({
 					setRevision(result.revisionId);
 					setName(result.name);
 					setDirty(false);
-					if (request.action === "edit") setMessage("Saved on this computer.");
+					if (request.action === "edit") setMessage("Saved on this device.");
 				} else if (request.action === "delete") {
 					setDirty(false);
 					navigate("/");
@@ -131,7 +131,7 @@ function LocalSkillSession({
 					setSharingSkillId(result.skillId);
 					setMessage("Sharing queued. Opening the shared skill when publication completes.");
 				} else {
-					setMessage("Sharing queued. This skill will follow shared changes on all paired computers.");
+					setMessage("Sharing queued. This skill will follow shared changes on all paired devices.");
 				}
 				setPending(null);
 				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
@@ -184,7 +184,7 @@ function LocalSkillSession({
 		});
 	}
 	function discard() {
-		if (!window.confirm("Discard your unsaved changes and load the version on this computer?")) return;
+		if (!window.confirm("Discard your unsaved changes and load the version on this device?")) return;
 		setFiles(null);
 		setRevision(null);
 		setDirty(false);
@@ -196,7 +196,7 @@ function LocalSkillSession({
 				expectedRevisionId: skill?.revisionId ?? null
 			});
 	}
-	const computer = owner?.name ?? "this computer";
+	const computer = owner?.name ?? "this device";
 	const skillFile = files?.find(file => file.relativePath === "SKILL.md");
 	const skillText = skillFile ? decodeText(skillFile) : null;
 	const shareBlocked =
@@ -277,7 +277,7 @@ function LocalSkillSession({
 							)}
 						</span>
 						{revoked ? (
-							<span>Computer removed</span>
+							<span>Device removed</span>
 						) : isUnavailable ? (
 							<span>{lastSeenLabel(owner?.lastSeenAt)}</span>
 						) : !online ? (
@@ -291,7 +291,7 @@ function LocalSkillSession({
 								type="button"
 								data-pill=""
 								disabled={shareBlocked}
-								title={sharingSkillId ? undefined : `Share ${skill.name} with all computers`}
+								title={sharingSkillId ? undefined : `Share ${skill.name} with all devices`}
 								onClick={() => command("promote")}
 							>
 								{sharingSkillId ? "Sharing…" : "Share"}
@@ -343,8 +343,8 @@ function LocalSkillSession({
 			)}
 			{skill?.relationship === "source" && sharedSkill?.isShared !== false && !sharedSkill?.isDeleted && (
 				<p className={styles.notice}>
-					The original in this location stays on this computer. Changes here do not synchronize.{" "}
-					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across computers.
+					The original in this location stays on this device. Changes here do not synchronize.{" "}
+					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across devices.
 				</p>
 			)}
 			{skill && (
