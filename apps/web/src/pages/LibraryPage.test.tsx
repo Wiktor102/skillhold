@@ -142,7 +142,7 @@ it("lists every skill once, sorted by name, with where it lives", async () => {
 	expect(rowNames()).toEqual(["code-review", "commit-message", "sql-review"]);
 	expect(within(review).getByText("code-review description")).toBeInTheDocument();
 	expect(within(review).getByRole("link", { name: "code-review" })).toHaveAttribute("href", "/skills/review");
-	expect(where(review)).toHaveTextContent("All computers");
+	expect(where(review)).toHaveTextContent("All devices");
 	expect(where(review)).toHaveAttribute("title", "Laptop, Workstation");
 	expect(within(review).queryByRole("status")).not.toBeInTheDocument();
 	expect(within(review).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
@@ -170,7 +170,7 @@ it("lists every skill once, sorted by name, with where it lives", async () => {
 	expect(screen.queryByText(/old-copy/)).not.toBeInTheDocument();
 });
 
-it("shows status only for attention, computer-specific copies and pending delivery", async () => {
+it("shows status only for attention, device-specific copies and pending delivery", async () => {
 	stubServer({
 		inventories: {
 			laptop: {
@@ -200,15 +200,15 @@ it("shows status only for attention, computer-specific copies and pending delive
 		]
 	});
 	renderLibrary();
-	expect(within(await row("specific")).getByText("Computer-specific copy")).toBeInTheDocument();
+	expect(within(await row("specific")).getByText("Device-specific copy")).toBeInTheDocument();
 	expect(within(await row("waiting")).getByText("Waiting for Workstation")).toBeInTheDocument();
 	const attention = await row("attention");
 	expect(within(attention).getByText("Needs attention")).toBeInTheDocument();
 	const healthy = await row("healthy");
 	expect(healthy.querySelector('[data-cell="end"]')).toBeNull();
-	// An offline computer still holds the shared copy.
-	expect(where(healthy)).toHaveTextContent("All computers");
-	// The computer-specific copy folds into the shared skill instead of appearing as its own row.
+	// An offline device still holds the shared copy.
+	expect(where(healthy)).toHaveTextContent("All devices");
+	// The device-specific copy folds into the shared skill instead of appearing as its own row.
 	expect(screen.getAllByRole("link", { name: "specific" })).toHaveLength(1);
 
 	const filters = screen.getByRole("group", { name: "Show" });
@@ -238,7 +238,7 @@ it("filters by category and keeps rarely used options in the menu and URL", asyn
 	const filters = screen.getByRole("group", { name: "Show" });
 	await userEvent.click(within(filters).getByRole("button", { name: /Shared\s*1/ }));
 	expect(rowNames()).toEqual(["code-review"]);
-	await userEvent.click(within(filters).getByRole("button", { name: /On one computer\s*1/ }));
+	await userEvent.click(within(filters).getByRole("button", { name: /On one device\s*1/ }));
 	expect(rowNames()).toEqual(["lint-rules"]);
 	expect(new URLSearchParams(router.state.location.search).get("filter")).toBe("local");
 	expect(screen.queryByText("system-helper")).not.toBeInTheDocument();
@@ -261,7 +261,7 @@ it("filters by category and keeps rarely used options in the menu and URL", asyn
 	expect(screen.getByRole("button", { name: "Show deleted skills" })).toHaveAttribute("aria-pressed", "true");
 });
 
-it.each(["laptop", "workstation", "missing"])("keeps Devices links filtered to a computer: %s", async deviceId => {
+it.each(["laptop", "workstation", "missing"])("keeps Devices links filtered to a device: %s", async deviceId => {
 	stubServer({
 		inventories: {
 			laptop: { observed: [delivered("review")], localSkills: [local("lint", "lint-rules")] },
@@ -271,8 +271,8 @@ it.each(["laptop", "workstation", "missing"])("keeps Devices links filtered to a
 	});
 	const router = renderLibrary(`/?group=computer&device=${deviceId}`);
 	if (deviceId === "missing") {
-		expect(await screen.findByText(/This computer is no longer available/)).toBeInTheDocument();
-		await userEvent.click(screen.getByRole("button", { name: "Remove filter: Unavailable computer" }));
+		expect(await screen.findByText(/This device is no longer available/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Remove filter: Unavailable device" }));
 		expect(await screen.findByRole("link", { name: "commit-message" })).toBeInTheDocument();
 		return;
 	}
@@ -341,7 +341,7 @@ it.each([
 	}
 });
 
-it("shares a one-computer skill from its row with the local promote command", async () => {
+it("shares a one-device skill from its row with the local promote command", async () => {
 	let posts = 0;
 	let libraryReads = 0;
 	let published = false;
@@ -391,7 +391,7 @@ it("shares a one-computer skill from its row with the local promote command", as
 	expect(within(await row("release-notes")).getByRole("button", { name: "Share release-notes" })).toBeEnabled();
 });
 
-it("summarizes where a skill lives however many computers there are", async () => {
+it("summarizes where a skill lives however many devices there are", async () => {
 	const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"];
 	const devices = names.map(name => computer(name.toLowerCase(), name));
 	const inventories: Record<string, Inventory> = {};
@@ -404,21 +404,21 @@ it("summarizes where a skill lives however many computers there are", async () =
 	inventories.juliet.localSkills = [local("j", "only-juliet")];
 	stubServer({ devices, inventories, skills: [shared("everywhere", "everywhere"), shared("some", "some")] });
 	const router = renderLibrary();
-	expect(where(await row("everywhere"))).toHaveTextContent("All computers");
+	expect(where(await row("everywhere"))).toHaveTextContent("All devices");
 	const some = await row("some");
-	expect(where(some)).toHaveTextContent("6 of 10 computers");
+	expect(where(some)).toHaveTextContent("6 of 10 devices");
 	expect(where(some)).toHaveAttribute("title", "Alpha, Bravo, Charlie, Delta, Echo, Foxtrot");
 	const spread = await row("spread");
-	expect(where(spread)).toHaveTextContent("3 computers");
+	expect(where(spread)).toHaveTextContent("3 devices");
 	expect(within(spread).getByText("3 separate copies")).toBeInTheDocument();
 
-	// The computer filter from Devices still finds a computer far down the list.
+	// The device filter from Devices still finds a device far down the list.
 	await router.navigate("/?device=juliet");
 	await waitFor(() => expect(rowNames()).toEqual(["everywhere", "only-juliet"]));
 	expect(where(await row("only-juliet"))).toHaveTextContent("Only Juliet");
 });
 
-it("shows a shared copy that has not reached its computer yet as waiting", async () => {
+it("shows a shared copy that has not reached its device yet as waiting", async () => {
 	stubServer({
 		devices: [laptop],
 		inventories: { laptop: { observed: [delivered("fresh", "pending", { appliedRevisionId: null })] } },

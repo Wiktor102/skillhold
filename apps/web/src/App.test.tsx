@@ -200,7 +200,7 @@ describe("web shell authentication and device routes", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		renderRoute();
 		expect(await screen.findByText(/No skills/)).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Pair a computer for local use" })).toHaveAttribute("href", "/devices");
+		expect(screen.getByRole("link", { name: "Pair a device for local use" })).toHaveAttribute("href", "/devices");
 		await userEvent.click(screen.getByRole("button", { name: "Create skill or import ZIP" }));
 		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
 		expect(screen.getByLabelText("Import ZIP, optional")).toBeInTheDocument();

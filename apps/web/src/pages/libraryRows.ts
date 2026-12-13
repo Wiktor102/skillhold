@@ -20,8 +20,8 @@ export type SkillCopy = {
 export type LibraryRowStatus = { label: string; tone?: "warning" | "danger"; title?: string };
 
 /**
- * Where a skill lives, summarized so the cell reads the same for two computers or twenty. `linked` holds the
- * copies named in the label that open on their own: only computer-only copies, which have no shared page.
+ * Where a skill lives, summarized so the cell reads the same for two devices or twenty. `linked` holds the
+ * copies named in the label that open on their own: only device-only copies, which have no shared page.
  */
 export type LibraryRowWhere = { label: string; title?: string; linked?: SkillCopy[] };
 
@@ -48,14 +48,14 @@ function describeWhere(row: LibraryRow, total: number): LibraryRowWhere {
 	const names = copies.map(copy => copy.device.name);
 	const title = names.join(", ") || undefined;
 	if (row.shared) {
-		if (!copies.length) return { label: "Not on any computer" };
-		if (copies.length === total && total > 1) return { label: "All computers", title };
+		if (!copies.length) return { label: "Not on any device" };
+		if (copies.length === total && total > 1) return { label: "All devices", title };
 		if (copies.length <= 2) return { label: title!, title };
-		return { label: `${copies.length} of ${total} computers`, title };
+		return { label: `${copies.length} of ${total} devices`, title };
 	}
 	if (copies.length === 1) return { label: `Only ${names[0]}`, title, linked: copies };
 	if (copies.length === 2) return { label: title!, title, linked: copies };
-	return { label: `${copies.length} computers`, title };
+	return { label: `${copies.length} devices`, title };
 }
 
 function count(items: string[], one: (name: string) => string, many: (count: number) => string) {
@@ -226,8 +226,8 @@ export function buildLibraryRows({
 			row.status = {
 				label: count(
 					devices,
-					() => "Computer-specific copy",
-					total => `${total} computer-specific copies`
+					() => "Device-specific copy",
+					total => `${total} device-specific copies`
 				),
 				title: `Uses its own version: ${devices.join(", ")}`
 			};
@@ -237,7 +237,7 @@ export function buildLibraryRows({
 				label: count(
 					devices,
 					name => `Waiting for ${name}`,
-					total => `Waiting for ${total} computers`
+					total => `Waiting for ${total} devices`
 				),
 				title: `Not updated yet: ${devices.join(", ")}`
 			};

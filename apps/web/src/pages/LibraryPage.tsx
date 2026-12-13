@@ -18,7 +18,7 @@ import { buildLibraryRows, type LibraryRow, type SkillCopy } from "./libraryRows
 const categories = [
 	{ id: "", label: "All", matches: () => true },
 	{ id: "shared", label: "Shared", matches: (row: LibraryRow) => !!row.shared },
-	{ id: "local", label: "On one computer", matches: (row: LibraryRow) => !row.shared },
+	{ id: "local", label: "On one device", matches: (row: LibraryRow) => !row.shared },
 	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
 ];
 
@@ -282,7 +282,7 @@ export function LibraryPage({
 							type="button"
 							className={styles.share}
 							disabled={!!shareBlocked || !!sharing}
-							title={shareBlocked ?? `Share ${row.name} with all computers`}
+							title={shareBlocked ?? `Share ${row.name} with all devices`}
 							aria-label={`Share ${row.name}`}
 							onClick={() => void share(row, shareable)}
 						>
@@ -300,8 +300,8 @@ export function LibraryPage({
 			label: selectedComputer
 				? `On ${selectedComputer.name}`
 				: missingComputer
-					? "Unavailable computer"
-					: "Selected computer"
+					? "Unavailable device"
+					: "Selected device"
 		},
 		deleted && { param: "show", label: "Deleted skills" },
 		showBuiltins && !deleted && { param: "builtins", label: "Built-in skills shown" }
@@ -459,7 +459,7 @@ export function LibraryPage({
 				<p role="alert">
 					{describeApiError(inventory.devices.error)}{" "}
 					<button className={styles.quiet} onClick={() => void inventory.devices.refetch()}>
-						Retry computers
+						Retry devices
 					</button>
 				</p>
 			)}
@@ -473,7 +473,7 @@ export function LibraryPage({
 						</button>
 					</p>
 				))}
-			{!deleted && !isUnavailable && inventoriesPending && <p role="status">Loading computer skills…</p>}
+			{!deleted && !isUnavailable && inventoriesPending && <p role="status">Loading device skills…</p>}
 			{query.isPending && !isUnavailable && (
 				<p role="status" className={styles.statusLine}>
 					Loading skills…
@@ -498,9 +498,7 @@ export function LibraryPage({
 						</CompactList>
 					</div>
 				) : missingComputer ? (
-					<p className={styles.empty}>
-						This computer is no longer available. Remove the filter to see all skills.
-					</p>
+					<p className={styles.empty}>This device is no longer available. Remove the filter to see all skills.</p>
 				) : firstSkill ? (
 					<div className={styles.empty}>
 						No skills yet
@@ -508,7 +506,7 @@ export function LibraryPage({
 							<button className={styles.primary} onClick={() => setCreating(true)}>
 								Create skill or import ZIP
 							</button>
-							<Link to="/devices">Pair a computer for local use</Link>
+							<Link to="/devices">Pair a device for local use</Link>
 						</div>
 					</div>
 				) : !creating && (deleted || !inventoriesPending) ? (
