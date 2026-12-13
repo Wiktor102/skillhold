@@ -1,6 +1,7 @@
 .editor {
 	display: grid;
 	grid-template-columns: 14rem minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
 	block-size: min(max(72vh, 32rem), 42rem);
 	border: 2px solid var(--line-strong);
 	border-radius: var(--radius);
@@ -215,7 +216,7 @@
 	flex-direction: column;
 }
 
-.content > :not(.toolbar) {
+.content > * {
 	flex: 1 1 auto;
 	min-height: 0;
 }
@@ -234,14 +235,28 @@
 	height: 100%;
 }
 
+/* One bar across the editor: the open file and its options, then the whole skill's Discard and Save. */
 .toolbar {
+	grid-column: 1 / -1;
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.6rem;
+	gap: 0.5rem;
 	align-items: center;
-	padding: 0.8rem 1rem;
+	min-height: 3.5rem;
+	padding: 0.5rem 0.75rem 0.5rem 1.1rem;
 	border-bottom: 2px solid var(--line);
 	background: var(--card);
+}
+
+.skillActions {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-inline-start: 0.6rem;
+}
+
+.toolbar > .skillActions:first-child {
+	margin-inline-start: auto;
 }
 
 .toolbar strong {
@@ -288,7 +303,7 @@
 	outline-offset: 2px;
 }
 
-.editor :where(.rail, .toolbar, .pathDialog) button,
+.editor :where(.rail, .toolbar, .pathDialog) button:where(:not(.skillActions *)),
 .editor :where(.toolbar, .pathDialog) input {
 	font: inherit;
 	color: var(--ink);
@@ -307,8 +322,8 @@
 .editor .menuTrigger {
 	display: grid;
 	place-items: center;
-	width: 2.5rem;
-	height: 2.5rem;
+	width: 2.25rem;
+	height: 2.25rem;
 	padding: 0;
 }
 
@@ -354,6 +369,9 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 0.45rem;
+	min-height: 2.25rem;
+	padding-block: 0.3rem;
+	font-size: 0.9rem;
 }
 
 .editor .menuPanel > button:hover:not(:disabled),

@@ -43,17 +43,22 @@ vi.mock("@microsoft/signalr", () => ({
 // Exercise AppRoutes, the real dashboard hook and SkillPage. Only replace the
 // transport and CodeMirror so the test can edit a draft without browser layout.
 vi.mock("./components/SkillFilesEditor", () => ({
-	SkillFilesEditor: ({ files, onChange, readOnly }: SkillFilesEditorProps) => (
-		<textarea
-			aria-label="Draft file"
-			readOnly={readOnly}
-			value={atob(files[0]?.contentBase64 ?? "")}
-			onChange={event =>
-				onChange(
-					files.map((file, index) => (index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file))
-				)
-			}
-		/>
+	SkillFilesEditor: ({ files, onChange, readOnly, actions }: SkillFilesEditorProps) => (
+		<section aria-label="Skill files">
+			{actions}
+			<textarea
+				aria-label="Draft file"
+				readOnly={readOnly}
+				value={atob(files[0]?.contentBase64 ?? "")}
+				onChange={event =>
+					onChange(
+						files.map((file, index) =>
+							index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file
+						)
+					)
+				}
+			/>
+		</section>
 	)
 }));
 
@@ -351,7 +356,9 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: "Synthetic local skill" })).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeDisabled();
+	await user.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: /^Reload from / })).toBeDisabled();
+	await user.keyboard("{Escape}");
 	expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
 	expect(screen.getByText(/Last seen/)).toBeInTheDocument();
 	expect(editor).not.toHaveAttribute("readonly");
@@ -409,7 +416,8 @@ it("keeps HTTP failures visible and actions enabled during a socket-only interru
 	});
 	await screen.findByText("Live updates interrupted. Reconnecting…");
 	expect(screen.getByRole("alert")).toHaveTextContent("HTTP 503");
-	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeEnabled();
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: /^Reload from / })).toBeEnabled();
 	expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
 	expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
 });

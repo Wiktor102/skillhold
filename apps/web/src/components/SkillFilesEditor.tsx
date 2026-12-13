@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+	type ReactElement,
+	type ReactNode
+} from "react";
 import type { LibraryFileInput } from "../api/library";
 import { bytesToBase64, decodeText, fileBytes, textFile, updateText } from "../editor/files";
 import { splitFrontmatter } from "../editor/frontmatter";
@@ -85,6 +95,8 @@ export interface SkillFilesEditorProps {
 	onSave?: () => void;
 	saving?: boolean;
 	editSessionKey?: string | number;
+	/** Discard, Save and other actions for the whole skill, at the end of the editor toolbar. */
+	actions?: ReactNode;
 }
 export function SkillFilesEditor({
 	files,
@@ -92,7 +104,8 @@ export function SkillFilesEditor({
 	readOnly = false,
 	onSave,
 	saving = false,
-	editSessionKey
+	editSessionKey,
+	actions
 }: SkillFilesEditorProps) {
 	const latest = useRef({ files, onChange, readOnly, saving });
 	const uploadGeneration = useRef(0);
@@ -321,6 +334,131 @@ export function SkillFilesEditor({
 	const extension = file?.relativePath.split(".").at(-1)?.toLowerCase();
 	return (
 		<section className={styles.editor} aria-label="Skill files">
+			<div className={styles.toolbar}>
+				{file && (
+					<>
+						<strong>{file.relativePath}</strong>
+						{extension === "md" && text !== null && (
+							<button
+								type="button"
+								className={`${preview ? styles.activeToggle : styles.small} ${styles.previewToggle}`}
+								aria-pressed={preview}
+								onClick={() => setPreview(!preview)}
+							>
+								<svg className={styles.actionIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+									<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+									<circle cx="12" cy="12" r="3" />
+								</svg>
+								Preview
+							</button>
+						)}
+						<div
+							ref={actionsRoot}
+							className={styles.actionMenu}
+							onBlur={event => {
+								if (!event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false);
+							}}
+						>
+							<button
+								ref={actionsTrigger}
+								type="button"
+								className={styles.menuTrigger}
+								aria-label="File options"
+								title="File options"
+								aria-expanded={actionsOpen}
+								aria-controls={actionsId}
+								onClick={() => setActionsOpen(value => !value)}
+							>
+								•••
+							</button>
+							{actionsOpen && (
+								<div id={actionsId} className={styles.menuPanel} role="group" aria-label="File options">
+									{!readOnly && file.relativePath !== "SKILL.md" && (
+										<button
+											type="button"
+											disabled={saving}
+											onClick={() => {
+												setActionsOpen(false);
+												actionsTrigger.current?.focus();
+												openPathDialog(file.relativePath);
+											}}
+										>
+											<svg
+												className={styles.actionIcon}
+												aria-hidden="true"
+												focusable="false"
+												viewBox="0 0 24 24"
+											>
+												<path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4" />
+											</svg>
+											Rename file…
+										</button>
+									)}
+									<button
+										type="button"
+										onClick={() => {
+											download();
+											setActionsOpen(false);
+											actionsTrigger.current?.focus();
+										}}
+									>
+										<svg
+											className={styles.actionIcon}
+											aria-hidden="true"
+											focusable="false"
+											viewBox="0 0 24 24"
+										>
+											<path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" />
+										</svg>
+										Download
+									</button>
+									{!readOnly && (
+										<label className={styles.menuCheck}>
+											<input
+												type="checkbox"
+												checked={file.isExecutable}
+												onChange={event =>
+													changeFiles(
+														files.map(item =>
+															item === file
+																? { ...item, isExecutable: event.target.checked }
+																: item
+														)
+													)
+												}
+											/>
+											Executable
+										</label>
+									)}
+									{!readOnly && (
+										<button
+											type="button"
+											className={styles.dangerItem}
+											disabled={file.relativePath === "SKILL.md"}
+											onClick={() => {
+												changeFiles(files.filter(item => item !== file));
+												setActionsOpen(false);
+												actionsTrigger.current?.focus();
+											}}
+										>
+											<svg
+												className={styles.actionIcon}
+												aria-hidden="true"
+												focusable="false"
+												viewBox="0 0 24 24"
+											>
+												<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />
+											</svg>
+											Remove file
+										</button>
+									)}
+								</div>
+							)}
+						</div>
+					</>
+				)}
+				{actions && <div className={styles.skillActions}>{actions}</div>}
+			</div>
 			<aside className={styles.files}>
 				<div className={styles.fileHeader}>
 					<span>Files</span>
@@ -411,131 +549,6 @@ export function SkillFilesEditor({
 			<div className={styles.content}>
 				{file ? (
 					<>
-						<div className={styles.toolbar}>
-							<strong>{file.relativePath}</strong>
-							{extension === "md" && text !== null && (
-								<button
-									type="button"
-									className={`${preview ? styles.activeToggle : styles.small} ${styles.previewToggle}`}
-									aria-pressed={preview}
-									onClick={() => setPreview(!preview)}
-								>
-									<svg
-										className={styles.actionIcon}
-										aria-hidden="true"
-										focusable="false"
-										viewBox="0 0 24 24"
-									>
-										<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-										<circle cx="12" cy="12" r="3" />
-									</svg>
-									Preview
-								</button>
-							)}
-							<div
-								ref={actionsRoot}
-								className={styles.actionMenu}
-								onBlur={event => {
-									if (!event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false);
-								}}
-							>
-								<button
-									ref={actionsTrigger}
-									type="button"
-									className={styles.menuTrigger}
-									aria-label="File options"
-									title="File options"
-									aria-expanded={actionsOpen}
-									aria-controls={actionsId}
-									onClick={() => setActionsOpen(value => !value)}
-								>
-									•••
-								</button>
-								{actionsOpen && (
-									<div id={actionsId} className={styles.menuPanel} role="group" aria-label="File options">
-										{!readOnly && file.relativePath !== "SKILL.md" && (
-											<button
-												type="button"
-												disabled={saving}
-												onClick={() => {
-													setActionsOpen(false);
-													actionsTrigger.current?.focus();
-													openPathDialog(file.relativePath);
-												}}
-											>
-												<svg
-													className={styles.actionIcon}
-													aria-hidden="true"
-													focusable="false"
-													viewBox="0 0 24 24"
-												>
-													<path d="m5 15-1 5 5-1L20 8l-4-4L5 15Zm9-9 4 4" />
-												</svg>
-												Rename file…
-											</button>
-										)}
-										<button
-											type="button"
-											onClick={() => {
-												download();
-												setActionsOpen(false);
-												actionsTrigger.current?.focus();
-											}}
-										>
-											<svg
-												className={styles.actionIcon}
-												aria-hidden="true"
-												focusable="false"
-												viewBox="0 0 24 24"
-											>
-												<path d="M12 3v11m0 0 4-4m-4 4-4-4M5 16v4h14v-4" />
-											</svg>
-											Download
-										</button>
-										{!readOnly && (
-											<label className={styles.menuCheck}>
-												<input
-													type="checkbox"
-													checked={file.isExecutable}
-													onChange={event =>
-														changeFiles(
-															files.map(item =>
-																item === file
-																	? { ...item, isExecutable: event.target.checked }
-																	: item
-															)
-														)
-													}
-												/>
-												Executable
-											</label>
-										)}
-										{!readOnly && (
-											<button
-												type="button"
-												className={styles.dangerItem}
-												disabled={file.relativePath === "SKILL.md"}
-												onClick={() => {
-													changeFiles(files.filter(item => item !== file));
-													setActionsOpen(false);
-													actionsTrigger.current?.focus();
-												}}
-											>
-												<svg
-													className={styles.actionIcon}
-													aria-hidden="true"
-													focusable="false"
-													viewBox="0 0 24 24"
-												>
-													<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />
-												</svg>
-												Remove file
-											</button>
-										)}
-									</div>
-								)}
-							</div>
-						</div>
 						{text === null ? (
 							<p className={styles.binary}>
 								Binary file, {fileBytes(file).length} bytes. Download to inspect it.

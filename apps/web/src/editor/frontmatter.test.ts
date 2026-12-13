@@ -3,6 +3,7 @@ import {
 	FRONTMATTER_SUGGESTIONS,
 	NESTED_METADATA_SUGGESTIONS,
 	findFrontmatterClose,
+	frontmatterDescription,
 	isFrontmatterDelimiter,
 	isValidFrontmatterKey,
 	splitFrontmatter,
@@ -173,5 +174,19 @@ describe("suggestions", () => {
 		expect(isValidFrontmatterKey("custom-key_1.x")).toBe(true);
 		expect(isValidFrontmatterKey("has space")).toBe(false);
 		expect(isValidFrontmatterKey("")).toBe(false);
+	});
+});
+
+describe("frontmatterDescription", () => {
+	it("reads plain, double-quoted and single-quoted descriptions", () => {
+		expect(frontmatterDescription("---\nname: a\ndescription: Plain words\n---\n")).toBe("Plain words");
+		expect(frontmatterDescription('---\ndescription: "Say \\"hi\\""\n---\n')).toBe('Say "hi"');
+		expect(frontmatterDescription("---\ndescription: 'It''s fine'\n---\n")).toBe("It's fine");
+	});
+
+	it("skips missing, block and unclosed descriptions", () => {
+		expect(frontmatterDescription("# No front matter")).toBeUndefined();
+		expect(frontmatterDescription("---\ndescription: >\n  folded\n---\n")).toBeUndefined();
+		expect(frontmatterDescription("---\ndescription: open")).toBeUndefined();
 	});
 });
