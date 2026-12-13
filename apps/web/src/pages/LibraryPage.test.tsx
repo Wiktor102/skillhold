@@ -111,13 +111,14 @@ function renderLibrary(entry = "/", csrfToken: string | null = "csrf") {
 }
 
 const row = async (name: string) => (await screen.findByRole("link", { name })).closest("li")!;
+const where = (item: HTMLElement) => item.querySelector('[data-cell="secondary"] > *')!;
 const rowNames = () =>
 	screen
 		.getAllByRole("listitem")
 		.map(item => item.querySelector("strong")?.textContent)
 		.filter(Boolean);
 
-it("lists every skill once, sorted by name, with one slot per computer", async () => {
+it("lists every skill once, sorted by name, with where it lives", async () => {
 	stubServer({
 		inventories: {
 			laptop: {
@@ -141,32 +142,30 @@ it("lists every skill once, sorted by name, with one slot per computer", async (
 	expect(rowNames()).toEqual(["code-review", "commit-message", "sql-review"]);
 	expect(within(review).getByText("code-review description")).toBeInTheDocument();
 	expect(within(review).getByRole("link", { name: "code-review" })).toHaveAttribute("href", "/skills/review");
-	expect(within(review).getByRole("link", { name: "code-review on Laptop: shared copy, online" })).toHaveAttribute(
-		"href",
-		"/skills/review#computer-laptop"
-	);
-	expect(within(review).getByRole("link", { name: /on Workstation: shared copy/ })).toBeInTheDocument();
+	expect(where(review)).toHaveTextContent("All computers");
+	expect(where(review)).toHaveAttribute("title", "Laptop, Workstation");
 	expect(within(review).queryByRole("status")).not.toBeInTheDocument();
 	expect(within(review).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
 
 	const sql = await row("sql-review");
 	expect(within(sql).getByText("2 separate copies")).toBeInTheDocument();
-	expect(within(sql).getByRole("link", { name: "sql-review on Laptop: copy only on this computer" })).toHaveAttribute(
+	expect(where(sql)).toHaveTextContent("Laptop, Workstation");
+	expect(within(sql).getByRole("link", { name: "sql-review on Laptop" })).toHaveAttribute(
 		"href",
 		"/devices/laptop/local/sql-laptop"
 	);
-	expect(within(sql).getByRole("link", { name: /sql-review on Workstation/ })).toHaveAttribute(
+	expect(within(sql).getByRole("link", { name: "sql-review on Workstation" })).toHaveAttribute(
 		"href",
 		"/devices/workstation/local/sql-workstation"
 	);
 	expect(within(sql).queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
 
-	// The Laptop slot stays empty for a Workstation-only skill, so Workstation keeps its column.
 	const commit = await row("commit-message");
-	const cells = commit.querySelector('[data-cell="secondary"]')!.children;
-	expect(cells).toHaveLength(2);
-	expect(cells[0]).toHaveAttribute("aria-hidden", "true");
-	expect(cells[1]).toHaveAccessibleName("commit-message on Workstation: copy only on this computer");
+	expect(where(commit)).toHaveTextContent("Only Workstation");
+	expect(within(commit).getByRole("link", { name: "commit-message on Workstation" })).toHaveAttribute(
+		"href",
+		"/devices/workstation/local/commit"
+	);
 	expect(within(commit).getByRole("button", { name: "Share commit-message" })).toBeEnabled();
 	expect(screen.queryByText(/old-copy/)).not.toBeInTheDocument();
 });
@@ -205,10 +204,10 @@ it("shows status only for attention, computer-specific copies and pending delive
 	expect(within(await row("waiting")).getByText("Waiting for Workstation")).toBeInTheDocument();
 	const attention = await row("attention");
 	expect(within(attention).getByText("Needs attention")).toBeInTheDocument();
-	expect(within(attention).getByRole("link", { name: /on Laptop: shared copy/ })).toHaveAttribute("data-attention");
 	const healthy = await row("healthy");
 	expect(healthy.querySelector('[data-cell="end"]')).toBeNull();
-	expect(within(healthy).getByRole("link", { name: "healthy on Workstation: shared copy, offline" })).toBeInTheDocument();
+	// An offline computer still holds the shared copy.
+	expect(where(healthy)).toHaveTextContent("All computers");
 	// The computer-specific copy folds into the shared skill instead of appearing as its own row.
 	expect(screen.getAllByRole("link", { name: "specific" })).toHaveLength(1);
 
@@ -328,14 +327,14 @@ it.each([
 		skills: [shared("shared", "foo", { isShared: false }), shared("stopped", "stopped-copy", { isShared: false })]
 	});
 	renderLibrary();
-	await screen.findByRole("link", { name: /foo on Laptop/ });
+	if (dirty) await screen.findByText("Sharing stopped");
+	else await screen.findByRole("link", { name: "foo on Laptop" });
 	const links = screen.getAllByRole("link", { name: "foo" });
 	expect(links).toHaveLength(1);
 	expect(screen.queryByText("stopped-copy")).not.toBeInTheDocument();
 	if (dirty) {
 		expect(links[0]).toHaveAttribute("href", "/skills/shared");
-		expect(screen.getByText("Sharing stopped")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: /foo on Laptop: shared copy/ })).toHaveAttribute("data-attention");
+		expect(where(links[0].closest("li")!)).toHaveTextContent("Laptop");
 	} else {
 		expect(links[0]).toHaveAttribute("href", "/devices/laptop/local/local");
 		expect(screen.queryByText("Sharing stopped")).not.toBeInTheDocument();
@@ -392,21 +391,34 @@ it("shares a one-computer skill from its row with the local promote command", as
 	expect(within(await row("release-notes")).getByRole("button", { name: "Share release-notes" })).toBeEnabled();
 });
 
-it("keeps a filtered computer in a named column past four computers", async () => {
-	const devices = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map(name => computer(name.toLowerCase(), name));
-	stubServer({
-		devices,
-		inventories: { echo: { localSkills: [local("e", "only-echo")] } },
-		skills: []
+it("summarizes where a skill lives however many computers there are", async () => {
+	const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"];
+	const devices = names.map(name => computer(name.toLowerCase(), name));
+	const inventories: Record<string, Inventory> = {};
+	devices.forEach(({ deviceId }, index) => {
+		inventories[deviceId] = {
+			observed: [delivered("everywhere"), ...(index < 6 ? [delivered("some")] : [])],
+			localSkills: index < 3 ? [local(`spread-${deviceId}`, "spread")] : []
+		};
 	});
-	renderLibrary("/?device=echo");
-	const cells = (await row("only-echo")).querySelector('[data-cell="secondary"]')!.children;
-	expect(cells).toHaveLength(4);
-	expect(cells[2]).toHaveAccessibleName("only-echo on Echo: copy only on this computer");
-	expect(cells[3]).toHaveAttribute("aria-hidden", "true");
+	inventories.juliet.localSkills = [local("j", "only-juliet")];
+	stubServer({ devices, inventories, skills: [shared("everywhere", "everywhere"), shared("some", "some")] });
+	const router = renderLibrary();
+	expect(where(await row("everywhere"))).toHaveTextContent("All computers");
+	const some = await row("some");
+	expect(where(some)).toHaveTextContent("6 of 10 computers");
+	expect(where(some)).toHaveAttribute("title", "Alpha, Bravo, Charlie, Delta, Echo, Foxtrot");
+	const spread = await row("spread");
+	expect(where(spread)).toHaveTextContent("3 computers");
+	expect(within(spread).getByText("3 separate copies")).toBeInTheDocument();
+
+	// The computer filter from Devices still finds a computer far down the list.
+	await router.navigate("/?device=juliet");
+	await waitFor(() => expect(rowNames()).toEqual(["everywhere", "only-juliet"]));
+	expect(where(await row("only-juliet"))).toHaveTextContent("Only Juliet");
 });
 
-it("marks a shared copy that has not reached its computer yet", async () => {
+it("shows a shared copy that has not reached its computer yet as waiting", async () => {
 	stubServer({
 		devices: [laptop],
 		inventories: { laptop: { observed: [delivered("fresh", "pending", { appliedRevisionId: null })] } },
@@ -414,9 +426,7 @@ it("marks a shared copy that has not reached its computer yet", async () => {
 	});
 	renderLibrary();
 	const fresh = await row("fresh-skill");
-	expect(
-		within(fresh).getByRole("link", { name: "fresh-skill on Laptop: shared copy not delivered yet, online" })
-	).toBeInTheDocument();
+	expect(where(fresh)).toHaveTextContent("Laptop");
 	expect(within(fresh).getByText("Waiting for Laptop")).toBeInTheDocument();
 });
 
@@ -439,26 +449,4 @@ it("clears Library filters and returns focus to search while preserving the crea
 	expect(screen.queryByRole("button", { name: /Remove filter/ })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
 	expect(name).toHaveValue("draft-skill");
-});
-
-it("keeps three named computer columns and counts the rest past four computers", async () => {
-	const devices = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"].map(name => computer(name.toLowerCase(), name));
-	stubServer({
-		devices,
-		inventories: {
-			alpha: { localSkills: [local("a", "spread")] },
-			delta: { localSkills: [local("d", "spread")] },
-			echo: { localSkills: [local("e", "spread")] }
-		},
-		skills: []
-	});
-	renderLibrary();
-	const spread = await row("spread");
-	const cells = spread.querySelector('[data-cell="secondary"]')!.children;
-	expect(cells).toHaveLength(4);
-	expect(cells[0]).toHaveAccessibleName("spread on Alpha: copy only on this computer");
-	expect(cells[1]).toHaveAttribute("aria-hidden", "true");
-	expect(cells[2]).toHaveAttribute("aria-hidden", "true");
-	expect(cells[3]).toHaveTextContent("+2 more: Delta, Echo");
-	expect(within(spread).getByText("3 separate copies")).toBeInTheDocument();
 });

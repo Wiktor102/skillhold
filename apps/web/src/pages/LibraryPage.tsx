@@ -1,5 +1,5 @@
 import { newOperationId } from "../api/operationId";
-import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
@@ -21,8 +21,6 @@ const categories = [
 	{ id: "local", label: "On one computer", matches: (row: LibraryRow) => !row.shared },
 	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
 ];
-// Every computer keeps one column. Past this many, the last column counts the remaining computers.
-const maxSlots = 4;
 
 export function LibraryPage({
 	csrfToken = null,
@@ -205,12 +203,6 @@ export function LibraryPage({
 			`${row.name} ${row.description ?? ""}`.toLowerCase().includes(searchTerm)
 	);
 	const visibleRows = scoped.filter(category.matches);
-	const overflow = computers.length > maxSlots;
-	// A filtered computer always keeps a named column, taking the last one if it would fall into "+N".
-	const named = computers.slice(0, maxSlots - 1);
-	const selected = computers.find(({ device }) => device.deviceId === computerId);
-	const slots = !overflow ? computers : selected && !named.includes(selected) ? [...named.slice(0, -1), selected] : named;
-	const slotCount = Math.max(1, slots.length + Number(overflow));
 	const inventoriesPending =
 		inventory.devices.isPending || inventory.computers.some(({ inventory }) => inventory.isPending);
 
@@ -222,39 +214,41 @@ export function LibraryPage({
 		inventory.devices.isSuccess &&
 		!inventory.enrolledComputers.length;
 
-	function renderCopy(row: LibraryRow, copy: SkillCopy) {
-		const label =
-			copy.kind === "shared"
-				? `${copy.device.name}: shared copy${copy.delivered ? "" : " not delivered yet"}, ${copy.online ? "online" : "offline"}`
-				: `${copy.device.name}: copy only on this computer`;
+	function renderWhere(row: LibraryRow) {
+		const where = row.where;
+		if (!where) return null;
 		return (
-			<Link
-				key={copy.device.deviceId}
-				className={styles.chip}
-				data-kind={copy.kind}
-				data-attention={copy.attention || undefined}
-				to={copy.to}
-				state={{ librarySearch }}
-				aria-label={`${row.name} on ${label}`}
-				title={label}
-			>
-				{copy.kind === "shared" && (
-					<span
-						className={styles.chipDot}
-						data-online={copy.online || undefined}
-						data-delivered={copy.delivered || undefined}
-						aria-hidden="true"
-					/>
+			<span className={styles.where} data-kind={row.shared ? "shared" : "local"} title={where.title}>
+				{row.shared ? <SyncedIcon /> : <ComputerIcon />}
+				<span className={styles.whereLabel}>
+					{where.linked ? (
+						<>
+							{where.linked.length === 1 && "Only "}
+							{where.linked.map((copy, index) => (
+								<span key={copy.device.deviceId}>
+									{index > 0 && ", "}
+									<Link
+										to={copy.to}
+										state={{ librarySearch }}
+										aria-label={`${row.name} on ${copy.device.name}`}
+									>
+										{copy.device.name}
+									</Link>
+								</span>
+							))}
+						</>
+					) : (
+						where.label
+					)}
+				</span>
+				{!where.linked && where.title && where.label !== where.title && (
+					<span className="visually-hidden">: {where.title}</span>
 				)}
-				<span className={styles.chipLabel}>{copy.device.name}</span>
-			</Link>
+			</span>
 		);
 	}
 
 	function renderRow(row: LibraryRow) {
-		const others = overflow
-			? computers.filter(item => !slots.includes(item)).flatMap(({ device }) => row.copies.get(device.deviceId) ?? [])
-			: [];
 		const rowSharing = sharing?.name === row.name;
 		const status = rowSharing ? { label: "Sharing…" } : row.status;
 		const shareable = row.shareable;
@@ -274,34 +268,7 @@ export function LibraryPage({
 				linkState={{ librarySearch }}
 				title={row.name}
 				description={row.description}
-				secondary={
-					<>
-						{slots.map(({ device }) => {
-							const copy = row.copies.get(device.deviceId);
-							return copy ? (
-								renderCopy(row, copy)
-							) : (
-								<span key={device.deviceId} className={styles.emptySlot} aria-hidden="true" />
-							);
-						})}
-						{overflow &&
-							(others.length ? (
-								<span
-									className={styles.chip}
-									data-kind="more"
-									title={others.map(copy => copy.device.name).join(", ")}
-								>
-									+{others.length}
-									<span className="visually-hidden">
-										{" "}
-										more: {others.map(copy => copy.device.name).join(", ")}
-									</span>
-								</span>
-							) : (
-								<span className={styles.emptySlot} aria-hidden="true" />
-							))}
-					</>
-				}
+				secondary={renderWhere(row)}
 				end={
 					status && (
 						<span className={styles.statusCell} title={status.title}>
@@ -526,30 +493,9 @@ export function LibraryPage({
 			{(missingComputer || query.data || rows.length > 0) &&
 				(visibleRows.length && !missingComputer ? (
 					<div className={styles.listFrame}>
-						<CompactList
-							aligned
-							className={styles.skillList}
-							style={{ "--slots": slotCount, "--stack-columns": Math.max(2, slotCount) } as CSSProperties}
-						>
+						<CompactList aligned className={styles.skillList}>
 							{visibleRows.map(renderRow)}
 						</CompactList>
-						{!deleted && (
-							<p className={styles.legend}>
-								<span>
-									<span className={styles.chip} data-kind="shared" aria-hidden="true">
-										<span className={styles.chipDot} data-online data-delivered />
-										Computer
-									</span>
-									Shared copy, kept in sync (dot shows online)
-								</span>
-								<span>
-									<span className={styles.chip} data-kind="local" aria-hidden="true">
-										Computer
-									</span>
-									Only on that computer
-								</span>
-							</p>
-						)}
 					</div>
 				) : missingComputer ? (
 					<p className={styles.empty}>
@@ -586,6 +532,23 @@ function Check({ on }: { on: boolean }) {
 	return (
 		<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" style={{ visibility: on ? "visible" : "hidden" }}>
 			<path d="m5 12 5 5L20 7" />
+		</svg>
+	);
+}
+
+function SyncedIcon() {
+	return (
+		<svg className={styles.whereIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+			<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8m0-4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" />
+		</svg>
+	);
+}
+
+function ComputerIcon() {
+	return (
+		<svg className={styles.whereIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+			<rect x="3" y="4.5" width="18" height="12" rx="2" />
+			<path d="M12 16.5v3.5m-4 0h8" />
 		</svg>
 	);
 }

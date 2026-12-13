@@ -7,19 +7,23 @@ type SharedSkill = components["schemas"]["LibrarySkillSummary"];
 
 export type LibraryComputer = { device: DeviceSummary; state: DeploymentState | undefined };
 
-/** A skill's presence on one computer: a delivered shared copy, or a copy that exists only there. */
+/** A skill's presence on one computer: a shared copy, or a copy that exists only there. */
 export type SkillCopy = {
 	kind: "shared" | "local";
 	device: DeviceSummary;
 	online: boolean;
 	attention: boolean;
-	/** False for a shared copy the computer has never applied yet. Local copies always exist. */
-	delivered: boolean;
 	to: string;
 	local?: LocalInventory;
 };
 
 export type LibraryRowStatus = { label: string; tone?: "warning" | "danger"; title?: string };
+
+/**
+ * Where a skill lives, summarized so the cell reads the same for two computers or twenty. `linked` holds the
+ * copies named in the label that open on their own: only computer-only copies, which have no shared page.
+ */
+export type LibraryRowWhere = { label: string; title?: string; linked?: SkillCopy[] };
 
 export type LibraryRow = {
 	key: string;
@@ -29,6 +33,7 @@ export type LibraryRow = {
 	shared?: SharedSkill;
 	builtin: boolean;
 	copies: Map<string, SkillCopy>;
+	where?: LibraryRowWhere;
 	status?: LibraryRowStatus;
 	attention: boolean;
 	/** The only copy of a computer-only skill, when it can start sharing from here. */
@@ -37,6 +42,21 @@ export type LibraryRow = {
 
 // Deliveries that leave no copy of the shared skill on the computer.
 const absent = new Set(["disabled", "retained", "not-present"]);
+
+function describeWhere(row: LibraryRow, total: number): LibraryRowWhere {
+	const copies = [...row.copies.values()].filter(copy => !row.shared || copy.kind === "shared");
+	const names = copies.map(copy => copy.device.name);
+	const title = names.join(", ") || undefined;
+	if (row.shared) {
+		if (!copies.length) return { label: "Not on any computer" };
+		if (copies.length === total && total > 1) return { label: "All computers", title };
+		if (copies.length <= 2) return { label: title!, title };
+		return { label: `${copies.length} of ${total} computers`, title };
+	}
+	if (copies.length === 1) return { label: `Only ${names[0]}`, title, linked: copies };
+	if (copies.length === 2) return { label: title!, title, linked: copies };
+	return { label: `${copies.length} computers`, title };
+}
 
 function count(items: string[], one: (name: string) => string, many: (count: number) => string) {
 	return items.length === 1 ? one(items[0]) : many(items.length);
@@ -98,10 +118,6 @@ export function buildLibraryRows({
 				kind: "shared",
 				device,
 				online: deviceOnline(state),
-				delivered: !(
-					observed.appliedRevisionId == null &&
-					(observed.status === "pending" || observed.status === "offline")
-				),
 				attention:
 					observed.needsAttention === true ||
 					localCopies.some(item => item.status === "conflict" || item.status === "invalid"),
@@ -157,7 +173,6 @@ export function buildLibraryRows({
 					device,
 					online: deviceOnline(state),
 					attention,
-					delivered: true,
 					to: `/devices/${device.deviceId}/local/${skill.skillId}`,
 					local: skill
 				});
@@ -166,6 +181,7 @@ export function buildLibraryRows({
 	}
 
 	for (const row of rows) {
+		if (!deleted) row.where = describeWhere(row, computers.length);
 		const localCopies = [...row.copies.values()].filter(copy => copy.kind === "local");
 		if (!row.shared) {
 			row.to = localCopies[0].to;
