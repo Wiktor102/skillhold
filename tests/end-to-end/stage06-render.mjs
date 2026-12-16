@@ -17,7 +17,9 @@ globalThis.window = {
 const vite = await createServer({
 	root: app,
 	server: { middlewareMode: true },
-	appType: "custom"
+	appType: "custom",
+	// Load one copy, so the components find the client provided below.
+	ssr: { noExternal: ["@tanstack/react-query"] }
 });
 try {
 	const { InstallInstructions } = await vite.ssrLoadModule("/src/components/InstallInstructions.tsx");
@@ -34,6 +36,8 @@ try {
 			})
 		)
 	).replace("<dialog ", "<dialog open ");
+	// Cancel the cache timers that would keep this process running.
+	client.clear();
 	const assets = path.join(app, "dist/assets");
 	const cssFile = (await readdir(assets)).find(name => /^index-.*\.css$/.test(name));
 	const css = await readFile(path.join(assets, cssFile), "utf8");
