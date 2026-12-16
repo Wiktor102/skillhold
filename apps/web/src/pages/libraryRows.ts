@@ -29,10 +29,12 @@ export type LibraryRow = {
 	key: string;
 	name: string;
 	description?: string;
-	to: string;
+	/** What the name opens. Missing when several copies match, so the name never picks one for the user. */
+	to?: string;
 	shared?: SharedSkill;
 	builtin: boolean;
-	copies: Map<string, SkillCopy>;
+	/** Every copy, including several on one computer. */
+	copies: SkillCopy[];
 	where?: LibraryRowWhere;
 	status?: LibraryRowStatus;
 	attention: boolean;
@@ -44,8 +46,8 @@ export type LibraryRow = {
 const absent = new Set(["disabled", "retained", "not-present"]);
 
 function describeWhere(row: LibraryRow, total: number): LibraryRowWhere {
-	const copies = [...row.copies.values()].filter(copy => !row.shared || copy.kind === "shared");
-	const names = copies.map(copy => copy.device.name);
+	const copies = row.copies.filter(copy => !row.shared || copy.kind === "shared");
+	const names = [...new Map(copies.map(copy => [copy.device.deviceId, copy.device.name])).values()];
 	const title = names.join(", ") || undefined;
 	if (row.shared) {
 		if (!copies.length) return { label: "Not on any device" };
@@ -53,9 +55,17 @@ function describeWhere(row: LibraryRow, total: number): LibraryRowWhere {
 		if (copies.length <= 2) return { label: title!, title };
 		return { label: `${copies.length} of ${total} devices`, title };
 	}
-	if (copies.length === 1) return { label: `Only ${names[0]}`, title, linked: copies };
-	if (copies.length === 2) return { label: title!, title, linked: copies };
-	return { label: `${copies.length} devices`, title };
+	const linked = copies.length === names.length ? copies : undefined;
+	if (names.length === 1) return { label: `Only ${names[0]}`, title: `Only ${names[0]}`, linked };
+	if (names.length === 2) return { label: title!, title, linked };
+	return { label: `${names.length} devices`, title };
+}
+
+/** Names a copy by its device, adding the folder when that device has more than one of the copies. */
+function describeCopy(copy: SkillCopy, copies: SkillCopy[]) {
+	const { device, local } = copy;
+	const repeated = copies.filter(other => other.device.deviceId === device.deviceId).length > 1;
+	return repeated && local?.location ? `${device.name} (${local.location})` : device.name;
 }
 
 function count(items: string[], one: (name: string) => string, many: (count: number) => string) {
@@ -65,11 +75,14 @@ function count(items: string[], one: (name: string) => string, many: (count: num
 export function buildLibraryRows({
 	skills,
 	computers,
+	deviceId,
 	deleted,
 	showBuiltins
 }: {
 	skills: SharedSkill[] | undefined;
 	computers: LibraryComputer[];
+	/** The device the list is filtered to; names then open that device's copy. */
+	deviceId?: string | null;
 	deleted: boolean;
 	showBuiltins: boolean;
 }): LibraryRow[] {
@@ -104,7 +117,7 @@ export function buildLibraryRows({
 			to: `/skills/${skill.skillId}`,
 			shared: skill,
 			builtin: false,
-			copies: new Map(),
+			copies: [],
 			attention: reportedAttention.has(skill.skillId)
 		};
 		rows.push(row);
@@ -114,7 +127,7 @@ export function buildLibraryRows({
 			const observed = state?.observed.find(item => item.skillId === skill.skillId && item.targetId === "agents");
 			if (!observed || absent.has(observed.status)) continue;
 			const localCopies = state?.localSkills.filter(item => item.sharedSkillId === skill.skillId) ?? [];
-			row.copies.set(device.deviceId, {
+			row.copies.push({
 				kind: "shared",
 				device,
 				online: deviceOnline(state),
@@ -156,19 +169,17 @@ export function buildLibraryRows({
 							key,
 							name: skill.name,
 							description: builtin ? builtinLabel(skill) : undefined,
-							to: "",
 							builtin,
-							copies: new Map(),
+							copies: [],
 							attention: false
 						};
 						byName.set(key, row);
 						rows.push(row);
 					}
 				}
-				if (row.copies.has(device.deviceId)) continue;
 				const attention = skill.status === "conflict" || skill.status === "invalid";
 				row.attention ||= attention;
-				row.copies.set(device.deviceId, {
+				row.copies.push({
 					kind: "local",
 					device,
 					online: deviceOnline(state),
@@ -182,9 +193,12 @@ export function buildLibraryRows({
 
 	for (const row of rows) {
 		if (!deleted) row.where = describeWhere(row, computers.length);
-		const localCopies = [...row.copies.values()].filter(copy => copy.kind === "local");
+		const localCopies = row.copies.filter(copy => copy.kind === "local");
+		const inScope = deviceId ? row.copies.filter(copy => copy.device.deviceId === deviceId) : row.copies;
+		// A shared skill opens its own page unless the filtered device only has separate copies with its name.
+		if (!row.shared || (deviceId && inScope.length && inScope.every(copy => copy.kind === "local")))
+			row.to = inScope.length === 1 ? inScope[0].to : undefined;
 		if (!row.shared) {
-			row.to = localCopies[0].to;
 			const only = localCopies.length === 1 ? localCopies[0] : undefined;
 			const skill = only?.local;
 			const sharedId = skill?.sharedSkillId;
@@ -199,27 +213,27 @@ export function buildLibraryRows({
 			)
 				row.shareable = only;
 		}
-		const names = (copies: SkillCopy[]) => copies.map(copy => copy.device.name);
+		const names = localCopies.map(copy => describeCopy(copy, localCopies));
 		if (row.shared && !row.shared.isShared && !row.shared.isDeleted)
 			row.status = { label: "Sharing stopped", tone: "danger", title: "Resolve the copies that still need attention" };
-		else if (row.attention || [...row.copies.values()].some(copy => copy.attention)) {
+		else if (row.attention || row.copies.some(copy => copy.attention)) {
 			row.attention = true;
 			row.status = { label: "Needs attention", tone: "danger" };
 		} else if (row.shared && localCopies.length)
 			row.status = {
 				label: count(
-					names(localCopies),
+					names,
 					name => `Separate copy on ${name}`,
 					total => `${total} separate copies`
 				),
 				tone: "warning",
-				title: `Not synced with the shared skill: ${names(localCopies).join(", ")}`
+				title: `Not synced with the shared skill: ${names.join(", ")}`
 			};
 		else if (!row.shared && !row.builtin && localCopies.length > 1)
 			row.status = {
 				label: `${localCopies.length} separate copies`,
 				tone: "warning",
-				title: `Separate skills with the same name: ${names(localCopies).join(", ")}`
+				title: `Separate skills with the same name: ${names.join(", ")}`
 			};
 		else if (specific.has(row)) {
 			const devices = specific.get(row)!;

@@ -274,6 +274,20 @@
 	font-weight: 700;
 }
 
+.copies [aria-expanded] {
+	min-height: 2rem;
+	padding: 0.2rem 0.7rem;
+	border-radius: 999px;
+	font-size: 0.82rem;
+	font-weight: 700;
+}
+
+.location {
+	display: block;
+	color: var(--ink-soft);
+	font-size: 0.78rem;
+}
+
 .share:not(:disabled):hover {
 	border-color: var(--brand);
 	background: color-mix(in srgb, var(--brand) 12%, var(--card));

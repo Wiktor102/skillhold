@@ -9,7 +9,7 @@ import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
 import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
-import { SkillActions } from "../components/SkillActions";
+import { SkillActions, SkillPopover } from "../components/SkillActions";
 import styles from "./LibraryPage.module.css";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -194,12 +194,13 @@ export function LibraryPage({
 	const rows = buildLibraryRows({
 		skills: query.data?.skills,
 		computers: computers.map(({ device, inventory }) => ({ device, state: inventory.data })),
+		deviceId: computerId,
 		deleted,
 		showBuiltins
 	});
 	const scoped = rows.filter(
 		row =>
-			(!computerId || row.copies.has(computerId)) &&
+			(!computerId || row.copies.some(copy => copy.device.deviceId === computerId)) &&
 			`${row.name} ${row.description ?? ""}`.toLowerCase().includes(searchTerm)
 	);
 	const visibleRows = scoped.filter(category.matches);
@@ -248,6 +249,36 @@ export function LibraryPage({
 		);
 	}
 
+	// Rows the name alone cannot open in full list every copy, with the folder that tells same-device copies apart.
+	function renderCopies(row: LibraryRow) {
+		const separate = row.copies.filter(copy => copy.kind === "local");
+		if (separate.length < (row.shared ? 1 : 2)) return null;
+		return (
+			<div className={styles.copies}>
+				<SkillPopover
+					label={`Copies of ${row.name}`}
+					triggerContent={<span className={styles.pillLabel}>Copies</span>}
+				>
+					{row.shared && (
+						<Link to={`/skills/${row.shared.skillId}`} state={{ librarySearch }}>
+							<SyncedIcon />
+							<strong>Shared skill</strong>
+						</Link>
+					)}
+					{separate.map(copy => (
+						<Link key={copy.to} to={copy.to} state={{ librarySearch }}>
+							<ComputerIcon />
+							<span>
+								<strong>{copy.device.name}</strong>{" "}
+								{copy.local?.location && <code className={styles.location}>{copy.local.location}</code>}
+							</span>
+						</Link>
+					))}
+				</SkillPopover>
+			</div>
+		);
+	}
+
 	function renderRow(row: LibraryRow) {
 		const rowSharing = sharing?.name === row.name;
 		const status = rowSharing ? { label: "Sharing…" } : row.status;
@@ -277,7 +308,7 @@ export function LibraryPage({
 					)
 				}
 				action={
-					shareable && (
+					shareable ? (
 						<button
 							type="button"
 							className={styles.share}
@@ -288,6 +319,8 @@ export function LibraryPage({
 						>
 							<span className={styles.pillLabel}>Share</span>
 						</button>
+					) : (
+						renderCopies(row)
 					)
 				}
 			/>

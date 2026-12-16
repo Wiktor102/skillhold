@@ -110,7 +110,15 @@ function renderLibrary(entry = "/", csrfToken: string | null = "csrf") {
 	return router;
 }
 
-const row = async (name: string) => (await screen.findByRole("link", { name })).closest("li")!;
+// Finds the row by its title, which is only a link when it opens a single skill.
+const row = async (name: string) => (await screen.findByText(name, { selector: "strong, strong > a" })).closest("li")!;
+const copyLinks = async (item: HTMLElement) => {
+	await userEvent.click(within(item).getByRole("button", { name: /^Copies of / }));
+	const cell = item.querySelector<HTMLElement>('[data-cell="action"]')!;
+	return within(cell)
+		.getAllByRole("link")
+		.map(link => [link.textContent?.trim(), link.getAttribute("href")]);
+};
 const where = (item: HTMLElement) => item.querySelector('[data-cell="secondary"] > *')!;
 const rowNames = () =>
 	screen
@@ -138,7 +146,7 @@ it("lists every skill once, sorted by name, with where it lives", async () => {
 	});
 	renderLibrary();
 	const review = await row("code-review");
-	expect(await screen.findByRole("link", { name: "sql-review" })).toBeInTheDocument();
+	await row("sql-review");
 	expect(rowNames()).toEqual(["code-review", "commit-message", "sql-review"]);
 	expect(within(review).getByText("code-review description")).toBeInTheDocument();
 	expect(within(review).getByRole("link", { name: "code-review" })).toHaveAttribute("href", "/skills/review");
@@ -411,11 +419,124 @@ it("summarizes where a skill lives however many devices there are", async () => 
 	const spread = await row("spread");
 	expect(where(spread)).toHaveTextContent("3 devices");
 	expect(within(spread).getByText("3 separate copies")).toBeInTheDocument();
+	expect(within(some).queryByRole("button", { name: /Copies/ })).not.toBeInTheDocument();
 
 	// The device filter from Devices still finds a device far down the list.
 	await router.navigate("/?device=juliet");
 	await waitFor(() => expect(rowNames()).toEqual(["everywhere", "only-juliet"]));
 	expect(where(await row("only-juliet"))).toHaveTextContent("Only Juliet");
+});
+
+it.each(["?device=workstation", "?group=computer&device=workstation"])(
+	"opens the filtered device's copy of a skill on three devices: %s",
+	async entry => {
+		stubServer({
+			devices: [laptop, computer("studio", "Studio"), workstation],
+			inventories: {
+				laptop: { localSkills: [local("review-laptop", "review")] },
+				studio: { localSkills: [local("review-studio", "review")] },
+				workstation: { localSkills: [local("review-workstation", "review")] }
+			},
+			skills: []
+		});
+		const router = renderLibrary(`/${entry}`);
+		const everyCopy = [
+			["Laptop", "/devices/laptop/local/review-laptop"],
+			["Studio", "/devices/studio/local/review-studio"],
+			["Workstation", "/devices/workstation/local/review-workstation"]
+		];
+		await screen.findByRole("button", { name: "Remove filter: On Workstation" });
+		const filtered = await row("review");
+		expect(await within(filtered).findByText("3 separate copies")).toBeInTheDocument();
+		expect(within(filtered).getByRole("link", { name: "review" })).toHaveAttribute(
+			"href",
+			"/devices/workstation/local/review-workstation"
+		);
+		expect(await copyLinks(filtered)).toEqual(everyCopy);
+		await userEvent.keyboard("{Escape}");
+
+		// Without the filter no copy is the obvious one, so the name opens none and the menu offers all three.
+		await router.navigate("/");
+		await waitFor(() => expect(screen.queryByRole("link", { name: "review" })).not.toBeInTheDocument());
+		const unfiltered = await row("review");
+		expect(await copyLinks(unfiltered)).toEqual(everyCopy);
+		expect(within(unfiltered).queryByRole("button", { name: /^Share/ })).not.toBeInTheDocument();
+	}
+);
+
+it("keeps same-name copies in different folders of one device apart", async () => {
+	const claude = local("claude-review", "review", { location: "/home/synthetic/.claude/skills/review" });
+	const codex = local("codex-review", "review", { location: "/home/synthetic/.codex/skills/review" });
+	stubServer({
+		inventories: { laptop: { localSkills: [claude, codex] }, workstation: {} },
+		skills: []
+	});
+	const router = renderLibrary();
+	const check = async () => {
+		const review = await row("review");
+		expect(where(review)).toHaveTextContent(/^Only Laptop$/);
+		const status = within(review).getByText("2 separate copies");
+		expect(status.closest("[title]")).toHaveAttribute(
+			"title",
+			"Separate skills with the same name: Laptop (/home/synthetic/.claude/skills/review), Laptop (/home/synthetic/.codex/skills/review)"
+		);
+		// Neither copy can be opened or shared by accident.
+		expect(within(review).queryByRole("link")).not.toBeInTheDocument();
+		expect(within(review).queryByRole("button", { name: /^Share/ })).not.toBeInTheDocument();
+		expect(await copyLinks(review)).toEqual([
+			["Laptop /home/synthetic/.claude/skills/review", "/devices/laptop/local/claude-review"],
+			["Laptop /home/synthetic/.codex/skills/review", "/devices/laptop/local/codex-review"]
+		]);
+		await userEvent.keyboard("{Escape}");
+	};
+	await check();
+	await router.navigate("/?device=laptop");
+	await screen.findByRole("button", { name: "Remove filter: On Laptop" });
+	await check();
+});
+
+it("keeps separate copies reachable when a shared skill has the same name", async () => {
+	stubServer({
+		inventories: {
+			laptop: {
+				observed: [delivered("review")],
+				localSkills: [
+					local("following", "review", { sharedSkillId: "review", relationship: "following" }),
+					local("claude-review", "review", { location: "/home/synthetic/.claude/skills/review" }),
+					local("codex-review", "review", {
+						location: "/home/synthetic/.codex/skills/review",
+						status: "conflict"
+					})
+				]
+			},
+			workstation: { localSkills: [local("workstation-review", "review")] }
+		},
+		skills: [shared("review", "review")]
+	});
+	const router = renderLibrary();
+	const review = await row("review");
+	expect(await within(review).findByText("Needs attention")).toBeInTheDocument();
+	expect(rowNames()).toEqual(["review"]);
+	expect(where(review)).toHaveTextContent("Laptop");
+	expect(within(review).getByRole("link", { name: "review" })).toHaveAttribute("href", "/skills/review");
+	expect(within(review).queryByRole("button", { name: /^Share/ })).not.toBeInTheDocument();
+	expect(await copyLinks(review)).toEqual([
+		["Shared skill", "/skills/review"],
+		["Laptop /home/synthetic/.claude/skills/review", "/devices/laptop/local/claude-review"],
+		["Laptop /home/synthetic/.codex/skills/review", "/devices/laptop/local/codex-review"],
+		["Workstation", "/devices/workstation/local/workstation-review"]
+	]);
+
+	// Workstation never received the shared skill, so its filtered row opens its own copy.
+	await router.navigate("/?device=workstation");
+	await waitFor(() =>
+		expect(screen.getByRole("link", { name: "review" })).toHaveAttribute(
+			"href",
+			"/devices/workstation/local/workstation-review"
+		)
+	);
+	await router.navigate("/?device=laptop");
+	await waitFor(() => expect(screen.getByRole("link", { name: "review" })).toHaveAttribute("href", "/skills/review"));
 });
 
 it("shows a shared copy that has not reached its device yet as waiting", async () => {
