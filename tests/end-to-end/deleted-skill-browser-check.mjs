@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { controlClient } from "./stage05-client.mjs";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const root = resolve(process.argv[2]);
 assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
@@ -15,7 +16,6 @@ page.setDefaultTimeout(30_000);
 page.on("dialog", dialog => dialog.accept());
 const errors = [];
 page.on("pageerror", error => errors.push(error.message));
-const paused = new Set();
 async function until(check, description) {
 	const deadline = Date.now() + 90_000;
 	do {
@@ -60,10 +60,10 @@ try {
 	}
 	for (const device of runtime.devices)
 		await until(() => status(device, "applied"), `automatic delivery on ${device.label}`);
-	// Suspend owned fixture companions so deletion precedes capture of their edits.
+	// Stop the fixture companions so deletion precedes capture of their edits. Suspending one mid-cycle could
+	// still upload its edit under the sharing policy it fetched before the deletion.
 	for (const device of runtime.devices) {
-		process.kill(device.pid, "SIGSTOP");
-		paused.add(device.pid);
+		await controlClient(root, device.label, "stop");
 		await writeFile(
 			join(device.home, ".agents/skills/deleted-edits/SKILL.md"),
 			`Synthetic private edit ${device.label}\n`
@@ -73,28 +73,36 @@ try {
 		operationId: crypto.randomUUID(),
 		expectedBaseRevisionId: created.revisionId
 	});
-	for (const pid of paused) process.kill(pid, "SIGCONT");
-	paused.clear();
+	for (const device of runtime.devices) await controlClient(root, device.label, "start");
 	for (const device of runtime.devices)
 		await until(() => status(device, "conflict"), `preserved dirty deletion on ${device.label}`);
 	assert.deepEqual((await request("/api/library/conflicts")).conflicts, []);
 	await page.reload();
-	const attention = page.getByRole("link", { name: /deleted-edits · Needs attention on Fixture A/ });
-	await attention.waitFor({ timeout: 75_000 });
-	await attention.click();
+	await page.getByRole("button", { name: "More Library options", exact: true }).click();
+	await page.getByRole("button", { name: "Show deleted skills", exact: true }).click();
+	const row = page.getByRole("listitem").filter({ has: page.getByText("deleted-edits", { exact: true }) });
+	await row.getByText("Needs attention", { exact: true }).waitFor({ timeout: 75_000 });
+	await row.getByRole("link", { name: "deleted-edits", exact: true }).click();
 	await page.getByRole("heading", { name: "deleted-edits", exact: true }).waitFor();
-	await page.getByRole("region", { name: "Computer delivery for deleted-edits" }).waitFor();
-	assert.equal(await page.getByRole("button", { name: "Use this computer's version everywhere", exact: true }).count(), 0);
+	// Attention opens the device list without a click on "Manage devices".
+	const devices = page.getByRole("list", { name: "Devices with deleted-edits", exact: true });
+	await devices.getByText("Changed on this device · choose a version", { exact: true }).first().waitFor();
+	assert.equal(
+		await devices.getByText("Changed on this device · choose a version", { exact: true }).count(),
+		runtime.devices.length
+	);
 	await page.getByLabel("Skill actions for Fixture A", { exact: true }).click();
+	await page.getByRole("button", { name: "Keep this device's version", exact: true }).waitFor();
+	assert.equal(await page.getByRole("button", { name: "Use this device's version everywhere", exact: true }).count(), 0);
 	await page.screenshot({ path: join(evidence, "deleted-dirty-desktop.png"), fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
 	await page.screenshot({ path: join(evidence, "deleted-dirty-narrow.png"), fullPage: true });
-	await page.getByRole("button", { name: "Keep this computer's version", exact: true }).first().click();
+	await page.getByRole("button", { name: "Keep this device's version", exact: true }).click();
 	await until(() => status(runtime.devices[0], "local"), "keep-local resolution");
 	await page.reload();
 	await page.getByLabel("Skill actions for Fixture B", { exact: true }).click();
-	await page.getByRole("button", { name: "Discard this computer's version", exact: true }).click();
+	await page.getByRole("button", { name: "Discard this device's version", exact: true }).click();
 	await until(() => status(runtime.devices[1], "disabled"), "discard-local resolution");
 	assert.equal(
 		await readFile(join(runtime.devices[0].home, ".agents/skills/deleted-edits/SKILL.md"), "utf8"),
@@ -108,6 +116,5 @@ try {
 		"PASS dirty deleted copies remain reachable; keep-local and discard resolve without resurrection at desktop and narrow widths"
 	);
 } finally {
-	for (const pid of paused) process.kill(pid, "SIGCONT");
 	await browser.close();
 }

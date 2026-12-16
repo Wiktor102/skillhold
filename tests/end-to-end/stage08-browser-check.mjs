@@ -195,7 +195,7 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
-	const actions = page.getByRole("button", { name: "Actions", exact: true });
+	const actions = page.getByRole("button", { name: "Skill actions", exact: true });
 	await actions.click();
 	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
 	await refresh.and(page.locator(":disabled")).waitFor();

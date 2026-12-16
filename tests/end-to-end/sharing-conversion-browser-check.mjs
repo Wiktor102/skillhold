@@ -66,7 +66,7 @@ try {
 			response.request().method() === "POST" &&
 			response.request().postDataJSON().action === "promote"
 	);
-	await page.getByRole("button", { name: "Start sharing", exact: true }).click();
+	await page.getByRole("button", { name: "Share", exact: true }).click();
 	const response = await responsePromise;
 	const request = response.request().postDataJSON();
 	const shared = await response.json();
@@ -96,7 +96,7 @@ try {
 	await controlClient(root, "A", "restart");
 	await applied(a, personal.skillId);
 	console.log("Sharing preserves identity, adopts both complete folders without rewriting, and replays safely");
-	await writeFile(join(b.home, ".agents/skills", name, "SKILL.md"), "# Continued edit from the joined computer\r\n");
+	await writeFile(join(b.home, ".agents/skills", name, "SKILL.md"), "# Continued edit from the joined device\r\n");
 	await until(
 		async () => (await readFile(join(a.home, ".agents/skills", name, "SKILL.md"), "utf8")).includes("Continued edit"),
 		"bidirectional edits"
@@ -114,8 +114,12 @@ try {
 	await applied(a, personal.skillId);
 	await applied(b, personal.skillId);
 	await page.goto(runtime.web);
-	await page.getByRole("link", { name: `${name} · Shared`, exact: false }).waitFor();
-	assert.equal(await page.getByRole("link", { name: new RegExp(`${name} · Only on`) }).count(), 0);
+	const row = page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+	await row.getByText("All devices", { exact: true }).waitFor();
+	assert.equal(await row.count(), 1);
+	assert.equal(await row.getByRole("link", { name, exact: true }).getAttribute("href"), `/skills/${personal.skillId}`);
+	assert.equal(await row.locator('a[href*="/local/"]').count(), 0);
+	assert.equal(await row.getByRole("button", { name: `Share ${name}`, exact: true }).count(), 0);
 	await page.screenshot({ path: join(root, "sharing-conversion.png"), fullPage: true });
 	assert.deepEqual(errors, []);
 	console.log("Filesystem and web edits continue syncing; Library shows one shared identity; no page errors");
