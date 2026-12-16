@@ -3,42 +3,26 @@
 	flex: 0 0 auto;
 }
 .pill {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	border: 2px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.25rem 0.75rem;
-	color: var(--ink);
-	background: var(--paper);
-	font: inherit;
-	font-size: 0.76rem;
-	font-weight: 700;
-	letter-spacing: 0.01em;
+	display: block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
+	padding: 0.35rem 0;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
 	cursor: pointer;
 }
-.dot {
-	width: 0.55rem;
-	height: 0.55rem;
-	border-radius: 50%;
-	background: var(--ink-faint);
-}
-.degraded {
-	border-color: var(--sun);
-}
-.degraded .dot {
-	background: var(--sun);
+.pill:hover {
+	text-decoration: underline;
 }
 .error {
-	border-color: var(--berry);
 	color: var(--berry);
 }
-.error .dot {
-	background: var(--berry);
-}
-.revoked {
-	color: var(--ink-soft);
+.degraded {
+	color: var(--warning);
 }
 .popover {
 	position: absolute;

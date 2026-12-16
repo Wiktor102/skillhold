@@ -207,11 +207,13 @@ try {
 			await page.goto(url + "/devices");
 			await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
 			await page.waitForLoadState("networkidle", { timeout: 15_000 });
-			await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
+
 			if (environment === "Development") {
 				const pill = page.getByRole("link", { name: "DEV", exact: true });
 				await pill.waitFor();
 				assert.equal(await page.getByRole("button", { name: "Sign out", exact: true }).innerText(), "Sign out");
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
+				await page.getByText("Troubleshooting").click();
 				await page.getByText(/host's LAN IP/).waitFor();
 				const status = await context.request.get(url + "/api/development/packages");
 				assert.ok(status.ok());
@@ -221,16 +223,17 @@ try {
 					"Prepare validated development packages before browser acceptance."
 				);
 				assert.equal(metadata.platforms[0].installerFileName, nativeFile);
-				const nativeLink = page.getByRole("link", { name: "Download Windows installer", exact: true });
+				await page.getByRole("button", { name: "Windows", exact: true }).click();
+				const nativeLink = page.getByRole("link", { name: "Download Skillhold for Windows", exact: true });
 				await nativeLink.waitFor();
 				const downloaded = await context.request.get(await nativeLink.getAttribute("href"));
 				assert.equal(downloaded.status(), 200);
 				assert.equal(hash(await downloaded.body()), hash(fixtureBytes));
-				await page.getByText(/Allow HTTP for a Development server/).waitFor();
+
 				await page.getByText(/Compare its fingerprint and publisher identity/).waitFor();
 				assert.equal(
 					await page
-						.locator("pre")
+						.locator("code")
 						.filter({ hasText: /install.ps1|Invoke-WebRequest|pwsh/ })
 						.count(),
 					0
@@ -251,6 +254,9 @@ try {
 				assert.ok(
 					(await nativeLink.getAttribute("href")).startsWith("http://192.0.2.10:5173/api/development/downloads/")
 				);
+				await page.getByRole("button", { name: /I’ve installed it/ }).click();
+				await page.getByText(/Allow HTTP for a Development server/).waitFor();
+				await page.getByRole("button", { name: /Back/ }).click();
 				await page.getByLabel("Development server address").fill("http://fixture.invalid?token=synthetic");
 				await page.getByRole("alert").filter({ hasText: "without credentials" }).waitFor();
 				assert.equal(await page.getByRole("link", { name: /Download .*installer/ }).count(), 0);
@@ -264,47 +270,50 @@ try {
 					})
 				);
 				await page.reload();
-				await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
 				await page.getByText(/Downloads are stale/).waitFor();
 				await manifestAt(join(devRoot, "assets"), true, false);
 				await page.reload();
-				await page.locator("details[open] > summary").filter({ hasText: "Install the companion" }).waitFor();
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
+				await page.getByRole("button", { name: "Linux", exact: true }).click();
+				await page.getByText("Development files").click();
 				await page.getByRole("link", { name: "Download Linux installer", exact: true }).waitFor();
-				assert.equal(await page.getByRole("link", { name: "Download Windows installer" }).count(), 0);
+				await page.getByRole("button", { name: "Windows", exact: true }).click();
+				await page.getByText("Development build").click();
+				assert.equal(await page.getByRole("link", { name: "Download Skillhold for Windows" }).count(), 0);
 				await page.getByText(/Windows x64 MSIX packages require/).waitFor();
 				results.checks.push(
 					"Development native download hash, graphical pairing and certificate guidance, stale and missing Windows, invalid address, keyboard focus, desktop/narrow no overflow"
 				);
 			} else {
-				await page.getByLabel("Trusted release origin").waitFor();
 				assert.equal(await page.getByRole("link", { name: "DEV", exact: true }).count(), 0);
+				await page.getByRole("button", { name: "Add device", exact: true }).click();
+				await page.getByRole("dialog").waitFor();
+
+				assert.equal(await page.getByLabel("Trusted release origin").count(), 0);
 				assert.equal((await context.request.get(url + "/api/development/packages")).status(), 404);
 				assert.equal((await context.request.get(url + "/api/development/downloads/install.sh")).status(), 404);
-				const trusted = page.getByLabel("Trusted release origin");
-				await trusted.fill("http://fixture.invalid?token=synthetic");
-				await page.getByText(/Enter an HTTPS release origin/).waitFor();
-				assert.equal(await page.getByRole("link", { name: "Download Windows installer" }).count(), 0);
-				await trusted.fill("https://releases.example.invalid/skillhold");
-				await page.getByLabel("Windows release").waitFor();
-				assert.equal(await page.getByRole("link", { name: "Download Windows installer" }).count(), 0);
+				await page.getByRole("button", { name: "Windows", exact: true }).click();
 				const catalog = await (await context.request.get(url + "/api/releases")).json();
 				assert.equal(catalog.releases.length, 1);
-				await page.getByLabel("Windows release").selectOption(catalog.releases[0].releaseId);
+				assert.equal(catalog.releaseOrigin, "https://releases.example.invalid/skillhold/");
 				assert.equal(
-					await page.getByRole("link", { name: "Download Windows installer" }).getAttribute("href"),
+					await page.getByRole("link", { name: "Download Skillhold for Windows" }).getAttribute("href"),
 					`https://releases.example.invalid/skillhold/0.8.0/${nativeFile}`
 				);
 				assert.equal(
 					await page
-						.locator("pre")
+						.locator("code")
 						.filter({ hasText: /install.ps1|Invoke-WebRequest|pwsh/ })
 						.count(),
 					0
 				);
+				const trusted = page.getByRole("link", { name: "Download Skillhold for Windows" });
 				await trusted.focus();
 				assert.equal(await trusted.evaluate(node => node === document.activeElement), true);
 				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-				assert.ok((await page.locator("pre").textContent()).includes("curl -fsSL"));
+				await page.getByRole("button", { name: "Linux", exact: true }).click();
+				await page.locator("code").filter({ hasText: "curl -fsSL" }).waitFor();
 				await page.screenshot({ path: join(evidence, "production-desktop.png"), fullPage: true });
 				await page.setViewportSize({ width: 390, height: 844 });
 				await page.screenshot({ path: join(evidence, "production-narrow.png"), fullPage: true });

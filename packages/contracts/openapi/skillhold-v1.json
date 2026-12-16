@@ -3738,7 +3738,8 @@
       "ReleaseCatalogResponse": {
         "required": [
           "releases",
-          "unavailableReason"
+          "unavailableReason",
+          "releaseOrigin"
         ],
         "type": "object",
         "properties": {
@@ -3749,6 +3750,12 @@
             }
           },
           "unavailableReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releaseOrigin": {
             "type": [
               "null",
               "string"

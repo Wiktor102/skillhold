@@ -1,8 +1,7 @@
 # Windows companion installation
 
-The primary Windows x64 installer is a signed MSIX. Download a listed native
-package in Devices, double-click it, then open Skillhold from Start. Enter the
-server address and approve the displayed pairing code in Devices. Approval may
+The primary Windows x64 installer is a signed MSIX. Open **Devices > Add device > Windows**, download the package, double-click it, then open Skillhold from Start. Enter the
+server address and choose **Codes match** in Devices after comparing both codes. Approval may
 happen on another computer. Installation does not require PowerShell 7, an owner
 password in a download, administrator sync privileges or LocalSystem.
 

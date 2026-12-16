@@ -96,10 +96,12 @@ public sealed class UpdateApiTests {
 		await using var fixture = await Fixture.CreateAsync();
 		var device = await fixture.EnrollAsync("Synthetic incompatible", "linux-arm64");
 		var catalog = (await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!;
+		Assert.Equal("https://releases.example.invalid/skillhold/", catalog.ReleaseOrigin);
 		var request = new CreateUpdateJobsRequest(Guid.NewGuid(), catalog.Releases.Single().ReleaseId, [device.DeviceId]);
 		using (var incompatible = await fixture.OwnerPostAsync("/api/updates", request)) Assert.Equal(HttpStatusCode.Conflict, incompatible.StatusCode);
 		File.WriteAllText(Path.Combine(fixture.Root, "releases", "0.7.0", "release.sig"), "unsigned");
 		var unavailable = (await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!;
+		Assert.Null(unavailable.ReleaseOrigin);
 		Assert.Empty(unavailable.Releases); Assert.NotNull(unavailable.UnavailableReason);
 		using var invalid = await fixture.OwnerPostAsync("/api/updates", request); Assert.Equal(HttpStatusCode.ServiceUnavailable, invalid.StatusCode);
 	}

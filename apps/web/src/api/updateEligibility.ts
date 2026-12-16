@@ -1,7 +1,7 @@
 import type { DeviceSummary } from "./devices";
 import type { ReleaseSummary, UpdateJob } from "./updates";
 export const terminalStates = new Set(["healthy", "failed", "rolled-back", "cancelled"]);
-function newer(target: string, current: string): boolean {
+export function newer(target: string, current: string): boolean {
 	const parse = (value: string) =>
 		/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value);
 	const next = parse(target),
@@ -36,24 +36,24 @@ export function updateEligibility(
 	jobs: UpdateJob[]
 ): string | null {
 	if (device.revokedAt || device.state.toLowerCase() === "revoked") return "Device revoked";
-	if (!device.capabilities.includes("remote-updates-v1")) return "Install an update-capable client first";
+	if (!device.capabilities.includes("remote-updates-v1")) return "Reinstall to enable updates";
 	if (!release) return "Choose a trusted release";
 	const platform = device.platform.toLowerCase().replace(/-x64$/, "").replace(/^win$/, "windows");
 	if (
 		!["linux-x64", "win-x64", "windows-x64"].includes(device.platform.toLowerCase()) ||
 		!release.artifacts.some(a => a.component === "client" && a.platform === platform && a.architecture === "x64")
 	)
-		return "No matching x64 package";
+		return "No download for this device";
 	if (platform === "windows") {
 		const artifact = release.artifacts.find(
 			a => a.component === "client" && a.platform === "windows" && a.architecture === "x64"
 		);
 		if (artifact?.fileName.endsWith(".msix") !== device.capabilities.includes("native-msix-updates-v1"))
-			return "Install the matching Windows package model first";
+			return "Requires a different Windows installer";
 	}
 	if (device.negotiatedProtocol < release.protocolMinimum || device.negotiatedProtocol > release.protocolMaximum)
-		return "Protocol incompatible";
-	if (!newer(release.version, device.agentVersion)) return "Release must be newer than the current version";
+		return "This version cannot communicate with this device";
+	if (!newer(release.version, device.agentVersion)) return "Already on this version or newer";
 	if (jobs.some(job => job.deviceId === device.deviceId && !terminalStates.has(job.state)))
 		return "Update already in progress";
 	return null;

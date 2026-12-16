@@ -10,7 +10,8 @@ public sealed record ReleaseSummaryResponse(
 
 public sealed record ReleaseCatalogResponse(
 	IReadOnlyList<ReleaseSummaryResponse> Releases,
-	string? UnavailableReason);
+	string? UnavailableReason,
+	string? ReleaseOrigin);
 
 public sealed record CreateUpdateJobsRequest(
 	Guid OperationId,

@@ -93,7 +93,8 @@ try {
 		"Private original after stop\r\n"
 	);
 	await page.goto(runtime.web + "/devices");
-	await page.getByRole("link", { name: "View skills on Fixture A", exact: true }).click();
+	await page.getByRole("button", { name: "Actions for Fixture A", exact: true }).click();
+	await page.getByRole("link", { name: "View skills", exact: true }).click();
 	await page.getByRole("button", { name: "Remove filter: On Fixture A", exact: true }).waitFor();
 	await page.getByRole("link", { name: "local-fixture", exact: true }).click();
 	await page.waitForURL(`**${localRoute}`);

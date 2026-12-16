@@ -26,37 +26,11 @@ describe("release origin validation", () => {
 	});
 });
 
-it("generates pairing commands with no credentials from explicit HTTPS origins", () => {
-	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<InstallInstructions serverOrigin="https://dashboard.example.invalid" />
-		</QueryClientProvider>
-	);
-	fireEvent.click(screen.getByText("Install the companion"));
-	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
-		target: { value: "https://releases.example.invalid/skillhold" }
-	});
-	expect(screen.getByText(/curl -fsSL/).textContent).toContain("--pair --server 'https://dashboard.example.invalid'");
-	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
-	expect(screen.getByText(/No separate PowerShell/)).toBeInTheDocument();
-});
-
-it("keeps insecure dashboards from generating authenticated install commands", () => {
-	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<InstallInstructions serverOrigin="http://dashboard.example.invalid" />
-		</QueryClientProvider>
-	);
-	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
-		target: { value: "https://releases.example.invalid/skillhold" }
-	});
-	expect(screen.getByRole("status")).toHaveTextContent("Open your dashboard over HTTPS");
-	expect(screen.queryByText(/curl -fsSL/)).toBeNull();
-});
-
-it("downloads only a selected native artifact from the trusted catalog and retains Linux commands", () => {
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(serverOrigin: string, releaseOrigin: string | null) {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+	client.setQueryData(["bootstrap"], { isDevelopment: false });
 	client.setQueryData(["releases"], {
+		releaseOrigin,
 		releases: [
 			{
 				releaseId: "native-fixture",
@@ -64,6 +38,11 @@ it("downloads only a selected native artifact from the trusted catalog and retai
 				artifacts: [
 					{ component: "client", platform: "windows", architecture: "x64", fileName: "skillhold-windows-x64.msix" }
 				]
+			},
+			{
+				releaseId: "previous",
+				version: "0.7.5",
+				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "previous.msix" }]
 			},
 			{
 				releaseId: "legacy-fixture",
@@ -82,20 +61,43 @@ it("downloads only a selected native artifact from the trusted catalog and retai
 	});
 	render(
 		<QueryClientProvider client={client}>
-			<InstallInstructions serverOrigin="https://dashboard.example.invalid" />
+			<InstallInstructions
+				serverOrigin={serverOrigin}
+				onAnother={() => {}}
+				onClose={() => {}}
+				busy={false}
+				connected={null}
+			/>
 		</QueryClientProvider>
 	);
-	fireEvent.change(screen.getByLabelText("Trusted release origin"), {
-		target: { value: "https://releases.example.invalid/skillhold" }
-	});
-	expect(screen.queryByRole("link", { name: "Download Windows installer" })).toBeNull();
-	fireEvent.change(screen.getByLabelText("Windows release"), { target: { value: "native-fixture" } });
-	expect(screen.getByRole("link", { name: "Download Windows installer" })).toHaveAttribute(
-		"href",
-		"https://releases.example.invalid/skillhold/0.8.0-rc.1/skillhold-windows-x64.msix"
+}
+const server = "https://dashboard.example.invalid",
+	origin = "https://releases.example.invalid/skillhold";
+it("defaults to a safe native download and generates the Linux command from the catalog", () => {
+	mount(server, origin);
+	expect(screen.queryByLabelText("Trusted release origin")).toBeNull();
+	fireEvent.click(screen.getByText("Windows"));
+	expect(screen.getByRole("link")).toHaveAttribute("href", origin + "/0.8.0-rc.1/skillhold-windows-x64.msix");
+	fireEvent.click(screen.getByText("Install a different version"));
+	expect(screen.getAllByRole("option")).toHaveLength(2);
+	fireEvent.change(screen.getByLabelText("Windows release"), { target: { value: "previous" } });
+	expect(screen.getByRole("link")).toHaveAttribute("href", origin + "/0.7.5/previous.msix");
+	fireEvent.click(screen.getByText(/I’ve installed it/));
+	expect(screen.getByText(server)).toBeInTheDocument();
+	fireEvent.click(screen.getByText(/Back/));
+	fireEvent.click(screen.getByText("Linux"));
+	expect(screen.getByText(/curl/).textContent).toBe(
+		"curl -fsSL '" + origin + "/install.sh' | sh -s -- --origin '" + origin + "' --pair --server '" + server + "'"
 	);
-	expect(screen.queryByRole("option", { name: "0.7.0" })).toBeNull();
-	expect(screen.queryByRole("option", { name: "0.8.1" })).toBeNull();
-	expect(screen.getByText(/curl -fsSL/)).toBeInTheDocument();
-	expect(screen.getByText(/You can approve on another device/)).toBeInTheDocument();
+});
+it.each([
+	[server, null],
+	[server, "https://user:pass@fixture.invalid"],
+	["http://dashboard.example.invalid", origin]
+])("withholds unsafe commands and links", (dashboard, location) => {
+	mount(dashboard!, location);
+	fireEvent.click(screen.getByText("Windows"));
+	expect(screen.queryByRole("link")).toBeNull();
+	fireEvent.click(screen.getByText("Linux"));
+	expect(screen.queryByText(/curl/)).toBeNull();
 });

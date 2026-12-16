@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createSearchParams, Link } from "react-router-dom";
 import {
 	approvePairing,
@@ -15,9 +15,13 @@ import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
+import { DeviceDialog } from "../components/DeviceDialog";
+import { CompactList, CompactListRow } from "../components/CompactList";
+import { SkillActions } from "../components/SkillActions";
+import { StatusDot } from "../components/ComputerChip";
 import { InstallInstructions } from "../components/InstallInstructions";
 
-const devicesQueryKey = ["devices"] as const;
+const devicesQueryKey = devicesQueryOptions.queryKey;
 const credentialWarningMs = 7 * 24 * 60 * 60 * 1000;
 
 type DevicesPageProps = {
@@ -58,7 +62,7 @@ function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void })
 		<section className={`${styles.statePanel} ${styles.statePanelError}`} role="alert">
 			<h2>Devices unavailable</h2>
 			<p>{describeApiError(error)}</p>
-			<div className={styles.stateActions}>
+			<div>
 				<button className={styles.secondaryButton} type="button" onClick={onRetry}>
 					Try again
 				</button>
@@ -76,256 +80,126 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 	);
 }
 
-function Capabilities({ capabilities }: { capabilities: string[] }) {
-	if (capabilities.length === 0) {
-		return null;
-	}
-
-	return (
-		<ul className={styles.capabilities} aria-label="Capabilities">
-			{capabilities.map(capability => (
-				<li key={capability}>{capability}</li>
-			))}
-		</ul>
-	);
+function platformName(platform: string) {
+	return /^win/i.test(platform) ? "Windows" : /^linux/i.test(platform) ? "Linux" : platform;
 }
 
-function PairingCard({
-	pairing,
-	recoveryDevice,
-	action,
-	onAction
-}: {
-	pairing: PendingPairingSummary;
-	recoveryDevice?: DeviceSummary;
-	action: DeviceAction | undefined;
-	onAction: (nextAction: DeviceAction) => void;
-}) {
-	const approvePending = action?.type === "approve" && action.id === pairing.pairingId;
-	const { isUnavailable } = useServerConnection();
-	const rejectPending = action?.type === "reject" && action.id === pairing.pairingId;
-	const busy = approvePending || rejectPending;
-
-	return (
-		<article className={`${styles.card} ${styles.pairingCard}`}>
-			<div className={styles.cardHeader}>
-				<div>
-					<h3>{pairing.name}</h3>
-					<p>{pairing.platform}</p>
-				</div>
-				<span className={`${styles.state} ${styles.statePending}`}>
-					<span className={styles.dot} aria-hidden="true" />
-					{pairing.state}
-				</span>
-			</div>
-
-			{pairing.recoverDeviceId && (
-				<p>
-					Credential recovery for {recoveryDevice?.name ?? pairing.recoverDeviceId}. Verify the code on that
-					computer before approving.
-				</p>
-			)}
-			<p className={styles.displayCode}>
-				<code>{pairing.displayCode}</code>
-			</p>
-			<dl className={styles.detailList}>
-				<Detail label="Agent version">{pairing.agentVersion}</Detail>
-				<Detail label="Expires">{formatDate(pairing.expiresAt)}</Detail>
-				<Detail label="Protocol">{pairing.negotiatedProtocol}</Detail>
-			</dl>
-			<Capabilities capabilities={pairing.capabilities} />
-
-			<div className={styles.cardActions}>
-				<button
-					className={styles.primaryButton}
-					disabled={isUnavailable || busy}
-					type="button"
-					onClick={() => onAction({ type: "approve", id: pairing.pairingId })}
-				>
-					{approvePending ? "Approving…" : "Approve"}
-				</button>
-				<button
-					className={styles.dangerButton}
-					disabled={isUnavailable || busy}
-					type="button"
-					onClick={() => onAction({ type: "reject", id: pairing.pairingId })}
-				>
-					{rejectPending ? "Rejecting…" : "Reject"}
-				</button>
-			</div>
-		</article>
-	);
+function pairingTitle(pairing: PendingPairingSummary, devices: DeviceSummary[]) {
+	return pairing.recoverDeviceId
+		? "Reconnect " + (devices.find(d => d.deviceId === pairing.recoverDeviceId)?.name ?? pairing.name)
+		: null;
 }
 
-function DeviceCard({
+type Panel = { type: "details" | "revoke" | "recover"; device: DeviceSummary };
+function DeviceRow({
 	device,
-	action,
-	onAction,
-	onSessionExpired,
-	observedAt
-}: {
-	observedAt: number;
-	onSessionExpired?: () => void;
-	device: DeviceSummary;
-	action: DeviceAction | undefined;
-	onAction: (nextAction: DeviceAction) => void;
-}) {
-	const reportedState = device.state.toLowerCase();
-	const { isUnavailable } = useServerConnection();
-	const revoked = device.revokedAt !== null || reportedState === "revoked";
-	const revokePending = action?.type === "revoke" && action.id === device.deviceId;
-	const credentialExpiresAt = revoked ? null : (device.credentialExpiresAt ?? null);
-	const credentialRemaining = credentialExpiresAt === null ? Infinity : Date.parse(credentialExpiresAt) - observedAt;
-
-	return (
-		<article className={styles.card}>
-			<div className={styles.cardHeader}>
-				<div>
-					<h3>{device.name}</h3>
-					<p>{device.platform}</p>
-				</div>
-				<DeviceStatus device={device} observedAt={observedAt} onSessionExpired={onSessionExpired} />
-			</div>
-
-			<dl className={styles.detailList}>
-				<Detail label="Agent version">{device.agentVersion}</Detail>
-				<Detail label="Enrolled">{formatDate(device.createdAt)}</Detail>
-				<Detail label="Last seen">{formatDate(device.lastSeenAt)}</Detail>
-				<Detail label="Protocol">{device.negotiatedProtocol}</Detail>
-				{credentialExpiresAt && <Detail label="Credential expires">{formatDate(credentialExpiresAt)}</Detail>}
-				{revoked && <Detail label="Revoked">{formatDate(device.revokedAt)}</Detail>}
-			</dl>
-			{credentialRemaining <= 0 ? (
-				<p>
-					Device credential expired. On this computer, run{" "}
-					<code>
-						{device.platform.startsWith("win") ? "Skillhold.Agent.exe" : "skillhold-agent"} pair --recover
-					</code>{" "}
-					with its existing installation paths, then approve the recovery here. Pending edits stay queued.
-				</p>
-			) : credentialRemaining <= credentialWarningMs ? (
-				<p>Device credential expires soon. Keep this computer connected so it can renew.</p>
-			) : null}
-			<Capabilities capabilities={device.capabilities} />
-			{!revoked && (
-				<div className={styles.cardActions}>
-					<Link
-						aria-label={`View skills on ${device.name}`}
-						className={`${styles.secondaryButton} ${styles.withIcon}`}
-						to={{
-							pathname: "/",
-							search: createSearchParams({ group: "computer", device: device.deviceId }).toString()
-						}}
-					>
-						<svg className={styles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-							<path d="M3.5 4.5h4v15h-4zM7.5 4.5h4v15h-4zM12 6l4-1.3 4.5 13.5-4 1.3z" />
-						</svg>
-						View skills
-					</Link>
-					<button
-						className={`${styles.dangerButton} ${styles.withIcon}`}
-						disabled={isUnavailable || revokePending}
-						type="button"
-						onClick={() => onAction({ type: "revoke", id: device.deviceId })}
-					>
-						<svg className={styles.actionIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-							<path d="M12 22c4-2 8-5.5 8-10V5l-8-3-8 3v7c0 4.5 4 8 8 10Z" />
-							<path d="m9.5 9.5 5 5m0-5-5 5" />
-						</svg>
-						{revokePending ? "Revoking…" : "Revoke credential"}
-					</button>
-				</div>
-			)}
-		</article>
-	);
-}
-
-function PairingsSection({
-	pairings,
-	devices,
-	action,
-	onAction
-}: {
-	pairings: PendingPairingSummary[];
-	devices: DeviceSummary[];
-	action: DeviceAction | undefined;
-	onAction: (nextAction: DeviceAction) => void;
-}) {
-	return (
-		<section className={styles.section} aria-labelledby="pending-pairings-heading">
-			<div className={styles.sectionHeading}>
-				<h2 id="pending-pairings-heading">Pending pairings</h2>
-				<span className={styles.count}>{pairings.length} pending</span>
-			</div>
-			{pairings.length > 0 ? (
-				<div className={styles.cards}>
-					{pairings.map(pairing => (
-						<PairingCard
-							action={action}
-							key={pairing.pairingId}
-							pairing={pairing}
-							recoveryDevice={devices.find(device => device.deviceId === pairing.recoverDeviceId)}
-							onAction={onAction}
-						/>
-					))}
-				</div>
-			) : (
-				<div className={styles.emptyPanel}>
-					<h3>No pending pairings</h3>
-				</div>
-			)}
-		</section>
-	);
-}
-
-function DevicesSection({
+	version,
 	observedAt,
+	disabled,
 	onSessionExpired,
-	devices,
-	action,
-	onAction
+	setPanel
 }: {
-	onSessionExpired?: () => void;
+	device: DeviceSummary;
+	version: ReactNode;
 	observedAt: number;
-	devices: DeviceSummary[];
-	action: DeviceAction | undefined;
-	onAction: (nextAction: DeviceAction) => void;
+	disabled: boolean;
+	onSessionExpired?: () => void;
+	setPanel: (panel: Panel) => void;
 }) {
+	const revoked = !!device.revokedAt || device.state.toLowerCase() === "revoked";
+	const remaining =
+		!revoked && device.credentialExpiresAt ? Date.parse(device.credentialExpiresAt) - observedAt : Infinity;
 	return (
-		<section className={styles.section} aria-labelledby="enrolled-devices-heading">
-			<div className={styles.sectionHeading}>
-				<h2 id="enrolled-devices-heading">Enrolled devices</h2>
-				<span className={styles.count}>{devices.length} enrolled</span>
-			</div>
-			{devices.length > 0 ? (
-				<div className={styles.cards}>
-					{devices.map(device => (
-						<DeviceCard
-							observedAt={observedAt}
-							onSessionExpired={onSessionExpired}
-							action={action}
-							device={device}
-							key={device.deviceId}
-							onAction={onAction}
-						/>
-					))}
-				</div>
-			) : (
-				<div className={styles.emptyPanel}>
-					<h3>No enrolled devices</h3>
-				</div>
+		<DeviceStatus device={device} observedAt={observedAt} onSessionExpired={onSessionExpired}>
+			{(status, online, count) => (
+				<CompactListRow
+					title={
+						<span role="heading" aria-level={2} title={device.name}>
+							{device.name}
+						</span>
+					}
+					description={
+						<>
+							{platformName(device.platform)}
+							{count !== undefined && " · " + count + (count === 1 ? " skill" : " skills")}
+						</>
+					}
+					secondary={
+						<>
+							<span className={styles.dot}>
+								<StatusDot online={online && remaining > 0} />
+							</span>
+							<div className={styles.connection}>
+								{remaining <= 0 ? (
+									<button className={styles.link} onClick={() => setPanel({ type: "recover", device })}>
+										Needs to reconnect
+									</button>
+								) : (
+									<>
+										{status}
+										{remaining <= credentialWarningMs && <small>Expires soon</small>}
+									</>
+								)}
+							</div>
+						</>
+					}
+					end={<div className={styles.version}>{version}</div>}
+					action={
+						<SkillActions compact text="⋯" label={"Actions for " + device.name}>
+							{!revoked && (
+								<Link
+									to={{
+										pathname: "/",
+										search: createSearchParams({
+											group: "computer",
+											device: device.deviceId
+										}).toString()
+									}}
+								>
+									View skills
+								</Link>
+							)}
+							<button onClick={() => setPanel({ type: "details", device })}>Technical details</button>
+							{!revoked && (
+								<button
+									data-danger
+									disabled={disabled}
+									onClick={() => {
+										setPanel({ type: "revoke", device });
+									}}
+								>
+									Revoke
+								</button>
+							)}
+						</SkillActions>
+					}
+				/>
 			)}
-		</section>
+		</DeviceStatus>
+	);
+}
+
+function Confirmation({ title, code, actions }: { title: string; code: string; actions: ReactNode }) {
+	return (
+		<>
+			<strong>{title}</strong>
+			<p>Check that it shows the same code.</p>
+			<div className={styles.code}>{code}</div>
+			<footer>{actions}</footer>
+		</>
 	);
 }
 
 export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
+	const [panel, setPanel] = useState<Panel | null>(null);
+	const [initial, setInitial] = useState<string[] | null>(null);
+	const [connected, setConnected] = useState<string | null>(null);
 	const queryClient = useQueryClient();
 	const { isUnavailable } = useServerConnection();
 	const devicesQuery = useQuery({
 		...devicesQueryOptions,
 		refetchOnWindowFocus: false,
-		refetchInterval: 30_000,
+		refetchInterval: (initial && !connected) || panel?.type === "recover" ? 2000 : 30_000,
 		retry: false
 	});
 	const actionMutation = useMutation({
@@ -349,7 +223,15 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 				onSessionExpired?.();
 			}
 		},
-		onSuccess: () => {
+		onSuccess: (_, action) => {
+			if (action.type === "revoke" || panel?.type === "recover") setPanel(null);
+			if (action.type !== "revoke") {
+				queryClient.setQueryData(
+					["devices"],
+					(data: DeviceListResponse | undefined) =>
+						data && { ...data, pairings: data.pairings.filter(p => p.pairingId !== action.id) }
+				);
+			}
 			void queryClient.invalidateQueries({ queryKey: devicesQueryKey });
 		}
 	});
@@ -387,49 +269,239 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 	}
 
 	const devices: DeviceListResponse = devicesQuery.data;
-	const action = actionMutation.isPending ? actionMutation.variables : undefined;
-
+	const busy = actionMutation.isPending;
+	const disabled = isUnavailable || busy || !csrfToken;
+	const error = actionMutation.isError && (!isNetworkError(actionMutation.error) || !isUnavailable) && (
+		<p role="alert" className={styles.actionError}>
+			{isNetworkError(actionMutation.error)
+				? "The connection interrupted this action. Retry to check its result."
+				: describeApiError(actionMutation.error)}
+		</p>
+	);
+	function start() {
+		actionMutation.reset();
+		setInitial(devices.pairings.map(p => p.pairingId));
+		setConnected(null);
+	}
+	function close() {
+		setInitial(null);
+		setPanel(null);
+		setConnected(null);
+		actionMutation.reset();
+	}
+	const recovery =
+		panel?.type === "recover" ? devices.pairings.find(p => p.recoverDeviceId === panel.device.deviceId) : undefined;
+	const pairing = initial ? devices.pairings.find(p => !initial.includes(p.pairingId)) : undefined;
+	function actions(p: PendingPairingSummary, inside = false) {
+		return (
+			<>
+				<button
+					className={styles.secondaryButton}
+					disabled={disabled}
+					onClick={() => actionMutation.mutate({ type: "reject", id: p.pairingId })}
+				>
+					Reject
+				</button>
+				<button
+					className={styles.primaryButton}
+					disabled={disabled}
+					onClick={() =>
+						actionMutation.mutate(
+							{ type: "approve", id: p.pairingId },
+							{
+								onSuccess: () => {
+									if (inside) setConnected(p.name);
+								}
+							}
+						)
+					}
+				>
+					Codes match
+				</button>
+			</>
+		);
+	}
 	return (
 		<div className={styles.page}>
 			<header className={styles.pageHeader}>
-				<div>
-					<h1>Devices</h1>
-				</div>
+				<h1>Devices</h1>
+				<button className={styles.primaryButton} onClick={start} disabled={busy}>
+					Add device
+				</button>
 			</header>
-
 			{devicesQuery.isError && !isNetworkError(devicesQuery.error) && (
 				<ErrorState error={devicesQuery.error} onRetry={() => void devicesQuery.refetch()} />
 			)}
-			{actionMutation.isError && (!isNetworkError(actionMutation.error) || !isUnavailable) && (
-				<p className={styles.actionError} role="alert">
-					{isNetworkError(actionMutation.error)
-						? "The connection interrupted this action. Retry to check its result."
-						: describeApiError(actionMutation.error)}
-				</p>
+			{!panel && !initial && error}
+			{!initial &&
+				!recovery &&
+				devices.pairings.map(p => (
+					<div key={p.pairingId} className={styles.banner}>
+						<strong>
+							{pairingTitle(p, devices.devices) ?? (
+								<>
+									“<span>{p.name}</span>” wants to connect
+								</>
+							)}
+						</strong>
+						<span>
+							Code <code>{p.displayCode}</code>
+						</span>
+						{actions(p)}
+					</div>
+				))}
+			{!devices.devices.length && !devices.pairings.length && (
+				<p className={styles.statePanel}>Add your first device to sync your shared skills.</p>
 			)}
-
-			<InstallInstructions open={devices.devices.length === 0 && devices.pairings.length === 0} />
-			<ClientUpdates devices={devices.devices} csrfToken={csrfToken} onSessionExpired={onSessionExpired} />
-
-			<PairingsSection
-				action={action}
-				pairings={devices.pairings}
+			<ClientUpdates
 				devices={devices.devices}
-				onAction={nextAction => {
-					actionMutation.reset();
-					actionMutation.mutate(nextAction);
-				}}
-			/>
-			<DevicesSection
-				observedAt={devicesQuery.dataUpdatedAt}
+				csrfToken={csrfToken}
 				onSessionExpired={onSessionExpired}
-				action={action}
-				devices={devices.devices}
-				onAction={nextAction => {
-					actionMutation.reset();
-					actionMutation.mutate(nextAction);
+				onInstall={start}
+			>
+				{(version, releases) => {
+					const key = releases.find(r => r.version === panel?.device.agentVersion)?.trustKeyId;
+					return (
+						<>
+							<CompactList aligned className={styles.list}>
+								{devices.devices.map(device => (
+									<DeviceRow
+										key={device.deviceId}
+										device={device}
+										version={version(device)}
+										observedAt={devicesQuery.dataUpdatedAt}
+										disabled={disabled}
+										onSessionExpired={onSessionExpired}
+										setPanel={next => {
+											if (!busy) {
+												actionMutation.reset();
+												setPanel(next);
+											}
+										}}
+									/>
+								))}
+							</CompactList>
+							{panel && (
+								<DeviceDialog
+									busy={busy}
+									title={
+										(panel.type === "revoke"
+											? "Revoke access for "
+											: panel.type === "recover"
+												? "Reconnect "
+												: "Technical details · ") + panel.device.name
+									}
+									onClose={close}
+								>
+									{panel.type === "details" ? (
+										<dl className={styles.detailList}>
+											<Detail label="Agent version">{panel.device.agentVersion}</Detail>
+											<Detail label="Protocol">{panel.device.negotiatedProtocol}</Detail>
+											<Detail label="Capabilities">
+												{panel.device.capabilities.join(", ") || "None"}
+											</Detail>
+											<Detail label="Enrolled">{formatDate(panel.device.createdAt)}</Detail>
+											<Detail label="Last seen">{formatDate(panel.device.lastSeenAt)}</Detail>
+											{panel.device.credentialExpiresAt && (
+												<Detail label="Credential expires">
+													{formatDate(panel.device.credentialExpiresAt)}
+												</Detail>
+											)}
+											{panel.device.revokedAt && (
+												<Detail label="Revoked">{formatDate(panel.device.revokedAt)}</Detail>
+											)}
+											{key && (
+												<Detail label="Catalog signing key for this version">
+													<code>{key}</code>
+												</Detail>
+											)}
+										</dl>
+									) : panel.type === "recover" ? (
+										recovery ? (
+											<>
+												<Confirmation
+													key={recovery.pairingId}
+													title="This device wants to reconnect."
+													code={recovery.displayCode}
+													actions={actions(recovery)}
+												/>
+												{error}
+											</>
+										) : (
+											<p>
+												Device credential expired. On this device, run{" "}
+												<code>
+													{/^win/i.test(panel.device.platform)
+														? "Skillhold.Agent.exe"
+														: "skillhold-agent"}{" "}
+													pair --recover
+												</code>{" "}
+												with its existing installation paths, then confirm the matching code here.
+												Pending edits stay queued.
+											</p>
+										)
+									) : (
+										<>
+											<p>
+												This device will stop syncing and must reconnect before it can access your
+												skills again.
+											</p>
+											{error}
+											<footer>
+												<button className={styles.secondaryButton} disabled={busy} onClick={close}>
+													Cancel
+												</button>
+												<button
+													className={styles.dangerButton}
+													disabled={disabled}
+													onClick={() =>
+														actionMutation.mutate({ type: "revoke", id: panel.device.deviceId })
+													}
+												>
+													Revoke access
+												</button>
+											</footer>
+										</>
+									)}
+								</DeviceDialog>
+							)}
+						</>
+					);
 				}}
-			/>
+			</ClientUpdates>
+			{initial && (
+				<InstallInstructions
+					onClose={close}
+					busy={busy}
+					onAnother={start}
+					connected={connected}
+					error={error}
+					pending={devices.pairings
+						.filter(p => initial.includes(p.pairingId))
+						.map(p => (
+							<button
+								key={p.pairingId}
+								className={styles.link}
+								onClick={() => setInitial(initial.filter(id => id !== p.pairingId))}
+							>
+								{pairingTitle(p, devices.devices) ?? "Review request from " + p.name}
+							</button>
+						))}
+					confirmation={
+						pairing && (
+							<Confirmation
+								key={pairing.pairingId}
+								title={
+									pairingTitle(pairing, devices.devices) ??
+									"“" + pairing.name + "” (" + platformName(pairing.platform) + ") wants to connect"
+								}
+								code={pairing.displayCode}
+								actions={actions(pairing, true)}
+							/>
+						)
+					}
+				/>
+			)}
 		</div>
 	);
 }

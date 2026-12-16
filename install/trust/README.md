@@ -10,7 +10,7 @@ Build a complete catalog on Windows with `python scripts/package-release.py --pl
 
 For isolated tests, pass `--development` when packaging and explicitly opt in to development verification in installers. Use a temporary test key and disposable roots. Production installers reject development manifests by default. A production host must never publish fixture keys or development assets as trusted releases.
 
-Host versioned release directories and their embedded-key scripts at an operator-controlled HTTPS origin. Never add credentials to release URLs. The dashboard's `VITE_RELEASE_ORIGIN` can supply that location; without it the owner supplies an origin explicitly.
+Host versioned release directories and their embedded-key scripts at an operator-controlled HTTPS origin. Never add credentials to release URLs. Set `Skillhold:Updates:ReleaseOrigin` on the server. **Devices > Add device** uses the HTTPS address returned by the trusted catalog.
 
 Key rotation requires an operator upgrade distributing the new client pin and bootstrap scripts through a trusted channel. Remove revoked pins from server/client configuration and withdraw affected catalog entries. Already claimed jobs retain their signed envelope and can finish offline under the old client pin. Reinstall accepts the installed version only; dashboard updates require a strictly newer version and failed starts can roll back to the recorded previous installation. See [update trust and recovery](../../docs/implementation/stage07-updates.md).
 
