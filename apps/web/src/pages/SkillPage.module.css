@@ -6,83 +6,6 @@
 	gap: 1rem;
 }
 
-.header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
-	flex-wrap: wrap;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.25rem 1.4rem;
-}
-
-.titleBlock {
-	display: flex;
-	align-items: center;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	min-width: 0;
-}
-
-.header h1 {
-	margin: 0;
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(1.8rem, 3vw, 2.4rem);
-	letter-spacing: -0.02em;
-	line-height: 1.1;
-	color: var(--ink);
-	overflow-wrap: anywhere;
-}
-
-.detailHeader {
-	padding: 0.9rem 1.15rem;
-}
-
-.detailTitle {
-	flex: 1 1 14rem;
-	min-width: 0;
-}
-
-.sharingStatus {
-	margin: 0.25rem 0 0;
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-}
-
-.statusPill {
-	display: inline-block;
-	border: 2px solid var(--ink);
-	border-radius: 999px;
-	padding: 0.2rem 0.8rem;
-	font-size: 0.8rem;
-	font-weight: 700;
-}
-
-.statusSaved {
-	background: var(--pine-ink);
-	color: var(--pine);
-}
-
-.statusDraft {
-	background: var(--sun);
-	color: var(--sun-ink);
-}
-
-.actions {
-	display: flex;
-	align-items: center;
-	gap: 0.6rem;
-	flex-wrap: wrap;
-}
-
-.detailHeader .actions {
-	justify-content: flex-end;
-	margin-inline-start: auto;
-}
-
 .ghost {
 	min-height: 2.5rem;
 	font: inherit;
@@ -112,19 +35,6 @@ a.ghost {
 	cursor: not-allowed;
 }
 
-.controls {
-	display: flex;
-	align-items: flex-end;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.1rem 1.25rem;
-}
-
-.controls label,
 .renameForm label {
 	display: grid;
 	gap: 0.4rem;
@@ -134,7 +44,6 @@ a.ghost {
 	font-size: 0.85rem;
 }
 
-.controls input,
 .renameForm input {
 	min-height: 2.75rem;
 	font: inherit;
@@ -157,7 +66,7 @@ a.ghost {
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 1.2rem;
 	cursor: pointer;
-	box-shadow: var(--shadow-pop);
+	box-shadow: 2px 2px 0 rgba(34, 26, 16, 0.9);
 	transition:
 		transform 120ms ease,
 		box-shadow 120ms ease,
@@ -167,11 +76,11 @@ a.ghost {
 .save:hover:not(:disabled) {
 	background: var(--brand-strong);
 	transform: translate(-1px, -1px);
-	box-shadow: 5px 5px 0 rgba(34, 26, 16, 0.9);
+	box-shadow: 3px 3px 0 rgba(34, 26, 16, 0.9);
 }
 
 .save:active:not(:disabled) {
-	transform: translate(2px, 2px);
+	transform: translate(1px, 1px);
 	box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
 }
 
@@ -180,42 +89,27 @@ a.ghost {
 	cursor: not-allowed;
 }
 
-.detailHeader .save {
-	min-height: 2.5rem;
-	padding: 0.45rem 0.75rem;
+/* "Unsaved draft" keeps its place in the editor toolbar so Discard and Save never shift. */
+.draftState {
+	color: var(--ink-soft);
 	font-size: 0.9rem;
 }
 
-.detailHeader .save:is(:hover, :active) {
-	transform: none;
+.draftState[aria-hidden="true"] {
+	visibility: hidden;
+}
+
+.save,
+.ghost {
+	min-height: 2.25rem;
+	padding-block: 0.35rem;
+	font-size: 0.9rem;
 }
 
 .renameForm h2 {
 	margin: 0;
 	font-family: var(--font-display);
 	font-size: 1.5rem;
-}
-
-.editorSection {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 0.6rem;
-}
-
-.editorActions {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	align-items: center;
-	gap: 0.6rem;
-}
-
-.editorActions .statusDraft[aria-hidden="true"] {
-	visibility: hidden;
-}
-
-.editorActions .save {
-	min-inline-size: 7rem;
 }
 
 .notice {
@@ -261,15 +155,6 @@ a.ghost {
 .line {
 	color: var(--ink-soft);
 	margin: 0;
-}
-
-.footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	margin: 0.25rem 0;
 }
 
 .history {
@@ -318,41 +203,6 @@ a.ghost {
 .page a:focus-visible {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
-}
-
-@media (max-width: 600px) {
-	.controls label {
-		flex-basis: 100%;
-	}
-	.header {
-		align-items: flex-start;
-		flex-direction: column;
-	}
-	.detailHeader {
-		flex-direction: row;
-		align-items: center;
-		gap: 0.4rem 0.55rem;
-		padding: 0.55rem 0.75rem;
-	}
-	.detailTitle {
-		flex: 1 1 7rem;
-		max-width: 100%;
-	}
-	.detailHeader:has(.save) .detailTitle {
-		flex-basis: 100%;
-	}
-	.detailHeader h1 {
-		font-size: clamp(1.4rem, 6vw, 1.55rem);
-		line-height: 1.08;
-	}
-	.sharingStatus {
-		margin-top: 0.1rem;
-	}
-	.detailHeader .actions {
-		flex-wrap: nowrap;
-		gap: 0.35rem;
-		margin-inline-start: auto;
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {

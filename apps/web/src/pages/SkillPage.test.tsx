@@ -10,17 +10,22 @@ import * as draftStorage from "../editor/files";
 import type { SkillFilesEditorProps } from "../components/SkillFilesEditor";
 
 vi.mock("../components/SkillFilesEditor", () => ({
-	SkillFilesEditor: ({ files, onChange, readOnly }: SkillFilesEditorProps) => (
-		<textarea
-			aria-label="Draft file"
-			readOnly={readOnly}
-			value={atob(files[0]?.contentBase64 ?? "")}
-			onChange={event =>
-				onChange(
-					files.map((file, index) => (index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file))
-				)
-			}
-		/>
+	SkillFilesEditor: ({ files, onChange, readOnly, actions }: SkillFilesEditorProps) => (
+		<section aria-label="Skill files">
+			{actions}
+			<textarea
+				aria-label="Draft file"
+				readOnly={readOnly}
+				value={atob(files[0]?.contentBase64 ?? "")}
+				onChange={event =>
+					onChange(
+						files.map((file, index) =>
+							index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file
+						)
+					)
+				}
+			/>
+		</section>
 	)
 }));
 
@@ -100,7 +105,7 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	deleted = true;
 	await client.invalidateQueries({ queryKey: ["library"] });
 	await screen.findByText(/The server has a newer revision/);
-	expect(screen.getByRole("region", { name: "Computer delivery for original-name" })).toBeInTheDocument();
+	expect(screen.getByText("Deleted", { exact: true }).closest("header")).toBeInTheDocument();
 	expect(screen.getByText(/The shared skill was deleted/)).toBeInTheDocument();
 	const editor = screen.getByRole("textbox", { name: "Draft file" });
 	expect(editor).not.toHaveAttribute("readonly");
@@ -191,6 +196,7 @@ function mountEditor(sharingStopped = false, hash = "") {
 								skillId: "skill-one",
 								revisionId,
 								name,
+								description: "A fixture skill",
 								isShared: !sharingStopped,
 								isDeleted: false
 							},
@@ -212,9 +218,9 @@ function mountEditor(sharingStopped = false, hash = "") {
 	);
 }
 
-it("focuses the linked computer when the skill and computers finish loading", async () => {
+it("focuses the linked device when the skill and devices finish loading", async () => {
 	mountEditor(true, "#computer-laptop");
-	const row = (await screen.findByText("Laptop", { exact: true })).closest("li");
+	const row = (await screen.findByRole("button", { name: "Skill folders for Laptop" })).closest("li");
 	expect(row).toHaveAttribute("id", "computer-laptop");
 	await waitFor(() => expect(row).toHaveFocus());
 });
@@ -261,11 +267,11 @@ it("removes persisted drafts on discard and save without a route revisit resurre
 	const editor = await screen.findByRole("textbox", { name: "Draft file" });
 	await userEvent.setup().type(editor, " changed");
 	vi.spyOn(window, "confirm").mockReturnValue(true);
-	await userEvent.setup().click(screen.getByRole("button", { name: "Discard changes" }));
+	await userEvent.setup().click(screen.getByRole("button", { name: "Discard" }));
 	await waitFor(async () => expect(await readDraft("skill-one")).toBeNull());
 	await userEvent.setup().type(editor, " saved");
 	await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
-	await screen.findByText(/Changes will sync to your computers/);
+	await screen.findByText(/Changes will sync to your devices/);
 	expect(await readDraft("skill-one")).toBeNull();
 	view.unmount();
 	mountEditor();
@@ -296,15 +302,15 @@ it("ignores a delayed recovery read after continuing, editing and discarding", a
 	await user.click(screen.getByRole("button", { name: "Continue without recovered draft" }));
 	const editor = await screen.findByRole("textbox", { name: "Draft file" });
 	const save = screen.getByRole("button", { name: "Save" });
-	const discard = screen.getByRole("button", { name: "Discard changes" });
+	const discard = screen.getByRole("button", { name: "Discard" });
 	await user.type(editor, " changed");
 	expect(screen.getByRole("button", { name: "Save" })).toBe(save);
-	expect(screen.getByRole("button", { name: "Discard changes" })).toBe(discard);
+	expect(screen.getByRole("button", { name: "Discard" })).toBe(discard);
 	expect(save).toBeEnabled();
 	expect(discard).toBeEnabled();
 	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "false");
 	vi.spyOn(window, "confirm").mockReturnValue(true);
-	await user.click(screen.getByRole("button", { name: "Discard changes" }));
+	await user.click(screen.getByRole("button", { name: "Discard" }));
 	await act(async () => finish(saved));
 	expect(editor).toHaveValue("server bytes");
 	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "true");
@@ -331,7 +337,7 @@ it("shows failed draft removal and retries without resurrecting discarded edits"
 		throw new Error("unavailable");
 	});
 	vi.spyOn(window, "confirm").mockReturnValue(true);
-	await userEvent.setup().click(screen.getByRole("button", { name: "Discard changes" }));
+	await userEvent.setup().click(screen.getByRole("button", { name: "Discard" }));
 	await screen.findByText(/Could not remove your browser draft/);
 	expect(editor).toHaveValue("server bytes");
 	remove.mockRestore();
@@ -356,7 +362,7 @@ it("keeps editing in memory when the tiny tab identity cannot be read or written
 it("keeps stopped skill delivery available while its canonical editor remains read-only", async () => {
 	mountEditor(true);
 	expect(await screen.findByText(/Resolve any copies that still need attention/)).toBeInTheDocument();
-	expect(screen.getByRole("region", { name: "Computer delivery for server" })).toBeInTheDocument();
+	expect(await screen.findByRole("button", { name: /Manage devices/ })).toBeInTheDocument();
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
 	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	expect(screen.getByText("Not shared", { exact: true })).toBeInTheDocument();
@@ -369,7 +375,7 @@ it("keeps stopped skill delivery available while its canonical editor remains re
 		"href",
 		"/devices/laptop/local/local-source"
 	);
-	await user.click(screen.getByRole("button", { name: "Actions" }));
+	await user.click(screen.getByRole("button", { name: "Skill actions" }));
 	expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
 	expect(screen.queryByRole("button", { name: "Delete shared skill…" })).not.toBeInTheDocument();
 });
@@ -398,16 +404,19 @@ it("orders the shared detail, preserves keyboard access and renames through the 
 	mountEditor();
 	const editor = await screen.findByRole("textbox", { name: "Draft file" });
 	const header = screen.getByRole("heading", { name: "server" }).closest("header")!;
-	const computers = screen.getByRole("region", { name: "Computer delivery for server" });
-	expect(header.nextElementSibling).toBe(computers);
-	expect(computers.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	const files = screen.getByRole("region", { name: "Skill files" });
+	// The editor follows the header directly, and its toolbar holds Discard and Save.
+	expect(header.nextElementSibling).toBe(files);
+	expect(within(files).getByRole("button", { name: "Save" })).toBeInTheDocument();
 	expect(within(header).getByText("Shared", { exact: true })).toBeInTheDocument();
+	expect(within(header).getByText("A fixture skill")).toBeInTheDocument();
+	expect(await within(header).findByText("No paired devices")).toBeInTheDocument();
 	expect(screen.queryByRole("textbox", { name: "Skill name" })).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Discard changes" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
 
 	const user = userEvent.setup();
-	const actions = within(header).getByRole("button", { name: "Actions" });
+	const actions = within(header).getByRole("button", { name: "Skill actions" });
 	actions.focus();
 	await user.keyboard("{Enter}");
 	await user.tab();

@@ -269,3 +269,18 @@ it("preserves a batched text edit and name change when an upload finishes before
 	expect(decodeText(latest.files[0])).toBe("edited before commit");
 	expect(latest.files.map(file => file.relativePath)).toEqual(["SKILL.md", "asset.bin"]);
 });
+
+it("puts the skill's own actions in the toolbar after the open file's options", async () => {
+	render(
+		<SkillFilesEditor
+			files={[textFile("SKILL.md", "entry")]}
+			onChange={vi.fn()}
+			actions={<button type="button">Save</button>}
+		/>
+	);
+	await screen.findByRole("textbox", { name: "Code" });
+	const save = screen.getByRole("button", { name: "Save" });
+	const fileOptions = screen.getByRole("button", { name: "File options" });
+	expect(save.parentElement?.parentElement).toBe(fileOptions.closest("div")?.parentElement);
+	expect(fileOptions.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

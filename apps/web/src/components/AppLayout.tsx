@@ -1,5 +1,5 @@
 import { useServerConnection } from "../hooks/useServerConnection";
-import { NavLink, Outlet } from "react-router-dom";
+import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
 import styles from "./AppLayout.module.css";
 import { developmentIdentity, useDevelopment } from "../hooks/useDevelopment";
 
@@ -44,6 +44,9 @@ const navigation = [
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
 	const { isUnavailable, isRetrying, isRestored, retry } = useServerConnection();
 	const { isDevelopment, packages } = useDevelopment();
+	const { pathname } = useLocation();
+	// Every skill page, shared or on one computer, belongs to the Library.
+	const onSkillPage = ["/skills/:skillId", "/devices/:deviceId/local/:skillId"].some(path => matchPath(path, pathname));
 	const isLive = !isUnavailable && connectionState !== "disconnected" && connectionState !== "connecting";
 	return (
 		<div className={styles.appShell}>
@@ -61,9 +64,11 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 					{navigation.map(item => (
 						<NavLink
 							className={({ isActive }) =>
-								isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+								isActive || (onSkillPage && item.to === "/")
+									? `${styles.navLink} ${styles.navLinkActive}`
+									: styles.navLink
 							}
-							end={item.to === "/"}
+							end={item.to === "/" || item.to === "/devices"}
 							key={item.to}
 							to={item.to}
 						>

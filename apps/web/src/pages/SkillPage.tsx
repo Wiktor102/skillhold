@@ -10,6 +10,7 @@ import { ApiRequestError, describeApiError, isNetworkError } from "../api/reques
 import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
 import { LibraryBackLink } from "../components/LibraryBackLink";
+import { SkillHeader } from "../components/SkillHeader";
 import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./SkillPage.module.css";
@@ -199,7 +200,7 @@ function SkillEditor({
 			clearDraft();
 			setMessage(
 				action === "save"
-					? "Saved. Changes will sync to your computers."
+					? "Saved. Changes will sync to your devices."
 					: action === "delete"
 						? "Skill deleted. Its history remains available."
 						: "Revision restored."
@@ -237,28 +238,11 @@ function SkillEditor({
 	return (
 		<div className={styles.page}>
 			<LibraryBackLink />
-			<header className={`${styles.header} ${styles.detailHeader}`}>
-				<div className={styles.detailTitle}>
-					<h1>{skill?.name ?? "Skill"}</h1>
-					{skill && (
-						<p className={styles.sharingStatus}>
-							{isShared && !isDeleted ? "Shared" : "Not shared"}
-							{isDeleted && " · Deleted"}
-						</p>
-					)}
-				</div>
-				<div className={styles.actions}>
-					{skill && !isDeleted && !isShared && (
-						<button
-							className={styles.save}
-							disabled={!canChangeSharing}
-							aria-expanded={choosingComputer}
-							onClick={() => setChoosingComputer(value => !value)}
-						>
-							Start sharing
-						</button>
-					)}
-					<SkillActions label="Actions" text="Actions">
+			<SkillHeader
+				title={skill?.name ?? "Skill"}
+				description={skill?.description}
+				menu={
+					<SkillActions label="Skill actions">
 						<button
 							disabled={!canRename}
 							onClick={() => current && setRename({ name: current.name, version: current })}
@@ -301,7 +285,7 @@ function SkillEditor({
 								onClick={() => {
 									if (
 										window.confirm(
-											"Delete this shared skill from the library and all shared installations? Computer-specific versions are preserved."
+											"Delete this shared skill from the library and all shared installations? Device-specific versions are preserved."
 										)
 									)
 										void mutate("delete");
@@ -314,20 +298,35 @@ function SkillEditor({
 							</button>
 						)}
 					</SkillActions>
-				</div>
-			</header>
-			{skill && (
-				<SkillDelivery
-					skillId={skillId}
-					name={skill.name}
-					revisionId={skill.revisionId}
-					sharingStopped={!isShared}
-					isDeleted={isDeleted}
-					choosingComputer={choosingComputer && !isShared && !isDeleted}
-					csrfToken={csrfToken}
-					onSessionExpired={onSessionExpired}
-				/>
-			)}
+				}
+			>
+				{skill && (
+					<SkillDelivery
+						skillId={skillId}
+						name={skill.name}
+						revisionId={skill.revisionId}
+						sharingStopped={!isShared}
+						isDeleted={isDeleted}
+						choosingComputer={choosingComputer && !isShared && !isDeleted}
+						action={
+							!isDeleted &&
+							!isShared && (
+								<button
+									type="button"
+									data-pill=""
+									disabled={!canChangeSharing}
+									aria-expanded={choosingComputer}
+									onClick={() => setChoosingComputer(value => !value)}
+								>
+									Start sharing
+								</button>
+							)
+						}
+						csrfToken={csrfToken}
+						onSessionExpired={onSessionExpired}
+					/>
+				)}
+			</SkillHeader>
 			{!isUnavailable && (detail.isPending || snapshot.isPending) ? (
 				<p role="status" className={styles.line}>
 					Loading skill…
@@ -393,9 +392,6 @@ function SkillEditor({
 					{message}
 				</p>
 			)}
-			{!isShared && (
-				<p role="status">Sharing has stopped. Independent copies are listed under their computers in the Library.</p>
-			)}
 			{showStopSharing && current && csrfToken && (
 				<StopSharingDialog
 					skillId={skillId}
@@ -403,7 +399,7 @@ function SkillEditor({
 					csrfToken={csrfToken}
 					onClose={() => setShowStopSharing(false)}
 					onStopped={() =>
-						setMessage("Sharing stopped. Offline computers will apply your choice when they reconnect.")
+						setMessage("Sharing stopped. Offline devices will apply your choice when they reconnect.")
 					}
 					onSessionExpired={onSessionExpired}
 				/>
@@ -499,43 +495,41 @@ function SkillEditor({
 				</dialog>
 			)}
 			{current && (
-				<section className={styles.editorSection} aria-label="Editor">
-					{(isShared || dirty) && (
-						<div className={styles.editorActions}>
-							<span
-								className={`${styles.statusPill} ${styles.statusDraft}`}
-								role="status"
-								aria-hidden={!dirty}
-							>
-								Unsaved draft
-							</span>
-							<button
-								className={styles.ghost}
-								disabled={!dirty || busy || (isUnavailable && !base)}
-								onClick={discard}
-							>
-								Discard changes
-							</button>
-							<button
-								className={styles.save}
-								disabled={!dirty || !canSave}
-								onClick={() => void mutate("save")}
-							>
-								{dirty && busy ? "Saving…" : "Save"}
-							</button>
-						</div>
-					)}
-					<SkillFilesEditor
-						editSessionKey={`${current.baseRevisionId}:${editSession}`}
-						files={current.files}
-						onChange={files => change({ files })}
-						readOnly={!isShared || busy || (isDeleted && !dirty)}
-						onSave={() => {
-							if (dirty && !renaming && !showStopSharing) void mutate("save");
-						}}
-						saving={busy}
-					/>
-				</section>
+				<SkillFilesEditor
+					editSessionKey={`${current.baseRevisionId}:${editSession}`}
+					files={current.files}
+					onChange={files => change({ files })}
+					readOnly={!isShared || busy || (isDeleted && !dirty)}
+					onSave={() => {
+						if (dirty && !renaming && !showStopSharing) void mutate("save");
+					}}
+					saving={busy}
+					actions={
+						(isShared || dirty) && (
+							<>
+								<span className={styles.draftState} role="status" aria-hidden={!dirty}>
+									Unsaved draft
+								</span>
+								<button
+									type="button"
+									className={styles.ghost}
+									disabled={!dirty || busy || (isUnavailable && !base)}
+									onClick={discard}
+								>
+									Discard
+								</button>
+								<button
+									type="button"
+									className={styles.save}
+									disabled={!dirty || !canSave}
+									onClick={() => void mutate("save")}
+								>
+									{dirty && busy ? "Saving…" : "Save"}
+								</button>
+							</>
+						)
+					}
+				/>
 			)}
 		</div>
 	);

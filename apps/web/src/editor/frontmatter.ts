@@ -216,3 +216,24 @@ export function validateSkillName(rawValue: string): string | null {
 	if (name.includes("--")) return "Skill name must not contain consecutive hyphens.";
 	return null;
 }
+
+/** The one-line `description` from SKILL.md front matter, for showing under the skill name. */
+export function frontmatterDescription(text: string): string | undefined {
+	const { closed, blockLines } = splitFrontmatter(text);
+	if (!closed) return undefined;
+	for (const line of blockLines) {
+		const field = FIELD_PATTERN.exec(line);
+		if (field?.[1] !== "description") continue;
+		const value = field[2].trim();
+		if (value.startsWith('"')) {
+			try {
+				return String(JSON.parse(value)) || undefined;
+			} catch {
+				return value;
+			}
+		}
+		if (/^'.*'$/s.test(value)) return value.slice(1, -1).replaceAll("''", "'") || undefined;
+		return /^[|>]/.test(value) ? undefined : value || undefined;
+	}
+	return undefined;
+}

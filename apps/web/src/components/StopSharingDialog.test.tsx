@@ -8,7 +8,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
-it("requires a computer for keep-one and sends the chosen retention with the current shared base", async () => {
+it("requires a device for keep-one and sends the chosen retention with the current shared base", async () => {
 	Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
 		configurable: true,
 		value: function (this: HTMLDialogElement) {
@@ -51,7 +51,7 @@ it("requires a computer for keep-one and sends the chosen retention with the cur
 	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Keep copies" }), "keep-one");
 	expect(screen.getByRole("button", { name: "Stop sharing" })).toBeDisabled();
 	await screen.findByRole("option", { name: "Laptop" });
-	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Computer" }), "laptop");
+	await userEvent.selectOptions(screen.getByRole("combobox", { name: "Device" }), "laptop");
 	await userEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
 	await waitFor(() => expect(onStopped).toHaveBeenCalledOnce());
 	expect(writes[0]).toMatchObject({ expectedSharedRevisionId: "base", retention: "keep-one", keepOnDeviceId: "laptop" });

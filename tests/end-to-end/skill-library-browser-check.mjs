@@ -15,7 +15,7 @@ const b = runtime.devices.find(d => d.label === "B");
 await writeFile(join(a.home, ".cursor/skills/local-fixture/notes.txt"), "Local supporting text\r\n");
 const collision = join(b.home, ".agents/skills/browser-skill");
 await mkdir(collision, { recursive: true });
-await writeFile(join(collision, "SKILL.md"), "This computer's private version\r\n");
+await writeFile(join(collision, "SKILL.md"), "This device's private version\r\n");
 await writeFile(join(collision, "private.bin"), new Uint8Array([0, 128, 255]));
 const system = join(a.home, ".codex/skills/.system/browser-builtin");
 await mkdir(system, { recursive: true });
@@ -56,6 +56,10 @@ async function waitStatus(id, status) {
 		`${status} delivery`
 	);
 }
+// The Library list item titled with exactly this skill name.
+function libraryRow(name) {
+	return page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+}
 async function menuFor(name) {
 	await page.getByLabel(`Skill actions for ${name}`, { exact: true }).click();
 }
@@ -66,28 +70,38 @@ try {
 	await page.getByRole("heading", { name: "Library", exact: true }).waitFor();
 	const search = page.getByRole("searchbox", { name: "Search skills" });
 	await search.fill("local-fixture");
-	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).waitFor();
-	await page.getByRole("link", { name: /local-fixture.*Only on Fixture B/ }).waitFor();
-	await page.getByRole("checkbox", { name: "Show built-in skills" }).check();
+	await page.getByRole("link", { name: "local-fixture on Fixture A", exact: true }).waitFor();
+	await page.getByRole("link", { name: "local-fixture on Fixture B", exact: true }).waitFor();
+	await page.getByText("2 separate copies", { exact: true }).waitFor();
 	await search.fill("browser-builtin");
-	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).waitFor({ timeout: 75_000 });
+	await page.getByText("No skills match your search.", { exact: true }).waitFor();
+	await page.getByRole("button", { name: "More Library options", exact: true }).click();
+	await page.getByRole("button", { name: "Show built-in skills", exact: true }).click();
+	const builtin = libraryRow("browser-builtin");
+	await builtin.getByText("Built-in · Codex", { exact: true }).waitFor({ timeout: 75_000 });
+	await builtin.getByRole("link", { name: "browser-builtin on Fixture A", exact: true }).waitFor();
 	await page.screenshot({ path: join(evidence, "library.png"), fullPage: true });
 	console.log("Library search finds independent same-name locals and opted-in Codex built-ins");
 
-	await page.getByRole("link", { name: /browser-builtin.*Built-in · Codex/ }).click();
+	await builtin.getByRole("link", { name: "browser-builtin", exact: true }).click();
 	await page.locator(".cm-content").waitFor();
 	assert.match(await page.locator(".cm-content").innerText(), /Synthetic Codex built-in/);
-	assert.equal(await page.getByRole("button", { name: /Start sharing|Save on|Delete from/ }).count(), 0);
+	await page.getByRole("button", { name: "Skill actions", exact: true }).click();
+	await page.getByRole("button", { name: "Reload from Fixture A", exact: true }).waitFor();
+	assert.equal(
+		await page.getByRole("button", { name: /^(Share|Save|Discard|Rename|Add files)$|^Delete from/ }).count(),
+		0
+	);
 	assert.equal(await page.locator(".cm-content[contenteditable=true]").count(), 0);
 	console.log("Built-in read succeeds with no mutation controls");
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
 	await search.fill("local-fixture");
-	await page.getByRole("link", { name: /local-fixture.*Only on Fixture A/ }).click();
+	await page.getByRole("link", { name: "local-fixture on Fixture A", exact: true }).click();
 	await page.getByRole("button", { name: "notes.txt", exact: true }).click();
 	await page.locator(".cm-content").fill("Private supporting text edited in browser\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
-	await page.getByText("Saved on this computer.", { exact: false }).waitFor();
+	await page.getByText("Saved on this device.", { exact: false }).waitFor();
 	assert.equal(
 		await readFile(join(a.home, ".cursor/skills/local-fixture/notes.txt"), "utf8"),
 		"Private supporting text edited in browser\r\n"
@@ -96,10 +110,10 @@ try {
 		await readFile(join(b.home, ".cursor/skills/local-fixture/notes.txt"), "utf8"),
 		"Local supporting text\r\n"
 	);
-	console.log("Direct private supporting-file editing stays on the owning computer");
+	console.log("Direct private supporting-file editing stays on the owning device");
 
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
-	await page.getByRole("button", { name: "Create or import", exact: true }).click();
+	await page.getByRole("button", { name: "New skill", exact: true }).click();
 	await page.getByLabel("Name", { exact: true }).fill("browser-skill");
 	await page.getByLabel("Description", { exact: true }).fill("Synthetic browser acceptance");
 	await page.getByRole("button", { name: "Create skill", exact: true }).click();
@@ -108,23 +122,28 @@ try {
 	await waitStatus(b.deviceId, "conflict");
 	assert.deepEqual(new Uint8Array(await readFile(join(collision, "private.bin"))), new Uint8Array([0, 128, 255]));
 	await page.getByRole("link", { name: "Library", exact: true }).first().click();
-	const conflictingSkill = page.getByRole("link", { name: /browser-skill.*Needs attention/i });
-	await conflictingSkill.waitFor({ timeout: 75_000 });
+	const conflictingSkill = libraryRow("browser-skill");
+	await conflictingSkill.getByText("Needs attention", { exact: true }).waitFor({ timeout: 75_000 });
 	assert.equal(await conflictingSkill.count(), 1);
-	await conflictingSkill.click();
+	await conflictingSkill.getByRole("link", { name: "browser-skill", exact: true }).click();
 	await page.getByRole("heading", { name: "browser-skill", exact: true }).waitFor();
-	await page.getByText("Needs attention", { exact: true }).waitFor({ timeout: 75_000 });
+	// Attention opens the device list without a click on "Manage devices".
+	await page.getByText("Changed on this device · choose a version", { exact: true }).waitFor({ timeout: 75_000 });
 	await menuFor("Fixture B");
-	await page.getByRole("button", { name: "Keep this computer's version", exact: true }).click();
+	await page.getByRole("button", { name: "Keep this device's version", exact: true }).click();
 	await waitStatus(b.deviceId, "local");
 	await page.reload();
-	await page.getByText("Using a computer-specific version", { exact: true }).waitFor();
+	const manageDevices = page.getByRole("button", { name: "Manage devices", exact: true });
+	await manageDevices.waitFor();
+	assert.equal(await manageDevices.getAttribute("aria-expanded"), "false");
+	await manageDevices.click();
+	await page.getByText("Uses its own version", { exact: true }).waitFor();
 	await page.screenshot({ path: join(evidence, "shared-delivery.png"), fullPage: true });
 	console.log("Automatic install and preserved name collision resolve into a same-name local exception");
 
 	await page.locator(".cm-content").fill("# Shared edit from the browser\n");
 	await page.locator(".cm-content").press("Control+s");
-	await page.getByText("Saved. Changes will sync to your computers.", { exact: true }).waitFor();
+	await page.getByText("Saved. Changes will sync to your devices.", { exact: true }).waitFor();
 	await until(
 		() =>
 			page.evaluate(async () =>
@@ -141,7 +160,7 @@ try {
 		await readFile(join(a.home, ".agents/skills/browser-skill/SKILL.md"), "utf8"),
 		"# Shared edit from the browser\n"
 	);
-	assert.equal(await readFile(join(collision, "SKILL.md"), "utf8"), "This computer's private version\r\n");
+	assert.equal(await readFile(join(collision, "SKILL.md"), "utf8"), "This device's private version\r\n");
 	await page.locator(".cm-content").fill("# Unsaved browser draft\n");
 	await writeFile(join(a.home, ".agents/skills/browser-skill/SKILL.md"), "# External shared update\n");
 	await page
@@ -158,34 +177,31 @@ try {
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
 	await page.screenshot({ path: join(evidence, "narrow-skill.png"), fullPage: true });
 	await page.setViewportSize({ width: 1280, height: 900 });
-	await page.getByRole("button", { name: "Actions", exact: true }).click();
+	await page.getByRole("button", { name: "Skill actions", exact: true }).click();
 	await page.getByRole("button", { name: "Stop sharing…", exact: true }).click();
 	await page.getByRole("dialog", { name: "Stop sharing this skill?", exact: true }).waitFor();
 	await page
 		.getByRole("dialog")
 		.getByRole("combobox", { name: /Keep copies/ })
 		.selectOption("keep-one");
-	await page
-		.getByRole("dialog")
-		.getByRole("combobox", { name: /Computer/ })
-		.selectOption(a.deviceId);
+	await page.getByRole("dialog").getByRole("combobox", { name: "Device", exact: true }).selectOption(a.deviceId);
 	await page.screenshot({ path: join(evidence, "stop-sharing.png") });
 	await page.getByRole("button", { name: "Stop sharing", exact: true }).click();
 	await page
-		.getByText("Sharing has stopped. Independent copies are listed under their computers in the Library.")
+		.getByText("Sharing stopped. Offline devices will apply your choice when they reconnect.", { exact: true })
 		.waitFor();
 	await waitStatus(a.deviceId, "retained");
 	await waitStatus(b.deviceId, "local");
-	assert.equal(await readFile(join(collision, "SKILL.md"), "utf8"), "This computer's private version\r\n");
+	assert.equal(await readFile(join(collision, "SKILL.md"), "utf8"), "This device's private version\r\n");
 	console.log("Explicit stop-sharing retention preserves local exceptions");
 	await page.goto(runtime.web + "/devices");
 	await page.getByRole("heading", { name: "Devices", exact: true }).waitFor();
 	await page.getByText("Fixture A", { exact: true }).waitFor();
 	await page.getByText("Fixture B", { exact: true }).waitFor();
-	assert.equal(await page.getByRole("region", { name: "Computer skills", exact: true }).count(), 0);
+	assert.equal(await page.getByRole("link", { name: /^(local-fixture|browser-skill)/ }).count(), 0);
 	await page.screenshot({ path: join(evidence, "computers.png"), fullPage: true });
 	assert.deepEqual(errors, []);
-	console.log("Devices shows paired computers without a duplicate Library; no browser errors");
+	console.log("Devices shows paired devices without a duplicate Library; no browser errors");
 	console.log("Skill-library real-server browser acceptance passed");
 } catch (error) {
 	await page.screenshot({ path: "/tmp/skillhold-library-failed.png", fullPage: true }).catch(() => {});

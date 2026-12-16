@@ -1,11 +1,23 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import type { SkillFilesEditorProps } from "../components/SkillFilesEditor";
 import { LocalSkillPage } from "./LocalSkillPage";
 vi.mock("../components/SkillFilesEditor", () => ({
-	SkillFilesEditor: () => <div>Local editor</div>
+	SkillFilesEditor: ({ files, onChange, readOnly, actions }: SkillFilesEditorProps) => (
+		<section aria-label="Skill files">
+			Local editor
+			{actions}
+			<textarea
+				aria-label="Draft file"
+				readOnly={readOnly}
+				value={atob(files[0]?.contentBase64 ?? "")}
+				onChange={event => onChange([{ ...files[0], contentBase64: btoa(event.target.value) }])}
+			/>
+		</section>
+	)
 }));
 afterEach(() => {
 	cleanup();
@@ -72,7 +84,7 @@ it("automatically reads on opening and retries failed relay outcomes with the sa
 	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
 	await waitFor(() => expect(commands).toHaveLength(2));
 	expect(commands[1]).toEqual(commands[0]);
-	expect(await screen.findByRole("textbox", { name: "Skill name" })).toHaveValue("Local notes");
+	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveValue("Local notes bytes");
 	expect(commands[0]).toMatchObject({
 		action: "read",
 		skillId: "skill",
@@ -120,9 +132,13 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByRole("button", { name: "Read from computer" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Start sharing" })).toBeDisabled();
-	expect(await screen.findByText("This device is revoked. Local actions are unavailable.")).toBeInTheDocument();
+	expect(await screen.findByRole("button", { name: "Share" })).toBeDisabled();
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: "Read from Personal laptop" })).toBeDisabled();
+	expect(
+		await screen.findByText("Personal laptop was removed from Skillhold, so this skill can't be read or changed.")
+	).toBeInTheDocument();
+	expect(screen.getByText("Device removed")).toBeInTheDocument();
 });
 
 it.each([
@@ -171,11 +187,12 @@ it.each([
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByText(label)).toBeInTheDocument();
+	expect(await screen.findByText(`${label} on Personal laptop`)).toBeInTheDocument();
+	await userEvent.click(screen.getByRole("button", { name: "Skill folder on Personal laptop" }));
 	expect(screen.getByText("/fixture/codex/system/builtin")).toBeInTheDocument();
 
-	expect(await screen.findByRole("textbox", { name: "Skill name" })).toBeDisabled();
-	expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveAttribute("readonly");
+	await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
 	expect(screen.queryByText("•••")).not.toBeInTheDocument();
 	expect(commands[0]).toMatchObject({ action: "read", expectedRevisionId: "revision" });
 });
@@ -220,31 +237,33 @@ it("links an associated local version to sharing without offering duplicate prom
 		</QueryClientProvider>
 	);
 	await screen.findByRole("link", { name: "shared-name" });
-	await screen.findByRole("textbox", { name: "Skill name" });
+	await screen.findByRole("textbox", { name: "Draft file" });
 	await userEvent.click(screen.getByLabelText("Skill actions"));
-	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveAttribute("href", "/skills/shared");
-	expect(screen.queryByRole("button", { name: "Start sharing" })).not.toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Delete from this computer" })).toBeEnabled();
+	expect(screen.getByRole("link", { name: "Open the shared skill" })).toHaveAttribute("href", "/skills/shared");
+	expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Delete from Personal laptop" })).toBeEnabled();
 	const user = userEvent.setup();
 	const trigger = screen.getByRole("button", { name: "Skill actions" });
 	expect(trigger).toHaveAttribute("aria-expanded", "true");
 	trigger.focus();
 	await user.tab();
-	expect(screen.getByRole("link", { name: "Manage sharing" })).toHaveFocus();
+	expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
 	await user.tab();
-	expect(screen.getByRole("button", { name: "Delete from this computer" })).toHaveFocus();
+	expect(screen.getByRole("button", { name: "Reload from Personal laptop" })).toHaveFocus();
+	await user.tab();
+	expect(screen.getByRole("link", { name: "Open the shared skill" })).toHaveFocus();
+	await user.tab();
+	expect(screen.getByRole("button", { name: "Delete from Personal laptop" })).toHaveFocus();
 	await user.keyboard("{Escape}");
 	expect(trigger).toHaveFocus();
 	expect(trigger).toHaveAttribute("aria-expanded", "false");
-	expect(screen.queryByRole("link", { name: "Manage sharing" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("link", { name: "Open the shared skill" })).not.toBeInTheDocument();
 	await user.keyboard("{Enter}");
 	expect(trigger).toHaveAttribute("aria-expanded", "true");
 	await user.click(screen.getByRole("heading", { name: "local-name" }));
 	expect(trigger).toHaveAttribute("aria-expanded", "false");
 	await user.click(trigger);
-	await user.tab();
-	await user.tab();
-	await user.tab();
+	for (let step = 0; step < 5; step++) await user.tab();
 	expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -286,8 +305,8 @@ it("waits for publication before opening the shared identity returned by sharing
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Skill name" });
-	await userEvent.click(screen.getByRole("button", { name: "Start sharing" }));
+	await screen.findByRole("textbox", { name: "Draft file" });
+	await userEvent.click(screen.getByRole("button", { name: "Share" }));
 	await screen.findByText(/Sharing queued/);
 	expect(screen.queryByRole("heading", { name: "Shared notes" })).not.toBeInTheDocument();
 	expect(commands.map(command => command.action)).toEqual(["read", "promote"]);
@@ -330,8 +349,8 @@ it("keeps failed sharing on the local route and retries the same operation", asy
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Skill name" });
-	await userEvent.click(screen.getByRole("button", { name: "Start sharing" }));
+	await screen.findByRole("textbox", { name: "Draft file" });
+	await userEvent.click(screen.getByRole("button", { name: "Share" }));
 	await screen.findByRole("alert");
 	expect(screen.getByRole("heading", { name: "notes" })).toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Retry same action" }));
@@ -381,21 +400,22 @@ it.each(["following", "source"])("explains a %s relationship and protects shared
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	await screen.findByRole("textbox", { name: "Skill name" });
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
 	if (relationship === "following") {
-		expect(screen.getByText("Shared delivery on this computer")).toBeInTheDocument();
+		expect(screen.getByText("Shared copy on Personal laptop")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Edit the shared skill" })).toHaveAttribute("href", "/skills/shared");
-		expect(screen.queryByLabelText("Skill actions")).not.toBeInTheDocument();
+		await userEvent.click(screen.getByLabelText("Skill actions"));
+		expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Delete from Personal laptop" })).not.toBeInTheDocument();
 	} else {
 		expect(screen.getByText(/Changes here do not synchronize/)).toBeInTheDocument();
 	}
 
-	const name = await screen.findByRole("textbox", { name: "Skill name" });
 	if (relationship === "following") {
-		expect(name).toBeDisabled();
-		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+		expect(editor).toHaveAttribute("readonly");
+		await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
 	} else {
-		expect(name).toBeEnabled();
+		expect(editor).not.toHaveAttribute("readonly");
 		expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
 	}
 });
@@ -459,14 +479,14 @@ it.each([
 		await screen.findByText("Local editor");
 		if (isDeleted) {
 			await userEvent.click(screen.getByLabelText("Skill actions"));
-			expect(screen.getByRole("link", { name: "Manage sharing" })).toBeInTheDocument();
-			expect(screen.queryByRole("button", { name: "Start sharing" })).not.toBeInTheDocument();
+			expect(screen.getByRole("link", { name: "Open the shared skill" })).toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
 			return;
 		}
-		await userEvent.click(await screen.findByRole("button", { name: "Start sharing" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Share" }));
 		await screen.findByText(/Sharing queued/);
 		expect(commands[1]).toMatchObject({ action: "promote", skillId: "skill", expectedRevisionId: "read-revision" });
-		expect(screen.queryByRole("link", { name: "Manage sharing" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "Open the shared skill" })).not.toBeInTheDocument();
 	}
 );
 
@@ -475,7 +495,7 @@ function readResult(name = "Local notes") {
 		status: "ok",
 		name,
 		revisionId: "loaded-revision",
-		files: [{ relativePath: "SKILL.md", contentBase64: btoa("Synthetic local bytes"), isExecutable: false }]
+		files: [{ relativePath: "SKILL.md", contentBase64: btoa(`${name} bytes`), isExecutable: false }]
 	};
 }
 function localInventory(lastReportedAt = new Date().toISOString()) {
@@ -527,7 +547,8 @@ it.each(["offline", "revoked", "missing csrf"])("does not automatically read whe
 		})
 	);
 	const client = mountLocal(gate === "missing csrf" ? null : "csrf");
-	expect(await screen.findByRole("button", { name: "Read from computer" })).toBeDisabled();
+	await userEvent.click(await screen.findByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: "Read from Personal laptop" })).toBeDisabled();
 	await act(async () => {
 		await client.refetchQueries();
 	});
@@ -548,27 +569,28 @@ it("loads automatically once, preserves drafts across metadata refreshes, and al
 		})
 	);
 	const client = mountLocal();
-	const name = await screen.findByRole("textbox", { name: "Skill name" });
-	expect(name).toHaveValue("Local notes");
-	expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
-	expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	expect(editor).toHaveValue("Local notes bytes");
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "true");
+	expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
 	await act(async () => {
 		await client.refetchQueries();
 	});
 	expect(commands).toHaveLength(1);
-	await userEvent.click(screen.getByRole("button", { name: "Reload from computer" }));
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	await userEvent.click(screen.getByRole("button", { name: "Reload from Personal laptop" }));
 	await waitFor(() => expect(commands).toHaveLength(2));
-	await waitFor(() => expect(name).toBeEnabled());
-	await userEvent.clear(name);
-	await userEvent.type(name, "Unsaved draft");
+	await waitFor(() => expect(editor).not.toHaveAttribute("readonly"));
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Unsaved edit");
 	await act(async () => {
 		await client.refetchQueries();
 	});
-	expect(name).toHaveValue("Unsaved draft");
-	expect(screen.getByText("Unsaved draft", { exact: true })).toBeInTheDocument();
-	expect(screen.queryByText("Saved", { exact: true })).not.toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled();
-	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeDisabled();
+	expect(editor).toHaveValue("Unsaved edit");
+	expect(screen.getByText("Unsaved draft")).toHaveAttribute("aria-hidden", "false");
+	expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: "Reload from Personal laptop" })).toBeDisabled();
 	expect(commands).toHaveLength(2);
 	expect(commands.every(command => command.action === "read")).toBe(true);
 });
@@ -592,17 +614,93 @@ it("ignores a pending read from the previous skill route and clears drafts on ro
 		})
 	);
 	mountLocal();
-	await screen.findByText("Waiting for the owning device…");
+	await screen.findByText("Loading from Personal laptop…");
 	await userEvent.click(screen.getByRole("link", { name: "Open second" }));
-	const name = await screen.findByRole("textbox", { name: "Skill name" });
-	expect(name).toHaveValue("Second content");
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	expect(editor).toHaveValue("Second content bytes");
 	await act(async () => {
 		finishFirst(Response.json(readResult("Stale first content")));
 	});
-	expect(name).toHaveValue("Second content");
-	await userEvent.clear(name);
-	await userEvent.type(name, "Second draft");
+	expect(editor).toHaveValue("Second content bytes");
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Second draft");
 	await userEvent.click(screen.getByRole("link", { name: "Open first" }));
-	await waitFor(() => expect(screen.getByRole("textbox", { name: "Skill name" })).toHaveValue("First content"));
+	await waitFor(() => expect(screen.getByRole("textbox", { name: "Draft file" })).toHaveValue("First content bytes"));
 	expect(commands.map(command => command.skillId)).toEqual(["skill", "second", "skill"]);
+});
+
+it("renames from the skill menu and saves the new name on the device", async () => {
+	const commands: Record<string, unknown>[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (init?.method === "POST") {
+				const command = JSON.parse(String(init.body));
+				commands.push(command);
+				return Response.json(
+					command.action === "edit" ? { ...readResult(command.name), files: null } : readResult()
+				);
+			}
+			return Response.json(url === "/api/devices" ? { devices: [owner], pairings: [] } : localInventory());
+		})
+	);
+	Object.defineProperties(HTMLDialogElement.prototype, {
+		showModal: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.setAttribute("open", "");
+			}
+		},
+		close: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.removeAttribute("open");
+			}
+		}
+	});
+	mountLocal();
+	await screen.findByRole("textbox", { name: "Draft file" });
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Skill actions" }));
+	await user.click(screen.getByRole("button", { name: "Rename" }));
+	const form = screen.getByRole("dialog", { name: "Rename skill" });
+	const input = within(form).getByRole("textbox", { name: "Skill name" });
+	expect(input).toHaveValue("Local notes");
+	await user.clear(input);
+	await user.type(input, "renamed-notes");
+	await user.click(within(form).getByRole("button", { name: "Save name" }));
+	await screen.findByText("Saved on this device.");
+	expect(commands[1]).toMatchObject({ action: "edit", name: "renamed-notes", expectedRevisionId: "loaded-revision" });
+});
+
+it("keeps Discard for a draft once the skill stops being editable, and blocks renaming offline", async () => {
+	let inventory = localInventory();
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (init?.method === "POST") return Response.json(readResult());
+			return Response.json(url === "/api/devices" ? { devices: [owner], pairings: [] } : inventory);
+		})
+	);
+	vi.spyOn(window, "confirm").mockReturnValue(true);
+	const client = mountLocal();
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	await waitFor(() => expect(editor).not.toHaveAttribute("readonly"));
+	await userEvent.type(editor, " edited");
+	inventory = localInventory("2000-01-01T00:00:00Z");
+	await act(async () => {
+		await client.refetchQueries();
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+	inventory = {
+		...localInventory(),
+		localSkills: localInventory().localSkills.map(item => ({ ...item, kind: "system" }))
+	};
+	await act(async () => {
+		await client.refetchQueries();
+	});
+	await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	expect(screen.queryByText("Unsaved draft")).not.toBeInTheDocument();
 });

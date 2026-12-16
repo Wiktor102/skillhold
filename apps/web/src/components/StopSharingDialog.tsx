@@ -87,20 +87,20 @@ export function StopSharingDialog({
 				<label>
 					Keep copies
 					<select value={retention} disabled={busy} onChange={event => setRetention(event.target.value)}>
-						<option value="keep-all">Existing copies on all computers</option>
-						<option value="keep-one">Only on one computer</option>
+						<option value="keep-all">Existing copies on all devices</option>
+						<option value="keep-one">Only on one device</option>
 					</select>
 				</label>
 				{retention === "keep-one" && (
 					<label>
-						Computer
+						Device
 						<select
 							required
 							value={deviceId}
 							disabled={busy}
 							onChange={event => setDeviceId(event.target.value)}
 						>
-							<option value="">Choose a computer</option>
+							<option value="">Choose a device</option>
 							{devices.data?.devices
 								.filter(device => device.revokedAt === null)
 								.map(device => (
@@ -115,15 +115,15 @@ export function StopSharingDialog({
 					<p role="alert">
 						{describeApiError(devices.error)}{" "}
 						<button type="button" onClick={() => void devices.refetch()}>
-							Retry computers
+							Retry devices
 						</button>
 					</p>
 				)}
 				<p>
 					{retention === "keep-all"
 						? "Existing shared copies become independent and stop receiving updates."
-						: "The selected computer keeps an independent copy. Other computers remove their shared copies once any unsent edits are resolved."}{" "}
-					Computer-specific versions stay separate. Offline computers apply the change when they reconnect.
+						: "The selected device keeps an independent copy. Other devices remove their shared copies once any unsent edits are resolved."}{" "}
+					Device-specific versions stay separate. Offline devices apply the change when they reconnect.
 				</p>
 				{!!error && (!isNetworkError(error) || !isUnavailable) && (
 					<p role="alert">
