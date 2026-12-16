@@ -286,7 +286,7 @@ export function LibraryPage({
 							aria-label={`Share ${row.name}`}
 							onClick={() => void share(row, shareable)}
 						>
-							Share
+							<span className={styles.pillLabel}>Share</span>
 						</button>
 					)
 				}
@@ -380,8 +380,8 @@ export function LibraryPage({
 									data-alert={(item.id === "attention" && total > 0) || undefined}
 									onClick={() => updateFilters({ filter: item.id })}
 								>
-									{item.label}
-									<span className={styles.count}>{total}</span>
+									<span className={styles.pillLabel}>{item.label}</span>
+									<span className={`${styles.pillLabel} ${styles.count}`}>{total}</span>
 								</button>
 							);
 						})}
@@ -395,8 +395,10 @@ export function LibraryPage({
 						aria-label={`Remove filter: ${option.label}`}
 						onClick={() => updateFilters({ [option.param]: "" })}
 					>
-						{option.label}
-						<span aria-hidden="true">×</span>
+						<span className={styles.pillLabel}>{option.label}</span>
+						<span className={styles.removeIcon} aria-hidden="true">
+							×
+						</span>
 					</button>
 				))}
 			</div>

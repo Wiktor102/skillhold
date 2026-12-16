@@ -155,6 +155,12 @@
 	font-weight: 650;
 }
 
+/* Centre the letters, not the line box: the font's spare ascent and descent otherwise push the text up. */
+.pillLabel {
+	display: block;
+	text-box: trim-both cap alphabetic;
+}
+
 .filterChip:hover,
 .optionChip:hover {
 	color: var(--ink);
@@ -188,7 +194,7 @@
 	color: var(--ink);
 }
 
-.optionChip span {
+.removeIcon {
 	font-size: 1.05rem;
 	line-height: 1;
 	color: var(--ink-soft);
