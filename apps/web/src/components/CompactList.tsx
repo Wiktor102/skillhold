@@ -1,10 +1,29 @@
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import styles from "./CompactList.module.css";
 
-export function CompactList({ children }: { children: ReactNode }) {
+/**
+ * `aligned` turns the list into one grid whose rows are subgrids, so every row shares the same column tracks.
+ * The caller sets the tracks through `--compact-columns`; they must end with the `end` and `action` tracks.
+ * Each child of `secondary` then becomes its own cell.
+ */
+export function CompactList({
+	children,
+	aligned = false,
+	className,
+	style
+}: {
+	children: ReactNode;
+	aligned?: boolean;
+	className?: string;
+	style?: CSSProperties;
+}) {
 	return (
-		<ul className={styles.list} role="list">
+		<ul
+			className={[styles.list, aligned && styles.aligned, className].filter(Boolean).join(" ")}
+			style={style}
+			role="list"
+		>
 			{children}
 		</ul>
 	);
@@ -62,6 +81,7 @@ export function CompactListRow({
 	description,
 	secondary,
 	end,
+	action,
 	to,
 	linkState
 }: {
@@ -69,28 +89,42 @@ export function CompactListRow({
 	description?: ReactNode;
 	secondary?: ReactNode;
 	end?: ReactNode;
+	action?: ReactNode;
 	to?: string;
 	linkState?: unknown;
 }) {
-	const content = (
-		<>
-			<div className={styles.primary}>
-				<strong>{title}</strong>
-				{description != null && <div className={styles.description}>{description}</div>}
-			</div>
-			{secondary != null && <div className={styles.secondary}>{secondary}</div>}
-			{end != null && <div className={styles.end}>{end}</div>}
-		</>
-	);
+	// The title link covers the whole row, so links and buttons in other cells stay valid and clickable.
 	return (
 		<li className={styles.item}>
-			{to ? (
-				<Link className={`${styles.row} ${styles.link}`} to={to} state={linkState}>
-					{content}
-				</Link>
-			) : (
-				<div className={styles.row}>{content}</div>
-			)}
+			<div className={to ? `${styles.row} ${styles.link}` : styles.row}>
+				<div className={styles.primary} data-cell="primary">
+					<strong>
+						{to ? (
+							<Link className={styles.rowLink} to={to} state={linkState}>
+								{title}
+							</Link>
+						) : (
+							title
+						)}
+					</strong>
+					{description != null && <div className={styles.description}>{description}</div>}
+				</div>
+				{secondary != null && (
+					<div className={styles.secondary} data-cell="secondary">
+						{secondary}
+					</div>
+				)}
+				{end != null && (
+					<div className={styles.end} data-cell="end">
+						{end}
+					</div>
+				)}
+				{action != null && (
+					<div className={styles.action} data-cell="action">
+						{action}
+					</div>
+				)}
+			</div>
 		</li>
 	);
 }
