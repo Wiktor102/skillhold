@@ -55,6 +55,12 @@
 	--skill-info-trigger-color: var(--ink-soft);
 }
 
+/* A status with details sits in a popover trigger, which must shrink so long text wraps on a phone. */
+.status > div {
+	flex-shrink: 1;
+	min-width: 0;
+}
+
 .row[data-attention] .status {
 	color: var(--berry);
 	font-weight: 600;
