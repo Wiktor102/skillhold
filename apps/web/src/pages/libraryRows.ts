@@ -45,13 +45,50 @@ export type LibraryRow = {
 // Deliveries that leave no copy of the shared skill on the computer.
 const absent = new Set(["disabled", "retained", "not-present"]);
 
+type Unsettled = "edited" | "failed" | "requested";
+
+/**
+ * What a device still has to settle after a shared skill was deleted. A device that removed its copy, or keeps it as
+ * a separate one, is settled. A requested keep or discard stays unsettled until the device reports it done.
+ */
+function unsettledDeletion(state: DeploymentState | undefined, skillId: string): Unsettled | undefined {
+	const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
+	const copies = state?.localSkills.filter(item => item.sharedSkillId === skillId) ?? [];
+	if (!observed || observed.status === "local" || absent.has(observed.status)) return;
+	if (copies.some(item => item.relationship === "exception")) return;
+	// An offline device hides its last status, but still reports why delivery stopped.
+	if (observed.status === "conflict" || observed.errorCode === "versions_differ") return "edited";
+	if (observed.needsAttention) return "failed";
+	const requested = state?.desired.some(
+		item => item.operationId === observed.operationId && /^(keep|discard)-local$/.test(item.action ?? "")
+	);
+	if (requested && copies.some(item => item.relationship === "following" && item.status !== "missing")) return "requested";
+}
+
+function describeDeletion(devices: { name: string; state: Unsettled }[]): LibraryRowStatus {
+	const groups = [
+		{ state: "edited", label: "Unsynced changes on", tone: "danger" as const },
+		{ state: "failed", label: "Needs attention on", tone: "danger" as const },
+		{ state: "requested", label: "Waiting for", tone: "warning" as const }
+	]
+		.map(group => ({ ...group, names: devices.filter(item => item.state === group.state).map(item => item.name) }))
+		.filter(group => group.names.length);
+	// The most urgent group names the row. The title lists every device.
+	const [{ label, tone, names }] = groups;
+	return {
+		label: `Deleted · ${label} ${names.length === 1 ? names[0] : `${names.length} devices`}`,
+		tone,
+		title: groups.map(group => `${group.label} ${group.names.join(", ")}`).join(". ")
+	};
+}
+
 function describeWhere(row: LibraryRow, total: number): LibraryRowWhere {
 	const copies = row.copies.filter(copy => !row.shared || copy.kind === "shared");
 	const names = [...new Map(copies.map(copy => [copy.device.deviceId, copy.device.name])).values()];
 	const title = names.join(", ") || undefined;
 	if (row.shared) {
 		if (!copies.length) return { label: "Not on any device" };
-		if (copies.length === total && total > 1) return { label: "All devices", title };
+		if (copies.length === total && total > 1 && !row.shared.isDeleted) return { label: "All devices", title };
 		if (copies.length <= 2) return { label: title!, title };
 		return { label: `${copies.length} of ${total} devices`, title };
 	}
@@ -106,9 +143,15 @@ export function buildLibraryRows({
 	const waiting = new Map<LibraryRow, string[]>();
 	const specific = new Map<LibraryRow, string[]>();
 	for (const skill of skills ?? []) {
-		const visible = deleted
-			? skill.isDeleted
-			: !skill.isDeleted && (skill.isShared !== false || reportedAttention.has(skill.skillId));
+		const unsettled = !skill.isDeleted
+			? []
+			: computers.flatMap(({ device, state: inventory }) => {
+					const state = unsettledDeletion(inventory, skill.skillId);
+					return state ? [{ device, online: deviceOnline(inventory), name: device.name, state }] : [];
+				});
+		const visible = skill.isDeleted
+			? deleted || unsettled.length > 0
+			: !deleted && (skill.isShared !== false || reportedAttention.has(skill.skillId));
 		if (!visible) continue;
 		const row: LibraryRow = {
 			key: `shared:${skill.skillId}`,
@@ -118,10 +161,21 @@ export function buildLibraryRows({
 			shared: skill,
 			builtin: false,
 			copies: [],
-			attention: reportedAttention.has(skill.skillId)
+			attention: skill.isDeleted ? unsettled.length > 0 : reportedAttention.has(skill.skillId)
 		};
 		rows.push(row);
-		if (deleted) continue;
+		if (skill.isDeleted) {
+			// Only devices with something to settle belong to the row. Other copies with its name stand alone.
+			row.copies = unsettled.map(({ device, online }) => ({
+				kind: "shared",
+				device,
+				online,
+				attention: true,
+				to: `/skills/${skill.skillId}#computer-${device.deviceId}`
+			}));
+			if (unsettled.length) row.status = describeDeletion(unsettled);
+			continue;
+		}
 		if (!byName.has(skill.name)) byName.set(skill.name, row);
 		for (const { device, state } of computers) {
 			const observed = state?.observed.find(item => item.skillId === skill.skillId && item.targetId === "agents");
@@ -151,7 +205,8 @@ export function buildLibraryRows({
 		for (const { device, state } of computers) {
 			for (const skill of state?.localSkills ?? []) {
 				const builtin = isBuiltin(skill);
-				if (skill.relationship === "alias" || (builtin && !showBuiltins)) continue;
+				// Discarding or deleting a copy leaves a record of it behind, without any files to open.
+				if (skill.relationship === "alias" || skill.status === "missing" || (builtin && !showBuiltins)) continue;
 				// Copies tied to a live shared skill are part of that skill. Originals and kept copies stand alone
 				// once sharing ends; wait for the library before deciding that.
 				const independent =
@@ -192,7 +247,7 @@ export function buildLibraryRows({
 	}
 
 	for (const row of rows) {
-		if (!deleted) row.where = describeWhere(row, computers.length);
+		if (!deleted || row.copies.length) row.where = describeWhere(row, computers.length);
 		const localCopies = row.copies.filter(copy => copy.kind === "local");
 		const inScope = deviceId ? row.copies.filter(copy => copy.device.deviceId === deviceId) : row.copies;
 		// A shared skill opens its own page unless the filtered device only has separate copies with its name.
@@ -214,7 +269,8 @@ export function buildLibraryRows({
 				row.shareable = only;
 		}
 		const names = localCopies.map(copy => describeCopy(copy, localCopies));
-		if (row.shared && !row.shared.isShared && !row.shared.isDeleted)
+		if (row.shared?.isDeleted) continue;
+		if (row.shared && !row.shared.isShared)
 			row.status = { label: "Sharing stopped", tone: "danger", title: "Resolve the copies that still need attention" };
 		else if (row.attention || row.copies.some(copy => copy.attention)) {
 			row.attention = true;

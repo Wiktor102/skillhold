@@ -10,7 +10,7 @@ Edits made while a computer is offline are kept and sent when it reconnects.
 
 A new folder you create in `.agents/skills` stays on that computer until you share it. The same applies if you replace a shared folder with a different folder of the same name. Skillhold doesn't upload the replacement. The dashboard shows both versions so you can choose which one to keep.
 
-If a shared folder disappears from a computer, Skillhold restores it at the next sync. It never treats a missing folder as a deletion. To remove a skill from every computer, delete it in the dashboard. A computer with unsent edits to that skill keeps its folder and asks whether to keep or discard it.
+If a shared folder disappears from a computer, Skillhold restores it at the next sync. It never treats a missing folder as a deletion. To remove a skill from every computer, delete it in the dashboard. A computer with unsent edits to that skill keeps its folder and asks whether to keep or discard it. Until every such computer has kept or discarded its edits, the Library lists the skill as **Deleted** under **Needs attention**.
 
 ## Personal skills
 

@@ -17,7 +17,7 @@ import { buildLibraryRows, type LibraryRow, type SkillCopy } from "./libraryRows
 
 const categories = [
 	{ id: "", label: "All", matches: () => true },
-	{ id: "shared", label: "Shared", matches: (row: LibraryRow) => !!row.shared },
+	{ id: "shared", label: "Shared", matches: (row: LibraryRow) => !!row.shared && !row.shared.isDeleted },
 	{ id: "local", label: "On one device", matches: (row: LibraryRow) => !row.shared },
 	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
 ];
@@ -84,7 +84,8 @@ export function LibraryPage({
 		skills.some(skill => skill.skillId === sharing?.skillId && skill.isShared && !skill.isDeleted);
 	// Poll like the computer's skill page does until the shared skill appears.
 	const query = useQuery({
-		...libraryQuery(deleted),
+		// A deleted skill still belongs in the default list while a device has edits to settle.
+		...libraryQuery(true),
 		refetchInterval: ({ state }) => (sharing?.skillId && !isPublished(state.data?.skills) ? 1_000 : false)
 	});
 	if (sharing?.skillId && isPublished(query.data?.skills)) {
@@ -211,16 +212,17 @@ export function LibraryPage({
 		!hasFilters &&
 		!creating &&
 		query.isSuccess &&
-		!query.data.skills.length &&
+		query.data.skills.every(skill => skill.isDeleted) &&
 		inventory.devices.isSuccess &&
 		!inventory.enrolledComputers.length;
 
 	function renderWhere(row: LibraryRow) {
 		const where = row.where;
 		if (!where) return null;
+		const synced = !!row.shared && !row.shared.isDeleted;
 		return (
-			<span className={styles.where} data-kind={row.shared ? "shared" : "local"} title={where.title}>
-				{row.shared ? <SyncedIcon /> : <ComputerIcon />}
+			<span className={styles.where} data-kind={synced ? "shared" : "local"} title={where.title}>
+				{synced ? <SyncedIcon /> : <ComputerIcon />}
 				<span className={styles.whereLabel}>
 					{where.linked ? (
 						<>
@@ -302,7 +304,11 @@ export function LibraryPage({
 				secondary={renderWhere(row)}
 				end={
 					status && (
-						<span className={styles.statusCell} title={status.title}>
+						<span
+							className={styles.statusCell}
+							data-wrap={row.shared?.isDeleted || undefined}
+							title={status.title}
+						>
 							<CompactListStatus tone={status.tone}>{status.label}</CompactListStatus>
 						</span>
 					)
