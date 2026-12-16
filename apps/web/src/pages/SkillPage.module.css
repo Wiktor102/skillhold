@@ -92,8 +92,7 @@ a.ghost {
 /* "Unsaved draft" keeps its place in the editor toolbar so Discard and Save never shift. */
 .draftState {
 	color: var(--ink-soft);
-	font-size: 0.82rem;
-	font-weight: 600;
+	font-size: 0.9rem;
 }
 
 .draftState[aria-hidden="true"] {

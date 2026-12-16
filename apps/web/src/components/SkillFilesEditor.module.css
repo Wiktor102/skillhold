@@ -251,7 +251,7 @@
 
 .skillActions {
 	display: flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 0.5rem;
 	margin-inline-start: auto;
 }
