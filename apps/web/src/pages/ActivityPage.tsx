@@ -1,6 +1,6 @@
 import type { components } from "@skillhold/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { conflictsQuery, recentChangesQuery, localActivityQuery } from "../api/queries";
@@ -30,12 +30,14 @@ function describeChanges(changes: Change[], openConflicts: Set<string>, deviceNa
 		.sort((a, b) => Number(a.cursor) - Number(b.cursor))
 		.map(change => {
 			const { kind, skillId, revisionId, source, previousSkillName } = change;
-			const actor = kind === "conflict-resolved" ? you : actorOf(source, deviceName);
+			const author = actorOf(source, deviceName);
+			// Settling a conflict can leave the shared version as it was, so its author may be someone else.
+			const actor = kind === "conflict-resolved" ? you : author;
 			const other = lastActor.get(skillId);
 			// Settling a conflict can log a revision again, so only its first entry says how it came about.
 			const created = !!source && !previousSkillName && !seenRevisions.has(revisionId);
 			seenRevisions.add(revisionId);
-			if (kind !== "conflict-detected") lastActor.set(skillId, actor);
+			if (kind !== "conflict-detected") lastActor.set(skillId, author);
 
 			const name = change.skillName ?? "a skill";
 			const skill = <Link to={`/skills/${skillId}`}>{name}</Link>;
@@ -150,17 +152,28 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
 
+	// Renders again when the date changes, so "Today" stays true on a page left open overnight.
+	const [, setDate] = useState(() => new Date().toDateString());
+	useEffect(() => {
+		const timer = setInterval(() => setDate(new Date().toDateString()), 60_000);
+		return () => clearInterval(timer);
+	}, []);
+
 	const deviceNames = new Map(devices.data?.devices.map(device => [device.deviceId, device.name]));
-	const deviceName = (id: string) => deviceNames.get(id) ?? "A removed device";
+	// A device is only known to be gone once the list has loaded.
+	const deviceName = (id: string) => deviceNames.get(id) ?? (devices.data ? "A removed device" : "A device");
 	const localNames = new Map(
 		computers.flatMap(({ device, inventory }) =>
 			(inventory.data?.localSkills ?? []).map(skill => [`${device.deviceId}/${skill.skillId}`, skill.name])
 		)
 	);
+	// The two lists load separately, so a logged resolution overrules an older list of open conflicts.
+	const resolved = new Set(changes.data?.changes.map(change => change.conflictId));
+	const open = conflicts.data?.conflicts.filter(conflict => !resolved.has(conflict.conflictId));
 	const entries: Entry[] = [
 		...describeChanges(
 			changes.data?.changes ?? [],
-			new Set(conflicts.data?.conflicts.map(conflict => conflict.incomingRevisionId)),
+			new Set(open?.map(conflict => conflict.incomingRevisionId)),
 			deviceName
 		),
 		// Skills that live on one device are recorded only when someone edits them from the dashboard.
@@ -173,7 +186,7 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 					<>
 						You edited{" "}
 						{name ? <Link to={`/devices/${sourceDeviceId}/local/${skillId}`}>{name}</Link> : "a skill"} on{" "}
-						<b>{deviceNames.get(sourceDeviceId) ?? "a removed device"}</b>
+						<b>{deviceNames.get(sourceDeviceId) ?? (devices.data ? "a removed device" : "a device")}</b>
 					</>
 				)
 			};

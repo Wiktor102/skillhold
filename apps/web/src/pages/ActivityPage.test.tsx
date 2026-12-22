@@ -164,6 +164,43 @@ it("offers a choice only while a conflict is open and names both sides", async (
 	await waitFor(() => expect(screen.queryByRole("link", { name: /Choose version/ })).toBeNull());
 });
 
+it("blames a later conflict on whoever wrote the shared version, not on who settled the last one", async () => {
+	const shared = log("revision-published", "code-review", "device:laptop", { previousSkillName: "code-review" });
+	const settled = log("conflict-detected", "code-review", "owner", { previousSkillName: "code-review" });
+	log("conflict-resolved", "code-review", "device:laptop", {
+		revisionId: shared,
+		conflictId: "settled",
+		previousSkillName: "code-review"
+	});
+	log("conflict-detected", "code-review", "device:desktop", { previousSkillName: "code-review" });
+	// An older list of open conflicts still has the settled one.
+	conflicts = [{ conflictId: "settled", skillId: "code-review-id", incomingRevisionId: settled, status: "open" }];
+	renderPage();
+	expect(await rows()).toEqual([
+		"Desktop changed code-review at the same time as Laptop",
+		"You resolved the conflict in code-review",
+		"You changed code-review at the same time as Laptop",
+		"Laptop changed code-review | See changes"
+	]);
+});
+
+it("does not say a device was removed when the device list failed to load", async () => {
+	failing = "/api/devices";
+	log("revision-published", "api-docs", "device:laptop", { previousSkillName: "api-docs" });
+	renderPage();
+	expect(await rows()).toEqual(["A device changed api-docs | See changes"]);
+	expect(screen.getByRole("alert")).toBeInTheDocument();
+});
+
+it("moves Today to Yesterday when the date changes on an open page", async () => {
+	vi.useFakeTimers({ now, toFake: ["Date", "setInterval", "clearInterval"] });
+	log("revision-published", "api-docs", "owner");
+	renderPage();
+	expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
+	act(() => void vi.advanceTimersByTime(12 * 3_600_000 + 60_000));
+	expect(screen.getByRole("heading", { name: "Yesterday" })).toBeInTheDocument();
+});
+
 it("does not call a skill created again when its conflict is resolved at the first revision", async () => {
 	const first = log("conflict-resolved", "code-review-laptop", "conflict-resolution");
 	log("conflict-resolved", "code-review-laptop", "conflict-resolution", { revisionId: first });
