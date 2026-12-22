@@ -291,14 +291,14 @@ public sealed class OwnedDeploymentEngine {
 		if (journal.Next is not null && PathExists(journal.Destination)) {
 			if ((journal.Stage is null || !PathExists(journal.Stage)) && IsOwned(journal.Next))
 				Directory.Move(journal.Destination, RetainedPath(journal.Destination));
-			else if (journal.Previous is null || !SamePath(journal.Previous.Path, journal.Destination) ||
-					   !IsOwned(journal.Previous))
+			else if (!IsPlainDirectory(journal.Destination))
 				throw new DeploymentOwnershipException("An unrelated path appeared during deployment recovery.");
 		}
 		if (journal.Previous is not null && journal.Retained is not null && PathExists(journal.Retained)) {
-			if (PathExists(journal.Previous.Path))
+			if (!PathExists(journal.Previous.Path))
+				Directory.Move(journal.Retained, journal.Previous.Path);
+			else if (!IsReplaced(journal.Previous))
 				throw new DeploymentOwnershipException("The original deployment path is occupied during recovery.");
-			Directory.Move(journal.Retained, journal.Previous.Path);
 		}
 		if (journal.Stage is not null && PathExists(journal.Stage)) DeleteOwnedStage(journal.Stage, journal.Next);
 		File.Delete(journalPath);
