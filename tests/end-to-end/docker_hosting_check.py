@@ -90,10 +90,11 @@ class Deployment:
 
 
 def check_proxy(stack):
+    assert stack.compose('exec', '-T', 'server', 'id', '-u') == '1654'
     assert stack.request('/', raw=True).count(b'<div id="root"></div>') == 1
     labels = stack.inspect()['Config']['Labels']
     assert stack.request('/api/bootstrap')['serverVersion'] == labels['org.opencontainers.image.version']
-    stack.request('/', status=(400,), raw=True, Host='other.example.invalid')
+    stack.request('/', status=(400,), raw=True, Host='127.0.0.1')
     # The server must not trust forwarded HTTPS from a container other than nginx.
     direct = stack.compose('exec', '-T', 'server', 'wget', '-Y', 'off', '-T', '3', '-O', '/dev/null',
                            '--header', 'X-Forwarded-Proto: https', '--header', 'Host: ' + HOST,

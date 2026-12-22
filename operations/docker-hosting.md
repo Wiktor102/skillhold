@@ -34,6 +34,7 @@ Run these commands from the deployment directory. The container runs as UID and
 GID `1654` and must be able to read the setup file.
 
 ```sh
+umask 077
 export SKILLHOLD_BOOTSTRAP_FILE="$PWD/bootstrap-secret"
 openssl rand -base64 32 > "$SKILLHOLD_BOOTSTRAP_FILE"
 cat "$SKILLHOLD_BOOTSTRAP_FILE"
@@ -85,7 +86,7 @@ backup_dir=/secure/backups
 bundle=skillhold-2026-12-01
 python_image=python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52
 
-docker compose stop
+docker compose stop &&
 docker run --rm --network none --workdir /var/lib/skillhold \
   --volumes-from "$(docker compose ps --all --quiet server)" \
   --mount "type=bind,source=$backup_dir,target=/backups" \
@@ -111,8 +112,9 @@ migration, restore the pre-upgrade backup with the previous image.
 ## Restore into a fresh volume
 
 A historical backup can revive revoked credentials and rewind sync cursors. Pause
-existing companions and follow the [restore policy](runbook.md#backup-and-restore)
-to keep their old data and export pending edits.
+existing companions and deployment automation, then follow the
+[restore policy](runbook.md#backup-and-restore) to keep the companions' old data and
+export pending edits.
 
 1. Stop the current deployment with `docker compose down`. Leave out `--volumes`
    to keep its data.
@@ -142,7 +144,8 @@ to keep their old data and export pending edits.
     docker compose up -d --wait
     ```
 
-    If this fails, repeat it with another new project name.
+    If this fails, run `docker compose down` and repeat from step 2 with another
+    project name.
 
 4. Open the dashboard from the host, or through an SSH tunnel that keeps the
    public hostname. Check the library, history and conflicts, then revoke every

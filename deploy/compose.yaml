@@ -4,7 +4,7 @@ services:
         restart: unless-stopped
         stop_grace_period: 60s
         environment:
-            AllowedHosts: "127.0.0.1;${SKILLHOLD_ALLOWED_HOST:?Set SKILLHOLD_ALLOWED_HOST to the public hostname}"
+            AllowedHosts: "${SKILLHOLD_ALLOWED_HOST:?Set SKILLHOLD_ALLOWED_HOST to the public hostname}"
             Authority__DatabasePath: /var/lib/skillhold/data/authority.sqlite3
             Library__StoreRoot: /var/lib/skillhold/data/library-store
             # Trust forwarded HTTPS only from nginx and the health check below.
@@ -15,7 +15,7 @@ services:
         healthcheck:
             test:
                 - CMD-SHELL
-                - "wget -q -Y off -T 3 -O /dev/null --header 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/bootstrap"
+                - "wget -q -Y off -T 3 -O /dev/null --header 'Host: ${SKILLHOLD_ALLOWED_HOST}' --header 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/bootstrap"
             interval: 10s
             timeout: 5s
             start_period: 60s
