@@ -9,6 +9,8 @@ import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
 import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
+import { Dialog } from "../components/Dialog";
+import dialog from "../components/Dialog.module.css";
 import { SkillActions, SkillPopover } from "../components/SkillActions";
 import styles from "./LibraryPage.module.css";
 import { useComputerInventory } from "../hooks/useComputerInventory";
@@ -52,7 +54,10 @@ export function LibraryPage({
 		? inventory.enrolledComputers.find(device => device.deviceId === computerId)
 		: undefined;
 	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
+	// The page keeps the draft, so closing the dialog does not lose it.
 	const [creating, setCreating] = useState(false);
+	const [importing, setImporting] = useState(false);
+	const firstField = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
 	const [archive, setArchive] = useState<File | null>(null);
@@ -127,12 +132,12 @@ export function LibraryPage({
 		setBusy(true);
 		setError("");
 		try {
-			const content = archive ? bytesToBase64(new Uint8Array(await archive.arrayBuffer())) : "";
-			const key = JSON.stringify([name, description, content]);
+			const content = importing && archive ? bytesToBase64(new Uint8Array(await archive.arrayBuffer())) : "";
+			const key = JSON.stringify([importing, name, importing ? content : description]);
 			if (operation.current?.key !== key) operation.current = { key, id: newOperationId() };
 			const result = await mutateLibrary(
-				archive ? "imports/archive" : "skills",
-				archive
+				importing ? "imports/archive" : "skills",
+				importing
 					? { operationId: operation.current.id, name, archiveBase64: content }
 					: {
 							operationId: operation.current.id,
@@ -210,7 +215,6 @@ export function LibraryPage({
 
 	const firstSkill =
 		!hasFilters &&
-		!creating &&
 		query.isSuccess &&
 		query.data.skills.every(skill => skill.isDeleted) &&
 		inventory.devices.isSuccess &&
@@ -353,8 +357,8 @@ export function LibraryPage({
 					<h1>Library</h1>
 				</div>
 				{!firstSkill && (
-					<button className={styles.primary} onClick={() => setCreating(!creating)}>
-						{creating ? "Close" : "New skill"}
+					<button className={styles.primary} onClick={() => setCreating(true)}>
+						New skill
 					</button>
 				)}
 			</header>
@@ -441,53 +445,83 @@ export function LibraryPage({
 					</button>
 				))}
 			</div>
-			{creating && (
-				<form
-					className={styles.form}
-					onSubmit={event => {
-						event.preventDefault();
-						void create();
-					}}
-				>
-					<label>
-						Name
-						<input
-							autoFocus
-							required
-							value={name}
-							onChange={event => setName(event.target.value)}
-							pattern={"[a-z0-9][a-z0-9\\-]*"}
-							placeholder="my-skill"
-						/>
-					</label>
-					<label>
-						Description
-						<input
-							required={!archive}
-							value={description}
-							onChange={event => setDescription(event.target.value)}
-						/>
-					</label>
-					<label>
-						Import ZIP, optional
-						<input
-							type="file"
-							accept=".zip,application/zip"
-							onChange={event => setArchive(event.target.files?.[0] ?? null)}
-						/>
-					</label>
-					<button className={styles.primary} disabled={isUnavailable || busy || !csrfToken}>
-						{busy ? "Saving…" : archive ? "Import ZIP" : "Create skill"}
-					</button>
-				</form>
-			)}
-			{!!error && (!isNetworkError(error) || !isUnavailable) && (
-				<p role="alert" className={styles.alert}>
-					{isNetworkError(error)
-						? "The connection interrupted this action. Submit again to check its result."
-						: describeApiError(error)}{" "}
-					<Link to="/conflicts">Conflicts</Link>
-				</p>
+			{/* An open dialog would block signing in again, so it waits until the session returns. */}
+			{creating && csrfToken && (
+				<Dialog title="New skill" busy={busy} initialFocus={firstField} onClose={() => setCreating(false)}>
+					<form
+						onSubmit={event => {
+							event.preventDefault();
+							void create();
+						}}
+					>
+						<div className={dialog.tabs}>
+							{["From scratch", "Import a ZIP"].map((label, i) => (
+								<button
+									key={label}
+									type="button"
+									aria-pressed={importing === !!i}
+									onClick={() => {
+										setImporting(!!i);
+										setError(null);
+									}}
+								>
+									{label}
+								</button>
+							))}
+						</div>
+						{importing && (
+							<label>
+								ZIP file
+								<input
+									// A reopened dialog has a new, empty file input.
+									ref={input => {
+										if (input && archive && !input.files?.length) {
+											const chosen = new DataTransfer();
+											chosen.items.add(archive);
+											input.files = chosen.files;
+										}
+									}}
+									required
+									type="file"
+									accept=".zip,application/zip"
+									onChange={event => setArchive(event.target.files?.[0] ?? null)}
+								/>
+							</label>
+						)}
+						<label>
+							Name
+							<input
+								ref={firstField}
+								required
+								value={name}
+								onChange={event => setName(event.target.value)}
+								pattern={"[a-z0-9][a-z0-9\\-]*"}
+								placeholder="my-skill"
+							/>
+						</label>
+						{importing ? (
+							<p>The description comes from SKILL.md in the ZIP.</p>
+						) : (
+							<label>
+								Description
+								<input required value={description} onChange={event => setDescription(event.target.value)} />
+							</label>
+						)}
+						{!!error && (!isNetworkError(error) || !isUnavailable) && (
+							<p role="alert">
+								{isNetworkError(error)
+									? "The connection interrupted this action. Submit again to check its result."
+									: describeApiError(error)}{" "}
+								<Link to="/conflicts">Conflicts</Link>
+							</p>
+						)}
+						<footer>
+							<button className={styles.primary} disabled={isUnavailable || busy}>
+								{busy ? "Saving…" : importing ? "Import ZIP" : "Create skill"}
+							</button>
+						</footer>
+					</form>
+				</Dialog>
 			)}
 			{!!shareError && (
 				<p role="alert" className={styles.alert}>
@@ -550,7 +584,7 @@ export function LibraryPage({
 							<Link to="/devices">Pair a device for local use</Link>
 						</div>
 					</div>
-				) : !creating && (deleted || !inventoriesPending) ? (
+				) : deleted || !inventoriesPending ? (
 					<p className={styles.empty}>
 						{searching
 							? `No ${deleted ? "deleted " : ""}skills match your search${selectedComputer ? ` on ${selectedComputer.name}` : ""}.`

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -725,13 +725,12 @@ it("shows a shared copy that has not reached its device yet as waiting", async (
 it("clears Library filters and returns focus to search while preserving the create draft", async () => {
 	stubServer({ devices: [], inventories: {}, skills: [] });
 	const router = renderLibrary(
-		"/?q=helper&group=computer&device=laptop&builtins=1&show=deleted&filter=shared&source=shortcut",
-		null
+		"/?q=helper&group=computer&device=laptop&builtins=1&show=deleted&filter=shared&source=shortcut"
 	);
 	const user = userEvent.setup();
 	await user.click(screen.getByRole("button", { name: "New skill" }));
-	const name = screen.getByRole("textbox", { name: "Name" });
-	await user.type(name, "draft-skill");
+	await user.type(screen.getByLabelText("Name"), "draft-skill");
+	await user.click(screen.getByRole("button", { name: "Close" }));
 	const search = screen.getByRole("searchbox");
 	expect(search).toHaveValue("helper");
 	await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -740,5 +739,49 @@ it("clears Library filters and returns focus to search while preserving the crea
 	expect(search).toHaveFocus();
 	expect(screen.queryByRole("button", { name: /Remove filter/ })).not.toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
-	expect(name).toHaveValue("draft-skill");
+	await user.click(screen.getByRole("button", { name: /New skill|Create skill or import ZIP/ }));
+	expect(screen.getByLabelText("Name")).toHaveValue("draft-skill");
+	expect(screen.getByLabelText("Name")).toHaveFocus();
+});
+
+it("imports a ZIP by name, keeps the draft over a dismissed file picker, and retries with the same operation", async () => {
+	const posts: { url: string; body: Record<string, unknown> }[] = [];
+	stubServer({
+		devices: [],
+		inventories: {},
+		skills: [shared("review", "code-review")],
+		onPost: (url, body) => {
+			posts.push({ url, body: body as Record<string, unknown> });
+			if (posts.length === 1) throw new TypeError("Synthetic disconnected transport");
+			return { outcome: "conflict", skillId: "imported", operationId: "operation" };
+		}
+	});
+	renderLibrary();
+	const user = userEvent.setup();
+	await user.click(await screen.findByRole("button", { name: "New skill" }));
+	await user.type(screen.getByLabelText("Description"), "Typed first");
+	await user.click(screen.getByRole("button", { name: "Import a ZIP" }));
+	expect(screen.queryByLabelText("Description")).not.toBeInTheDocument();
+	const file = screen.getByLabelText("ZIP file");
+	fireEvent(file, new Event("cancel", { bubbles: true }));
+	const archive = new File(["zip"], "skill.zip", { type: "application/zip" });
+	// jsdom does not implement File.arrayBuffer.
+	archive.arrayBuffer = async () => new TextEncoder().encode("zip").buffer;
+	await user.upload(file, archive);
+	await user.type(screen.getByLabelText("Name"), "imported");
+	// jsdom does not see an uploaded file as filling a required input, so submit past its validation.
+	const form = screen.getByRole("button", { name: "Import ZIP" }).closest("form")!;
+	fireEvent.submit(form);
+	expect(await screen.findByText(/Submit again to check its result/)).toBeInTheDocument();
+	fireEvent.submit(form);
+	expect(await screen.findByText(/This change created a conflict/)).toBeInTheDocument();
+	expect(posts).toHaveLength(2);
+	expect(posts[0]).toEqual({
+		url: "/api/library/imports/archive",
+		body: { operationId: expect.any(String), name: "imported", archiveBase64: btoa("zip") }
+	});
+	expect(posts[1]).toEqual(posts[0]);
+	await user.click(screen.getByRole("button", { name: "From scratch" }));
+	expect(screen.getByLabelText("Description")).toHaveValue("Typed first");
+	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

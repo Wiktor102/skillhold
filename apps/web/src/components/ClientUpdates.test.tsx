@@ -150,10 +150,10 @@ it("cancels queued jobs and refreshes durable state", async () => {
 	expect(fetch.mock.calls.some(call => call[0] === "/api/updates/synthetic-job/cancel")).toBe(true);
 	expect(screen.queryByRole("button", { name: "Queued · Cancel" })).not.toBeInTheDocument();
 });
-it("propagates expired sessions and shows actionable errors", async () => {
+it("propagates expired sessions and says the update check failed", async () => {
 	const expired = vi.fn();
 	mount([device], () => new Response("{}", { status: 401 }), expired);
-	expect(await screen.findByRole("alert")).toHaveTextContent("Sign in again");
+	expect(await screen.findByRole("alert")).toHaveTextContent("Could not check for device updates");
 	await waitFor(() => expect(expired).toHaveBeenCalled());
 });
 it("shows reported version, rollback and local health separately", async () => {
@@ -231,4 +231,29 @@ it("queues every eligible device within the API limit and excludes current devic
 	expect(bodies.map(body => body.deviceIds.length)).toEqual([100, 1]);
 	expect(bodies.flatMap(body => body.deviceIds)).toEqual(devices.map(d => d.deviceId).sort());
 	expect(bodies[0].operationId).not.toEqual(bodies[1].operationId);
+});
+
+it.each([
+	["not configured", { releases: [], unavailableReason: "Configure it.", isConfigured: false }, 200, null],
+	["broken", { releases: [], unavailableReason: "Invalid.", isConfigured: true }, 200, /can’t be updated right now/],
+	["failed", {}, 500, /Could not check for device updates/]
+])("shows only the version when updates are %s, and a problem only if there is one", async (_, body, status, problem) => {
+	const fetch = vi.fn(async (url: string) =>
+		url === "/api/releases" ? Response.json(body, { status }) : Response.json({ jobs: [] })
+	);
+	vi.stubGlobal("fetch", fetch);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const old = { ...device, capabilities: [] };
+	render(
+		<QueryClientProvider client={client}>
+			<ClientUpdates devices={[old]} csrfToken="synthetic-csrf" onInstall={vi.fn()}>
+				{version => version(old)}
+			</ClientUpdates>
+		</QueryClientProvider>
+	);
+	await waitFor(() => expect(client.getQueryState(["releases"])?.fetchStatus).toBe("idle"));
+	if (problem) expect(await screen.findByText(problem)).toBeInTheDocument();
+	else expect(screen.queryByText(/updated right now|Configure it/)).toBeNull();
+	expect(screen.getByText("0.6.0")).toBeInTheDocument();
+	expect(screen.queryByText("Reinstall to enable updates")).toBeNull();
 });

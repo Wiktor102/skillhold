@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Skillhold.Contracts.Transport;
+using Skillhold.Server.Updates;
 
 namespace Skillhold.Runtime.Tests;
 
@@ -102,8 +103,17 @@ public sealed class UpdateApiTests {
 		File.WriteAllText(Path.Combine(fixture.Root, "releases", "0.7.0", "release.sig"), "unsigned");
 		var unavailable = (await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!;
 		Assert.Null(unavailable.ReleaseOrigin);
-		Assert.Empty(unavailable.Releases); Assert.NotNull(unavailable.UnavailableReason);
+		Assert.Empty(unavailable.Releases); Assert.NotNull(unavailable.UnavailableReason); Assert.True(unavailable.IsConfigured);
 		using var invalid = await fixture.OwnerPostAsync("/api/updates", request); Assert.Equal(HttpStatusCode.ServiceUnavailable, invalid.StatusCode);
+	}
+
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData("https://releases.example.invalid/skillhold", true)]
+	public void MissingUpdateSettingsAreNotReportedAsABrokenConfiguration(string? releaseOrigin, bool configured) {
+		var catalog = new UpdateCatalog(new UpdateSettings { ReleaseOrigin = releaseOrigin }, null!).Read();
+		Assert.NotNull(catalog.UnavailableReason);
+		Assert.Equal(configured, catalog.IsConfigured);
 	}
 
 	[Fact]

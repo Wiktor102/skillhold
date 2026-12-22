@@ -11,7 +11,8 @@ public sealed record ReleaseSummaryResponse(
 public sealed record ReleaseCatalogResponse(
 	IReadOnlyList<ReleaseSummaryResponse> Releases,
 	string? UnavailableReason,
-	string? ReleaseOrigin);
+	string? ReleaseOrigin,
+	bool IsConfigured);
 
 public sealed record CreateUpdateJobsRequest(
 	Guid OperationId,

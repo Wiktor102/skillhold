@@ -17,28 +17,6 @@
 	border-color: var(--brand);
 	font-weight: bold;
 }
-.tabs {
-	display: inline-flex;
-	background: var(--paper-deep);
-	padding: 0.2rem;
-	border-radius: var(--radius-sm);
-	margin-bottom: 1rem;
-}
-.tabs button {
-	background: none;
-	color: var(--ink-soft);
-	border-radius: var(--radius-sm);
-	border: 1px solid transparent;
-	font: inherit;
-	font-weight: 600;
-	padding: 0.4rem 1rem;
-	cursor: pointer;
-}
-.tabs [aria-pressed="true"] {
-	color: var(--ink);
-	background: var(--card);
-	border-color: var(--line-strong);
-}
 .download {
 	text-align: center;
 }

@@ -15,7 +15,7 @@ import {
 } from "../api/updates";
 import { newer, terminalStates, updateEligibility } from "../api/updateEligibility";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { DeviceDialog } from "./DeviceDialog";
+import { Dialog } from "./Dialog";
 import styles from "../pages/DevicesPage.module.css";
 
 function count(n: number) {
@@ -70,7 +70,7 @@ export function ClientUpdates({
 	const available = options.find(option => option.ids.length);
 	const selected = options.find(option => option.release.releaseId === picker);
 	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
-	const loadError = [releases.error, updates.error].find(error => error && !isNetworkError(error));
+	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
 	const expire = (error: unknown) => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	};
@@ -164,7 +164,8 @@ export function ClientUpdates({
 					/>
 				</div>
 			);
-		if (!device.capabilities.includes("remote-updates-v1"))
+		// Reinstalling only helps when the server has working updates to offer.
+		if (releases.data && !releases.data.unavailableReason && !device.capabilities.includes("remote-updates-v1"))
 			return (
 				<button className={styles.link} onClick={onInstall}>
 					Reinstall to enable updates
@@ -208,19 +209,19 @@ export function ClientUpdates({
 	);
 	return (
 		<>
-			{loadError && (
-				<div role="alert">
-					{describeApiError(loadError)}{" "}
+			{loadFailed && (
+				<p role="alert" className={styles.notice}>
+					Could not check for device updates.{" "}
 					<button
-						className={styles.secondaryButton}
+						className={styles.link}
 						onClick={() => {
 							void releases.refetch();
 							void updates.refetch();
 						}}
 					>
-						Reload updates
+						Try again
 					</button>
-				</div>
+				</p>
 			)}
 			{cancel.isError && (!isNetworkError(cancel.error) || !isUnavailable) && (
 				<p role="alert">
@@ -229,8 +230,10 @@ export function ClientUpdates({
 						: describeApiError(cancel.error)}
 				</p>
 			)}
-			{releases.data?.unavailableReason && devices.length > 0 && (
-				<p className={styles.notice}>Updates unavailable. {releases.data.unavailableReason}</p>
+			{releases.data?.isConfigured && releases.data.unavailableReason && devices.length > 0 && (
+				<p className={styles.notice}>
+					Devices can’t be updated right now. The server’s update settings or files have a problem.
+				</p>
 			)}
 			{available && updates.data && (
 				<div className={styles.offer}>
@@ -264,7 +267,7 @@ export function ClientUpdates({
 			)}
 			{children(version, catalog)}
 			{picker && (
-				<DeviceDialog title="Update devices" onClose={closePicker} busy={mutation.isPending}>
+				<Dialog title="Update devices" onClose={closePicker} busy={mutation.isPending}>
 					<p>Offline devices update the next time they connect.</p>
 					{options.map(({ release, reasons, ids }, i) => (
 						<label className={styles.option} key={release.releaseId}>
@@ -324,10 +327,10 @@ export function ClientUpdates({
 							Update {count(ids.length)}
 						</button>
 					</footer>
-				</DeviceDialog>
+				</Dialog>
 			)}
 			{failure && (
-				<DeviceDialog
+				<Dialog
 					title={"Update to " + failure.version + " failed"}
 					busy={mutation.isPending}
 					onClose={() => {
@@ -372,7 +375,7 @@ export function ClientUpdates({
 							)
 						)}
 					</footer>
-				</DeviceDialog>
+				</Dialog>
 			)}
 		</>
 	);

@@ -13,8 +13,7 @@
 	composes: notice from "../styles/Page.module.css";
 }
 .statePanelError,
-.actionError,
-.dialog [role="alert"] {
+.actionError {
 	color: var(--berry);
 }
 .list {
@@ -87,8 +86,7 @@
 	color: var(--ink);
 }
 .link,
-.failed,
-.dialog header button {
+.failed {
 	border: 0;
 	background: none;
 	color: var(--brand-strong);
@@ -122,76 +120,6 @@
 .update:hover,
 .queued:hover {
 	background: var(--card);
-}
-.dialog {
-	background: var(--card);
-	color: var(--ink);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius);
-	width: min(32rem, 94vw);
-	padding: clamp(1rem, 4vw, 1.65rem);
-	box-shadow: var(--shadow);
-	overflow-wrap: anywhere;
-	font-size: 0.92rem;
-	line-height: 1.5;
-}
-.dialog::backdrop {
-	background: rgb(18 14 10 / 48%);
-}
-.dialog header,
-.dialog footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.7rem;
-}
-.dialog h2 {
-	margin: 0;
-	font:
-		600 1.55rem Fraunces,
-		Georgia,
-		serif;
-}
-.dialog header button {
-	font-size: 1.5rem;
-	color: var(--ink-soft);
-	padding: 0 0.4rem;
-}
-.dialog footer {
-	justify-content: flex-end;
-	margin-top: 1.35rem;
-	flex-wrap: wrap;
-}
-.dialog h3 {
-	margin: 1rem 0 0.45rem;
-	font-size: 0.95rem;
-}
-.dialog p,
-.dialog details {
-	color: var(--ink-soft);
-}
-.dialog details {
-	margin-top: 0.7rem;
-	font-size: 0.86rem;
-}
-.dialog details a {
-	display: block;
-	color: var(--brand-strong);
-}
-.dialog summary {
-	cursor: pointer;
-}
-.dialog input[type="url"],
-.dialog select {
-	display: block;
-	width: 100%;
-	border: 1px solid var(--line-strong);
-	padding: 0.5rem;
-	border-radius: var(--radius-sm);
-	background: var(--paper);
-	color: inherit;
-	font: inherit;
-	margin: 0.35rem 0 1rem;
 }
 .detail {
 	display: grid;
@@ -285,10 +213,6 @@
 	composes: primary from "../styles/Page.module.css";
 }
 
-.primaryButton:hover {
-	background: var(--brand-strong);
-}
-
 .secondaryButton {
 	border: 1px solid var(--line-strong);
 	color: var(--ink);
@@ -318,12 +242,6 @@
 	opacity: 0.55;
 }
 
-.primaryButton:focus-visible,
-.secondaryButton:focus-visible,
-.dangerButton:focus-visible {
-	outline: 3px solid var(--sky);
-	outline-offset: 2px;
-}
 .code {
 	letter-spacing: 0.13em;
 	font: bold clamp(1.35rem, 6vw, 2rem) monospace;
@@ -331,9 +249,6 @@
 	padding: 1rem;
 	background: var(--paper-deep);
 	border-radius: var(--radius-sm);
-}
-.dialog label:has(input[type="url"]) {
-	display: block;
 }
 .notice {
 	color: var(--ink-soft);
