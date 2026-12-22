@@ -772,6 +772,9 @@ it("imports a ZIP by name, keeps the draft over a dismissed file picker, and ret
 	// jsdom does not see an uploaded file as filling a required input, so submit past its validation.
 	const form = screen.getByRole("button", { name: "Import ZIP" }).closest("form")!;
 	fireEvent.submit(form);
+	// Edits made during the request would be lost when it succeeds.
+	expect(screen.getByLabelText("Name")).toHaveAttribute("readonly");
+	expect(screen.getByRole("button", { name: "From scratch" })).toBeDisabled();
 	expect(await screen.findByText(/Submit again to check its result/)).toBeInTheDocument();
 	fireEvent.submit(form);
 	expect(await screen.findByText(/This change created a conflict/)).toBeInTheDocument();

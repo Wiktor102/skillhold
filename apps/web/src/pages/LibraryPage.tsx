@@ -460,6 +460,7 @@ export function LibraryPage({
 									key={label}
 									type="button"
 									aria-pressed={importing === !!i}
+									disabled={busy}
 									onClick={() => {
 										setImporting(!!i);
 										setError(null);
@@ -482,6 +483,7 @@ export function LibraryPage({
 										}
 									}}
 									required
+									disabled={busy}
 									type="file"
 									accept=".zip,application/zip"
 									onChange={event => setArchive(event.target.files?.[0] ?? null)}
@@ -493,6 +495,7 @@ export function LibraryPage({
 							<input
 								ref={firstField}
 								required
+								readOnly={busy}
 								value={name}
 								onChange={event => setName(event.target.value)}
 								pattern={"[a-z0-9][a-z0-9\\-]*"}
@@ -504,7 +507,12 @@ export function LibraryPage({
 						) : (
 							<label>
 								Description
-								<input required value={description} onChange={event => setDescription(event.target.value)} />
+								<input
+									required
+									readOnly={busy}
+									value={description}
+									onChange={event => setDescription(event.target.value)}
+								/>
 							</label>
 						)}
 						{!!error && (!isNetworkError(error) || !isUnavailable) && (
