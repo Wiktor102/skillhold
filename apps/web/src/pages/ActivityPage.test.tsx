@@ -1,11 +1,14 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, useLocation } from "react-router-dom";
-import { afterEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ActivityPage } from "./ActivityPage";
 
-const deviceMetadata = {
+const now = new Date(2026, 9, 14, 12);
+const laptop = {
+	deviceId: "laptop",
+	name: "Laptop",
 	state: "online",
 	platform: "fixture-linux",
 	agentVersion: "0.4.0-test",
@@ -15,161 +18,197 @@ const deviceMetadata = {
 	lastSeenAt: null,
 	revokedAt: null
 };
+const desktop = { ...laptop, deviceId: "desktop", name: "Desktop", revokedAt: "2026-10-05T12:00:00Z", state: "revoked" };
 
-afterEach(() => {
-	cleanup();
-	vi.unstubAllGlobals();
-});
+let changes: Record<string, unknown>[];
+let localActivities: Record<string, unknown>[];
+let conflicts: Record<string, unknown>[];
+let failing: string | null;
 
-it("refreshes metadata-only local activity with owning-device links and revision details", async () => {
-	let saved = false;
-	const fetchMock = vi.fn(async (url: string) => {
-		const data = url.startsWith("/api/activity/local")
-			? {
-					activities: saved
-						? [
-								{
-									eventId: "local-event",
-									operationId: "op",
-									sourceDeviceId: "device",
-									skillId: "local",
-									revisionId: "local-revision",
-									committedAt: "2026-10-04T12:00:00Z"
-								}
-							]
-						: []
-				}
-			: url.startsWith("/api/library/changes")
-				? { changes: [] }
-				: url.startsWith("/api/library/skills")
-					? { skills: [] }
-					: url === "/api/devices"
-						? {
-								devices: [
-									{
-										...deviceMetadata,
-										deviceId: "device",
-										name: "Fixture laptop"
-									}
-								],
-								pairings: []
-							}
-						: {
-								targets: [],
-								desired: [],
-								observed: [],
-								localSkills: [{ skillId: "local", name: "Local notes" }]
-							};
-		return new Response(JSON.stringify(data));
+/** Adds a change to the feed. Each one is a minute later than the last. */
+function log(kind: string, skillName: string, source: string | null, more: Record<string, unknown> = {}) {
+	const cursor = changes.length + 1;
+	changes.push({
+		cursor,
+		eventId: `event-${cursor}`,
+		kind,
+		skillId: `${skillName}-id`,
+		revisionId: `revision-${cursor}`,
+		operationId: `operation-${cursor}`,
+		committedAt: new Date(now.getTime() - 3_600_000 + cursor * 60_000).toISOString(),
+		conflictId: null,
+		source,
+		skillName,
+		previousSkillName: null,
+		...more
 	});
-	vi.stubGlobal("fetch", fetchMock);
-	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	render(
-		<QueryClientProvider client={client}>
-			<MemoryRouter>
-				<ActivityPage csrfToken="csrf" />
-			</MemoryRouter>
-		</QueryClientProvider>
-	);
-	expect(await screen.findByText(/No changes yet/)).toBeInTheDocument();
-	expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true");
-	saved = true;
-	await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-	const link = await screen.findByRole("link", { name: "Local notes" });
-	expect(link).toHaveAttribute("href", "/devices/device/local/local");
-	expect(screen.getByText("Local edit")).toBeInTheDocument();
-	expect(screen.getByText("local-revision")).toBeInTheDocument();
-	await waitFor(() =>
-		expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/activity/local"))).toHaveLength(2)
-	);
-	act(() =>
-		client.setQueryData(["deployment", "device"], {
-			targets: [],
-			desired: [],
-			observed: [],
-			localSkills: [{ skillId: "local", name: "Renamed locally" }]
-		})
-	);
-	expect(await screen.findByRole("link", { name: "Renamed locally" })).toBeInTheDocument();
-	act(() => client.setQueryData(["devices"], { devices: [], pairings: [] }));
-	await userEvent.click(screen.getByRole("tab", { name: "Delivery" }));
-	expect(await screen.findByText("No enrolled devices.")).toBeInTheDocument();
-	expect(client.getQueryData(["activity"])).toBeUndefined();
-	expect(fetchMock.mock.calls.some(([url]) => url.includes("local-commands"))).toBe(false);
-});
+	return `revision-${cursor}`;
+}
 
-it("opens Delivery from its URL and puts actionable reports ahead of normal pending delivery", async () => {
-	const skill = { skillId: "shared", name: "Release checklist", revisionId: "shared-revision" };
-	const devices = [
-		{ ...deviceMetadata, deviceId: "waiting", name: "Waiting computer" },
-		{ ...deviceMetadata, deviceId: "collision", name: "Computer with conflict" }
-	];
-	const desired = [{ skillId: "shared", targetId: "agents", enabled: true }];
+beforeEach(() => {
+	vi.useFakeTimers({ now, toFake: ["Date"] });
+	changes = [];
+	localActivities = [];
+	conflicts = [];
+	failing = null;
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string) => {
-			const delivery = (status: string, errorCode: string) => ({
-				targets: [],
-				desired: status === "pending" ? [{ ...desired[0], action: "keep-local" }] : desired,
-				observed: [
-					{ skillId: "shared", targetId: "agents", status, errorCode, needsAttention: status !== "pending" }
-				],
-				localSkills: []
-			});
-			const data = url.startsWith("/api/library/skills")
-				? { skills: [skill] }
+			if (failing && url.startsWith(failing))
+				return new Response(JSON.stringify({ title: "Synthetic failure" }), { status: 500 });
+			const data = url.startsWith("/api/activity/local")
+				? { activities: localActivities }
 				: url.startsWith("/api/library/changes")
-					? { changes: [] }
-					: url.startsWith("/api/activity/local")
-						? { activities: [] }
+					? { changes }
+					: url.startsWith("/api/library/conflicts")
+						? { conflicts }
 						: url === "/api/devices"
-							? { devices, pairings: [] }
-							: url.includes("/collision/")
-								? delivery("conflict", "versions_differ")
-								: delivery("pending", "revision_pending");
+							? { devices: [laptop, desktop], pairings: [] }
+							: {
+									targets: [],
+									desired: [],
+									observed: [],
+									localSkills: [{ skillId: "notes", name: "local-notes" }]
+								};
 			return new Response(JSON.stringify(data));
 		})
 	);
-	function CurrentUrl() {
-		const { pathname, search } = useLocation();
-		return <output aria-label="Current URL">{pathname + search}</output>;
-	}
+});
+
+afterEach(() => {
+	cleanup();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+});
+
+function renderPage(url = "/activity") {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
 		<QueryClientProvider client={client}>
-			<MemoryRouter initialEntries={["/activity?view=delivery"]}>
+			<MemoryRouter initialEntries={[url]}>
 				<ActivityPage csrfToken="csrf" />
-				<CurrentUrl />
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
+	return client;
+}
 
-	const panel = screen.getByRole("tabpanel", { name: "Delivery" });
-	await within(panel).findByText("Pending");
-	const [affected, waiting] = within(panel).getAllByRole("region");
-	expect(affected).toHaveAccessibleName("Computer with conflict");
-	expect(waiting).toHaveAccessibleName("Waiting computer");
-	expect(within(affected).getByText("Conflict")).toBeVisible();
-	const recovery = within(affected).getByRole("link", { name: /Resolve conflict/ });
-	expect(recovery).toHaveAttribute("href", "/skills/shared#computer-collision");
-	expect(within(waiting).queryByRole("link")).toBeNull();
-	expect(within(waiting).getByText("Keep local")).toBeVisible();
-	await userEvent.click(within(waiting).getByText("Details"));
-	expect(within(waiting).getByText("Computer-specific version")).toBeVisible();
-	expect(within(waiting).queryByText("shared-revision")).toBeNull();
-	expect(within(affected).getByText("versions_differ")).not.toBeVisible();
-	await userEvent.click(within(affected).getByText("Details"));
-	expect(within(affected).getByText("versions_differ")).toBeVisible();
-	expect(within(affected).getByText("shared-revision")).toBeVisible();
+/** Every row as its sentence and action, newest first. */
+async function rows() {
+	return (await screen.findAllByRole("listitem")).map(row => {
+		const cell = (name: string) => row.querySelector(`[data-cell="${name}"]`)?.textContent;
+		return [cell("primary"), cell("action")].filter(Boolean).join(" | ");
+	});
+}
 
-	const deliveryTab = screen.getByRole("tab", { name: "Delivery" });
-	act(() => deliveryTab.focus());
-	await userEvent.keyboard("{ArrowLeft}");
-	expect(screen.getByRole("tab", { name: "History" })).toHaveFocus();
-	expect(screen.getByRole("tabpanel", { name: "History" })).toBeVisible();
-	expect(screen.getByLabelText("Current URL")).toHaveTextContent(/^\/activity$/);
-	await userEvent.keyboard("{End}");
-	expect(deliveryTab).toHaveFocus();
-	expect(panel).toBeVisible();
-	expect(screen.getByLabelText("Current URL")).toHaveTextContent("/activity?view=delivery");
+it("tells what happened to each skill in a sentence", async () => {
+	log("revision-published", "api-docs", "owner");
+	log("revision-published", "api-docs", "owner", { previousSkillName: "api-docs" });
+	log("revision-published", "api-docs", "device:laptop", { previousSkillName: "api-docs" });
+	log("revision-published", "api-guide", "owner", { previousSkillName: "api-docs" });
+	log("skill-deleted", "api-guide", "owner", { previousSkillName: "api-guide" });
+	log("revision-published", "api-guide", "restore", { previousSkillName: "api-guide" });
+	log("revision-published", "changelog", "archive-import");
+	log("revision-published", "code-review", "device:laptop");
+	log("revision-published", "code-review", "device:desktop", { previousSkillName: "code-review" });
+	log("skill-deleted", "code-review", "device:forgotten", { previousSkillName: "code-review" });
+	log("revision-published", "code-review", "future-source", { previousSkillName: "code-review" });
+	log("future-kind", "code-review", "owner", { previousSkillName: "code-review" });
+	renderPage();
+	expect(await rows()).toEqual([
+		"code-review was updated",
+		"Someone changed code-review | See changes",
+		"A removed device deleted code-review",
+		"Desktop changed code-review | See changes",
+		"You started sharing code-review from Laptop",
+		"You imported changelog",
+		"You restored api-guide",
+		"You deleted api-guide",
+		"You renamed api-docs to api-guide | See changes",
+		"Laptop changed api-docs | See changes",
+		"You edited api-docs | See changes",
+		"You created api-docs"
+	]);
+	expect(screen.getByRole("link", { name: "changelog" })).toHaveAttribute("href", "/skills/changelog-id");
+	expect(screen.getAllByRole("link", { name: "See changes to api-docs" })[1]).toHaveAttribute(
+		"href",
+		"/skills/api-docs-id?revision=revision-2"
+	);
+});
+
+it("offers a choice only while a conflict is open and names both sides", async () => {
+	log("revision-published", "code-review", "owner", { previousSkillName: "code-review" });
+	log("conflict-detected", "code-review", "device:laptop", { previousSkillName: "code-review" });
+	// Keeping both logs the new skill first, then releases the original at its unchanged revision.
+	log("conflict-resolved", "code-review-laptop", "conflict-resolution");
+	log("conflict-resolved", "code-review", "owner", { revisionId: "revision-1", previousSkillName: "code-review" });
+	log("revision-published", "code-review", "device:laptop", { previousSkillName: "code-review" });
+	const open = log("conflict-detected", "code-review", "device:desktop", { previousSkillName: "code-review" });
+	log("conflict-detected", "api-docs", "owner", { previousSkillName: "api-docs" });
+	conflicts = [{ conflictId: "open", skillId: "code-review-id", incomingRevisionId: open, status: "open" }];
+	const client = renderPage();
+	expect(await rows()).toEqual([
+		"You changed api-docs at the same time as another edit",
+		"Desktop changed code-review at the same time as Laptop | Choose version",
+		"Laptop changed code-review | See changes",
+		"You resolved the conflict in code-review",
+		"You kept both versions and saved one as code-review-laptop",
+		"Laptop changed code-review at the same time as you",
+		"You edited code-review | See changes"
+	]);
+	expect(screen.getByRole("link", { name: "Choose version of code-review" })).toHaveAttribute(
+		"href",
+		"/skills/code-review-id"
+	);
+	act(() => client.setQueryData(["conflicts"], { conflicts: [] }));
+	await waitFor(() => expect(screen.queryByRole("link", { name: /Choose version/ })).toBeNull());
+});
+
+it("does not call a skill created again when its conflict is resolved at the first revision", async () => {
+	const first = log("conflict-resolved", "code-review-laptop", "conflict-resolution");
+	log("conflict-resolved", "code-review-laptop", "conflict-resolution", { revisionId: first });
+	renderPage();
+	expect(await rows()).toEqual([
+		"You resolved the conflict in code-review-laptop",
+		"You kept both versions and saved one as code-review-laptop"
+	]);
+});
+
+it("lists edits to device-only skills and groups everything by day", async () => {
+	const at = (year: number, month: number, day: number) => new Date(year, month, day, 9).toISOString();
+	const local = (eventId: string, sourceDeviceId: string, skillId: string, committedAt: string) =>
+		localActivities.push({ eventId, sourceDeviceId, skillId, committedAt, operationId: "op", revisionId: "local" });
+	log("revision-published", "api-docs", "owner");
+	local("a", "laptop", "notes", at(2026, 9, 13));
+	local("b", "laptop", "gone", at(2026, 9, 12));
+	local("c", "forgotten", "notes", at(2025, 9, 12));
+	renderPage();
+	const days = await screen.findAllByRole("region");
+	const date = (year: number, options: Intl.DateTimeFormatOptions) =>
+		new Date(year, 9, 12).toLocaleDateString([], { day: "numeric", month: "long", ...options });
+	expect(days.map(day => within(day).getByRole("heading").textContent)).toEqual([
+		"Today",
+		"Yesterday",
+		date(2026, {}),
+		date(2025, { year: "numeric" })
+	]);
+	expect((await rows()).slice(1)).toEqual([
+		"You edited local-notes on Laptop",
+		"You edited a skill on Laptop",
+		"You edited a skill on a removed device"
+	]);
+	expect(screen.getByRole("link", { name: "local-notes" })).toHaveAttribute("href", "/devices/laptop/local/notes");
+	expect(within(days[2]).queryByRole("link")).toBeNull();
+});
+
+it("opens old Delivery links as normal Activity and retries a failed load", async () => {
+	failing = "/api/library/changes";
+	log("revision-published", "api-docs", "owner");
+	renderPage("/activity?view=delivery");
+	expect(await screen.findByRole("alert")).toBeInTheDocument();
+	failing = null;
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	expect(await rows()).toEqual(["You created api-docs"]);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.queryByRole("tab")).toBeNull();
 });

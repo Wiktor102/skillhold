@@ -1,316 +1,238 @@
+import type { components } from "@skillhold/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, type KeyboardEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { deliveryLabel } from "../api/deploymentStatus";
+import { useEffect, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
-import { recentChangesQuery, localActivityQuery, libraryQuery } from "../api/queries";
+import { conflictsQuery, recentChangesQuery, localActivityQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { CompactList, CompactListGroup, CompactListRow, CompactListStatus } from "../components/CompactList";
-import { lastSeenLabel } from "../components/lastSeenLabel";
+import { CompactList, CompactListGroup, CompactListRow } from "../components/CompactList";
 import styles from "./ActivityPage.module.css";
 
-function deliveryTone(status: string) {
-	if (status === "failed" || status === "conflict") return "danger";
-	return ["applied", "disabled", "coupled", "retained", "local"].includes(status) ? "good" : "warning";
+type Change = components["schemas"]["LibraryChange"];
+type Entry = { id: string; at: Date; sentence: ReactNode; action?: ReactNode };
+
+const you = "You";
+
+/** The person or device behind a change. Null when the server recorded no source this page knows. */
+function actorOf(source: string | null | undefined, deviceName: (id: string) => string) {
+	if (source?.startsWith("device:")) return deviceName(source.slice("device:".length));
+	// Restores, imports and conflict choices only happen in the dashboard.
+	return source && ["owner", "restore", "archive-import", "conflict-resolution"].includes(source) ? you : null;
 }
 
-const tabs = [
-	{ id: "history", label: "History" },
-	{ id: "delivery", label: "Delivery" }
-] as const;
-type ActivityView = (typeof tabs)[number]["id"];
+/** Shared changes as sentences, newest first. */
+function describeChanges(changes: Change[], openConflicts: Set<string>, deviceName: (id: string) => string): Entry[] {
+	// Who last changed each shared skill, to name the other side when two edits collide.
+	const lastActor = new Map<string, string | null>();
+	const seenRevisions = new Set<string>();
+	return [...changes]
+		.sort((a, b) => Number(a.cursor) - Number(b.cursor))
+		.map(change => {
+			const { kind, skillId, revisionId, source, previousSkillName } = change;
+			const actor = kind === "conflict-resolved" ? you : actorOf(source, deviceName);
+			const other = lastActor.get(skillId);
+			// Settling a conflict can log a revision again, so only its first entry says how it came about.
+			const created = !!source && !previousSkillName && !seenRevisions.has(revisionId);
+			seenRevisions.add(revisionId);
+			if (kind !== "conflict-detected") lastActor.set(skillId, actor);
+
+			const name = change.skillName ?? "a skill";
+			const skill = <Link to={`/skills/${skillId}`}>{name}</Link>;
+			const who = actor === you ? you : <b>{actor ?? "Someone"}</b>;
+			const seeChanges = (
+				<Link to={`/skills/${skillId}?revision=${revisionId}`} aria-label={`See changes to ${name}`}>
+					See changes
+				</Link>
+			);
+			const entry = { id: change.eventId, at: new Date(change.committedAt) };
+			switch (kind) {
+				case "revision-published":
+					if (source === "restore") return { ...entry, sentence: <>You restored {skill}</> };
+					if (source === "archive-import") return { ...entry, sentence: <>You imported {skill}</> };
+					if (created)
+						return {
+							...entry,
+							// A device only publishes a new skill after someone starts sharing it from the dashboard.
+							sentence: source?.startsWith("device:") ? (
+								<>
+									You started sharing {skill} from {who}
+								</>
+							) : (
+								<>
+									{who} created {skill}
+								</>
+							)
+						};
+					return {
+						...entry,
+						sentence:
+							previousSkillName && previousSkillName !== change.skillName ? (
+								<>
+									{who} renamed <b>{previousSkillName}</b> to {skill}
+								</>
+							) : (
+								<>
+									{who} {actor === you ? "edited" : "changed"} {skill}
+								</>
+							),
+						action: seeChanges
+					};
+				case "skill-deleted":
+					return {
+						...entry,
+						sentence: (
+							<>
+								{who} deleted {skill}
+							</>
+						)
+					};
+				case "conflict-detected":
+					return {
+						...entry,
+						sentence: (
+							<>
+								{who} changed {skill}{" "}
+								{other && other === actor ? (
+									"in two places at once"
+								) : (
+									<>
+										at the same time as {other === you ? "you" : other ? <b>{other}</b> : "another edit"}
+									</>
+								)}
+							</>
+						),
+						action: openConflicts.has(revisionId) ? (
+							<Link to={`/skills/${skillId}`} aria-label={`Choose version of ${name}`}>
+								Choose version
+							</Link>
+						) : undefined
+					};
+				case "conflict-resolved":
+					return {
+						...entry,
+						sentence:
+							created && source === "conflict-resolution" ? (
+								<>You kept both versions and saved one as {skill}</>
+							) : (
+								<>You resolved the conflict in {skill}</>
+							)
+					};
+				default:
+					return { ...entry, sentence: <>{skill} was updated</> };
+			}
+		})
+		.reverse();
+}
+
+function dayLabel(date: Date) {
+	const today = new Date();
+	const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+	if (date.toDateString() === today.toDateString()) return "Today";
+	if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+	return date.toLocaleDateString([], {
+		day: "numeric",
+		month: "long",
+		year: date.getFullYear() === today.getFullYear() ? undefined : "numeric"
+	});
+}
 
 export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
-	const [searchParams, setSearchParams] = useSearchParams();
-	const view = searchParams.get("view") === "delivery" ? "delivery" : "history";
-	function selectView(next: ActivityView) {
-		if (next !== view) setSearchParams(next === "history" ? {} : { view: next });
-	}
-	function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-		let next: ActivityView;
-		switch (event.key) {
-			case "ArrowLeft":
-			case "ArrowRight":
-				next = view === "history" ? "delivery" : "history";
-				break;
-			case "Home":
-				next = "history";
-				break;
-			case "End":
-				next = "delivery";
-				break;
-			default:
-				return;
-		}
-		event.preventDefault();
-		event.currentTarget.querySelector<HTMLButtonElement>(`#activity-${next}-tab`)?.focus();
-		selectView(next);
-	}
 	const { isUnavailable } = useServerConnection();
-	const library = useQuery(libraryQuery());
 	const { devices, computers } = useComputerInventory();
 	const changes = useQuery(recentChangesQuery);
 	const localActivity = useQuery(localActivityQuery);
-	const queries = [library, devices, changes, localActivity, ...computers.map(item => item.inventory)];
+	const conflicts = useQuery(conflictsQuery);
+	const queries = [devices, changes, localActivity, conflicts, ...computers.map(item => item.inventory)];
 	const error = queries.find(query => query.error && !isNetworkError(query.error))?.error;
 	const loading = queries.some(query => query.isPending);
-	const deployments = computers.flatMap(({ device, inventory }) =>
-		inventory.data ? [{ device, state: inventory.data }] : []
-	);
 	useEffect(() => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	}, [error, onSessionExpired]);
-	const skills = new Map(library.data?.skills.map(skill => [skill.skillId, skill]));
-	const delivery = deployments
-		.map(({ device, state }) => {
-			const observations = new Map(state.observed.map(item => [`${item.targetId}/${item.skillId}`, item]));
-			const rows = state.desired.map(selection => {
-				const observed = observations.get(`${selection.targetId}/${selection.skillId}`);
-				return { selection, observed, needsAttention: observed?.needsAttention === true };
-			});
-			return { device, rows, needsAttention: rows.some(row => row.needsAttention) };
-		})
-		.sort((a, b) => Number(b.needsAttention) - Number(a.needsAttention));
+
+	const deviceNames = new Map(devices.data?.devices.map(device => [device.deviceId, device.name]));
+	const deviceName = (id: string) => deviceNames.get(id) ?? "A removed device";
 	const localNames = new Map(
-		deployments.flatMap(({ device, state }) =>
-			state.localSkills.map(skill => [`${device.deviceId}/${skill.skillId}`, skill.name])
+		computers.flatMap(({ device, inventory }) =>
+			(inventory.data?.localSkills ?? []).map(skill => [`${device.deviceId}/${skill.skillId}`, skill.name])
 		)
 	);
-	const entries = [
-		...(changes.data?.changes ?? []).map(change => ({
-			...change,
-			local: false,
-			sourceDeviceId: String(change.source).startsWith("device:") ? String(change.source).slice(7) : null,
-			sourceLabel: String(change.source)
-		})),
-		...(localActivity.data?.activities ?? []).map(change => ({
-			...change,
-			local: true,
-			kind: "Local edit",
-			sourceLabel: "Source device"
-		}))
-	].sort((a, b) => Date.parse(b.committedAt) - Date.parse(a.committedAt));
-	const groups = new Map<string, typeof entries>();
-	for (const change of entries) {
-		const day = new Date(change.committedAt).toLocaleDateString([], { dateStyle: "medium" });
-		groups.set(day, [...(groups.get(day) ?? []), change]);
+	const entries: Entry[] = [
+		...describeChanges(
+			changes.data?.changes ?? [],
+			new Set(conflicts.data?.conflicts.map(conflict => conflict.incomingRevisionId)),
+			deviceName
+		),
+		// Skills that live on one device are recorded only when someone edits them from the dashboard.
+		...(localActivity.data?.activities ?? []).map(({ eventId, committedAt, sourceDeviceId, skillId }) => {
+			const name = localNames.get(`${sourceDeviceId}/${skillId}`);
+			return {
+				id: eventId,
+				at: new Date(committedAt),
+				sentence: (
+					<>
+						You edited{" "}
+						{name ? <Link to={`/devices/${sourceDeviceId}/local/${skillId}`}>{name}</Link> : "a skill"} on{" "}
+						<b>{deviceNames.get(sourceDeviceId) ?? "a removed device"}</b>
+					</>
+				)
+			};
+		})
+	].sort((a, b) => b.at.getTime() - a.at.getTime());
+	const days = new Map<string, Entry[]>();
+	for (const entry of entries) {
+		const day = dayLabel(entry.at);
+		days.set(day, [...(days.get(day) ?? []), entry]);
 	}
+
 	return (
 		<div className={styles.page}>
-			<header className={styles.header}>
-				<h1>Activity</h1>
-				<button
-					className={styles.refreshButton}
-					disabled={isUnavailable}
-					onClick={() => void Promise.all(queries.map(query => query.refetch()))}
-				>
-					Refresh
-				</button>
-			</header>
-			<div className={styles.tabs} role="tablist" aria-label="Activity views" onKeyDown={onTabKeyDown}>
-				{tabs.map(({ id, label }) => (
-					<button
-						key={id}
-						id={`activity-${id}-tab`}
-						type="button"
-						role="tab"
-						aria-selected={id === view}
-						aria-controls={`activity-${id}-panel`}
-						tabIndex={id === view ? 0 : -1}
-						onClick={() => selectView(id)}
-					>
-						{label}
-					</button>
-				))}
-			</div>
+			<h1>Activity</h1>
 			{loading && !isUnavailable ? (
 				<p role="status" className={styles.notice}>
-					Loading activity...
+					Loading activity…
 				</p>
 			) : null}
-			{error && !isNetworkError(error) ? (
+			{error ? (
 				<p role="alert" className={styles.error}>
-					{describeApiError(error)}
+					{describeApiError(error)}{" "}
+					<button
+						type="button"
+						onClick={() =>
+							void Promise.all(queries.filter(query => query.isError).map(query => query.refetch()))
+						}
+					>
+						Retry
+					</button>
 				</p>
 			) : null}
-			<section
-				id="activity-history-panel"
-				role="tabpanel"
-				aria-labelledby="activity-history-tab"
-				tabIndex={0}
-				hidden={view !== "history"}
-			>
-				{!isUnavailable && !loading && !error && groups.size === 0 ? (
-					<p className={styles.notice}>
-						No changes yet. <Link to="/library">Open library</Link>
-					</p>
-				) : null}
-				{groups.size > 0 ? (
-					<div>
-						{[...groups].map(([day, dayChanges]) => (
-							<CompactListGroup key={day} title={day}>
-								<CompactList>
-									{dayChanges.map(change => {
-										const source = change.sourceDeviceId
-											? (devices.data?.devices.find(
-													device => device.deviceId === change.sourceDeviceId
-												)?.name ?? "Device")
-											: change.local
-												? (devices.data?.devices.find(
-														device => device.deviceId === change.sourceDeviceId
-													)?.name ?? "This device")
-												: change.sourceLabel === "owner"
-													? "Owner"
-													: change.sourceLabel;
-										return (
-											<CompactListRow
-												key={change.eventId}
-												title={
-													<Link
-														to={
-															change.local
-																? `/devices/${change.sourceDeviceId}/local/${change.skillId}`
-																: `/skills/${change.skillId}`
-														}
-													>
-														{change.local
-															? (localNames.get(
-																	`${change.sourceDeviceId}/${change.skillId}`
-																) ?? "Local skill")
-															: (skills.get(change.skillId)?.name ?? "Deleted skill")}
-													</Link>
-												}
-												description={
-													<div className={styles.entryMetadata}>
-														<span>{source}</span>
-														<details className={styles.revision}>
-															<summary>Revision</summary>
-															<code>{change.revisionId}</code>
-														</details>
-													</div>
-												}
-												secondary={
-													<time className={styles.entryTime} dateTime={change.committedAt}>
-														{new Date(change.committedAt).toLocaleTimeString([], {
-															hour: "2-digit",
-															minute: "2-digit"
-														})}
-													</time>
-												}
-												end={
-													<CompactListStatus>
-														{change.kind === "revision-published" ? "Updated" : change.kind}
-													</CompactListStatus>
-												}
-											/>
-										);
-									})}
-								</CompactList>
-							</CompactListGroup>
-						))}
-					</div>
-				) : null}
-			</section>
-			<section
-				id="activity-delivery-panel"
-				role="tabpanel"
-				aria-labelledby="activity-delivery-tab"
-				tabIndex={0}
-				hidden={view !== "delivery"}
-			>
-				{devices.data && computers.length === 0 ? <p className={styles.notice}>No enrolled devices.</p> : null}
-				{delivery.length > 0 ? (
-					<div>
-						{delivery.map(({ device, rows, needsAttention }) => (
-							<CompactListGroup
-								key={device.deviceId}
-								title={device.name}
-								meta={
-									<>
-										<span className={styles.deviceState}>
-											{isUnavailable ? lastSeenLabel(device.lastSeenAt) : device.state}
-										</span>
-										{needsAttention ? (
-											<span className={styles.attention}> · Needs attention</span>
-										) : null}
-									</>
-								}
-							>
-								{rows.length === 0 ? (
-									<p className={styles.deviceEmpty}>No skills selected</p>
-								) : (
-									<CompactList>
-										{rows.map(({ selection, observed, needsAttention }) => {
-											const skill = skills.get(selection.skillId);
-											const keepLocal = selection.action === "keep-local";
-											const status = observed?.status ?? "Awaiting report";
-											const recoveryLabel =
-												status === "conflict" ? "Resolve conflict" : "Review delivery issue";
-											return (
-												<CompactListRow
-													key={`${selection.targetId}-${selection.skillId}`}
-													title={skill?.name ?? "Local skill"}
-													description={
-														<div className={styles.rowControls}>
-															{needsAttention && selection.targetId === "agents" && skill ? (
-																<Link
-																	className={styles.recovery}
-																	to={`/skills/${selection.skillId}#computer-${device.deviceId}`}
-																	aria-label={`${recoveryLabel} for ${skill.name} on ${device.name}`}
-																>
-																	{recoveryLabel}
-																</Link>
-															) : null}
-															<details className={styles.deliveryDetails}>
-																<summary>Details</summary>
-																<dl>
-																	<div>
-																		<dt>Target</dt>
-																		<dd>{selection.targetId}</dd>
-																	</div>
-																	<div>
-																		<dt>Desired</dt>
-																		<dd>
-																			{keepLocal
-																				? "Computer-specific version"
-																				: (skill?.revisionId ?? "Unavailable")}
-																		</dd>
-																	</div>
-																	<div>
-																		<dt>Applied</dt>
-																		<dd>
-																			{observed?.appliedRevisionId ?? "None reported"}
-																		</dd>
-																	</div>
-																	{observed?.errorCode ? (
-																		<div>
-																			<dt>Code</dt>
-																			<dd>{observed.errorCode}</dd>
-																		</div>
-																	) : null}
-																</dl>
-															</details>
-														</div>
-													}
-													secondary={
-														keepLocal ? "Keep local" : selection.enabled ? "Enabled" : "Disabled"
-													}
-													end={
-														<CompactListStatus tone={deliveryTone(status)}>
-															{deliveryLabel(status)}
-														</CompactListStatus>
-													}
-												/>
-											);
-										})}
-									</CompactList>
-								)}
-							</CompactListGroup>
-						))}
-					</div>
-				) : null}
-			</section>
+			{!isUnavailable && !loading && !error && entries.length === 0 ? (
+				<p className={styles.notice}>
+					No changes yet. <Link to="/">Open library</Link>
+				</p>
+			) : null}
+			{!loading && entries.length > 0 ? (
+				<div>
+					{[...days].map(([day, dayEntries]) => (
+						<CompactListGroup key={day} title={day}>
+							<CompactList aligned className={styles.entries}>
+								{dayEntries.map(entry => (
+									<CompactListRow
+										key={entry.id}
+										title={entry.sentence}
+										secondary={
+											<time dateTime={entry.at.toISOString()}>
+												{entry.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+											</time>
+										}
+										action={entry.action}
+									/>
+								))}
+							</CompactList>
+						</CompactListGroup>
+					))}
+				</div>
+			) : null}
 		</div>
 	);
 }

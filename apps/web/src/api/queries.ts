@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { fetchRecentChanges, fetchLocalActivity } from "./activity";
 import { fetchBootstrap } from "./bootstrap";
+import { fetchConflicts } from "./conflicts";
 import { listSkills } from "./library";
 import { fetchDevices } from "./devices";
 import { fetchDeployments } from "./deployments";
@@ -38,5 +39,10 @@ export const recentChangesQuery = queryOptions({
 export const localActivityQuery = queryOptions({
 	queryKey: ["activity", "local"],
 	queryFn: ({ signal }) => fetchLocalActivity(signal),
+	...mutableResource
+});
+export const conflictsQuery = queryOptions({
+	queryKey: ["conflicts"],
+	queryFn: ({ signal }) => fetchConflicts(signal),
 	...mutableResource
 });
