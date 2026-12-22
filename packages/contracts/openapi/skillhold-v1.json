@@ -2975,6 +2975,12 @@
               "null",
               "string"
             ]
+          },
+          "previousSkillName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

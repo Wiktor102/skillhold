@@ -5,176 +5,50 @@
 	gap: 1.5rem;
 }
 
-.header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
+/* Every day is its own list, so the outer tracks are fixed to line up from one day to the next. */
+.entries {
+	--compact-columns: 5rem minmax(0, 1fr) 7.5rem;
 }
 
-.header h1 {
-	margin: 0;
+/* The three cells differ in size, so they share the sentence's first baseline. */
+.page .entries > li > div {
+	align-items: baseline;
+	align-content: center;
 }
 
-.refreshButton {
-	flex: 0 0 auto;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	padding: 0.45rem 0.8rem;
-	font: inherit;
-	font-size: 0.82rem;
+.page .entries [data-cell="primary"] {
+	grid-column: 2;
+}
+
+.page .entries [data-cell="primary"] > strong {
+	font-weight: 400;
+	white-space: normal;
+	overflow: visible;
+	overflow-wrap: anywhere;
+}
+
+.page .entries [data-cell="primary"] a,
+.page .entries [data-cell="primary"] b {
 	font-weight: 700;
-	color: var(--ink);
-	background: var(--card);
-	box-shadow: var(--shadow);
-	cursor: pointer;
 }
 
-.refreshButton:hover {
-	border-color: var(--brand);
-	color: var(--brand-strong);
-}
-
-.refreshButton:focus-visible {
-	outline: 3px solid var(--brand);
-	outline-offset: 2px;
-}
-
-.tabs {
-	display: flex;
-	gap: 0.25rem;
-	border-bottom: 1px solid var(--line-strong);
-}
-
-.tabs button {
-	position: relative;
-	min-height: 2.75rem;
-	padding: 0.5rem 1rem;
-	border: 0;
-	border-radius: 0;
-	background: transparent;
+.entries time {
+	grid-column: 1;
 	color: var(--ink-soft);
-	font: inherit;
-	font-size: 0.9rem;
-	font-weight: 650;
-	cursor: pointer;
-}
-
-.tabs button:hover {
-	background: var(--paper-deep);
-	color: var(--ink);
-}
-
-.tabs button[aria-selected="true"] {
-	color: var(--ink);
-}
-
-.tabs button[aria-selected="true"]::after {
-	content: "";
-	position: absolute;
-	inset-inline: 1rem;
-	inset-block-end: -1px;
-	border-block-end: 2px solid var(--brand);
-}
-
-.tabs button:focus-visible,
-.page [role="tabpanel"]:focus-visible {
-	outline: 3px solid var(--brand);
-	outline-offset: 2px;
-}
-
-.page [role="tabpanel"] {
-	min-width: 0;
-}
-
-.entryTime {
+	font-size: 0.82rem;
 	font-variant-numeric: tabular-nums;
+	text-align: start;
 	white-space: nowrap;
 }
 
-.entryMetadata {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.2rem 0.5rem;
-	min-width: 0;
-}
-
-.deviceState {
-	text-transform: capitalize;
-}
-
-.attention {
-	color: var(--berry);
-}
-
-.rowControls {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	column-gap: 0.75rem;
-}
-
-.rowControls:has(details[open]) {
-	display: block;
-}
-
-.recovery {
-	display: inline-flex;
-	align-items: center;
-	min-height: 2rem;
-	font-weight: 700;
-}
-
-.revision summary,
-.deliveryDetails summary {
-	width: fit-content;
-	padding-block: 0.5rem;
-	color: var(--ink-soft);
-	cursor: pointer;
-	font-size: 0.8rem;
-	font-weight: 600;
-}
-
-.revision code {
-	color: var(--ink-soft);
-	font-size: 0.7rem;
-}
-
-.page code {
-	font-family: "IBM Plex Mono", ui-monospace, monospace;
-	overflow-wrap: anywhere;
-}
-
-.deviceEmpty {
-	margin: 0;
-	padding: 0.45rem 0.65rem;
-	color: var(--ink-soft);
+.entries [data-cell="action"] {
 	font-size: 0.82rem;
+	white-space: nowrap;
 }
 
-.deliveryDetails dl {
-	display: grid;
-	gap: 0.25rem;
-	margin: 0.35rem 0 0;
-	font-size: 0.72rem;
-}
-
-.deliveryDetails dl div {
-	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr);
-	gap: 0.5rem;
-}
-
-.deliveryDetails dt {
-	color: var(--ink-faint);
-}
-
-.deliveryDetails dd {
-	margin: 0;
-	color: var(--ink-soft);
-	font-family: "IBM Plex Mono", ui-monospace, monospace;
-	overflow-wrap: anywhere;
+.entries [data-cell="action"] a {
+	color: var(--brand-strong);
+	font-weight: 700;
 }
 
 .notice {
@@ -187,32 +61,25 @@
 }
 
 .error {
-	border: 2px solid var(--berry);
-	border-radius: var(--radius-sm);
-	padding: 0.8rem 1rem;
-	color: var(--berry);
-	background: var(--card);
-	font-size: 0.9rem;
+	composes: error from "../styles/Page.module.css";
 }
 
+/* On a phone every row has the same two lines: the sentence, then its time with the action opposite. */
 @media (max-width: 700px) {
 	.page {
 		gap: 1.1rem;
 	}
 
-	.recovery {
-		min-height: 2.75rem;
+	.entries {
+		--compact-columns: minmax(0, 1fr) auto;
 	}
 
-	.revision summary,
-	.deliveryDetails summary {
-		min-height: 2.75rem;
-		padding-block: 0.75rem;
+	.page .entries [data-cell="primary"] {
+		grid-column: 1 / -1;
 	}
-}
 
-@media (prefers-reduced-motion: reduce) {
-	.refreshButton {
-		box-shadow: none;
+	.page .entries time,
+	.page .entries [data-cell="action"] {
+		grid-row: 2;
 	}
 }

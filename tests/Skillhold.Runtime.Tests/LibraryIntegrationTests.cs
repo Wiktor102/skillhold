@@ -70,6 +70,21 @@ public sealed class LibraryIntegrationTests {
 	}
 
 	[Fact]
+	public async Task ChangesNameTheRevisionTheyReplaced() {
+		await using var fixture = await LibraryFixture.CreateAsync();
+		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			"/api/library/skills", new(Guid.NewGuid(), "before", [File("SKILL.md", "# Synthetic\n")]));
+		var renamed = await SendMutationAsync<RenameSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			$"/api/library/skills/{created.SkillId}/rename", new(Guid.NewGuid(), created.RevisionId!.Value, "after"));
+		await SendMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			$"/api/library/skills/{created.SkillId}/delete", new(Guid.NewGuid(), renamed.RevisionId!.Value));
+		var changes = await fixture.Client.GetFromJsonAsync<LibraryChangeListResponse>("/api/library/changes");
+		Assert.Equal(
+			[("before", null), ("after", "before"), ("after", "after")],
+			changes!.Changes.Select(change => (change.SkillName, change.PreviousSkillName)));
+	}
+
+	[Fact]
 	public async Task CompleteFolderRoundTripsAndHistoryIsImmutable() {
 		await using var fixture = await LibraryFixture.CreateAsync();
 		var script = Encoding.UTF8.GetBytes("#!/bin/sh\nprintf 'fixture'\n");

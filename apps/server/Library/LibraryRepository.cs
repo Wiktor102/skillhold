@@ -144,9 +144,10 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 		await using var command = connection.CreateCommand();
 		command.CommandText = $$"""
             SELECT c.cursor, c.event_id, c.kind, c.skill_id, c.revision_id, c.operation_id,
-                   c.committed_at, c.conflict_id, r.source, r.name
+                   c.committed_at, c.conflict_id, r.source, r.name, p.name
               FROM library_change_log c
               LEFT JOIN skill_revisions r ON r.revision_id = c.revision_id
+              LEFT JOIN skill_revisions p ON p.revision_id = r.parent_revision_id
              WHERE c.cursor > $after
              ORDER BY c.cursor {{(recent ? "DESC" : "ASC")}}
              LIMIT $limit;
@@ -166,7 +167,8 @@ internal sealed class LibraryRepository(LibraryDatabase database) {
 				ReadTimestamp(reader, 6),
 				reader.IsDBNull(7) ? null : ReadGuid(reader, 7),
 				reader.IsDBNull(8) ? null : reader.GetString(8),
-				reader.IsDBNull(9) ? null : reader.GetString(9)));
+				reader.IsDBNull(9) ? null : reader.GetString(9),
+				reader.IsDBNull(10) ? null : reader.GetString(10)));
 		}
 
 		if (recent) changes.Reverse();

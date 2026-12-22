@@ -115,7 +115,9 @@ public sealed record LibraryChange(
 	DateTimeOffset CommittedAt,
 	Guid? ConflictId = null,
 	string? Source = null,
-	string? SkillName = null);
+	string? SkillName = null,
+	// Name of the revision this one was based on. Null when the revision is the skill's first.
+	string? PreviousSkillName = null);
 
 public sealed record LibraryChangeListResponse(
 	long NextCursor,
