@@ -1236,6 +1236,7 @@ export interface components {
 			conflictId?: null | string;
 			source?: null | string;
 			skillName?: null | string;
+			previousSkillName?: null | string;
 		};
 		LibraryChangeListResponse: {
 			/** Format: int64 */
