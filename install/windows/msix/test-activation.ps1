@@ -117,7 +117,10 @@ try {
     }
     Write-Host 'Genuine toast delivery/clicks, actual sign-in, tray keyboard/Explorer behavior and enrolled-agent survival remain separate desktop gates.'
 } finally {
-    Get-TestTray | Stop-Process -Force -ErrorAction SilentlyContinue
+    foreach ($tray in Get-TestTray) {
+        $tray.Kill()
+        if (-not $tray.WaitForExit(30000)) { throw "Test tray PID $($tray.Id) did not exit within 30 seconds." }
+    }
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     # The initial guard guarantees this account had no retained product state.
     Remove-Item -LiteralPath $defaultState -Recurse -Force -ErrorAction SilentlyContinue
