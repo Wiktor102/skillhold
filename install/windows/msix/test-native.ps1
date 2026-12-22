@@ -37,7 +37,11 @@ try {
     }
     & (Join-Path $PSScriptRoot 'test-activation.ps1') -Executable (Join-Path $installed.InstallLocation 'Skillhold.Tray.exe') -DisposableAccount -NotificationActivationClient $NotificationActivationClient
     # Same-version reinstall must be idempotent and preserve external state.
-    Add-AppxPackage -Path $PackagePath
+    try { Add-AppxPackage -Path $PackagePath } catch {
+        Get-Process -Name 'Skillhold.*' -ErrorAction SilentlyContinue | Format-Table ProcessName, Id | Out-Host
+        Get-AppxLog -ErrorAction Continue | Format-List Time, ID, Message | Out-Host
+        throw
+    }
     Remove-AppxPackage -Package $installed.PackageFullName
     if (([IO.File]::ReadAllBytes($marker) -join ',') -ne '0,1,127,255') { throw 'Uninstall modified external pending state.' }
 } finally {
