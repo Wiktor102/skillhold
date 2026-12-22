@@ -203,8 +203,8 @@ describe("web shell authentication and device routes", () => {
 		expect(screen.getByRole("link", { name: "Pair a device for local use" })).toHaveAttribute("href", "/devices");
 		await userEvent.click(screen.getByRole("button", { name: "Create skill or import ZIP" }));
 		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
-		expect(screen.getByLabelText("Import ZIP, optional")).toBeInTheDocument();
-		expect(screen.queryByText("No skills yet")).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Import a ZIP" }));
+		expect(screen.getByLabelText("ZIP file")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "More Library options" })).toBeInTheDocument();
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
 		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=true").credentials).toBe("same-origin");

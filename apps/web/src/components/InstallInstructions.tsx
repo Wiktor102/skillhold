@@ -8,7 +8,8 @@ import { releaseOrigin } from "./releaseOrigin";
 import { developmentOrigin, isLoopback } from "./developmentOrigin";
 import { useDevelopment } from "../hooks/useDevelopment";
 import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions";
-import { DeviceDialog } from "./DeviceDialog";
+import { Dialog } from "./Dialog";
+import dialog from "./Dialog.module.css";
 import { CopyBox, WindowsDownload } from "./InstallControls";
 
 export function InstallInstructions({
@@ -39,7 +40,7 @@ export function InstallInstructions({
 	const count = library.data?.skills.filter(skill => skill.isShared && !skill.isDeleted).length;
 	const step = confirmation ? 2 : waiting ? 1 : 0;
 	return (
-		<DeviceDialog title={connected ? connected + " is connected" : "Add a device"} busy={busy} onClose={onClose}>
+		<Dialog title={connected ? connected + " is connected" : "Add a device"} busy={busy} onClose={onClose}>
 			{connected ? (
 				<>
 					<p>
@@ -99,7 +100,7 @@ export function InstallInstructions({
 						</>
 					) : (
 						<>
-							<div className={styles.tabs}>
+							<div className={dialog.tabs}>
 								{["Windows", "Linux"].map(platform => (
 									<button
 										key={platform}
@@ -194,7 +195,7 @@ export function InstallInstructions({
 					{error}
 				</>
 			)}
-		</DeviceDialog>
+		</Dialog>
 	);
 }
 

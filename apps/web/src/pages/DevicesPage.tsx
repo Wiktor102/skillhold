@@ -15,7 +15,7 @@ import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
-import { DeviceDialog } from "../components/DeviceDialog";
+import { Dialog } from "../components/Dialog";
 import { CompactList, CompactListRow } from "../components/CompactList";
 import { SkillActions } from "../components/SkillActions";
 import { StatusDot } from "../components/ComputerChip";
@@ -382,7 +382,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 								))}
 							</CompactList>
 							{panel && (
-								<DeviceDialog
+								<Dialog
 									busy={busy}
 									title={
 										(panel.type === "revoke"
@@ -463,7 +463,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 											</footer>
 										</>
 									)}
-								</DeviceDialog>
+								</Dialog>
 							)}
 						</>
 					);

@@ -18,37 +18,8 @@
 }
 
 .primary {
-	min-height: 2.75rem;
-	font: inherit;
-	font-weight: 700;
-	color: var(--brand-ink);
-	background: var(--brand);
-	border: 1px solid var(--ink);
-	border-radius: var(--radius-sm);
-	padding: 0.65rem 1.1rem;
-	cursor: pointer;
-	box-shadow: var(--shadow-pop);
-	transition:
-		transform 120ms ease,
-		box-shadow 120ms ease,
-		background 120ms ease;
-}
-
-.primary:hover {
-	background: var(--brand-strong);
-	transform: translate(-1px, -1px);
-	box-shadow: 5px 5px 0 rgba(34, 26, 16, 0.9);
-}
-
-.primary:active {
-	transform: translate(2px, 2px);
-	box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
-}
-
-.primary:disabled {
-	opacity: 0.6;
-	cursor: not-allowed;
-	transform: none;
+	composes: button from "../styles/Page.module.css";
+	composes: primary from "../styles/Page.module.css";
 }
 
 .quiet {
@@ -325,47 +296,6 @@
 	}
 }
 
-.form {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 1rem;
-	padding: 1.25rem;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	margin-bottom: 1.25rem;
-}
-
-.form label {
-	display: grid;
-	gap: 0.45rem;
-	color: var(--ink-soft);
-	font-size: 0.85rem;
-}
-
-.form input {
-	font: inherit;
-	font-size: 0.95rem;
-	color: var(--ink);
-	background: var(--paper);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	padding: 0.6rem 0.75rem;
-	min-width: 0;
-	width: 100%;
-}
-
-.form input[type="file"] {
-	padding: 0.5rem;
-	font-size: 0.85rem;
-}
-
-.form .primary {
-	grid-column: 1 / -1;
-	justify-self: start;
-}
-
 .alert {
 	background: var(--card);
 	border: 2px solid var(--berry);
@@ -409,30 +339,13 @@
 }
 
 @media (max-width: 600px) {
-	.form {
-		grid-template-columns: 1fr;
-	}
 	.search {
 		min-width: 0;
-	}
-	.header {
-		align-items: stretch;
-		flex-direction: column;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.primary {
-		transition: none;
-	}
-	.primary:hover {
-		transform: none;
 	}
 }
 
 @media (prefers-color-scheme: dark) {
-	.search input,
-	.form input {
+	.search input {
 		background: var(--card);
 	}
 }
