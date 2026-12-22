@@ -26,6 +26,10 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("outside edit", File.ReadAllText(Path.Combine(applied.Deployment.Path, "SKILL.md")));
 		Assert.Single(await engine.ListAsync());
 
+		File.WriteAllBytes(Path.Combine(applied.Deployment.Path, "SKILL.md"), new byte[PortableLibraryLimits.Default.MaxFileBytes + 1]);
+		await Assert.ThrowsAsync<PortableLibraryLimitException>(() => engine.ApplyAsync(fixture.Request(null, enabled: false)));
+		Assert.True(Directory.Exists(applied.Deployment.Path));
+
 		// A clean copy is displaced outside discovery, so a late write still has somewhere to land.
 		File.WriteAllText(Path.Combine(applied.Deployment.Path, "SKILL.md"), "original");
 		var disabled = await engine.ApplyAsync(fixture.Request(null, enabled: false));
