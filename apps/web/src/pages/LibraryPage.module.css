@@ -266,6 +266,12 @@
 	min-width: 0;
 }
 
+/* A deleted skill is only listed for what its status says, so that text wraps instead of being cut off. */
+.skillList .statusCell[data-wrap] span {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .share {
 	min-height: 2rem;
 	padding: 0.2rem 0.85rem;

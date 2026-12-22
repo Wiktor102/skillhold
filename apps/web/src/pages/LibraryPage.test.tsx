@@ -26,7 +26,7 @@ const computer = (deviceId: string, name: string) => ({
 const laptop = computer("laptop", "Laptop");
 const workstation = computer("workstation", "Workstation");
 const now = () => new Date().toISOString();
-type Inventory = { observed?: unknown[]; localSkills?: unknown[]; lastReportedAt?: string | null };
+type Inventory = { observed?: unknown[]; desired?: unknown[]; localSkills?: unknown[]; lastReportedAt?: string | null };
 const local = (skillId: string, name: string, extra: Record<string, unknown> = {}) => ({
 	skillId,
 	name,
@@ -75,7 +75,7 @@ function stubServer({
 			const inventory = inventories[device] ?? {};
 			return Response.json({
 				targets: [],
-				desired: [],
+				desired: inventory.desired ?? [],
 				observed: inventory.observed ?? [],
 				localSkills: inventory.localSkills ?? [],
 				lastReportedAt: inventory.lastReportedAt === undefined ? now() : inventory.lastReportedAt
@@ -347,6 +347,177 @@ it.each([
 		expect(links[0]).toHaveAttribute("href", "/devices/laptop/local/local");
 		expect(screen.queryByText("Sharing stopped")).not.toBeInTheDocument();
 	}
+});
+
+// What a device reports for a deleted skill: unsent edits, or the outcome of keeping or discarding them.
+const deletion = {
+	edited: (skillId = "gone", name = "retired"): Inventory => ({
+		observed: [delivered(skillId, "conflict", { errorCode: "versions_differ", needsAttention: true })],
+		localSkills: [local("copy", name, { sharedSkillId: skillId, relationship: "following" })]
+	}),
+	requested: (action: string): Inventory => ({
+		desired: [{ skillId: "gone", targetId: "agents", operationId: "gone-operation", action }],
+		observed: [delivered("gone", "pending", { needsAttention: false })],
+		localSkills: [local("copy", "retired", { sharedSkillId: "gone", relationship: "following" })]
+	}),
+	kept: (): Inventory => ({
+		desired: [{ skillId: "gone", targetId: "agents", operationId: "gone-operation", action: "keep-local" }],
+		observed: [delivered("gone", "local", { needsAttention: false })],
+		localSkills: [local("copy", "retired", { sharedSkillId: "gone", relationship: "exception" })]
+	}),
+	// The companion remembers a discarded copy as missing once it no longer belongs to the shared skill.
+	discarded: (): Inventory => ({
+		desired: [{ skillId: "gone", targetId: "agents", operationId: "gone-operation", action: "discard-local" }],
+		observed: [delivered("gone", "disabled", { needsAttention: false })],
+		localSkills: [local("copy", "retired", { status: "missing" })]
+	}),
+	clean: (): Inventory => ({ observed: [delivered("gone", "disabled", { needsAttention: false })] })
+};
+const gone = shared("gone", "retired", { isDeleted: true });
+const chip = (name: string) =>
+	within(screen.getByRole("group", { name: "Show" }))
+		.getByRole("button", { name: new RegExp(`^${name}`) })
+		.textContent!.replace(name, "");
+const statuses = () =>
+	screen
+		.getAllByRole("listitem")
+		.map(item => [item.querySelector("strong")!.textContent, item.querySelector('[data-cell="end"]')?.textContent]);
+
+it("lists a deleted skill with unsent edits by default and under Needs attention", async () => {
+	stubServer({
+		inventories: {
+			laptop: deletion.edited(),
+			workstation: { ...deletion.clean(), localSkills: [local("notes", "notes")] }
+		},
+		skills: [shared("active", "active"), gone, shared("ordinary", "ordinary-deletion", { isDeleted: true })]
+	});
+	const router = renderLibrary();
+	const item = await row("retired");
+	expect(within(item).getByText("Deleted · Unsynced changes on Laptop")).toBeInTheDocument();
+	expect(within(item).getByRole("link", { name: "retired" })).toHaveAttribute("href", "/skills/gone");
+	expect(where(item)).toHaveTextContent("Laptop");
+	// The conflicting copy is part of the deleted row, and the skill deleted everywhere stays hidden.
+	expect(rowNames()).toEqual(["active", "notes", "retired"]);
+	expect(["All", "Shared", "On one device", "Needs attention"].map(chip)).toEqual(["3", "1", "1", "1"]);
+	await userEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+	expect(rowNames()).toEqual(["retired"]);
+
+	await router.navigate("/?q=RETIRED");
+	await waitFor(() => expect(rowNames()).toEqual(["retired"]));
+	await router.navigate("/?device=laptop");
+	await waitFor(() => expect(rowNames()).toEqual(["retired"]));
+	// The device that removed its copy has nothing to settle.
+	await router.navigate("/?device=workstation");
+	await waitFor(() => expect(rowNames()).toEqual(["notes"]));
+	expect(chip("Needs attention")).toBe("0");
+
+	await router.navigate("/?show=deleted");
+	await waitFor(() => expect(rowNames()).toEqual(["ordinary-deletion", "retired"]));
+	expect(statuses()).toEqual([
+		["ordinary-deletion", undefined],
+		["retired", "Deleted · Unsynced changes on Laptop"]
+	]);
+});
+
+const edits = "Deleted · Unsynced changes on";
+it.each([
+	["both edited", deletion.edited(), deletion.edited(), `${edits} 2 devices`, "Laptop, Workstation"],
+	[
+		"one keep requested",
+		deletion.requested("keep-local"),
+		deletion.edited(),
+		`${edits} Workstation`,
+		"Laptop, Workstation"
+	],
+	["one kept", deletion.kept(), deletion.edited(), `${edits} Workstation`, "Workstation"],
+	["one discarded", deletion.discarded(), deletion.edited(), `${edits} Workstation`, "Workstation"],
+	[
+		"last discard requested",
+		deletion.kept(),
+		deletion.requested("discard-local"),
+		"Deleted · Waiting for Workstation",
+		"Workstation"
+	],
+	["kept and discarded", deletion.kept(), deletion.discarded(), null, null],
+	["both discarded", deletion.discarded(), deletion.discarded(), null, null],
+	["deleted without edits", deletion.clean(), deletion.clean(), null, null]
+])("keeps a deleted skill listed until its last device is settled: %s", async (_, first, second, status, devices) => {
+	stubServer({
+		inventories: {
+			laptop: { ...first, localSkills: [...(first.localSkills ?? []), local("notes", "notes")] },
+			workstation: second
+		},
+		skills: [gone]
+	});
+	const router = renderLibrary();
+	await row("notes");
+	await waitFor(() => expect(screen.queryByText("Loading device skills…")).not.toBeInTheDocument());
+	const keptCopy = first.localSkills?.some(item => (item as { relationship?: string }).relationship === "exception");
+	const expected = [status && ["retired", status], keptCopy && ["retired", undefined]].filter(Boolean);
+	await waitFor(() => expect(statuses()).toEqual([["notes", undefined], ...expected]));
+	expect(chip("Needs attention")).toBe(status ? "1" : "0");
+	// A kept copy is its own skill on one device, never part of the deleted one.
+	expect(chip("On one device")).toBe(keptCopy ? "2" : "1");
+	if (keptCopy)
+		expect(screen.getByRole("link", { name: "retired on Laptop" })).toHaveAttribute(
+			"href",
+			"/devices/laptop/local/copy"
+		);
+	if (devices)
+		expect(where(screen.getAllByRole("link", { name: "retired" })[0].closest("li")!)).toHaveTextContent(devices);
+
+	await router.navigate("/?show=deleted");
+	await waitFor(() => expect(statuses()).toEqual([["retired", status ?? undefined]]));
+});
+
+it("only claims unsynced changes when the device reported them", async () => {
+	const offline = deletion.edited("offline", "offline");
+	stubServer({
+		devices: [laptop],
+		inventories: {
+			laptop: {
+				observed: [
+					{ ...(offline.observed![0] as object), status: "offline" },
+					delivered("failed", "failed", { errorCode: "delivery_unavailable", needsAttention: true }),
+					// Edits kept before the deletion, later made unreadable: a problem with the local copy alone.
+					delivered("kept", "local", { needsAttention: true })
+				],
+				localSkills: [
+					...offline.localSkills!,
+					local("exception", "kept", { sharedSkillId: "kept", relationship: "exception", status: "invalid" })
+				]
+			}
+		},
+		skills: ["offline", "failed", "kept"].map(id => shared(id, id, { isDeleted: true }))
+	});
+	renderLibrary();
+	await row("offline");
+	expect(statuses()).toEqual([
+		["failed", "Deleted · Needs attention on Laptop"],
+		["kept", "Needs attention"],
+		["offline", "Deleted · Unsynced changes on Laptop"]
+	]);
+	expect(screen.getByRole("link", { name: "kept" })).toHaveAttribute("href", "/devices/laptop/local/exception");
+});
+
+it("keeps a deleted skill apart from a new shared skill with its name", async () => {
+	stubServer({
+		inventories: {
+			laptop: deletion.edited(),
+			workstation: { observed: [delivered("new")], localSkills: [local("separate", "retired")] }
+		},
+		skills: [gone, shared("new", "retired")]
+	});
+	renderLibrary();
+	await screen.findByText("Separate copy on Workstation");
+	expect(statuses()).toEqual([
+		["retired", "Deleted · Unsynced changes on Laptop"],
+		["retired", "Separate copy on Workstation"]
+	]);
+	expect(screen.getAllByRole("link", { name: "retired" }).map(link => link.getAttribute("href"))).toEqual([
+		"/skills/gone",
+		"/skills/new"
+	]);
 });
 
 it("shares a one-device skill from its row with the local promote command", async () => {

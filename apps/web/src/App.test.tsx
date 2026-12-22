@@ -207,7 +207,7 @@ describe("web shell authentication and device routes", () => {
 		expect(screen.queryByText("No skills yet")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "More Library options" })).toBeInTheDocument();
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
-		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=false").credentials).toBe("same-origin");
+		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=true").credentials).toBe("same-origin");
 	});
 
 	it("approves a pending pairing and sends the session CSRF token", async () => {
