@@ -240,6 +240,28 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("safe", File.ReadAllText(Path.Combine(active.Path, "SKILL.md")));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RecoveryKeepsRecreatedFolderAndRetainedCopy(bool update) {
+		using var fixture = new Fixture();
+		var applied = await fixture.Engine().ApplyAsync(fixture.Request(fixture.Snapshot("original")));
+		await Assert.ThrowsAsync<DeploymentCrashException>(() => fixture.Engine(DeploymentCrashPoint.AfterDisplacement)
+			.ApplyAsync(fixture.Request(update ? fixture.Snapshot("replacement") : null, enabled: update)));
+		var recreated = Directory.CreateDirectory(applied.Deployment!.Path).FullName;
+		File.WriteAllText(Path.Combine(recreated, "SKILL.md"), "recreated");
+
+		var engine = fixture.Engine();
+		await engine.RecoverAsync();
+		Assert.Single((await engine.ScanDetailedAsync()).Issues);
+		Assert.Equal("recreated", File.ReadAllText(Path.Combine(recreated, "SKILL.md")));
+		var retentionRoot = Assert.Single(Directory.GetDirectories(fixture.Root, ".skillhold-retained-*"));
+		var retained = Assert.Single(Directory.GetDirectories(retentionRoot));
+		Assert.Equal("original", File.ReadAllText(Path.Combine(retained, "SKILL.md")));
+		Assert.Empty(Directory.GetDirectories(fixture.Root, ".skillhold-stage-*"));
+		Assert.False(File.Exists(Path.Combine(fixture.Root, "state", "deployment-journal.json")));
+	}
+
 	[Fact]
 	public async Task RecoveryRefusesChangedInstalledCopyAndPreservesBothFolders() {
 		using var fixture = new Fixture();
