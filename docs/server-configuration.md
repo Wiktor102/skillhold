@@ -50,7 +50,7 @@ Example reverse-proxy requirements:
 
 - send requests to Kestrel over a private or loopback connection;
 - set `X-Forwarded-Proto` to `https`;
-- preserve WebSocket upgrades for `/hubs/device-events`;
+- preserve WebSocket upgrades for `/hubs/device-events` and `/hubs/dashboard`;
 - set request-body and connection limits for the configured library revision size;
 - do not log `Cookie`, `Authorization`, `X-CSRF-Token`, `X-Skillhold-Recovery-Credential` or request bodies.
 

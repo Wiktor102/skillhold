@@ -1,48 +1,28 @@
+# Build inputs only.
 **
-!Dockerfile
+!Directory.Build.props
+!VERSION
+!global.json
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!.prettierrc.json
-!Directory.Build.props
-!global.json
-!VERSION
 
-# Build inputs only. Operator settings and local state stay outside the context.
-!apps/web/package.json
+!apps/web/*.json
 !apps/web/index.html
-!apps/web/tsconfig.json
-!apps/web/tsconfig.app.json
-!apps/web/tsconfig.node.json
 !apps/web/vite.config.ts
-!apps/web/src/**/*.css
-!apps/web/src/**/*.ts
-!apps/web/src/**/*.tsx
-!apps/web/public/apple-touch-icon.png
-!apps/web/public/favicon.ico
-!apps/web/public/skillhold-mark.svg
-!packages/api-client/package.json
-!packages/api-client/scripts/generate.mjs
-!packages/api-client/src/**/*.ts
-!packages/contracts/package.json
-!packages/contracts/openapi/skillhold-v1.json
+!apps/web/public
+!apps/web/src
+!packages
 
-!apps/server/Skillhold.Server.csproj
+# The server directory can hold local settings and data, so list its inputs by type.
+!apps/server/*.csproj
 !apps/server/packages.lock.json
 !apps/server/appsettings.json
 !apps/server/**/*.cs
-!apps/server/Persistence/Migrations/*.sql
-!packages/contracts/Skillhold.Contracts.csproj
-!packages/contracts/packages.lock.json
-!packages/contracts/**/*.cs
-!packages/release-trust/Skillhold.ReleaseTrust.csproj
-!packages/release-trust/packages.lock.json
-!packages/release-trust/**/*.cs
-!packages/sync-core/Skillhold.SyncCore.csproj
-!packages/sync-core/packages.lock.json
-!packages/sync-core/**/*.cs
+!apps/server/**/*.sql
 
 **/bin/**
 **/obj/**
 **/node_modules/**
+**/.env*
 apps/server/data/**

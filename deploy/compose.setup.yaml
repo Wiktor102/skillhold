@@ -1,11 +1,16 @@
 services:
     server:
-        environment:
-            Authority__BootstrapSecretFile: /run/secrets/skillhold-bootstrap
-        volumes:
-            - type: bind
-              source: "${SKILLHOLD_BOOTSTRAP_FILE:?Set SKILLHOLD_BOOTSTRAP_FILE to the protected setup file}"
-              target: /run/secrets/skillhold-bootstrap
-              read_only: true
-              bind:
-                  create_host_path: false
+        # Read the secret at startup so it stays out of the container configuration.
+        entrypoint:
+            - sh
+            - -ec
+            - |
+                Authority__BootstrapSecret=$$(cat /run/secrets/bootstrap)
+                export Authority__BootstrapSecret
+                exec dotnet Skillhold.Server.dll
+        secrets:
+            - bootstrap
+
+secrets:
+    bootstrap:
+        file: "${SKILLHOLD_BOOTSTRAP_FILE:?Set SKILLHOLD_BOOTSTRAP_FILE to the protected setup file}"
