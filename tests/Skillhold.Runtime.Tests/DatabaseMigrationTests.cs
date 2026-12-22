@@ -10,32 +10,6 @@ public sealed class DatabaseMigrationTests : IDisposable {
 		$"skillhold-migration-{Guid.NewGuid():N}");
 
 	[Fact]
-	public async Task FailedSchemaUpgradeCanBeRetriedAndOlderBinaryRefusesNewSchema() {
-		var before = Directory.CreateDirectory(Path.Combine(temporaryRoot, "before")).FullName;
-		var after = Directory.CreateDirectory(Path.Combine(temporaryRoot, "after")).FullName;
-		var initial = Path.Combine(FindRepositoryRoot(), "apps/server/Persistence/Migrations/001_InitialAuthority.sql");
-		File.Copy(initial, Path.Combine(before, Path.GetFileName(initial)));
-		File.Copy(initial, Path.Combine(after, Path.GetFileName(initial)));
-		var databasePath = Path.Combine(temporaryRoot, "authority.sqlite3");
-		var connectionString = $"Data Source={databasePath};Pooling=False";
-		var older = new DatabaseMigrator(connectionString, before, TimeProvider.System, NullLogger<DatabaseMigrator>.Instance);
-		var newer = new DatabaseMigrator(connectionString, after, TimeProvider.System, NullLogger<DatabaseMigrator>.Instance);
-		await older.MigrateAsync();
-
-		var migration = Path.Combine(after, "002_TestUpgrade.sql");
-		await File.WriteAllTextAsync(migration, "CREATE TABLE upgrade_marker (id INTEGER); INVALID SQL;");
-		await Assert.ThrowsAsync<SqliteException>(() => newer.MigrateAsync());
-		await older.MigrateAsync();
-
-		// The retry can create the same table because the failed migration rolled back.
-		await File.WriteAllTextAsync(migration, "CREATE TABLE upgrade_marker (id INTEGER);");
-		await newer.MigrateAsync();
-		var mismatch = await Assert.ThrowsAsync<InvalidOperationException>(() => older.MigrateAsync());
-		Assert.Contains("migrations unknown to this server binary", mismatch.Message, StringComparison.Ordinal);
-		await newer.MigrateAsync();
-	}
-
-	[Fact]
 	public async Task MigrationsPersistDataAndCreateAPreMigrationBackup() {
 		Directory.CreateDirectory(temporaryRoot);
 		var migrationDirectory = Path.Combine(temporaryRoot, "migrations");

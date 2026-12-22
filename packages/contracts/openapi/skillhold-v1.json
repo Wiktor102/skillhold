@@ -2120,12 +2120,6 @@
           "isDevelopment": {
             "type": "boolean",
             "default": false
-          },
-          "publicUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },

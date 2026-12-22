@@ -236,28 +236,6 @@ def restore(bundle, destination):
         raise
 
 
-def restore_docker(bundle, destination):
-    destination = checked_path(destination)
-    if any(destination.iterdir()):
-        raise BackupError("Docker restore requires an empty data volume")
-
-    staged = destination / 'restored'
-    restore(bundle, staged)
-    with closing(sqlite3.connect((staged / 'authority.sqlite3').as_uri() + '?mode=rw', uri=True)) as db, db:
-        tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if not {'browser_sessions', 'pending_pairings'} <= tables:
-            raise BackupError("Check the restored schema before clearing authority records")
-        db.execute('DELETE FROM browser_sessions')
-        db.execute('DELETE FROM pending_pairings')
-
-    for path in [destination, staged, *staged.rglob('*')]:
-        os.chown(path, 1654, 1654)
-    destination.chmod(0o700)
-    for item in staged.iterdir():
-        item.rename(destination / item.name)
-    staged.rmdir()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -267,10 +245,9 @@ def main():
     create.add_argument('--server-stopped', action='store_true')
     check = sub.add_parser('verify')
     check.add_argument('--bundle', required=True)
-    for name in ('restore', 'restore-docker'):
-        recover = sub.add_parser(name)
-        recover.add_argument('--bundle', required=True)
-        recover.add_argument('--destination', required=True)
+    recover = sub.add_parser('restore')
+    recover.add_argument('--bundle', required=True)
+    recover.add_argument('--destination', required=True)
     args = vars(parser.parse_args())
     command = args.pop('command')
     try:
@@ -279,8 +256,6 @@ def main():
             backup(**args)
         elif command == 'verify':
             verify(args['bundle'])
-        elif command == 'restore-docker':
-            restore_docker(**args)
         else:
             restore(**args)
     except (OSError, ValueError, sqlite3.Error) as exc:

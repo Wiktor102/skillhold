@@ -10,14 +10,6 @@ export Authority__BootstrapSecret="$(openssl rand -base64 32)"
 
 Open the web console from the server's configured origin and enter that secret with the owner password. The setup request works only while no owner row exists. A second request cannot replace the account. Remove `Authority__BootstrapSecret` from the service environment after setup and restart the process.
 
-To supply the secret by file, set `Authority__BootstrapSecretFile` to an
-absolute path and leave `Authority__BootstrapSecret` unset. Give the server
-account read access and keep the file private to that account. The server reads
-it at startup, trims trailing line endings, and requires at least 32 UTF-8 bytes
-of secret data. Remove the setting and restart after setup, then remove the
-file. The [Compose setup overlay](../operations/docker-hosting.md#create-the-owner-account)
-uses a temporary read-only mount for this file.
-
 The server has no default password or bootstrap secret. If the secret is absent before initial setup, the setup form stays disabled at the API boundary. Do not put the secret in a URL, installer command history or committed configuration file.
 
 Configured bootstrap secrets shorter than 32 UTF-8 bytes stop server startup. The example above produces 32 random bytes before Base64 encoding.
@@ -46,15 +38,9 @@ To import an existing folder, upload a ZIP in the dashboard or share the folder 
 
 Use HTTPS for every non-development deployment. Either configure Kestrel with a certificate or terminate TLS at an existing reverse proxy. The default cookie is `Secure`, `HttpOnly` and `SameSite=Strict`.
 
-Outside the `Development` environment, the dashboard and API require HTTPS. The server rejects direct HTTP instead of redirecting credentials. The local Docker readiness probe uses an empty response at `GET /health/ready` over loopback. With TLS termination at a proxy, add that proxy to `Authority__KnownProxies` so ASP.NET accepts its `X-Forwarded-Proto: https` value before applying this check.
+Outside the `Development` environment, the server rejects direct HTTP requests instead of redirecting credentials. With TLS termination at a proxy, add that proxy to `Authority__KnownProxies` so ASP.NET accepts its `X-Forwarded-Proto: https` value before applying this check.
 
 Set ASP.NET Core `AllowedHosts` to the public hostname. The checked-in value permits only `localhost` and `127.0.0.1` so an unconfigured server does not accept arbitrary host headers.
-
-Set `Authority__PublicUrl` to the public HTTPS origin, including its port when
-it differs from 443. The dashboard uses that origin in its companion pairing
-guidance. The setting accepts an origin without a path, credentials, query
-parameters or fragments. Compose maps `SKILLHOLD_PUBLIC_URL` to this setting
-and uses `SKILLHOLD_ALLOWED_HOST` for the public hostname in `AllowedHosts`.
 
 Forwarded headers are ignored unless each proxy address appears in `Authority__KnownProxies`. Configure the array with indexed environment keys such as `Authority__KnownProxies__0=10.0.0.10`. Do not trust an entire subnet unless the reverse proxy address cannot be made stable. The proxy must replace, rather than append untrusted client values for, `X-Forwarded-For` and `X-Forwarded-Proto`.
 
@@ -64,7 +50,7 @@ Example reverse-proxy requirements:
 
 - send requests to Kestrel over a private or loopback connection;
 - set `X-Forwarded-Proto` to `https`;
-- preserve WebSocket upgrades for `/hubs/device-events` and `/hubs/dashboard`;
+- preserve WebSocket upgrades for `/hubs/device-events`;
 - set request-body and connection limits for the configured library revision size;
 - do not log `Cookie`, `Authorization`, `X-CSRF-Token`, `X-Skillhold-Recovery-Credential` or request bodies.
 

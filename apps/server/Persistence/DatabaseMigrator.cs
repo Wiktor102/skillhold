@@ -37,6 +37,7 @@ public sealed class DatabaseMigrator(
 
 		await using var connection = new SqliteConnection(connectionString);
 		await connection.OpenAsync(cancellationToken);
+		await ConfigureConnectionAsync(connection, cancellationToken);
 		await EnsureMigrationTableAsync(connection, cancellationToken);
 
 		var migrations = Directory
