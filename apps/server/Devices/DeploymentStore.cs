@@ -67,7 +67,10 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		var byId = inventory.LocalSkills.ToDictionary(i => i.SkillId);
 		await using var delivery = connection.CreateCommand();
 		delivery.CommandText = """
-            SELECT d.selection_json,o.observation_json,s.canonical_revision_id,s.is_deleted,p.operation_id
+            SELECT d.selection_json,o.observation_json,s.canonical_revision_id,s.is_deleted,p.operation_id,
+                (SELECT CASE WHEN SUM(c.status='open')=0 THEN MAX(c.resolved_at) END
+                 FROM library_conflicts c JOIN skill_revisions r ON r.revision_id=c.incoming_revision_id
+                 WHERE c.skill_id=d.skill_id AND r.source='device:'||d.device_id)
             FROM device_deployment_selections d
             LEFT JOIN device_deployment_observations o USING(device_id,target_id,skill_id)
             LEFT JOIN skills s ON s.skill_id=d.skill_id
@@ -84,6 +87,10 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 				var stopped = !reader.IsDBNull(4);
 				if (report.Status == "applied" && selection.Action is not ("keep-local" or "stop-retain" or "stop-remove" or "delete") &&
 					revision != report.AppliedRevisionId) report = report with { Status = "pending" };
+				// The owner has already chosen a version, but this device has not reported since then.
+				if (report is { Status: "conflict", ErrorCode: "versions_differ" } && !deleted && !stopped && !reader.IsDBNull(5) &&
+					reported < DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture))
+					report = report with { Status = "pending", ErrorCode = null };
 
 				var local = copies[(selection.SkillId, "exception")].FirstOrDefault()
 					?? byId.GetValueOrDefault(report.LocalSkillId.GetValueOrDefault())

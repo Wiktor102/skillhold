@@ -5,12 +5,12 @@ import { Link, useLocation } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import {
 	deviceOnline,
+	newSkillAction,
 	skillDeviceAction,
 	type DeploymentState,
 	type LocalInventory,
 	type SkillAction
 } from "../api/deployments";
-import { newOperationId } from "../api/operationId";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { ComputerChip, StatusDot } from "./ComputerChip";
@@ -34,15 +34,18 @@ function describeComputer({
 	name,
 	observed,
 	attention,
+	conflictId,
 	online,
 	revisionId
 }: {
 	name: string;
+	conflictId?: string;
 	observed: Observation | undefined;
 	attention: boolean;
 	online: boolean;
 	revisionId: string;
 }) {
+	if (conflictId) return "Changed on this device · choose a version";
 	if (attention)
 		return observed?.status === "conflict"
 			? "Changed on this device · choose a version"
@@ -90,6 +93,8 @@ export function SkillDelivery({
 	isDeleted = false,
 	choosingComputer = false,
 	action,
+	conflicts,
+	onChooseVersion,
 	onSessionExpired
 }: {
 	skillId: string;
@@ -101,6 +106,9 @@ export function SkillDelivery({
 	choosingComputer?: boolean;
 	/** An inline action at the end of the summary line, such as Start sharing. */
 	action?: ReactNode;
+	/** Open conflicts by the device they came from. Their choices are on the page, not in the device's menu. */
+	conflicts?: ReadonlyMap<string, string>;
+	onChooseVersion?: (conflictId: string) => void;
 	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
@@ -130,14 +138,16 @@ export function SkillDelivery({
 		const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
 		const copies = state?.localSkills.filter(item => item.sharedSkillId === skillId) ?? [];
 		const online = !isUnavailable && deviceOnline(state);
+		const conflictId = conflicts?.get(device.deviceId);
 		return {
+			conflictId,
 			device,
 			inventory,
 			state,
 			observed,
 			copies,
 			online,
-			attention: needsAttention(observed, copies),
+			attention: !!conflictId || needsAttention(observed, copies),
 			separate: observed?.status === "local" || copies.some(item => item.relationship === "exception")
 		};
 	});
@@ -282,15 +292,16 @@ export function SkillDelivery({
 			)}
 			<ul className={styles.computers} id={listId} hidden={!open} aria-label={`Devices with ${name}`}>
 				{open &&
-					rows.map(({ device, inventory, state, observed, copies, online, attention, separate }) => {
+					rows.map(({ device, inventory, state, observed, copies, online, attention, separate, conflictId }) => {
 						const actionLabels: Record<string, string> = {
 							"keep-local": attention ? "Keep this device's version" : "Keep a separate version here",
 							"use-shared": "Use the shared version",
 							"discard-local": "Discard this device's version",
 							"use-local-everywhere": "Use this device's version everywhere"
 						};
-						const actions =
-							observed?.allowedActions?.filter(action => Object.hasOwn(actionLabels, action)) ?? [];
+						const actions = conflictId
+							? []
+							: (observed?.allowedActions?.filter(action => Object.hasOwn(actionLabels, action)) ?? []);
 						const folders = copies.filter(item => item.location);
 						const originals = folders.filter(item => item.relationship === "source");
 						const canViewLocal = (separate || attention) && observed?.localSkillId;
@@ -319,6 +330,7 @@ export function SkillDelivery({
 													name: device.name,
 													observed,
 													attention,
+													conflictId,
 													online,
 													revisionId
 												});
@@ -340,18 +352,7 @@ export function SkillDelivery({
 								!window.confirm(`Use the version from ${device.name} on all devices?`)
 							)
 								return;
-							change.mutate({
-								deviceId: device.deviceId,
-								skillId,
-								request: {
-									operationId: newOperationId(),
-									expectedOperationId: observed?.operationId ?? null,
-									action,
-									expectedSharedRevisionId: revisionId,
-									expectedLocalRevisionId: observed?.localRevisionId ?? null,
-									localSkillId: observed?.localSkillId ?? null
-								}
-							});
+							change.mutate(newSkillAction(device.deviceId, skillId, revisionId, action, observed));
 						}
 						return (
 							<li
@@ -373,15 +374,30 @@ export function SkillDelivery({
 											Couldn't load this device.{" "}
 											<button onClick={() => void inventory.refetch()}>Retry</button>
 										</span>
+									) : conflictId && state ? (
+										<button
+											type="button"
+											className={styles.choose}
+											onClick={() => onChooseVersion?.(conflictId)}
+										>
+											{status}
+										</button>
 									) : observed?.errorCode ? (
 										<SkillPopover
 											hover
 											label={`${status}. Details for ${device.name}`}
 											triggerContent={<span>{status}</span>}
 										>
-											<p>
-												Delivery code: <code>{observed.errorCode}</code>
-											</p>
+											{observed.errorCode === "versions_differ" && actions.length ? (
+												<p>
+													This copy differs from the shared version. Choose which one to keep from
+													this device's ⋯ menu.
+												</p>
+											) : (
+												<p>
+													Delivery code: <code>{observed.errorCode}</code>
+												</p>
+											)}
 										</SkillPopover>
 									) : (
 										<span role={requesting || waiting || attention ? "status" : undefined}>

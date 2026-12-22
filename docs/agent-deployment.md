@@ -4,7 +4,7 @@ Share a personal skill from the dashboard to sync its entire folder, including s
 
 ## Editing a shared skill
 
-Edit the folder in `.agents/skills` directly. It is the only editable copy on that computer. Changed, added and removed files reach the other computers at the next sync. If two computers edit the same version, one edit is published. The other stays in its folder until you resolve the conflict in the dashboard.
+Edit the folder in `.agents/skills` directly. It is the only editable copy on that computer. Changed, added and removed files reach the other computers at the next sync. If two computers edit the same version, one edit is published. The other stays in its folder until you choose between them. Open the skill in the dashboard to compare the two versions, then keep the shared one or use the other everywhere. You can also leave the other version on its own device, or save it as a new skill. The version you don't choose stays in the skill's **History**, where you can see what any version changed before you restore it.
 
 Edits made while a computer is offline are kept and sent when it reconnects.
 

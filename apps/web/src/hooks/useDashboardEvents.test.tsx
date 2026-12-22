@@ -44,7 +44,6 @@ const keys = {
 	detail: ["library", "skill"],
 	history: ["library", "skill", "history"],
 	snapshot: ["library", "skill", "snapshot", "revision"],
-	hashes: ["snapshot-hashes", "revision"],
 	deployment: ["deployment", "device"],
 	devices: ["devices"],
 	activity: ["activity"],
@@ -73,7 +72,7 @@ it("events refresh mutable resources without refetching pinned revisions or auth
 	act(() => transport.handlers.get("DeploymentChanged")?.());
 	await waitFor(() => expect(invalidated(client, "deployment")).toBe(true));
 	expect(invalidated(client, "activity")).toBe(true);
-	for (const key of ["snapshot", "hashes", "auth"] as const) expect(invalidated(client, key)).toBe(false);
+	for (const key of ["snapshot", "auth"] as const) expect(invalidated(client, key)).toBe(false);
 	client.clear();
 });
 
@@ -86,7 +85,7 @@ it("batched library and authority events retain immutable snapshots while refres
 	await waitFor(() => expect(invalidated(client, "devices")).toBe(true));
 	for (const key of ["library", "detail", "history", "activity", "deployment"] as const)
 		expect(invalidated(client, key)).toBe(true);
-	for (const key of ["snapshot", "hashes", "auth"] as const) expect(invalidated(client, key)).toBe(false);
+	for (const key of ["snapshot", "auth"] as const) expect(invalidated(client, key)).toBe(false);
 	act(() => transport.reconnected?.());
 	expect(invalidated(client, "auth")).toBe(true);
 	expect(invalidated(client, "bootstrap")).toBe(true);
@@ -99,7 +98,7 @@ it("library changes refresh desired deployment revisions without invalidating pi
 	act(() => transport.handlers.get("LibraryChanged")?.());
 	await waitFor(() => expect(invalidated(client, "deployment")).toBe(true));
 	for (const key of ["library", "activity"] as const) expect(invalidated(client, key)).toBe(true);
-	for (const key of ["snapshot", "hashes", "auth"] as const) expect(invalidated(client, key)).toBe(false);
+	for (const key of ["snapshot", "auth"] as const) expect(invalidated(client, key)).toBe(false);
 	client.clear();
 });
 

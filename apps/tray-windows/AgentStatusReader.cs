@@ -116,7 +116,7 @@ internal sealed class AgentStatusReader {
 			"applied" => "The last synchronization completed. Watching for changes.",
 			"syncing" => "Synchronization is in progress. Delivery has not finished yet.",
 			"pending" => "Changes are waiting to synchronize. Open the dashboard for delivery details.",
-			"conflict" => "Versions need a decision. Open Conflicts in the dashboard.",
+			"conflict" => "Versions need a decision. Open the skill in the dashboard to choose.",
 			"failed" => "Synchronization needs attention. Open the dashboard for delivery errors and retry guidance.",
 			"stopped" => "The server is reachable, but background sync is stopped. Start sync for this session.",
 			"offline" => "The server is unavailable. Local work remains queued. Check the connection and refresh.",

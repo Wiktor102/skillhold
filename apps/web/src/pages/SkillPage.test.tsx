@@ -71,6 +71,8 @@ it("retains an editable draft when the server deletes the skill and submits its 
 				isTombstone: deleted,
 				files: deleted ? [] : files
 			};
+		} else if (input === "/api/library/conflicts") {
+			payload = { conflicts: [] };
 		} else if (String(input).endsWith("/history")) {
 			payload = { skillId: "skill-one", revisions: [] };
 		} else {
@@ -113,7 +115,7 @@ it("retains an editable draft when the server deletes the skill and submits its 
 	// The browser textarea displays CRLF as LF, while untouched submitted bytes remain original.
 	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 	await user.click(screen.getByRole("button", { name: "Save" }));
-	await screen.findByText(/Your version was preserved as a conflict/);
+	await screen.findByText(/your version was saved next to it/);
 	expect(submitted).toMatchObject({
 		expectedBaseRevisionId: "old-revision",
 		name: "draft-name",
@@ -142,6 +144,7 @@ function mountEditor(sharingStopped = false, hash = "") {
 					skillId: "skill-one"
 				});
 			}
+			if (input === "/api/library/conflicts") return Response.json({ conflicts: [] });
 			if (input === "/api/devices") {
 				return Response.json({
 					devices: sharingStopped

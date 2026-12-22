@@ -1,0 +1,105 @@
+.panel {
+	min-width: 0;
+	border: 2px solid var(--berry);
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow);
+	overflow: hidden;
+}
+
+.header {
+	padding: 0.9rem 1.15rem;
+	border-bottom: 1px solid var(--line);
+	overflow-wrap: anywhere;
+}
+
+.header h2 {
+	margin: 0;
+	font-family: var(--font-display);
+	font-size: 1.25rem;
+	line-height: 1.25;
+	scroll-margin: 5rem;
+}
+
+.header h2:focus {
+	outline: none;
+}
+
+.header p {
+	margin: 0.2rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+}
+
+.note {
+	margin: 0;
+	padding: 0.8rem 1.15rem;
+	font-size: 0.9rem;
+}
+
+.header ~ .note {
+	border-top: 1px solid var(--line);
+}
+
+.more {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 1.25rem;
+	padding: 0.45rem 1.15rem;
+	border-top: 1px solid var(--line);
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+}
+
+.link {
+	min-height: 2.25rem;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--brand-strong);
+	font-size: 0.9rem;
+	font-weight: 700;
+	text-align: start;
+}
+
+.link:not(:disabled):hover {
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+.newSkill h2 {
+	margin: 0;
+	font-family: var(--font-display);
+	font-size: 1.5rem;
+}
+
+.newSkill p {
+	margin: 0.4rem 0 0;
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+	overflow-wrap: anywhere;
+}
+
+.newSkill input {
+	min-height: 2.75rem;
+	min-width: 0;
+	border: 1px solid var(--line-strong);
+	padding: 0.6rem 0.75rem;
+	color: var(--ink);
+	background: var(--paper);
+}
+
+.primary {
+	border-color: var(--ink);
+	color: var(--brand-ink);
+	background: var(--brand);
+}
+
+@media (max-width: 600px) {
+	.header,
+	.note,
+	.more {
+		padding-inline: 0.85rem;
+	}
+}

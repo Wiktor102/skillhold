@@ -147,7 +147,7 @@ export function LibraryPage({
 				csrfToken
 			);
 			if (result.outcome === "conflict") {
-				setError("This change created a conflict. Open Conflicts to resolve it.");
+				setError("This change created a conflict. Open the skill to choose a version.");
 				return;
 			}
 			await client.invalidateQueries({ queryKey: ["library"] });
@@ -485,8 +485,7 @@ export function LibraryPage({
 				<p role="alert" className={styles.alert}>
 					{isNetworkError(error)
 						? "The connection interrupted this action. Submit again to check its result."
-						: describeApiError(error)}{" "}
-					<Link to="/conflicts">Conflicts</Link>
+						: describeApiError(error)}
 				</p>
 			)}
 			{!!shareError && (

@@ -249,10 +249,8 @@ try {
 	const responseData = await response.json();
 	assert.equal(response.status(), 200);
 	assert.equal(responseData.outcome, "conflict");
-	await page
-		.getByRole("alert")
-		.filter({ hasText: "Your version was preserved as a conflict. Resolve it in Conflicts." })
-		.waitFor();
+	await page.getByRole("region", { name: "The shared version changed while you were editing" }).waitFor();
+	await page.getByRole("region", { name: "Your edits", exact: true }).waitFor();
 	assert.equal(await editor.innerText(), draft);
 	const snapshot = await (await context.request.get(`${url}/api/library/skills/${created.skillId}/snapshot`)).json();
 	assert.equal(Buffer.from(snapshot.files[0].contentBase64, "base64").toString(), content + "remote bytes\n");

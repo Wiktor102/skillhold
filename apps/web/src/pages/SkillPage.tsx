@@ -1,12 +1,16 @@
 import { SkillDelivery } from "../components/SkillDelivery";
 import { SkillActions } from "../components/SkillActions";
+import { SkillConflict, type SettledConflict } from "../components/SkillConflicts";
+import { SkillHistory } from "../components/SkillHistory";
 import { StopSharingDialog } from "../components/StopSharingDialog";
 import { newOperationId } from "../api/operationId";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../api/library";
+import { conflictsQuery, devicesQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { sourceDeviceId } from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
 import { LibraryBackLink } from "../components/LibraryBackLink";
@@ -42,6 +46,12 @@ function SkillEditor({
 		queryKey: ["library", skillId, "history"],
 		queryFn: ({ signal }) => getHistory(skillId, signal)
 	});
+	const conflicts = useQuery(conflictsQuery);
+	const openConflicts = conflicts.data?.conflicts.filter(conflict => conflict.skillId === skillId) ?? [];
+	const devices = useQuery(devicesQuery).data?.devices;
+	const findRevision = (revisionId: string | null) =>
+		history.data?.revisions.find(revision => revision.revisionId === revisionId);
+	const [revealed, setRevealed] = useState<{ conflictId: string } | null>(null);
 	const [draft, setDraft] = useState<SharedDraft | null>(null);
 	const [draftLoaded, setDraftLoaded] = useState(false);
 	const [storageError, setStorageError] = useState("");
@@ -50,10 +60,19 @@ function SkillEditor({
 	const draftRef = useRef<SharedDraft | null>(null);
 	const [editSession, setEditSession] = useState(0);
 	const [busy, setBusy] = useState(false);
-	const [message, setMessage] = useState("");
+	const [message, setMessage] = useState<ReactNode>("");
 	const [error, setError] = useState<unknown>(null);
 	const [showHistory, setShowHistory] = useState(false);
-	const historyHeading = useRef<HTMLHeadingElement>(null);
+	const [openedRevision, setOpenedRevision] = useState<{ revisionId: string; linked: boolean } | null>(null);
+	const location = useLocation();
+	const linkedRevision = findRevision(useSearchParams()[0].get("revision"));
+	// Each visit to a version's link opens its changes once. After that, History opens and closes as usual.
+	const [openedLink, setOpenedLink] = useState("");
+	if (linkedRevision && openedLink !== location.key) {
+		setOpenedLink(location.key);
+		setShowHistory(true);
+		setOpenedRevision({ revisionId: linkedRevision.revisionId, linked: true });
+	}
 	const [showStopSharing, setShowStopSharing] = useState(false);
 	const [choosingComputer, setChoosingComputer] = useState(false);
 	const [rename, setRename] = useState<{ name: string; version: SharedDraft } | null>(null);
@@ -81,9 +100,6 @@ function SkillEditor({
 	useEffect(() => {
 		if (renaming) renameDialog.current?.showModal();
 	}, [renaming]);
-	useEffect(() => {
-		if (showHistory) historyHeading.current?.focus();
-	}, [showHistory]);
 	function closeRename() {
 		renameDialog.current?.close();
 		setRename(null);
@@ -106,7 +122,7 @@ function SkillEditor({
 					);
 				}
 			});
-	}, [skillId]);
+	}, [skillId, setDraftLoaded]);
 	useEffect(() => {
 		const loadState = loadGeneration;
 		loadDraft();
@@ -141,10 +157,17 @@ function SkillEditor({
 	}
 
 	useEffect(() => {
-		const failure = detail.error ?? snapshot.error ?? history.error;
+		const failure = detail.error ?? snapshot.error ?? history.error ?? conflicts.error;
 		if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
-	}, [detail.error, snapshot.error, history.error, onSessionExpired]);
-	const stale = !!current && !!detail.data && current.baseRevisionId !== detail.data.skill.revisionId;
+	}, [detail.error, snapshot.error, history.error, conflicts.error, onSessionExpired]);
+	// Saving a stale draft stores it as the other side of a conflict, where the choice about it is made.
+	const draftInConflict = (conflict: { incomingRevisionId: string }) =>
+		!!draft && findRevision(conflict.incomingRevisionId)?.operationId === draft.operationId;
+	const stale =
+		!!current &&
+		!!detail.data &&
+		current.baseRevisionId !== detail.data.skill.revisionId &&
+		!openConflicts.some(draftInConflict);
 	function change(patch: Partial<Pick<SharedDraft, "name" | "files">>, version = current) {
 		if (!version) return;
 		const operationId = newOperationId();
@@ -178,8 +201,14 @@ function SkillEditor({
 				csrfToken
 			);
 			if (result.outcome === "conflict") {
-				setError("Your version was preserved as a conflict. Resolve it in Conflicts.");
-				await client.invalidateQueries({ queryKey: ["conflicts"] });
+				setMessage(
+					"The shared version changed first, so your version was saved next to it. Choose which one to keep."
+				);
+				if (result.conflictId) setRevealed({ conflictId: result.conflictId });
+				await Promise.all([
+					client.invalidateQueries({ queryKey: ["conflicts"] }),
+					client.invalidateQueries({ queryKey: ["library"] })
+				]);
 				return;
 			}
 			if (!result.revisionId) throw new Error("The server did not return a saved revision. Your draft is retained.");
@@ -212,6 +241,33 @@ function SkillEditor({
 		} finally {
 			setBusy(false);
 		}
+	}
+	function settled({ conflict, revisionId, keptShared, message, createdSkill }: SettledConflict) {
+		const saved = draftRef.current;
+		if (saved && draftInConflict(conflict)) {
+			// The server holds this draft, and the choice about it is made.
+			setEditSession(value => value + 1);
+			clearDraft();
+		} else if (saved && keptShared && revisionId && saved.baseRevisionId === detail.data?.skill.revisionId) {
+			// Keeping the shared version republishes the same files, so other unsaved edits still start from them.
+			loadGeneration.current++;
+			const next = { ...saved, baseRevisionId: revisionId, operationId: newOperationId() };
+			draftRef.current = next;
+			setDraft(next);
+			persist(next);
+		}
+		setError(null);
+		setMessage(
+			createdSkill ? (
+				<>
+					{message} <Link to={`/skills/${createdSkill.skillId}`}>{createdSkill.name}</Link>.
+				</>
+			) : (
+				message
+			)
+		);
+		for (const key of ["conflicts", "library", "deployment", "activity"])
+			void client.invalidateQueries({ queryKey: [key] });
 	}
 	function discard() {
 		if (isUnavailable && !base) return;
@@ -323,10 +379,41 @@ function SkillEditor({
 							)
 						}
 						csrfToken={csrfToken}
+						conflicts={
+							new Map(
+								openConflicts.flatMap(conflict => {
+									const deviceId = sourceDeviceId(findRevision(conflict.incomingRevisionId)?.source);
+									return deviceId ? [[deviceId, conflict.conflictId]] : [];
+								})
+							)
+						}
+						onChooseVersion={conflictId => setRevealed({ conflictId })}
 						onSessionExpired={onSessionExpired}
 					/>
 				)}
 			</SkillHeader>
+			{openConflicts.map(conflict => (
+				<SkillConflict
+					key={conflict.conflictId}
+					conflict={conflict}
+					shared={base}
+					revisions={history.data?.revisions}
+					devices={devices}
+					isShared={isShared}
+					csrfToken={csrfToken}
+					revealed={revealed}
+					onSettled={settled}
+					onSessionExpired={onSessionExpired}
+				/>
+			))}
+			{conflicts.isError && !isNetworkError(conflicts.error) && (
+				<p role="alert" className={styles.alert}>
+					Couldn't check for conflicting versions. {describeApiError(conflicts.error)}{" "}
+					<button className={styles.ghost} onClick={() => void conflicts.refetch()}>
+						Retry
+					</button>
+				</p>
+			)}
 			{!isUnavailable && (detail.isPending || snapshot.isPending) ? (
 				<p role="status" className={styles.line}>
 					Loading skill…
@@ -376,15 +463,14 @@ function SkillEditor({
 					<button className={styles.ghost} onClick={discard} disabled={isUnavailable}>
 						Discard draft and reload
 					</button>
-					<span className={styles.hint}>Save this draft to preserve it as a conflict.</span>
+					<span className={styles.hint}>Save this draft to compare the two and choose.</span>
 				</div>
 			)}
 			{!!error && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert" className={styles.alert}>
 					{isNetworkError(error)
 						? "The connection interrupted this action. Retry to check its result. Your draft is retained."
-						: describeApiError(error)}{" "}
-					<Link to="/conflicts">Open Conflicts</Link>
+						: describeApiError(error)}
 				</p>
 			)}
 			{message && (
@@ -405,50 +491,21 @@ function SkillEditor({
 				/>
 			)}
 			{showHistory && (
-				<section className={styles.history} aria-label="History">
-					<h2 ref={historyHeading} tabIndex={-1}>
-						History
-					</h2>
-					{history.isPending && <p className={styles.line}>Loading history…</p>}
-					{history.isError && !isNetworkError(history.error) && (
-						<p role="alert">{describeApiError(history.error)}</p>
-					)}
-					<ul>
-						{history.data?.revisions.map(revision => (
-							<li key={revision.revisionId}>
-								<span>
-									{new Date(revision.createdAt).toLocaleString()} · {revision.name} ·{" "}
-									{revision.isTombstone ? "Deleted" : revision.source}
-								</span>
-								<a
-									className={styles.ghost}
-									href={isUnavailable ? undefined : exportUrl(skillId, revision.revisionId)}
-									aria-disabled={isUnavailable || undefined}
-								>
-									Export
-								</a>
-								<button
-									className={styles.ghost}
-									disabled={
-										isUnavailable ||
-										!isShared ||
-										busy ||
-										dirty ||
-										!csrfToken ||
-										revision.isTombstone ||
-										revision.revisionId === detail.data?.skill.revisionId
-									}
-									onClick={() => {
-										if (window.confirm("Restore this revision as the current shared skill?"))
-											void mutate("restore", revision.revisionId);
-									}}
-								>
-									Restore
-								</button>
-							</li>
-						))}
-					</ul>
-				</section>
+				<SkillHistory
+					skillId={skillId}
+					name={skill?.name}
+					revisionId={skill?.revisionId}
+					revisions={history.data?.revisions}
+					devices={devices}
+					error={history.error}
+					canRestore={!isUnavailable && isShared && !busy && !dirty && !!csrfToken}
+					opened={openedRevision}
+					onOpen={revisionId => setOpenedRevision(revisionId ? { revisionId, linked: false } : null)}
+					onRestore={revisionId => {
+						if (window.confirm("Restore this version as the current shared skill?"))
+							void mutate("restore", revisionId);
+					}}
+				/>
 			)}
 			{rename && (
 				<dialog

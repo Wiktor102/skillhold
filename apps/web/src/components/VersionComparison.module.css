@@ -1,0 +1,153 @@
+/* Both versions borrow this grid's rows, so a line that wraps on one side keeps the other side level. */
+.comparison {
+	--inset: 1.15rem;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	min-width: 0;
+}
+
+.version {
+	display: grid;
+	grid-row: 1 / span var(--rows);
+	grid-template-rows: subgrid;
+	grid-template-columns: minmax(0, 1fr);
+	min-width: 0;
+}
+
+.version + .version {
+	border-inline-start: 1px solid var(--line);
+}
+
+.version > header {
+	padding: 0.8rem var(--inset) 0.7rem;
+	overflow-wrap: anywhere;
+}
+
+.version h3 {
+	margin: 0;
+	font-size: 0.95rem;
+	font-weight: 700;
+}
+
+.version header p {
+	margin: 0;
+	color: var(--ink-soft);
+	font-size: 0.85rem;
+}
+
+.file {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 0.75rem;
+	padding: 0.45rem var(--inset);
+	border-top: 1px solid var(--line);
+	color: var(--ink-soft);
+	font-size: 0.8rem;
+}
+
+.file h4 {
+	margin: 0;
+	color: var(--ink);
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	font-size: inherit;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.file .nameLabel {
+	font-family: inherit;
+}
+
+.line,
+.absent {
+	padding: 0 var(--inset);
+	font-family: "IBM Plex Mono", ui-monospace, monospace;
+	font-size: 0.8rem;
+	line-height: 1.65;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* An empty line still takes up a line. */
+.line:empty::before,
+.line > :only-child:empty::before {
+	content: " ";
+}
+
+.line[data-changed] {
+	background: color-mix(in srgb, var(--sun) 22%, var(--card));
+}
+
+.line mark {
+	border-radius: 0.2rem;
+	background: color-mix(in srgb, var(--sun) 48%, var(--card));
+	color: inherit;
+}
+
+.absent {
+	background: color-mix(in srgb, var(--ink) 4%, var(--card));
+}
+
+.unchanged {
+	padding: 0.15rem var(--inset);
+	color: var(--ink-soft);
+	font-size: 0.75rem;
+}
+
+.more {
+	padding: 0.35rem var(--inset);
+}
+
+.more button {
+	min-height: 2rem;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--brand-strong);
+	font-size: 0.85rem;
+	font-weight: 700;
+}
+
+.more button:hover {
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+.empty {
+	margin: 0;
+	padding: 0.7rem var(--inset);
+	border-top: 1px solid var(--line);
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+}
+
+.action {
+	align-self: end;
+	margin-top: 0.6rem;
+	padding: 0 var(--inset) 1rem;
+}
+
+.action button {
+	width: 100%;
+	font-size: 0.9rem;
+}
+
+@media (max-width: 600px) {
+	.comparison {
+		--inset: 0.85rem;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.version {
+		grid-row: auto;
+		grid-template-rows: none;
+	}
+	.version + .version {
+		border-inline-start: 0;
+		border-top: 2px solid var(--line-strong);
+	}
+	/* Blank lines only keep columns level. */
+	.absent {
+		display: none;
+	}
+}
