@@ -123,6 +123,7 @@ public sealed class OwnedDeploymentEngine {
 			}
 			AssertExclusivePath(entries, previous.Path, previous.Key);
 			VerifyOwned(previous);
+			Scan(previous.Path, previous);
 			var disabledRetained = RetainedPath(previous.Path);
 			WriteJournal(new DeploymentJournal(previous, null, previous.Path, null, disabledRetained));
 			CrashAt(DeploymentCrashPoint.AfterJournal);
