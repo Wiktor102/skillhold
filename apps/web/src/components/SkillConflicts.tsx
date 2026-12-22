@@ -35,6 +35,9 @@ type Props = {
 	shared: LibrarySnapshot | undefined;
 	revisions: Revision[] | undefined;
 	devices: DeviceSummary[] | undefined;
+	/** Why the history or the devices are missing. */
+	loadError: unknown;
+	onReload: () => void;
 	isShared: boolean;
 	csrfToken: string | null;
 	revealed: { conflictId: string } | null;
@@ -51,6 +54,8 @@ export function SkillConflict({
 	shared,
 	revisions,
 	devices,
+	loadError,
+	onReload,
 	isShared,
 	csrfToken,
 	revealed,
@@ -105,12 +110,17 @@ export function SkillConflict({
 		heading.current?.scrollIntoView?.({ block: "center" });
 	}, [revealed, conflict.conflictId]);
 
-	if (incoming.isError && !isNetworkError(incoming.error))
+	const error = incoming.error ?? (revisions && devices ? null : loadError);
+	if (error && !isNetworkError(error))
 		return (
 			<section className={styles.panel} aria-label="Two versions of this skill">
 				<p className={styles.note} role="alert">
-					Couldn't load the version to compare. {describeApiError(incoming.error)}{" "}
-					<button type="button" className={styles.link} onClick={() => void incoming.refetch()}>
+					Couldn't load the versions to compare. {describeApiError(error)}{" "}
+					<button
+						type="button"
+						className={styles.link}
+						onClick={() => (incoming.error ? void incoming.refetch() : onReload())}
+					>
 						Retry
 					</button>
 				</p>
@@ -126,6 +136,9 @@ export function SkillConflict({
 				</p>
 			</section>
 		);
+
+	// Ended sharing froze the shared version, and a deletion can't become a new skill, so nothing is left to choose.
+	if (!isShared && incoming.data.isTombstone && !device) return null;
 
 	const name = deviceId ? sourceName(incomingRevision.source, devices) : null;
 	const theirs = name ? `${name}'s version` : "your edits";

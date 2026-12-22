@@ -72,11 +72,12 @@ public sealed class DeploymentApiIntegrationTests {
 		using (var resolved = await fixture.OwnerPostAsync($"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
 			new ResolveLibraryConflictRequest(Guid.NewGuid(), conflict.CanonicalRevisionId, LibraryConflictResolution.UseIncoming, null)))
 			resolved.EnsureSuccessStatusCode();
+		// A sync pass uploads the inventory first, so a newer one says nothing about this skill yet.
+		await fixture.ReportAsync(device.Credential, new([], []));
 		var waiting = await ReadAsync();
 		Assert.Equal("pending", waiting.Status);
 		Assert.False(waiting.NeedsAttention);
 
-		await fixture.ReportAsync(device.Credential, new([], []));
 		await fixture.ObserveAsync(device.Credential, reported);
 		Assert.True((await ReadAsync()).NeedsAttention);
 	}

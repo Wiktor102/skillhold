@@ -48,7 +48,8 @@ function SkillEditor({
 	});
 	const conflicts = useQuery(conflictsQuery);
 	const openConflicts = conflicts.data?.conflicts.filter(conflict => conflict.skillId === skillId) ?? [];
-	const devices = useQuery(devicesQuery).data?.devices;
+	const deviceList = useQuery(devicesQuery);
+	const devices = deviceList.data?.devices;
 	const findRevision = (revisionId: string | null) =>
 		history.data?.revisions.find(revision => revision.revisionId === revisionId);
 	const [revealed, setRevealed] = useState<{ conflictId: string } | null>(null);
@@ -399,6 +400,11 @@ function SkillEditor({
 					shared={base}
 					revisions={history.data?.revisions}
 					devices={devices}
+					loadError={history.error ?? deviceList.error}
+					onReload={() => {
+						void history.refetch();
+						void deviceList.refetch();
+					}}
 					isShared={isShared}
 					csrfToken={csrfToken}
 					revealed={revealed}

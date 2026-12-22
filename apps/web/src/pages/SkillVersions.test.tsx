@@ -27,12 +27,16 @@ function mount({
 	shared = { source: "owner", text: "# Skill\nfrom dashboard\n" },
 	conflicted = ["skill"],
 	path = "/skills/skill",
+	isShared = true,
+	failing = { history: false },
 	respond
 }: {
 	incoming?: Version;
 	shared?: Version;
 	conflicted?: string[];
 	path?: string;
+	isShared?: boolean;
+	failing?: { history: boolean };
 	respond?: (attempt: number) => void;
 } = {}) {
 	const versions: Record<string, Version> = {
@@ -122,6 +126,7 @@ function mount({
 				files: text === null ? [] : [textFile("SKILL.md", text)]
 			});
 		}
+		if (url.endsWith("/history") && failing.history) return Response.json({}, { status: 500 });
 		if (url.endsWith("/history"))
 			return Response.json({
 				skillId: "skill",
@@ -140,7 +145,7 @@ function mount({
 				skillId: "skill",
 				revisionId: current,
 				name: "skill",
-				isShared: true,
+				isShared,
 				isDeleted: versions[current]!.text === null
 			},
 			files: [],
@@ -272,6 +277,22 @@ it("asks the device to give up its copy when a deleted skill stays deleted", asy
 		path: "/api/devices/laptop/deployment/skills/skill/action",
 		body: { action: "discard-local", expectedSharedRevisionId: "shared" }
 	});
+});
+
+it("offers a retry when the history needed to compare versions fails to load", async () => {
+	const failing = { history: true };
+	const { user } = mount({ failing });
+	const alert = await screen.findByText(/Couldn't load the versions to compare/);
+	failing.history = false;
+	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+	await screen.findByRole("region", { name: "Laptop's version" });
+});
+
+it("asks nothing once sharing has stopped and the other side is the owner's own deletion", async () => {
+	mount({ isShared: false, incoming: { source: "owner", text: null } });
+	await screen.findByText(/Loading the versions to compare/);
+	await waitFor(() => expect(screen.queryByText(/versions to compare/)).not.toBeInTheDocument());
+	expect(screen.queryByRole("heading", { name: /You deleted this skill/ })).not.toBeInTheDocument();
 });
 
 it("opens a linked version's changes in History and names who made each one", async () => {
