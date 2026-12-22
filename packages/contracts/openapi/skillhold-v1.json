@@ -3745,7 +3745,8 @@
         "required": [
           "releases",
           "unavailableReason",
-          "releaseOrigin"
+          "releaseOrigin",
+          "isConfigured"
         ],
         "type": "object",
         "properties": {
@@ -3766,6 +3767,9 @@
               "null",
               "string"
             ]
+          },
+          "isConfigured": {
+            "type": "boolean"
           }
         }
       },
