@@ -498,4 +498,64 @@ describe("web shell authentication and device routes", () => {
 		expect(devicesCalls).toBeGreaterThan(1);
 		expect(screen.queryByRole("heading", { name: "Devices unavailable" })).not.toBeInTheDocument();
 	});
+	it("stays signed in while a request from before the new session is still failing", async () => {
+		let session: object = { ...sessionResponse, csrfToken: "first" };
+		let expired = false;
+		let holdDevices = false;
+		let changed: (() => void) | null = null;
+		vi.stubGlobal(
+			"BroadcastChannel",
+			class {
+				set onmessage(handler: () => void) {
+					changed = handler;
+				}
+				close() {}
+				postMessage() {}
+			}
+		);
+		let skillsLoaded = 0;
+		const failed = new Set<string>();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(session);
+				if (expired) {
+					failed.add(input);
+					return response(null, 401);
+				}
+				if (input === "/api/devices") {
+					if (holdDevices) return new Promise(() => {});
+					return response({ devices: [], pairings: [] });
+				}
+				if (String(input).startsWith("/api/library/skills")) {
+					skillsLoaded++;
+					return response({ skills: [] });
+				}
+				return response({});
+			})
+		);
+		renderRoute("/");
+		await screen.findByRole("heading", { name: "Library" });
+		await waitFor(() => expect(skillsLoaded).toBeGreaterThan(0));
+		const switchTo = (next: object) =>
+			act(async () => {
+				session = next;
+				changed?.();
+			});
+
+		// Every request on the page fails, then the owner signs in and only some of them have recovered.
+		expired = true;
+		await switchTo({ ...sessionResponse, csrfToken: "second" });
+		await waitFor(() => expect(failed.size).toBeGreaterThan(2));
+		await switchTo({ isAuthenticated: false, expiresAt: null, csrfToken: null });
+		await screen.findByRole("dialog", { name: "Sign in again" });
+		expired = false;
+		holdDevices = true;
+		const before = skillsLoaded;
+		await switchTo({ ...sessionResponse, csrfToken: "third" });
+		await waitFor(() => expect(skillsLoaded).toBeGreaterThan(before));
+		await act(async () => new Promise(done => setTimeout(done, 50)));
+		expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
+	});
 });

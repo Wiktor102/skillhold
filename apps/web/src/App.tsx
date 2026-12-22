@@ -67,8 +67,9 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 		onSuccess: onSignedOut
 	});
 
+	// A page can still hold a 401 from before the owner signed in again, so the server decides.
 	const handleSessionExpired = useCallback(() => {
-		queryClient.setQueryData(sessionQueryKey, signedOutSession);
+		void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
 	}, [queryClient]);
 
 	return (
