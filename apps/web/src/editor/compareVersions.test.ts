@@ -18,6 +18,18 @@ const text = (row: ComparedRow) =>
 			);
 
 describe("version comparison", () => {
+	it("marks an inserted list item as a whole, including the number it shares with the old one", () => {
+		const [file] = compareVersions(
+			version(textFile("SKILL.md", "1. Read the diff once.\n2. Run the tests.\n")),
+			version(textFile("SKILL.md", "1. Read the diff twice.\n2. Check error handling.\n3. Run the tests.\n"))
+		);
+		expect(file.rows?.map(text)).toEqual([
+			["1. Read the diff [once].", "1. Read the diff [twice]."],
+			["2. Run the tests.", "[2. Check error handling.]"],
+			[null, "3. Run the tests."]
+		]);
+	});
+
 	it("lines up changed lines, marks the words that differ and folds shared text", () => {
 		const shared = Array.from({ length: 9 }, (_, index) => `shared ${index}`).join("\n");
 		const [file, ...rest] = compareVersions(
@@ -27,14 +39,19 @@ describe("version comparison", () => {
 		expect(rest).toEqual([]);
 		expect(file.changedLines).toBe(2);
 		expect(file.rows?.map(text)).toEqual([
-			7,
 			["shared 7", "shared 7"],
 			["shared 8", "shared 8"],
 			["Read the diff [once.]", "Read the diff [twice.]"],
-			[null, "added"],
-			["end", "end"],
-			["", ""]
+			[null, "added"]
 		]);
+	});
+	it("notes the lines skipped between two changes", () => {
+		const between = Array.from({ length: 6 }, (_, index) => `same ${index}`).join("\n");
+		const [file] = compareVersions(
+			version(textFile("a", `one\n${between}\nend`)),
+			version(textFile("a", `1\n${between}\n2`))
+		);
+		expect(file.rows?.slice(1, -1).map(text)).toEqual([4, ["same 4", "same 4"], ["same 5", "same 5"]]);
 	});
 	it("handles changes at the very start and end of a file", () => {
 		const [file] = compareVersions(version(textFile("a", "one\ntwo")), version(textFile("a", "zero\none\ntwo\nthree")));

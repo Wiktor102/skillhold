@@ -55,6 +55,7 @@ function SkillEditor({
 	const [revealed, setRevealed] = useState<{ conflictId: string } | null>(null);
 	const [draft, setDraft] = useState<SharedDraft | null>(null);
 	const [draftLoaded, setDraftLoaded] = useState(false);
+	const [editorOpened, setEditorOpened] = useState(false);
 	const [storageError, setStorageError] = useState("");
 	const storageGeneration = useRef(0);
 	const loadGeneration = useRef(0);
@@ -164,11 +165,8 @@ function SkillEditor({
 	// Saving a stale draft stores it as the other side of a conflict, where the choice about it is made.
 	const draftInConflict = (conflict: { incomingRevisionId: string }) =>
 		!!draft && findRevision(conflict.incomingRevisionId)?.operationId === draft.operationId;
-	const stale =
-		!!current &&
-		!!detail.data &&
-		current.baseRevisionId !== detail.data.skill.revisionId &&
-		!openConflicts.some(draftInConflict);
+	const draftIsInPanel = openConflicts.some(draftInConflict);
+	const stale = !!current && !!detail.data && current.baseRevisionId !== detail.data.skill.revisionId && !draftIsInPanel;
 	function change(patch: Partial<Pick<SharedDraft, "name" | "files">>, version = current) {
 		if (!version) return;
 		const operationId = newOperationId();
@@ -289,6 +287,8 @@ function SkillEditor({
 			setMessage("");
 		}
 	}
+	// The editor only holds the shared version, so it steps aside while there is another to choose from.
+	const canFoldEditor = openConflicts.length > 0 && (editorOpened || !dirty || draftIsInPanel);
 	const canSave = !isUnavailable && !!csrfToken && !busy && isShared;
 	const canRename = !!current && !busy && isShared && (!isDeleted || dirty);
 	const canChangeSharing = !isUnavailable && !!csrfToken && !!current && !busy && !dirty && !isDeleted;
@@ -388,6 +388,7 @@ function SkillEditor({
 								})
 							)
 						}
+						checkingConflicts={conflicts.isPending || (openConflicts.length > 0 && history.isPending)}
 						onChooseVersion={conflictId => setRevealed({ conflictId })}
 						onSessionExpired={onSessionExpired}
 					/>
@@ -557,7 +558,27 @@ function SkillEditor({
 					</form>
 				</dialog>
 			)}
-			{current && (
+			{current && canFoldEditor && (
+				<div className={styles.fold}>
+					<strong>Files</strong>
+					<span>
+						{draftIsInPanel ? "Your edits" : "Shared version"}, {current.files.length}{" "}
+						{current.files.length === 1 ? "file" : "files"}
+					</span>
+					<button
+						type="button"
+						aria-expanded={editorOpened}
+						disabled={editorOpened && dirty && !draftIsInPanel}
+						onClick={() => setEditorOpened(value => !value)}
+					>
+						{editorOpened ? "Close editor" : "Open editor"}
+						<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+							<path d="m6 9 6 6 6-6" />
+						</svg>
+					</button>
+				</div>
+			)}
+			{current && (editorOpened || !canFoldEditor) && (
 				<SkillFilesEditor
 					editSessionKey={`${current.baseRevisionId}:${editSession}`}
 					files={current.files}

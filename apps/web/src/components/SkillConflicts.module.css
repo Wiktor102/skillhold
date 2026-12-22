@@ -1,16 +1,23 @@
 .panel {
 	min-width: 0;
-	border: 2px solid var(--berry);
+	padding: 0.9rem 1.15rem 1rem;
+	border: 2px solid var(--line-strong);
 	border-radius: var(--radius);
 	background: var(--card);
 	box-shadow: var(--shadow);
-	overflow: hidden;
 }
 
 .header {
-	padding: 0.9rem 1.15rem;
-	border-bottom: 1px solid var(--line);
+	display: flex;
+	align-items: flex-start;
+	gap: 0.5rem 1rem;
+	margin-bottom: 0.6rem;
 	overflow-wrap: anywhere;
+}
+
+.header > div:first-child {
+	flex: 1;
+	min-width: 0;
 }
 
 .header h2 {
@@ -33,23 +40,84 @@
 
 .note {
 	margin: 0;
-	padding: 0.8rem 1.15rem;
 	font-size: 0.9rem;
 }
 
 .header ~ .note {
-	border-top: 1px solid var(--line);
+	margin-top: 0.9rem;
 }
 
-.more {
+.actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0 1.25rem;
-	padding: 0.45rem 1.15rem;
-	border-top: 1px solid var(--line);
-	color: var(--ink-soft);
+	gap: 0.6rem;
+	margin-top: 1rem;
 	font-size: 0.9rem;
+}
+
+.actions > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.55rem;
+}
+
+/* The colour that marks this version's lines above. */
+.actions > button::before {
+	content: "";
+	flex: none;
+	width: 0.7rem;
+	height: 0.7rem;
+	border-radius: 0.2rem;
+}
+
+.actions > [data-tone="shared"]::before {
+	background: var(--pine);
+}
+
+.actions > [data-tone="other"]::before {
+	background: var(--sun);
+}
+
+.actions > button:not(:disabled):hover {
+	border-color: var(--ink);
+}
+
+.other,
+.saving {
+	margin-inline-start: auto;
+	color: var(--ink-soft);
+}
+
+.other > div > [aria-expanded] {
+	padding-inline: 0.5rem;
+	color: var(--ink-soft);
+}
+
+.other > div > [aria-expanded="false"] {
+	border-color: transparent;
+	background: transparent;
+}
+
+.other > div > [aria-expanded]:hover {
+	color: var(--ink);
+}
+
+.other > div > [aria-expanded] > svg {
+	width: 1rem;
+	height: 1rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.other small {
+	display: block;
+	color: var(--ink-soft);
+	font-size: 0.8rem;
 }
 
 .link {
@@ -97,9 +165,14 @@
 }
 
 @media (max-width: 600px) {
-	.header,
-	.note,
-	.more {
+	.panel {
 		padding-inline: 0.85rem;
+	}
+	.actions {
+		display: grid;
+	}
+	.other,
+	.saving {
+		margin-inline: auto;
 	}
 }

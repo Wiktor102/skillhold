@@ -185,10 +185,10 @@ it("shows what differs and retries the exact choice after a lost response", asyn
 			if (attempt === 1) throw new TypeError("Failed to fetch");
 		}
 	});
-	const panel = await screen.findByRole("region", { name: "Laptop and the shared version were both edited" });
-	expect(await within(panel).findByRole("region", { name: "Shared version" })).toHaveTextContent("from dashboard");
-	expect(within(panel).getByRole("region", { name: "Laptop's version" })).toHaveTextContent("from laptop");
-	const use = within(panel).getByRole("button", { name: "Use Laptop's version everywhere" });
+	const panel = await screen.findByRole("region", { name: "Laptop has a different version" });
+	expect(await within(panel).findByRole("group", { name: "Shared" })).toHaveTextContent("from dashboard");
+	expect(within(panel).getByRole("group", { name: "Laptop" })).toHaveTextContent("from laptop");
+	const use = within(panel).getByRole("button", { name: "Use Laptop's version" });
 	await waitFor(() => expect(use).toBeEnabled());
 	await user.click(use);
 	await user.click(await within(panel).findByRole("button", { name: "Retry the same choice" }));
@@ -208,24 +208,50 @@ it("blocks every other choice while the outcome of one is unknown", async () => 
 			throw new TypeError("Failed to fetch");
 		}
 	});
-	const keep = await screen.findByRole("button", { name: "Keep the shared version" });
+	const keep = await screen.findByRole("button", { name: "Keep shared version" });
 	await waitFor(() => expect(keep).toBeEnabled());
 	await user.click(keep);
 	await screen.findByRole("button", { name: "Retry the same choice" });
-	for (const name of [
-		"Keep the shared version",
-		"Use Laptop's version everywhere",
-		"Keep Laptop's version only on Laptop",
-		"Save Laptop's version as a new skill…"
-	])
+	await user.click(screen.getByRole("button", { name: "Other options" }));
+	for (const name of ["Keep shared version", "Use Laptop's version", /^Keep it only on Laptop/, /^Save it as a new skill/])
 		expect(screen.getByRole("button", { name })).toBeDisabled();
 });
 
 it("leads from the device's status to the choice", async () => {
 	const { user } = mount();
-	await screen.findByRole("region", { name: "Laptop's version" });
+	await screen.findByRole("group", { name: "Laptop" });
+	// The panel explains the problem, so the list stays closed until it is asked for.
+	const manage = screen.getByRole("button", { name: /Manage devices/ });
+	expect(manage).toHaveAttribute("aria-expanded", "false");
+	await user.click(manage);
 	await user.click(await screen.findByRole("button", { name: "Changed on this device · choose a version" }));
-	expect(screen.getByRole("heading", { name: "Laptop and the shared version were both edited" })).toHaveFocus();
+	expect(screen.getByRole("heading", { name: "Laptop has a different version" })).toHaveFocus();
+});
+
+it("folds the editor away until it is asked for or the choice is made", async () => {
+	const { user } = mount();
+	const keep = await screen.findByRole("button", { name: "Keep shared version" });
+	expect(screen.queryByRole("status", { name: "Editor" })).not.toBeInTheDocument();
+	const toggle = screen.getByRole("button", { name: "Open editor" });
+	await user.click(toggle);
+	expect(screen.getByRole("status", { name: "Editor" })).toHaveTextContent("from dashboard");
+	await user.click(toggle);
+	expect(screen.queryByRole("status", { name: "Editor" })).not.toBeInTheDocument();
+	await waitFor(() => expect(keep).toBeEnabled());
+	await user.click(keep);
+	expect(await screen.findByRole("status", { name: "Editor" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Open editor" })).not.toBeInTheDocument();
+});
+
+it("remembers whether versions are compared inline or side by side", async () => {
+	const { user } = mount();
+	const split = await screen.findByRole("button", { name: "Side by side" });
+	expect(split).toHaveAttribute("aria-pressed", "false");
+	await user.click(split);
+	expect(split).toHaveAttribute("aria-pressed", "true");
+	expect(localStorage.getItem("skillhold.comparison-view")).toBe("split");
+	await user.click(screen.getByRole("button", { name: "Inline" }));
+	expect(split).toHaveAttribute("aria-pressed", "false");
 });
 
 it("keeps unrelated unsaved edits when the shared version stays", async () => {
@@ -237,7 +263,7 @@ it("keeps unrelated unsaved edits when the shared version stays", async () => {
 		operationId: "unsaved"
 	});
 	const { user } = mount();
-	const keep = await screen.findByRole("button", { name: "Keep the shared version" });
+	const keep = await screen.findByRole("button", { name: "Keep shared version" });
 	await waitFor(() => expect(keep).toBeEnabled());
 	await user.click(keep);
 	await screen.findByText(/Kept the shared version/);
@@ -255,7 +281,9 @@ it("settles the owner's own stale draft without offering device choices", async 
 		operationId: "my-draft"
 	});
 	const { user } = mount({ incoming: { source: "owner", text: "mine", operationId: "my-draft" } });
-	const use = await screen.findByRole("button", { name: "Use your edits everywhere" });
+	const use = await screen.findByRole("button", { name: "Use your edits" });
+	await user.click(screen.getByRole("button", { name: "Other options" }));
+	expect(screen.getByRole("button", { name: /^Save them as a new skill/ })).toBeVisible();
 	expect(screen.queryByRole("button", { name: /only on/ })).not.toBeInTheDocument();
 	expect(screen.queryByText(/Newer version on the server/)).not.toBeInTheDocument();
 	await user.click(use);
@@ -285,7 +313,7 @@ it("offers a retry when the history needed to compare versions fails to load", a
 	const alert = await screen.findByText(/Couldn't load the versions to compare/);
 	failing.history = false;
 	await user.click(within(alert).getByRole("button", { name: "Retry" }));
-	await screen.findByRole("region", { name: "Laptop's version" });
+	await screen.findByRole("group", { name: "Laptop" });
 });
 
 it("asks nothing once sharing has stopped and the other side is the owner's own deletion", async () => {
@@ -298,7 +326,7 @@ it("asks nothing once sharing has stopped and the other side is the owner's own 
 it("opens a linked version's changes in History and names who made each one", async () => {
 	const { user } = mount({ conflicted: [], path: "/skills/skill?revision=incoming" });
 	const history = await screen.findByRole("region", { name: "History" });
-	expect(await within(history).findByRole("region", { name: "This version" })).toHaveTextContent("from laptop");
+	expect(await within(history).findByRole("group", { name: "After" })).toHaveTextContent("from laptop");
 	const [laptop, you, gone] = within(history).getAllByRole("listitem");
 	expect(laptop).toHaveFocus();
 	expect(laptop).toHaveTextContent("Laptop");
@@ -306,7 +334,7 @@ it("opens a linked version's changes in History and names who made each one", as
 	expect(gone).toHaveTextContent("Removed device");
 	expect(within(you!).getByRole("button", { name: /^Restore/ })).toBeDisabled();
 	await user.click(within(laptop!).getByRole("button", { name: /^Hide changes/ }));
-	expect(within(history).queryByRole("region", { name: "This version" })).not.toBeInTheDocument();
+	expect(within(history).queryByRole("group", { name: "After" })).not.toBeInTheDocument();
 });
 
 it("opens the skill normally when the linked version is unknown", async () => {

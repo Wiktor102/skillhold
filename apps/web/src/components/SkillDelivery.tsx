@@ -94,6 +94,7 @@ export function SkillDelivery({
 	choosingComputer = false,
 	action,
 	conflicts,
+	checkingConflicts = false,
 	onChooseVersion,
 	onSessionExpired
 }: {
@@ -108,6 +109,8 @@ export function SkillDelivery({
 	action?: ReactNode;
 	/** Open conflicts by the device they came from. Their choices are on the page, not in the device's menu. */
 	conflicts?: ReadonlyMap<string, string>;
+	/** Conflicts are still loading, so a device that needs attention may turn out to have one. */
+	checkingConflicts?: boolean;
 	onChooseVersion?: (conflictId: string) => void;
 	onSessionExpired?: () => void;
 }) {
@@ -151,7 +154,8 @@ export function SkillDelivery({
 			separate: observed?.status === "local" || copies.some(item => item.relationship === "exception")
 		};
 	});
-	const anyAttention = rows.some(row => row.attention);
+	// A conflict has its own panel on the page, so it doesn't need the list open as well.
+	const anyAttention = !checkingConflicts && rows.some(row => row.attention && !row.conflictId);
 	// Problems never hide behind the toggle: attention, a failed action or a link to one device opens the list,
 	// and each new one reopens it after someone closed it.
 	const autoOpen = anyAttention || !!targetDeviceId || !!error;
@@ -163,6 +167,7 @@ export function SkillDelivery({
 		row.focus({ preventScroll: true });
 		row.scrollIntoView?.({ block: "center" });
 	}, [key, targetDeviceId]);
+	const conflictExplains = !anyAttention && rows.some(row => row.conflictId);
 	const holding = rows.filter(row => row.observed && !absent.has(row.observed.status));
 	const shownChips = holding.length > maxChips ? holding.slice(0, maxChips - 1) : holding;
 	const shareableCopies = choosingComputer
@@ -199,7 +204,7 @@ export function SkillDelivery({
 								name={row.device.name}
 								kind={row.separate ? "local" : "shared"}
 								online={row.online}
-								attention={row.attention}
+								attention={row.attention && !row.conflictId}
 								title={`${row.device.name}: ${describeComputer({ name: row.device.name, revisionId, ...row })}`}
 							/>
 						))}
@@ -253,12 +258,12 @@ export function SkillDelivery({
 					)}
 				</div>
 			)}
-			{isDeleted && (
+			{isDeleted && !conflictExplains && (
 				<p className={styles.note}>
 					The shared skill was deleted. Keep a device's edits as a local skill or discard them.
 				</p>
 			)}
-			{sharingStopped && !isDeleted && (
+			{sharingStopped && !isDeleted && !conflictExplains && (
 				<p className={styles.note}>
 					Sharing has stopped. Resolve any copies that still need attention. Using the shared version keeps a
 					one-time copy on that device.

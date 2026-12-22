@@ -7,9 +7,17 @@ import type { LibrarySnapshot } from "../api/library";
 import { newOperationId } from "../api/operationId";
 import { deploymentQuery, snapshotQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
-import { describeRevision, sourceDeviceId, sourceName, type Revision } from "../api/revisionSource";
+import {
+	describeRevision,
+	revisionTime,
+	sourceAction,
+	sourceDeviceId,
+	sourceName,
+	type Revision
+} from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { VersionComparison } from "./VersionComparison";
+import { SkillPopover } from "./SkillActions";
+import { ComparisonViewToggle, VersionComparison } from "./VersionComparison";
 import styles from "./SkillConflicts.module.css";
 
 type LibraryChoice = {
@@ -199,59 +207,39 @@ export function SkillConflict({
 		: incomingDeleted
 			? "You deleted this skill while it was being edited"
 			: name
-				? `${name} and the shared version were both edited`
+				? `${name} has a different version`
 				: "The shared version changed while you were editing";
 	return (
 		<section className={styles.panel} aria-labelledby={headingId}>
 			<header className={styles.header}>
-				<h2 id={headingId} ref={heading} tabIndex={-1}>
-					{title}
-				</h2>
-				<p>
-					{isShared
-						? "Choose which one to keep. The other stays in History, so you can bring it back."
-						: canKeepShared || canUseIncoming
-							? `Sharing has stopped. Choose what stays on ${name}.`
-							: "Sharing has stopped, so the shared version can no longer change. You can still save this one as a new skill."}
-				</p>
+				<div>
+					<h2 id={headingId} ref={heading} tabIndex={-1}>
+						{title}
+					</h2>
+					<p>
+						{isShared
+							? "Pick one to use everywhere. The other stays in History."
+							: canKeepShared || canUseIncoming
+								? `Sharing has stopped. Pick what stays on ${name}.`
+								: "Sharing has stopped, so the shared version can no longer change. You can still save this one as a new skill."}
+					</p>
+				</div>
+				<ComparisonViewToggle />
 			</header>
 			<VersionComparison
 				left={{
-					title: "Shared version",
+					name: "Shared",
 					detail: describeRevision(sharedRevision, devices),
-					snapshot: shared,
-					action: canKeepShared && (
-						<button type="button" disabled={disabled} onClick={keepShared}>
-							{sharedDeleted ? "Keep it deleted" : "Keep the shared version"}
-						</button>
-					)
+					only: "only in the shared version",
+					tone: "shared",
+					snapshot: shared
 				}}
 				right={{
-					title: theirsTitle,
-					detail: describeRevision(incomingRevision, devices),
-					snapshot: incomingVersion,
-					action: canUseIncoming && (
-						<button
-							type="button"
-							disabled={disabled}
-							onClick={() =>
-								isShared
-									? resolve(
-											resolution.useIncoming,
-											incomingDeleted
-												? "Skill deleted. The version you replaced is in History."
-												: `${theirsTitle} ${name ? "is" : "are"} now shared. The version you replaced is in History.`
-										)
-									: keepOnDevice()
-							}
-						>
-							{!isShared
-								? `Keep ${theirs} on ${name}`
-								: incomingDeleted
-									? "Delete it everywhere"
-									: `Use ${theirs} everywhere`}
-						</button>
-					)
+					name: name ?? "Yours",
+					detail: `${sourceAction(incomingRevision)} ${revisionTime(incomingRevision.createdAt)}`,
+					only: name ? `only on ${name}` : "only in your edits",
+					tone: "other",
+					snapshot: incomingVersion
 				}}
 			/>
 			{!!settle.error && (!isNetworkError(settle.error) || !isUnavailable) && (
@@ -284,25 +272,74 @@ export function SkillConflict({
 					)}
 				</p>
 			)}
-			{(canKeepOnDevice || !incomingDeleted) && (
-				<div className={styles.more}>
-					{settle.isPending ? (
-						<span role="status">Saving your choice…</span>
-					) : (
-						<span>{isShared ? "Want both?" : "Or"}</span>
-					)}
-					{canKeepOnDevice && (
-						<button type="button" className={styles.link} disabled={disabled} onClick={keepOnDevice}>
-							Keep {theirs} only on {name}
-						</button>
-					)}
-					{!incomingDeleted && (
-						<button type="button" className={styles.link} disabled={disabled} onClick={() => setNaming(true)}>
-							Save {theirs} as a new skill…
-						</button>
-					)}
-				</div>
-			)}
+			<div className={styles.actions}>
+				{canKeepShared && (
+					<button type="button" data-tone="shared" disabled={disabled} onClick={keepShared}>
+						{sharedDeleted ? "Keep it deleted" : "Keep shared version"}
+					</button>
+				)}
+				{canUseIncoming && (
+					<button
+						type="button"
+						data-tone="other"
+						disabled={disabled}
+						onClick={() =>
+							isShared
+								? resolve(
+										resolution.useIncoming,
+										incomingDeleted
+											? "Skill deleted. The version you replaced is in History."
+											: `${theirsTitle} ${name ? "is" : "are"} now shared. The version you replaced is in History.`
+									)
+								: keepOnDevice()
+						}
+					>
+						{!isShared ? `Keep ${theirs}` : incomingDeleted ? "Delete it everywhere" : `Use ${theirs}`}
+					</button>
+				)}
+				{settle.isPending ? (
+					<span className={styles.saving} role="status">
+						Saving your choice…
+					</span>
+				) : (
+					(canKeepOnDevice || !incomingDeleted) && (
+						<div className={styles.other}>
+							<SkillPopover
+								label="Other options"
+								triggerContent={
+									<>
+										Other options
+										<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+											<path d="m6 9 6 6 6-6" />
+										</svg>
+									</>
+								}
+							>
+								{canKeepOnDevice && (
+									<button type="button" disabled={disabled} onClick={keepOnDevice}>
+										<span>
+											Keep it only on {name}
+											<small>{name} stops getting updates</small>
+										</span>
+									</button>
+								)}
+								{!incomingDeleted && (
+									<button type="button" disabled={disabled} onClick={() => setNaming(true)}>
+										<span>
+											Save {name ? "it" : "them"} as a new skill…
+											<small>
+												{sharedDeleted
+													? "This skill stays deleted"
+													: "You keep both, under two names"}
+											</small>
+										</span>
+									</button>
+								)}
+							</SkillPopover>
+						</div>
+					)
+				)}
+			</div>
 			{naming && (
 				<NewSkillDialog
 					suggestion={`${incomingVersion.name}-${name ?? "copy"}`

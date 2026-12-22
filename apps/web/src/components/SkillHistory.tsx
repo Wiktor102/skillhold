@@ -6,7 +6,7 @@ import { snapshotQuery } from "../api/queries";
 import { describeApiError, isNetworkError } from "../api/request";
 import { describeRevision, revisionTime, sourceAction, sourceName, type Revision } from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { VersionComparison } from "./VersionComparison";
+import { ComparisonViewToggle, VersionComparison } from "./VersionComparison";
 import styles from "./SkillHistory.module.css";
 
 export function SkillHistory({
@@ -44,9 +44,12 @@ export function SkillHistory({
 	}, [linked]);
 	return (
 		<section className={styles.history} aria-label="History">
-			<h2 ref={heading} tabIndex={-1}>
-				History
-			</h2>
+			<header>
+				<h2 ref={heading} tabIndex={-1}>
+					History
+				</h2>
+				{opened && <ComparisonViewToggle />}
+			</header>
 			{!revisions && !error && <p className={styles.note}>Loading history…</p>}
 			{!!error && !isNetworkError(error) && (
 				<p role="alert" className={styles.note}>
@@ -148,13 +151,17 @@ function VersionChanges({
 			) : (
 				<VersionComparison
 					left={{
-						title: previous ? "Before" : "No earlier version",
+						name: "Before",
 						detail: previous && describeRevision(previous, devices),
+						only: "removed",
+						tone: "before",
 						snapshot: before.data ?? null
 					}}
 					right={{
-						title: "This version",
+						name: "After",
 						detail: describeRevision(revision, devices),
+						only: "added",
+						tone: "other",
 						snapshot: after.data
 					}}
 				/>

@@ -18,7 +18,7 @@ export type ComparedFile = {
 	executableChanged: boolean;
 };
 
-// Lines of shared text kept around each change, so it can be placed in the file.
+// Lines of shared text kept above each change, so it can be placed in the file.
 const context = 2;
 
 const toText = (value: string) => Text.of(value.split(/\r\n?|\n/));
@@ -34,9 +34,11 @@ function chunkLines(doc: Text, from: number, to: number, ranges: { from: number;
 		const segments: Segment[] = [];
 		let position = line.from;
 		for (const range of ranges) {
-			const start = Math.max(range.from, position);
+			let start = Math.max(range.from, position);
 			const end = Math.min(range.to, line.to);
 			if (start >= end) continue;
+			// A line that is new from its first word on is new as a whole.
+			if (position === line.from && end === line.to && !/\s/.test(doc.sliceString(position, start))) start = position;
 			if (start > position) segments.push({ text: doc.sliceString(position, start), changed: false });
 			segments.push({ text: doc.sliceString(start, end), changed: true });
 			position = end;
@@ -66,25 +68,20 @@ function compareText(left: string, right: string): { rows: ComparedRow[]; change
 	const rows: ComparedRow[] = [];
 	let changedLines = 0;
 	let next = 1;
-	const shared = (end: number, afterChange: boolean, beforeChange: boolean) => {
-		const head = afterChange ? context : 0;
-		const tail = beforeChange ? context : 0;
-		const hidden = end - next - head - tail;
-		for (let number = next; number < end; number++) {
-			// A single hidden line takes as much room as the note that replaces it.
-			if (hidden > 1 && number === next + head) {
-				rows.push({ unchanged: hidden });
-				number += hidden - 1;
-				continue;
-			}
+	const shared = (end: number) => {
+		const hidden = end - next - context;
+		// A single hidden line takes as much room as the note that replaces it.
+		const start = hidden > 1 ? next + hidden : next;
+		if (start > next && rows.length) rows.push({ unchanged: hidden });
+		for (let number = start; number < end; number++) {
 			const line = plain(a.line(number).text);
 			rows.push({ left: line, right: line });
 		}
 		next = end;
 	};
 	const chunks = Chunk.build(a, b, { scanLimit: 500, timeout: 250 });
-	chunks.forEach((chunk, index) => {
-		shared(chunk.fromA > a.length ? a.lines + 1 : a.lineAt(chunk.fromA).number, index > 0, true);
+	for (const chunk of chunks) {
+		shared(chunk.fromA > a.length ? a.lines + 1 : a.lineAt(chunk.fromA).number);
 		const { changes } = chunk;
 		const lefts = chunkLines(
 			a,
@@ -105,8 +102,7 @@ function compareText(left: string, right: string): { rows: ComparedRow[]; change
 			if (row.left?.changed || row.right?.changed) changedLines++;
 		}
 		next += lefts.length;
-	});
-	if (chunks.length) shared(a.lines + 1, true, false);
+	}
 	return { rows, changedLines };
 }
 

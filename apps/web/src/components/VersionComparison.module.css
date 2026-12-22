@@ -1,105 +1,134 @@
-/* Both versions borrow this grid's rows, so a line that wraps on one side keeps the other side level. */
+/* Labels share one column across the whole list, whatever the length of a device's name. */
 .comparison {
-	--inset: 1.15rem;
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: fit-content(8rem) minmax(0, 1fr);
+	gap: 0.25rem 0;
+	min-width: 0;
+	font-size: 0.8rem;
+}
+
+.comparison > *,
+.file > *,
+.difference > * {
+	grid-column: 1 / -1;
 	min-width: 0;
 }
 
-.version {
-	display: grid;
-	grid-row: 1 / span var(--rows);
-	grid-template-rows: subgrid;
-	grid-template-columns: minmax(0, 1fr);
-	min-width: 0;
+[data-tone="shared"] {
+	--tone: var(--pine);
+	--tint: var(--pine-ink);
+	--mark: color-mix(in srgb, var(--pine) 26%, var(--pine-ink));
 }
 
-.version + .version {
-	border-inline-start: 1px solid var(--line);
+[data-tone="other"] {
+	--tone: color-mix(in srgb, var(--warning) 80%, var(--ink));
+	--tint: color-mix(in srgb, var(--sun) 20%, var(--card));
+	--mark: color-mix(in srgb, var(--sun) 50%, var(--card));
 }
 
-.version > header {
-	padding: 0.8rem var(--inset) 0.7rem;
-	overflow-wrap: anywhere;
+[data-tone="before"] {
+	--tone: var(--ink-soft);
+	--tint: color-mix(in srgb, var(--ink) 5%, var(--card));
+	--mark: color-mix(in srgb, var(--ink) 14%, var(--card));
 }
 
-.version h3 {
-	margin: 0;
-	font-size: 0.95rem;
-	font-weight: 700;
-}
-
-.version header p {
-	margin: 0;
+.versions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 1.5rem;
 	color: var(--ink-soft);
 	font-size: 0.85rem;
 }
 
-.file {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 0.75rem;
-	padding: 0.45rem var(--inset);
-	border-top: 1px solid var(--line);
-	color: var(--ink-soft);
-	font-size: 0.8rem;
-}
-
-.file h4 {
+.versions p {
 	margin: 0;
-	color: var(--ink);
-	font-family: "IBM Plex Mono", ui-monospace, monospace;
-	font-size: inherit;
-	font-weight: 600;
 	overflow-wrap: anywhere;
 }
 
-.file .nameLabel {
-	font-family: inherit;
+.versions strong {
+	margin-inline-end: 0.35rem;
+	color: var(--tone);
 }
 
-.line,
-.absent {
-	padding: 0 var(--inset);
+.file,
+.difference,
+.part {
+	display: grid;
+	grid-template-columns: subgrid;
+}
+
+.file {
+	row-gap: 0.25rem;
+	margin-top: 0.75rem;
+}
+
+.file h3 {
+	margin: 0;
+	font-size: 0.85rem;
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
+.file h3 span {
+	margin-inline-start: 0.6rem;
+	color: var(--ink-soft);
+	font-weight: 400;
+}
+
+.difference {
+	row-gap: 0.25rem;
+}
+
+.part {
+	padding-block: 0.3rem;
+	border-radius: 0.5rem;
+	background: var(--tint);
+}
+
+.label {
+	padding-inline-start: 0.65rem;
+	color: var(--tone);
+	font-weight: 700;
+	line-height: 1.65;
+	overflow-wrap: anywhere;
+}
+
+.lines,
+.context,
+.gap {
+	min-width: 0;
+	padding-inline: 0.85rem 0.65rem;
+}
+
+.file > :is(.context, .gap) {
+	grid-column: 2;
+	color: var(--ink-soft);
+}
+
+.line {
 	font-family: "IBM Plex Mono", ui-monospace, monospace;
-	font-size: 0.8rem;
 	line-height: 1.65;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
 
 /* An empty line still takes up a line. */
-.line:empty::before,
-.line > :only-child:empty::before {
+.line:empty::before {
 	content: " ";
-}
-
-.line[data-changed] {
-	background: color-mix(in srgb, var(--sun) 22%, var(--card));
 }
 
 .line mark {
 	border-radius: 0.2rem;
-	background: color-mix(in srgb, var(--sun) 48%, var(--card));
+	background: var(--mark);
 	color: inherit;
 }
 
-.absent {
-	background: color-mix(in srgb, var(--ink) 4%, var(--card));
-}
-
-.unchanged {
-	padding: 0.15rem var(--inset);
-	color: var(--ink-soft);
-	font-size: 0.75rem;
+.fact {
+	line-height: 1.65;
 }
 
 .more {
-	padding: 0.35rem var(--inset);
-}
-
-.more button {
+	justify-self: start;
 	min-height: 2rem;
 	padding: 0;
 	border: 0;
@@ -109,45 +138,101 @@
 	font-weight: 700;
 }
 
-.more button:hover {
+.more:hover {
 	text-decoration: underline;
 	text-underline-offset: 0.15em;
 }
 
 .empty {
-	margin: 0;
-	padding: 0.7rem var(--inset);
-	border-top: 1px solid var(--line);
+	margin: 0.5rem 0 0;
 	color: var(--ink-soft);
 	font-size: 0.9rem;
 }
 
-.action {
-	align-self: end;
-	margin-top: 0.6rem;
-	padding: 0 var(--inset) 1rem;
+.toggle {
+	display: flex;
+	flex: none;
+	padding: 0.2rem;
+	border-radius: 0.65rem;
+	background: var(--paper-deep);
 }
 
-.action button {
-	width: 100%;
-	font-size: 0.9rem;
+.toggle button {
+	min-height: 1.75rem;
+	padding: 0 0.7rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--ink-soft);
+	font-size: 0.8rem;
+}
+
+.toggle button:hover {
+	color: var(--ink);
+}
+
+.toggle button[aria-pressed="true"] {
+	background: var(--card);
+	color: var(--ink);
+	box-shadow: 0 1px 2px rgba(34, 26, 16, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+	.toggle button[aria-pressed="true"] {
+		background: color-mix(in srgb, var(--ink) 18%, var(--card));
+	}
 }
 
 @media (max-width: 600px) {
-	.comparison {
-		--inset: 0.85rem;
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.version {
-		grid-row: auto;
-		grid-template-rows: none;
-	}
-	.version + .version {
-		border-inline-start: 0;
-		border-top: 2px solid var(--line-strong);
-	}
-	/* Blank lines only keep columns level. */
-	.absent {
+	.toggle {
 		display: none;
+	}
+}
+
+@media (min-width: 601px) {
+	.comparison[data-view="split"] {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 0.6rem;
+	}
+
+	[data-view="split"] .versions {
+		display: grid;
+		grid-template-columns: subgrid;
+		column-gap: 0.6rem;
+	}
+
+	[data-view="split"] [data-side="left"] {
+		grid-column: 1;
+	}
+
+	[data-view="split"] [data-side="right"] {
+		grid-column: 2;
+	}
+
+	/* Both versions borrow the same rows, so a line that wraps on one side keeps the other level. */
+	[data-view="split"] .difference {
+		row-gap: 0;
+	}
+
+	[data-view="split"] .part {
+		grid-row: 1 / span var(--rows);
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: subgrid;
+	}
+
+	[data-view="split"] .lines {
+		display: grid;
+		grid-row: 1 / -1;
+		grid-template-rows: subgrid;
+		padding-inline: 0.65rem;
+	}
+
+	[data-view="split"] .label {
+		display: none;
+	}
+
+	[data-view="split"] .file > :is(.context, .gap) {
+		grid-column: 1 / -1;
+		padding-inline: 0.65rem;
 	}
 }

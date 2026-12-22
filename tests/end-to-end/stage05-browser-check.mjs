@@ -37,7 +37,7 @@ try {
 		await page.waitForURL(conflicted.length === 1 ? `**/skills/${conflicted[0]}` : "**/?filter=attention");
 		for (const { skillId } of conflicts) {
 			await page.goto(new URL(`/skills/${skillId}`, web).href);
-			await page.getByRole("button", { name: "Keep the shared version", exact: true }).first().click();
+			await page.getByRole("button", { name: "Keep shared version", exact: true }).first().click();
 			await page.getByText(/^Kept the shared version\./).waitFor();
 			console.log("Real choice to keep the shared version submitted");
 		}
