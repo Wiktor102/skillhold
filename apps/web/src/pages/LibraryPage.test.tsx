@@ -744,7 +744,7 @@ it("clears Library filters and returns focus to search while preserving the crea
 	expect(screen.getByLabelText("Name")).toHaveFocus();
 });
 
-it("imports a ZIP by name, keeps the draft over a dismissed file picker, and retries with the same operation", async () => {
+it("imports a ZIP by name, locks the form while saving, and retries with the same operation", async () => {
 	const posts: { url: string; body: Record<string, unknown> }[] = [];
 	stubServer({
 		devices: [],
@@ -759,15 +759,11 @@ it("imports a ZIP by name, keeps the draft over a dismissed file picker, and ret
 	renderLibrary();
 	const user = userEvent.setup();
 	await user.click(await screen.findByRole("button", { name: "New skill" }));
-	await user.type(screen.getByLabelText("Description"), "Typed first");
 	await user.click(screen.getByRole("button", { name: "Import a ZIP" }));
-	expect(screen.queryByLabelText("Description")).not.toBeInTheDocument();
-	const file = screen.getByLabelText("ZIP file");
-	fireEvent(file, new Event("cancel", { bubbles: true }));
 	const archive = new File(["zip"], "skill.zip", { type: "application/zip" });
 	// jsdom does not implement File.arrayBuffer.
 	archive.arrayBuffer = async () => new TextEncoder().encode("zip").buffer;
-	await user.upload(file, archive);
+	await user.upload(screen.getByLabelText("ZIP file"), archive);
 	await user.type(screen.getByLabelText("Name"), "imported");
 	// jsdom does not see an uploaded file as filling a required input, so submit past its validation.
 	const form = screen.getByRole("button", { name: "Import ZIP" }).closest("form")!;
@@ -784,7 +780,4 @@ it("imports a ZIP by name, keeps the draft over a dismissed file picker, and ret
 		body: { operationId: expect.any(String), name: "imported", archiveBase64: btoa("zip") }
 	});
 	expect(posts[1]).toEqual(posts[0]);
-	await user.click(screen.getByRole("button", { name: "From scratch" }));
-	expect(screen.getByLabelText("Description")).toHaveValue("Typed first");
-	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

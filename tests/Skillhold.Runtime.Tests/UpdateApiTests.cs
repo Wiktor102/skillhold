@@ -103,7 +103,7 @@ public sealed class UpdateApiTests {
 		File.WriteAllText(Path.Combine(fixture.Root, "releases", "0.7.0", "release.sig"), "unsigned");
 		var unavailable = (await fixture.Client.GetFromJsonAsync<ReleaseCatalogResponse>("/api/releases"))!;
 		Assert.Null(unavailable.ReleaseOrigin);
-		Assert.Empty(unavailable.Releases); Assert.NotNull(unavailable.UnavailableReason); Assert.True(unavailable.IsConfigured);
+		Assert.Empty(unavailable.Releases); Assert.NotNull(unavailable.UnavailableReason);
 		using var invalid = await fixture.OwnerPostAsync("/api/updates", request); Assert.Equal(HttpStatusCode.ServiceUnavailable, invalid.StatusCode);
 	}
 

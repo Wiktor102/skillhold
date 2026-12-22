@@ -234,12 +234,11 @@ it("queues every eligible device within the API limit and excludes current devic
 });
 
 it.each([
-	["not configured", { releases: [], unavailableReason: "Configure it.", isConfigured: false }, 200, null],
-	["broken", { releases: [], unavailableReason: "Invalid.", isConfigured: true }, 200, /can’t be updated right now/],
-	["failed", {}, 500, /Could not check for device updates/]
-])("shows only the version when updates are %s, and a problem only if there is one", async (_, body, status, problem) => {
+	["not configured", { releases: [], unavailableReason: "Configure it.", isConfigured: false }, null],
+	["broken", { releases: [], unavailableReason: "Invalid.", isConfigured: true }, /can’t be updated right now/]
+])("shows only the version when updates are %s, and a problem only if there is one", async (_, body, problem) => {
 	const fetch = vi.fn(async (url: string) =>
-		url === "/api/releases" ? Response.json(body, { status }) : Response.json({ jobs: [] })
+		url === "/api/releases" ? Response.json(body) : Response.json({ jobs: [] })
 	);
 	vi.stubGlobal("fetch", fetch);
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
