@@ -1,8 +1,8 @@
 # Host Skillhold with Docker Compose
 
-You need a Linux x64 host with Docker Engine 28 or newer, Docker Compose, a DNS
-name pointing at the host, inbound TCP 443 and a TLS certificate trusted by your
-browser and companions. The host needs no Node or .NET installation.
+You need a Linux x64 host with Docker Engine 28 or newer and Docker Compose, plus a
+DNS name and a reverse proxy that serves it over HTTPS. The certificate must be
+trusted by your browser and companions. The host needs no Node or .NET installation.
 
 ## Prepare the deployment
 
@@ -12,21 +12,62 @@ into a private directory.
 ```sh
 scripts/build-server-image.sh
 umask 077
-mkdir -p "$HOME/skillhold-host/tls"
-cp deploy/compose.yaml deploy/compose.setup.yaml deploy/nginx.conf "$HOME/skillhold-host/"
+mkdir -p "$HOME/skillhold-host"
+cp deploy/compose.yaml deploy/compose.setup.yaml "$HOME/skillhold-host/"
 cp deploy/.env.example "$HOME/skillhold-host/.env"
 cd "$HOME/skillhold-host"
 ```
 
-- In `.env`, set `SKILLHOLD_IMAGE` to the tag printed by the build and
-  `SKILLHOLD_ALLOWED_HOST` to your DNS name, without a port.
-- Put the certificate chain in `tls/fullchain.pem` and the private key in
-  `tls/privkey.pem`. After renewing them, run `docker compose exec proxy nginx -s reload`.
+In `.env`, set `SKILLHOLD_IMAGE` to the tag printed by the build and
+`SKILLHOLD_ALLOWED_HOST` to your DNS name, without a port.
 
-Only nginx publishes a port. Docker's published ports bypass `ufw` rules, so set
-`SKILLHOLD_HTTPS_BIND` to a private address if the dashboard should not be public.
-See the [proxy requirements](../docs/server-configuration.md#https-and-proxies)
-if you replace nginx.
+## Connect your reverse proxy
+
+The server listens for HTTP on `127.0.0.1:8080`, which only the host can reach.
+Change the port with `SKILLHOLD_PORT` if it is taken. Forward your HTTPS site to it.
+
+Caddy also obtains and renews the certificate:
+
+```caddyfile
+skills.example.org {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+nginx needs WebSocket support and a larger upload limit:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name skills.example.org;
+    ssl_certificate /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+    client_max_body_size 96m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_connection;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        # Keep skill contents out of nginx's temporary files.
+        proxy_buffering off;
+        proxy_request_buffering off;
+    }
+}
+```
+
+For another proxy, see the [proxy requirements](../docs/server-configuration.md#https-and-proxies).
+The server trusts one proxy address, so tell it when the proxy is not on the host:
+
+- **On another machine.** Set `SKILLHOLD_BIND` to the host's private address and
+  `SKILLHOLD_PROXY_IP` to the proxy's address. Traffic between them is unencrypted
+  and Docker's published ports bypass `ufw`, so use a private network.
+- **In a container.** Attach it to the `skillhold-host_default` network with the
+  fixed address `172.31.240.2`, set `SKILLHOLD_PROXY_IP` to that address and forward
+  to `http://server:8080`.
 
 ## Create the owner account
 
@@ -46,7 +87,7 @@ Open your HTTPS address and enter the printed secret with your chosen owner
 password. Then recreate the server without the secret and delete the file:
 
 ```sh
-docker compose up -d --wait --force-recreate server
+docker compose up -d --wait --force-recreate
 sudo rm -- "$SKILLHOLD_BOOTSTRAP_FILE"
 ```
 
@@ -75,7 +116,7 @@ install a native companion there too.
 
 ## Back up the stopped server
 
-The `data` volume holds the database and the complete revision store. Back up the
+The `skillhold-data` volume holds the database and the complete revision store. Back up the
 deployment files, TLS material and image separately. The
 [backup policy](runbook.md#backup-and-restore) applies here too. Set the first
 three values for your host.
@@ -116,20 +157,15 @@ existing companions and deployment automation, then follow the
 [restore policy](runbook.md#backup-and-restore) to keep the companions' old data and
 export pending edits.
 
-1. Stop the current deployment with `docker compose down`. Leave out `--volumes`
-   to keep its data.
-2. In the same shell, select a new project and make it reachable only from the
-   host. Exported values take priority over `.env`.
-
-    ```sh
-    export COMPOSE_PROJECT_NAME=skillhold-restored SKILLHOLD_HTTPS_BIND=127.0.0.1
-    ```
-
+1. In your reverse proxy, allow only your own address to reach the site.
+2. In `.env`, set `SKILLHOLD_VOLUME=skillhold-restored`. The original volume stays
+   as it is.
 3. Set the variables from the backup procedure and restore. This also clears
    browser sessions and pending pairings.
 
     ```sh
-    docker compose create server &&
+    docker compose stop &&
+    docker compose create &&
     docker run --rm --network none --workdir /var/lib/skillhold \
       --volumes-from "$(docker compose ps --all --quiet server)" \
       --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
@@ -144,12 +180,8 @@ export pending edits.
     docker compose up -d --wait
     ```
 
-    If this fails, run `docker compose down` and repeat from step 2 with another
-    project name.
+    If this fails, repeat from step 2 with another volume name.
 
-4. Open the dashboard from the host, or through an SSH tunnel that keeps the
-   public hostname. Check the library, history and conflicts, then revoke every
+4. Check the library, history and conflicts in the dashboard, then revoke every
    restored device in **Devices**.
-5. Add the new `COMPOSE_PROJECT_NAME` to `.env`, run
-   `unset COMPOSE_PROJECT_NAME SKILLHOLD_HTTPS_BIND` and `docker compose up -d --wait`.
-   Pair companions again with fresh data directories.
+5. Remove the proxy restriction and pair companions again with fresh data directories.

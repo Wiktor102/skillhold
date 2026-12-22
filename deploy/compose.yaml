@@ -3,12 +3,15 @@ services:
         image: "${SKILLHOLD_IMAGE:?Set SKILLHOLD_IMAGE to a versioned server image}"
         restart: unless-stopped
         stop_grace_period: 60s
+        ports:
+            - "${SKILLHOLD_BIND:-127.0.0.1}:${SKILLHOLD_PORT:-8080}:8080"
         environment:
             AllowedHosts: "${SKILLHOLD_ALLOWED_HOST:?Set SKILLHOLD_ALLOWED_HOST to the public hostname}"
             Authority__DatabasePath: /var/lib/skillhold/data/authority.sqlite3
             Library__StoreRoot: /var/lib/skillhold/data/library-store
-            # Trust forwarded HTTPS only from nginx and the health check below.
-            Authority__KnownProxies__0: "${SKILLHOLD_SUBNET:-172.31.240}.2"
+            # Trust forwarded HTTPS only from the reverse proxy and the health check below.
+            # A proxy running on the host reaches the container from the network gateway.
+            Authority__KnownProxies__0: "${SKILLHOLD_PROXY_IP:-${SKILLHOLD_SUBNET:-172.31.240}.1}"
             Authority__KnownProxies__1: 127.0.0.1
         volumes:
             - data:/var/lib/skillhold
@@ -20,28 +23,16 @@ services:
             timeout: 5s
             start_period: 60s
             start_interval: 1s
-    proxy:
-        image: nginx:1.31.6-alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2
-        restart: unless-stopped
-        depends_on:
-            server:
-                condition: service_healthy
-        ports:
-            - "${SKILLHOLD_HTTPS_BIND:-0.0.0.0}:${SKILLHOLD_HTTPS_PORT:-443}:443"
-        volumes:
-            - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-            - ./tls:/etc/nginx/tls:ro
-        networks:
-            default:
-                ipv4_address: "${SKILLHOLD_SUBNET:-172.31.240}.2"
 
 volumes:
     data:
+        name: "${SKILLHOLD_VOLUME:-skillhold-data}"
 
 networks:
     default:
         ipam:
             config:
                 - subnet: "${SKILLHOLD_SUBNET:-172.31.240}.0/24"
-                  # Keep automatic addresses away from the trusted nginx address.
+                  gateway: "${SKILLHOLD_SUBNET:-172.31.240}.1"
+                  # Leaves the lower addresses free for a proxy container.
                   ip_range: "${SKILLHOLD_SUBNET:-172.31.240}.128/25"

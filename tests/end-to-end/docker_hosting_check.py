@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Check Compose hosting: owner setup, HTTPS proxy, recreation, backup and restore.
+"""Check Compose hosting: owner setup, proxy trust, recreation, backup and restore.
 
-Usage: docker_hosting_check.py IMAGE. Uses disposable projects, volumes and TLS files.
+Usage: docker_hosting_check.py IMAGE. Uses disposable volumes and acts as a reverse proxy
+on the host by sending the headers that such a proxy adds.
 """
 import base64
-from http.client import HTTPSConnection
-from http.cookiejar import CookieJar
+from http.client import HTTPConnection
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 import json
 import os
 from pathlib import Path
 import secrets
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import tempfile
 from urllib.error import HTTPError
-from urllib.request import build_opener, HTTPCookieProcessor, HTTPSHandler, ProxyHandler, Request
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
 import uuid
 
 REPO = Path(__file__).resolve().parents[2]
@@ -39,25 +39,19 @@ class Deployment:
     def __init__(self, root, image):
         self.directory = root / 'deploy'
         shutil.copytree(REPO / 'deploy', self.directory)
-        (self.directory / 'tls').mkdir()
-        certificate = self.directory / 'tls/fullchain.pem'
-        run('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=fixture',
-            '-addext', 'subjectAltName=IP:127.0.0.1', '-addext', 'keyUsage=critical,digitalSignature,keyCertSign',
-            '-keyout', self.directory / 'tls/privkey.pem', '-out', certificate)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
         self.env = dict(os.environ, SKILLHOLD_IMAGE=image, SKILLHOLD_ALLOWED_HOST=HOST,
-                        SKILLHOLD_HTTPS_BIND='127.0.0.1', SKILLHOLD_HTTPS_PORT=str(self.port),
+                        SKILLHOLD_PORT=str(self.port), COMPOSE_PROJECT_NAME='skillhold-test-' + uuid.uuid4().hex[:12],
                         SKILLHOLD_SUBNET=f'10.253.{secrets.randbelow(256)}',
                         SKILLHOLD_BOOTSTRAP_FILE=str(root / 'bootstrap'))
-        self.new_project()
-        self.tls = ssl.create_default_context(cafile=certificate)
-        self.cookies, self.csrf = CookieJar(), None
-        self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies), HTTPSHandler(context=self.tls))
+        self.new_volume()
+        self.cookies, self.csrf = CookieJar(DefaultCookiePolicy(secure_protocols=('http',))), None
+        self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies))
 
-    def new_project(self):
-        self.env['COMPOSE_PROJECT_NAME'] = 'skillhold-test-' + uuid.uuid4().hex[:12]
+    def new_volume(self):
+        self.env['SKILLHOLD_VOLUME'] = 'skillhold-test-' + uuid.uuid4().hex[:12]
 
     def compose(self, *args, **options):
         return run('docker', 'compose', *args, cwd=self.directory, env=self.env, **options)
@@ -66,9 +60,9 @@ class Deployment:
         return json.loads(run('docker', 'inspect', self.compose('ps', '--all', '--quiet', 'server')))[0]
 
     def request(self, path, body=None, status=(200,), raw=False, **headers):
-        headers = {'Host': HOST, 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrf or '',
+        headers = {'Host': HOST, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrf or '',
                    **{name.replace('_', '-'): value for name, value in headers.items()}}
-        request = Request(f'https://127.0.0.1:{self.port}{path}', None if body is None else json.dumps(body).encode(), headers)
+        request = Request(f'http://127.0.0.1:{self.port}{path}', None if body is None else json.dumps(body).encode(), headers)
         try:
             response = self.opener.open(request, timeout=15)
         except HTTPError as error:
@@ -95,12 +89,15 @@ def check_proxy(stack):
     labels = stack.inspect()['Config']['Labels']
     assert stack.request('/api/bootstrap')['serverVersion'] == labels['org.opencontainers.image.version']
     stack.request('/', status=(400,), raw=True, Host='127.0.0.1')
-    # The server must not trust forwarded HTTPS from a container other than nginx.
+    stack.request('/', status=(400,), raw=True, X_Forwarded_Proto='http')
+    ports = stack.inspect()['NetworkSettings']['Ports']['8080/tcp']
+    assert [port['HostIp'] for port in ports] == ['127.0.0.1']
+    # The server must not trust forwarded HTTPS from another container.
     direct = stack.compose('exec', '-T', 'server', 'wget', '-Y', 'off', '-T', '3', '-O', '/dev/null',
                            '--header', 'X-Forwarded-Proto: https', '--header', 'Host: ' + HOST,
                            'http://server:8080/api/bootstrap', check=False)
     assert ' 400 ' in direct, direct
-    print('PASS dashboard over HTTPS; other hosts and direct HTTP refused', flush=True)
+    print('PASS dashboard behind a host proxy; other hosts, peers and plain HTTP refused', flush=True)
 
 
 def check_setup(stack, secret_file):
@@ -114,7 +111,7 @@ def check_setup(stack, secret_file):
     stack.csrf = stack.request('/api/setup', setup, X_Skillhold_Bootstrap=SECRET)['csrfToken']
     assert all(cookie.name.startswith('__Host-') and cookie.secure for cookie in stack.cookies)
 
-    stack.compose('up', '-d', '--wait', '--force-recreate', 'server')
+    stack.compose('up', '-d', '--wait', '--force-recreate')
     assert not [mount for mount in stack.inspect()['Mounts'] if mount['Type'] == 'bind']
     stack.login()
     print('PASS owner setup from a protected file, detached afterwards', flush=True)
@@ -122,14 +119,14 @@ def check_setup(stack, secret_file):
 
 def check_websocket(stack):
     token = stack.request('/hubs/dashboard/negotiate?negotiateVersion=1', {})['connectionToken']
-    connection = HTTPSConnection('127.0.0.1', stack.port, context=stack.tls, timeout=10)
+    connection = HTTPConnection('127.0.0.1', stack.port, timeout=10)
     connection.request('GET', '/hubs/dashboard?id=' + token, headers={
-        'Host': HOST, 'Cookie': '; '.join(f'{cookie.name}={cookie.value}' for cookie in stack.cookies),
+        'Host': HOST, 'X-Forwarded-Proto': 'https', 'Cookie': '; '.join(f'{cookie.name}={cookie.value}' for cookie in stack.cookies),
         'Connection': 'Upgrade', 'Upgrade': 'websocket', 'Sec-WebSocket-Version': '13',
         'Sec-WebSocket-Key': base64.b64encode(secrets.token_bytes(16)).decode()})
     assert connection.getresponse().status == 101
     connection.close()
-    print('PASS dashboard WebSocket through nginx', flush=True)
+    print('PASS dashboard WebSocket', flush=True)
 
 
 def check_recovery(stack, backups):
@@ -149,21 +146,20 @@ def check_recovery(stack, backups):
     assert stack.inspect()['State']['ExitCode'] == 0
     logs = stack.compose('logs', 'server')
     assert SECRET not in logs and PASSWORD not in logs
-    stack.request('/', status=(502, 504), raw=True)
     stack.backup_tool(backups, f'''
         python /backup.py backup --server-stopped --database {DATA}/authority.sqlite3 \\
             --store {DATA}/library-store --destination /backups/bundle
         python /backup.py verify --bundle /backups/bundle
         chown -R {os.getuid()} /backups/bundle  # Lets an unprivileged runner clean up.''')
-    stack.compose('up', '-d', '--wait', '--force-recreate', 'server')
+    stack.compose('up', '-d', '--wait', '--force-recreate')
     check_saved()
     print('PASS graceful stop, offline backup and recreation keep the session, history and bytes', flush=True)
 
-    original = stack.env['COMPOSE_PROJECT_NAME']
-    stack.compose('down')
-    stack.new_project()
+    original = stack.env['SKILLHOLD_VOLUME']
+    stack.new_volume()
     try:
-        stack.compose('create', 'server')
+        stack.compose('stop')
+        stack.compose('create')
         stack.backup_tool(backups, '''
             python /backup.py restore --bundle /backups/bundle --destination restoring
             python -m sqlite3 restoring/authority.sqlite3 "DELETE FROM browser_sessions"
@@ -176,7 +172,7 @@ def check_recovery(stack, backups):
         check_saved()
     finally:
         stack.compose('down', '--volumes')
-        stack.env['COMPOSE_PROJECT_NAME'] = original
+        stack.env['SKILLHOLD_VOLUME'] = original
     print('PASS restore into a fresh volume signs out old sessions and keeps the library', flush=True)
 
 
