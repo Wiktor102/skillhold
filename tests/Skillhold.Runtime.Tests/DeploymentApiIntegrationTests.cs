@@ -82,6 +82,28 @@ public sealed class DeploymentApiIntegrationTests {
 		Assert.True((await ReadAsync()).NeedsAttention);
 	}
 
+	[Fact]
+	public async Task InventoryDescriptionsAreOptionalAndBounded() {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = await fixture.EnrollAsync("Fixture device");
+		async Task<HttpStatusCode> ReportAsync(object skill) {
+			using var request = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, "/api/devices/me/deployment/inventory",
+				JsonContent.Create(new { targets = Array.Empty<object>(), localSkills = new[] { skill } }));
+			using var response = await fixture.DeviceClient.SendAsync(request);
+			return response.StatusCode;
+		}
+		async Task<string?> StoredAsync() => Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).LocalSkills).Description;
+		var id = Guid.NewGuid();
+		// Device versions before descriptions send no such member.
+		Assert.Equal(HttpStatusCode.NoContent, await ReportAsync(new { skillId = id, name = "fixture", revisionId = id, kind = "personal", status = "available" }));
+		Assert.Null(await StoredAsync());
+		var limit = new string('a', LocalSkillInventoryItem.MaxDescriptionLength);
+		var current = new LocalSkillInventoryItem(id, "fixture", id, "personal", "available", Description: limit);
+		Assert.Equal(HttpStatusCode.NoContent, await ReportAsync(current));
+		Assert.Equal(limit, await StoredAsync());
+		Assert.Equal(HttpStatusCode.BadRequest, await ReportAsync(current with { Description = limit + "a" }));
+	}
+
 	[Theory]
 	[InlineData("pending", "revision_pending", false)]
 	[InlineData("pending", "publishing_local_version", false)]

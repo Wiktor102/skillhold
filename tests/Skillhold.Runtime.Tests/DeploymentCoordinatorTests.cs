@@ -290,12 +290,55 @@ public sealed class DeploymentCoordinatorTests {
 		}
 	}
 
+	[Fact]
+	public async Task UnsharedSkillsReportTheirCurrentShortenedDescription() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Description device");
+		static string Skill(string description) => $"---\nname: fixture\ndescription: {description}\n---\n";
+		async Task<string?> ReportedAsync(string name) {
+			await agent.CycleAsync();
+			return Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills, item => item.Name == name).Description;
+		}
+		await WriteSkillAsync(agent, "described", Skill("First words"));
+		await WriteSkillAsync(agent, "plain", "# No front matter");
+		// The cut falls inside an emoji, which must not be split in half.
+		await WriteSkillAsync(agent, "wordy", Skill(new string('a', LocalSkillInventoryItem.MaxDescriptionLength - 2) + "😀 and more"));
+
+		Assert.Equal("First words", await ReportedAsync("described"));
+		Assert.Null(await ReportedAsync("plain"));
+		Assert.Equal(new string('a', LocalSkillInventoryItem.MaxDescriptionLength - 2) + "…", await ReportedAsync("wordy"));
+
+		await WriteSkillAsync(agent, "described", Skill("Edited words"));
+		Assert.Equal("Edited words", await ReportedAsync("described"));
+		await WriteSkillAsync(agent, "described", "# Description removed");
+		Assert.Null(await ReportedAsync("described"));
+	}
+
+	[Fact]
+	public async Task ReportsTooLargeWithDescriptionsStillListEverySkill() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Crowded device", new InventoryReportCounter());
+		// Each character takes six bytes in the report, so these descriptions alone exceed its 2 MiB.
+		var text = $"---\ndescription: {new string('ż', LocalSkillInventoryItem.MaxDescriptionLength)}\n---\n";
+		for (var index = 0; index < 750; index++) await WriteSkillAsync(agent, $"skill-{index}", text);
+
+		await agent.CycleAsync();
+
+		var skills = (await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills;
+		Assert.Equal(750, skills.Count);
+		Assert.All(skills, skill => Assert.Null(skill.Description));
+	}
+
 	private sealed class InventoryReportCounter : DelegatingHandler {
 		public int Reports;
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			if (request.RequestUri!.AbsolutePath.EndsWith("/deployment/inventory", StringComparison.Ordinal))
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (request.RequestUri!.AbsolutePath.EndsWith("/deployment/inventory", StringComparison.Ordinal)) {
 				Interlocked.Increment(ref Reports);
-			return base.SendAsync(request, cancellationToken);
+				// The in-memory server only enforces its size limit on requests that declare their length.
+				await request.Content!.LoadIntoBufferAsync(cancellationToken);
+				_ = request.Content.Headers.ContentLength;
+			}
+			return await base.SendAsync(request, cancellationToken);
 		}
 	}
 }

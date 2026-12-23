@@ -140,7 +140,7 @@ public sealed class DeploymentCoordinator {
 		// those paths is provenance, not a second missing personal copy.
 		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
 			SamePath(item.Directory, deployment.Path)));
-		await api.ReportInventoryAsync(new(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
+		var inventory = new DeploymentInventoryRequest(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
 			personalItems.Select(item => {
 				var dirtyDeployment = scan.Edits.FirstOrDefault(e => SamePath(e.Deployment.Path, item.Directory!));
 				var association = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == item.SkillId.Value);
@@ -163,9 +163,25 @@ public sealed class DeploymentCoordinator {
 					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
 					item.Targets.Select(t => t.Value).ToArray(), item.Directory,
 					relation is "stopped" ? null : association.Value is null ? null : association.Key,
-					relation is "stopped" ? null : relation);
-			}).ToArray()), ct);
+					relation is "stopped" ? null : relation, ReportedDescription(item));
+			}).ToArray());
+		// The server refuses reports over 2 MiB. Listing the skills matters more than describing them.
+		if (JsonSerializer.SerializeToUtf8Bytes(inventory, Json).Length > 2 * 1024 * 1024)
+			inventory = inventory with { LocalSkills = inventory.LocalSkills.Select(skill => skill with { Description = null }).ToArray() };
+		await api.ReportInventoryAsync(inventory, ct);
 		return items;
+	}
+
+	private static string? ReportedDescription(Skillhold.AgentAdapters.LocalSkillInventoryItem item) {
+		const int maximum = Skillhold.Contracts.Transport.LocalSkillInventoryItem.MaxDescriptionLength;
+		// The Library labels built-in skills itself.
+		if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) return null;
+		var text = item.Description?.Trim();
+		if (string.IsNullOrEmpty(text)) return null;
+		if (text.Length <= maximum) return text;
+		var end = maximum - 1;
+		if (char.IsHighSurrogate(text[end - 1])) end--;
+		return text[..end].TrimEnd() + "…";
 	}
 
 	public async Task ReconcileAsync(CancellationToken ct) {
