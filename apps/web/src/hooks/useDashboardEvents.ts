@@ -2,11 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 export function dashboardQueryAffected(queryKey: readonly unknown[]): boolean {
-	// Revision-addressed snapshots and their hash calculations are immutable.
+	// Revision-addressed snapshots are immutable.
 	return (
 		queryKey[0] !== "auth-session" &&
 		queryKey[0] !== "setup-status" &&
-		queryKey[0] !== "snapshot-hashes" &&
 		!(queryKey[0] === "library" && queryKey[2] === "snapshot" && typeof queryKey[3] === "string")
 	);
 }

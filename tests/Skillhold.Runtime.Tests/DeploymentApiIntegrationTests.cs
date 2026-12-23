@@ -51,6 +51,37 @@ public sealed class DeploymentApiIntegrationTests {
 		Assert.Equal(["use-shared", "use-local-everywhere"], confirmed.AllowedActions);
 	}
 
+	[Fact]
+	public async Task ResolvedConflictStopsNeedingAttentionBeforeTheDeviceReportsAgain() {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = await fixture.EnrollAsync("Fixture computer");
+		var shared = await fixture.CreateSharedAsync();
+		PublishSkillRevisionRequest Edit(string text) => new(Guid.NewGuid(), shared.RevisionId!.Value, "synthetic-shared",
+			[new("SKILL.md", Convert.ToBase64String(Encoding.UTF8.GetBytes(text)))]);
+		var revisions = $"/api/library/skills/{shared.SkillId:D}/revisions";
+		using (var published = await fixture.OwnerPostAsync(revisions, Edit("# Dashboard"))) published.EnsureSuccessStatusCode();
+		using (var request = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, $"/api/devices/me/library/skills/{shared.SkillId:D}/revisions", JsonContent.Create(Edit("# Device"))))
+		using (var published = await fixture.DeviceClient.SendAsync(request)) published.EnsureSuccessStatusCode();
+		await fixture.ReportAsync(device.Credential, new([], []));
+		async Task<DeploymentObservation> ReadAsync() => Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Observed);
+		var reported = await ReadAsync() with { Status = "conflict", ErrorCode = "versions_differ" };
+		await fixture.ObserveAsync(device.Credential, reported);
+		Assert.True((await ReadAsync()).NeedsAttention);
+
+		var conflict = Assert.Single((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		using (var resolved = await fixture.OwnerPostAsync($"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
+			new ResolveLibraryConflictRequest(Guid.NewGuid(), conflict.CanonicalRevisionId, LibraryConflictResolution.UseIncoming, null)))
+			resolved.EnsureSuccessStatusCode();
+		// A sync pass uploads the inventory first, so a newer one says nothing about this skill yet.
+		await fixture.ReportAsync(device.Credential, new([], []));
+		var waiting = await ReadAsync();
+		Assert.Equal("pending", waiting.Status);
+		Assert.False(waiting.NeedsAttention);
+
+		await fixture.ObserveAsync(device.Credential, reported);
+		Assert.True((await ReadAsync()).NeedsAttention);
+	}
+
 	[Theory]
 	[InlineData("pending", "revision_pending", false)]
 	[InlineData("pending", "publishing_local_version", false)]

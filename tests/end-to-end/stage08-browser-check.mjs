@@ -249,15 +249,16 @@ try {
 	const responseData = await response.json();
 	assert.equal(response.status(), 200);
 	assert.equal(responseData.outcome, "conflict");
-	await page
-		.getByRole("alert")
-		.filter({ hasText: "Your version was preserved as a conflict. Resolve it in Conflicts." })
-		.waitFor();
+	await page.getByRole("region", { name: "The shared version changed while you were editing" }).waitFor();
+	await page.getByRole("group", { name: "Yours", exact: true }).waitFor();
+	// The editor folds away while there are two versions to choose from.
+	await page.getByRole("button", { name: "Open editor", exact: true }).click();
 	assert.equal(await editor.innerText(), draft);
 	const snapshot = await (await context.request.get(`${url}/api/library/skills/${created.skillId}/snapshot`)).json();
 	assert.equal(Buffer.from(snapshot.files[0].contentBase64, "base64").toString(), content + "remote bytes\n");
 	page.once("dialog", dialog => void dialog.accept());
 	await page.reload();
+	await page.getByRole("button", { name: "Open editor", exact: true }).click();
 	await editor.waitFor();
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-narrow.png"), fullPage: true });

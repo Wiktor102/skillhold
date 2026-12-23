@@ -1,4 +1,5 @@
 import type { components } from "@skillhold/api-client";
+import { newOperationId } from "./operationId";
 import { requestJson, postJson } from "./request";
 export type DeploymentState = components["schemas"]["DeploymentStateResponse"];
 export type LocalCommand = components["schemas"]["LocalSkillCommandRequest"];
@@ -41,6 +42,28 @@ export type SkillAction = {
 	skillId: string;
 	request: components["schemas"]["DeviceSkillActionRequest"];
 };
+
+/** An action checked against the versions this page last read, so the server refuses it once either has changed. */
+export function newSkillAction(
+	deviceId: string,
+	skillId: string,
+	revisionId: string,
+	action: string,
+	observed: DeploymentState["observed"][number] | undefined
+): SkillAction {
+	return {
+		deviceId,
+		skillId,
+		request: {
+			operationId: newOperationId(),
+			expectedOperationId: observed?.operationId ?? null,
+			action,
+			expectedSharedRevisionId: revisionId,
+			expectedLocalRevisionId: observed?.localRevisionId ?? null,
+			localSkillId: observed?.localSkillId ?? null
+		}
+	};
+}
 
 export function skillDeviceAction({ deviceId, skillId, request }: SkillAction, csrf: string) {
 	return postJson(

@@ -28,19 +28,21 @@ try {
 	console.log("Real owner sign-in passed");
 
 	if (!process.argv.includes("--verify-revoked")) {
+		// The old Conflicts address opens the conflicted skill, or the skills needing attention when there are several.
+		const openConflicts = () =>
+			page.evaluate(async () => (await (await fetch("/api/library/conflicts")).json()).conflicts);
+		const conflicts = await openConflicts();
+		const conflicted = [...new Set(conflicts.map(conflict => conflict.skillId))];
 		await page.goto(new URL("/conflicts", web).href);
-		await page
-			.getByRole("button", { name: "Keep canonical", exact: true })
-			.first()
-			.or(page.getByText("No unresolved conflicts."))
-			.first()
-			.waitFor();
-		if (await page.getByRole("button", { name: "Keep canonical", exact: true }).count()) {
-			await page.getByRole("button", { name: "Keep canonical", exact: true }).first().click();
-			console.log("Real Keep canonical resolution submitted");
+		await page.waitForURL(conflicted.length === 1 ? `**/skills/${conflicted[0]}` : "**/?filter=attention");
+		for (const { skillId } of conflicts) {
+			await page.goto(new URL(`/skills/${skillId}`, web).href);
+			await page.getByRole("button", { name: "Keep shared version", exact: true }).first().click();
+			await page.getByText(/^Kept the shared version\./).waitFor();
+			console.log("Real choice to keep the shared version submitted");
 		}
-		await page.getByText("No unresolved conflicts.").waitFor();
-		console.log("Real conflict list has no unresolved variants");
+		assert.deepEqual(await openConflicts(), []);
+		console.log("No real conflict is left");
 
 		await page.getByRole("link", { name: "Devices", exact: true }).click();
 		const deviceB = page.getByRole("listitem").filter({
@@ -80,7 +82,6 @@ try {
 		await page.getByText("Skill deleted. Its history remains available.").waitFor();
 		await page.getByRole("button", { name: "Skill actions", exact: true }).click();
 		await page.getByRole("button", { name: "History", exact: true }).click();
-		await page.getByRole("button", { name: "Restore", exact: true }).filter({ visible: true }).first().waitFor();
 		await page
 			.locator("button:not([disabled])")
 			.filter({ hasText: /^Restore$/ })

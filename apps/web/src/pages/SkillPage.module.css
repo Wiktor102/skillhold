@@ -89,6 +89,49 @@ a.ghost {
 	cursor: not-allowed;
 }
 
+.fold {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 0.6rem;
+	padding: 0.35rem 1.15rem;
+	border: 2px solid var(--line-strong);
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow);
+	font-size: 0.9rem;
+}
+
+.fold span {
+	color: var(--ink-soft);
+}
+
+.fold button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	margin-inline-start: auto;
+	padding-inline: 0;
+	border: 0;
+	background: transparent;
+	color: var(--brand-strong);
+	font-weight: 700;
+}
+
+.fold svg {
+	width: 1rem;
+	height: 1rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.fold [aria-expanded="true"] svg {
+	transform: rotate(180deg);
+}
+
 /* "Unsaved draft" keeps its place in the editor toolbar so Discard and Save never shift. */
 .draftState {
 	color: var(--ink-soft);
@@ -157,47 +200,6 @@ a.ghost {
 	margin: 0;
 }
 
-.history {
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.1rem 1.25rem;
-}
-
-.history h2 {
-	margin: 0 0 0.5rem;
-	font-family: Fraunces, Georgia, serif;
-	font-size: 1.25rem;
-	color: var(--ink);
-}
-
-.history ul {
-	padding: 0;
-	margin: 0;
-	list-style: none;
-}
-
-.history li {
-	display: flex;
-	align-items: center;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	padding: 0.8rem 0;
-	border-top: 2px solid var(--line);
-}
-
-.history li:first-of-type {
-	border-top: 0;
-}
-
-.history li span {
-	flex: 1;
-	min-width: 12rem;
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-}
-
 .page button:focus-visible,
 .page input:focus-visible,
 .page a:focus-visible {
@@ -208,5 +210,14 @@ a.ghost {
 @media (prefers-reduced-motion: reduce) {
 	.save {
 		transition: none;
+	}
+}
+
+@media (max-width: 600px) {
+	.fold {
+		padding-inline: 0.85rem;
+	}
+	.fold strong {
+		display: none;
 	}
 }

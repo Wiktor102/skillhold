@@ -67,6 +67,25 @@
 	--skill-info-trigger-color: var(--berry);
 }
 
+/* Leads to the choice further down the page. */
+.choose {
+	min-height: 2rem;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--berry);
+	font-weight: inherit;
+	text-align: start;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.2em;
+}
+
+.choose:hover {
+	text-decoration-thickness: 2px;
+}
+
 .folder {
 	position: relative;
 	display: flex;

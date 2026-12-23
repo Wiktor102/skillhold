@@ -7,6 +7,7 @@ import { ApiRequestError, describeApiError, isNetworkError } from "./api/request
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
 import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
+import { ConflictsRedirect } from "./pages/ConflictsRedirect";
 import { DevicesPage } from "./pages/DevicesPage";
 import { AuthStatusPage } from "./pages/AuthStatusPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -20,7 +21,6 @@ import { notifySessionChanged, sessionChangedEvent } from "./api/sessionEvents";
 const SkillPage = lazy(() => import("./pages/SkillPage").then(m => ({ default: m.SkillPage })));
 const LocalSkillPage = lazy(() => import("./pages/LocalSkillPage").then(m => ({ default: m.LocalSkillPage })));
 const ActivityPage = lazy(() => import("./pages/ActivityPage").then(m => ({ default: m.ActivityPage })));
-const ConflictPage = lazy(() => import("./pages/ConflictPage").then(m => ({ default: m.ConflictPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then(m => ({ default: m.SettingsPage })));
 
 const setupStatusQueryKey = ["setup-status"] as const;
@@ -67,8 +67,9 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 		onSuccess: onSignedOut
 	});
 
+	// A page can still hold a 401 from before the owner signed in again, so the server decides.
 	const handleSessionExpired = useCallback(() => {
-		queryClient.setQueryData(sessionQueryKey, signedOutSession);
+		void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
 	}, [queryClient]);
 
 	return (
@@ -98,10 +99,7 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 					path="devices/:deviceId/local/:skillId"
 					element={<LocalSkillRoute csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
-				<Route
-					path="conflicts"
-					element={<ConflictPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
+				<Route path="conflicts" element={<ConflictsRedirect onSessionExpired={handleSessionExpired} />} />
 				<Route path="library" element={<LibraryRedirect />} />
 				<Route
 					path="devices"
