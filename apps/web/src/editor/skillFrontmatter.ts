@@ -7,6 +7,7 @@
 // hands the buffer to extensions.
 
 import { autocompletion, startCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import type { markdown } from "@codemirror/lang-markdown";
 import { EditorState, Prec, RangeSetBuilder, type Extension, type TransactionSpec } from "@codemirror/state";
 import {
 	Decoration,
@@ -23,9 +24,38 @@ import {
 	NESTED_METADATA_SUGGESTIONS,
 	NESTED_PATTERN,
 	findFrontmatterClose,
+	isFrontmatterDelimiter,
 	splitFrontmatter,
 	validateSkillName
 } from "./frontmatter";
+
+type MarkdownExtension = NonNullable<NonNullable<Parameters<typeof markdown>[0]>["extensions"]>;
+
+/**
+ * Reads the frontmatter as one plain block. Markdown alone takes the fields
+ * plus the closing `---` for a heading, which styles and folds them as one.
+ */
+export const frontmatterSyntax: MarkdownExtension = {
+	defineNodes: [{ name: "Frontmatter", block: true }],
+	parseBlock: [
+		{
+			name: "Frontmatter",
+			before: "IndentedCode",
+			parse(cx, line) {
+				if (cx.lineStart !== 0 || line.text.trim() !== "---") return false;
+				const lines = [line.text];
+				let closed = false;
+				while (!closed && cx.nextLine()) {
+					lines.push(line.text);
+					closed = isFrontmatterDelimiter(line.text) && findFrontmatterClose(lines) === lines.length - 1;
+				}
+				if (closed) cx.nextLine();
+				cx.addElement(cx.elt("Frontmatter", 0, cx.prevLineEnd()));
+				return true;
+			}
+		}
+	]
+};
 
 export interface FrontmatterSpan {
 	from: number;

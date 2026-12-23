@@ -233,6 +233,14 @@
 	opacity: 0.6;
 }
 
+.serverVersion {
+	margin: 0;
+	color: var(--ink-soft);
+	font-size: 0.78rem;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
 .content {
 	display: flex;
 	flex-direction: column;
@@ -395,6 +403,10 @@
 
 	.devPill::after {
 		inset: -0.75rem -0.5rem;
+	}
+
+	.serverVersion {
+		display: none;
 	}
 
 	.main {
