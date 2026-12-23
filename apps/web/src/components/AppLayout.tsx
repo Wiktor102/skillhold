@@ -1,5 +1,7 @@
 import { useServerConnection } from "../hooks/useServerConnection";
+import { useQuery } from "@tanstack/react-query";
 import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
+import { bootstrapQuery } from "../api/queries";
 import styles from "./AppLayout.module.css";
 import { developmentIdentity, useDevelopment } from "../hooks/useDevelopment";
 
@@ -26,24 +28,13 @@ const navigation = [
 			</>
 		)
 	},
-	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> },
-	{
-		label: "Settings",
-		to: "/settings",
-		icon: (
-			<>
-				<path d="M5 3.5v4m0 4v9m7-17v9m0 4v4m7-17v4m0 4v9" />
-				<circle cx="5" cy="9.5" r="2" />
-				<circle cx="12" cy="14.5" r="2" />
-				<circle cx="19" cy="9.5" r="2" />
-			</>
-		)
-	}
+	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> }
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
 	const { isUnavailable, isRetrying, isRestored, retry } = useServerConnection();
 	const { isDevelopment, packages } = useDevelopment();
+	const serverVersion = useQuery(bootstrapQuery).data?.serverVersion;
 	const { pathname } = useLocation();
 	// Every skill page, shared or on one computer, belongs to the Library.
 	const onSkillPage = ["/skills/:skillId", "/devices/:deviceId/local/:skillId"].some(path => matchPath(path, pathname));
@@ -109,6 +100,7 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							{isLoggingOut ? "Signing out…" : "Sign out"}
 						</button>
 					</div>
+					{serverVersion ? <p className={styles.serverVersion}>Version {serverVersion}</p> : null}
 				</div>
 			</header>
 

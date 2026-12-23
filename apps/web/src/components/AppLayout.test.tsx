@@ -58,6 +58,7 @@ it("omits DEV for a production server independently of the frontend runtime", as
 	const client = renderLayout(false);
 	await waitFor(() => expect(client.getQueryData(["bootstrap"])).toBeDefined());
 	expect(screen.queryByRole("link", { name: "DEV" })).toBeNull();
+	expect(screen.getByText("Version 0.1.0")).toBeInTheDocument();
 	expect(fetch).toHaveBeenCalledTimes(1);
 	client.clear();
 });
