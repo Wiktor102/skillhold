@@ -1,4 +1,4 @@
-import type { DeviceSummary } from "./devices";
+import { isRevoked, type DeviceSummary } from "./devices";
 import type { ReleaseSummary, UpdateJob } from "./updates";
 export const terminalStates = new Set(["healthy", "failed", "rolled-back", "cancelled"]);
 export function newer(target: string, current: string): boolean {
@@ -35,7 +35,7 @@ export function updateEligibility(
 	release: ReleaseSummary | undefined,
 	jobs: UpdateJob[]
 ): string | null {
-	if (device.revokedAt || device.state.toLowerCase() === "revoked") return "Device revoked";
+	if (isRevoked(device)) return "Device revoked";
 	if (!device.capabilities.includes("remote-updates-v1")) return "Reinstall to enable updates";
 	if (!release) return "Choose a trusted release";
 	const platform = device.platform.toLowerCase().replace(/-x64$/, "").replace(/^win$/, "windows");

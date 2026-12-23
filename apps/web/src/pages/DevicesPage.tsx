@@ -13,10 +13,10 @@ import {
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { devicesQuery as devicesQueryOptions, onlinePollInterval } from "../api/queries";
+import { DevicePanel, type Panel } from "./DevicePanel";
 import styles from "./DevicesPage.module.css";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
-import { Dialog } from "../components/Dialog";
 import { CompactList, CompactListRow } from "../components/CompactList";
 import { SkillActions } from "../components/SkillActions";
 import { StatusDot } from "../components/ComputerChip";
@@ -25,20 +25,6 @@ import { InstallInstructions } from "../components/InstallInstructions";
 const credentialWarningMs = 7 * 24 * 60 * 60 * 1000;
 
 type DeviceAction = { type: "approve"; id: string } | { type: "reject"; id: string } | { type: "revoke"; id: string };
-
-const dateFormatter = new Intl.DateTimeFormat(undefined, {
-	dateStyle: "medium",
-	timeStyle: "short"
-});
-
-function formatDate(value: string | null): string {
-	if (value === null) {
-		return "Never";
-	}
-
-	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? value : dateFormatter.format(date);
-}
 
 function LoadingState() {
 	return (
@@ -62,15 +48,6 @@ function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void })
 	);
 }
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<div className={styles.detail}>
-			<dt>{label}</dt>
-			<dd>{children}</dd>
-		</div>
-	);
-}
-
 function platformName(platform: string) {
 	return /^win/i.test(platform) ? "Windows" : /^linux/i.test(platform) ? "Linux" : platform;
 }
@@ -81,7 +58,6 @@ function pairingTitle(pairing: PendingPairingSummary, devices: DeviceSummary[]) 
 		: null;
 }
 
-type Panel = { type: "details" | "revoke" | "recover"; device: DeviceSummary };
 function DeviceRow({
 	device,
 	version,
@@ -350,88 +326,25 @@ export function DevicesPage({ csrfToken }: { csrfToken: string | null }) {
 								))}
 							</CompactList>
 							{panel && (
-								<Dialog
-									busy={busy}
-									title={
-										(panel.type === "revoke"
-											? "Revoke access for "
-											: panel.type === "recover"
-												? "Reconnect "
-												: "Technical details · ") + panel.device.name
-									}
-									onClose={close}
-								>
-									{panel.type === "details" ? (
-										<dl className={styles.detailList}>
-											<Detail label="Agent version">{panel.device.agentVersion}</Detail>
-											<Detail label="Protocol">{panel.device.negotiatedProtocol}</Detail>
-											<Detail label="Capabilities">
-												{panel.device.capabilities.join(", ") || "None"}
-											</Detail>
-											<Detail label="Enrolled">{formatDate(panel.device.createdAt)}</Detail>
-											<Detail label="Last seen">{formatDate(panel.device.lastSeenAt)}</Detail>
-											{panel.device.credentialExpiresAt && (
-												<Detail label="Credential expires">
-													{formatDate(panel.device.credentialExpiresAt)}
-												</Detail>
-											)}
-											{panel.device.revokedAt && (
-												<Detail label="Revoked">{formatDate(panel.device.revokedAt)}</Detail>
-											)}
-											{key && (
-												<Detail label="Catalog signing key for this version">
-													<code>{key}</code>
-												</Detail>
-											)}
-										</dl>
-									) : panel.type === "recover" ? (
-										recovery ? (
-											<>
-												<Confirmation
-													key={recovery.pairingId}
-													title="This device wants to reconnect."
-													code={recovery.displayCode}
-													actions={actions(recovery)}
-												/>
-												{error}
-											</>
-										) : (
-											<p>
-												Device credential expired. On this device, run{" "}
-												<code>
-													{/^win/i.test(panel.device.platform)
-														? "Skillhold.Agent.exe"
-														: "skillhold-agent"}{" "}
-													pair --recover
-												</code>{" "}
-												with its existing installation paths, then confirm the matching code here.
-												Pending edits stay queued.
-											</p>
+								<DevicePanel
+									{...panel}
+									signingKey={key}
+									confirmation={
+										recovery && (
+											<Confirmation
+												key={recovery.pairingId}
+												title="This device wants to reconnect."
+												code={recovery.displayCode}
+												actions={actions(recovery)}
+											/>
 										)
-									) : (
-										<>
-											<p>
-												This device will stop syncing and must reconnect before it can access your
-												skills again.
-											</p>
-											{error}
-											<footer>
-												<button className={styles.secondaryButton} disabled={busy} onClick={close}>
-													Cancel
-												</button>
-												<button
-													className={styles.dangerButton}
-													disabled={disabled}
-													onClick={() =>
-														actionMutation.mutate({ type: "revoke", id: panel.device.deviceId })
-													}
-												>
-													Revoke access
-												</button>
-											</footer>
-										</>
-									)}
-								</Dialog>
+									}
+									error={error}
+									busy={busy}
+									disabled={disabled}
+									onRevoke={() => actionMutation.mutate({ type: "revoke", id: panel.device.deviceId })}
+									onClose={close}
+								/>
 							)}
 						</>
 					);
