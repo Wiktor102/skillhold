@@ -148,7 +148,7 @@ public static class FrontmatterMetadataExtractor {
 		value = string.Empty;
 		if (rawValue.StartsWith('!') || rawValue.StartsWith('&') || rawValue.StartsWith('*') ||
 			rawValue.StartsWith('[') || rawValue.StartsWith('{') ||
-			rawValue is "|" or ">") {
+			rawValue.StartsWith('|') || rawValue.StartsWith('>')) {
 			return false;
 		}
 

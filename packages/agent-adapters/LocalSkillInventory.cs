@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Skillhold.Contracts;
 using Skillhold.SyncCore;
 
@@ -31,7 +32,8 @@ public sealed record LocalSkillInventoryItem(
 	IReadOnlyList<TargetId> Targets,
 	string? Error = null,
 	SkillId? SourceDiscoveryId = null,
-	string? Directory = null);
+	string? Directory = null,
+	string? Description = null);
 
 public sealed record LocalSkillPromotion(PortableSkillSnapshot Snapshot, SkillId LocalSkillId, RevisionId LocalRevisionId);
 
@@ -607,6 +609,7 @@ public sealed class LocalSkillInventory {
 	}
 
 	private void RefreshEntry(InventoryEntry entry) {
+		entry.Description = null;
 		if (entry.PendingEdit is not null || entry.PendingDeletion is not null) return;
 		if (!Directory.Exists(entry.Directory)) {
 			entry.Status = LocalSkillInventoryStatus.Missing;
@@ -625,6 +628,7 @@ public sealed class LocalSkillInventory {
 				entry.Fingerprint = fingerprint;
 			}
 
+			entry.Description = scanned.Frontmatter?.Description;
 			entry.Status = LocalSkillInventoryStatus.Available;
 			entry.Error = null;
 		} catch (PortableLibraryValidationException) {
@@ -743,7 +747,8 @@ public sealed class LocalSkillInventory {
 		entry.Targets.Select(value => new TargetId(value)).ToArray(),
 		entry.Error,
 		entry.SourceDiscoveryId is null ? null : new SkillId(Guid.Parse(entry.SourceDiscoveryId)),
-		entry.Directory);
+		entry.Directory,
+		entry.Description);
 
 	private static PortableSkillSnapshot CopyAs(PortableSkillSnapshot source, SkillId id, RevisionId revision,
 		SkillScope scope) => PortableSkillSnapshot.Create(id, revision, source.Name, source.Files, scope);
@@ -839,6 +844,9 @@ public sealed class LocalSkillInventory {
 		public List<string> Targets { get; set; } = [];
 		public string? Error { get; set; }
 		public string? SourceDiscoveryId { get; set; }
+		/// <summary>Read from SKILL.md on every refresh, so it never outlives the file.</summary>
+		[JsonIgnore]
+		public string? Description { get; set; }
 	}
 
 	private sealed record InventoryOperation(

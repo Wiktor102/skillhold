@@ -1,6 +1,6 @@
 namespace Skillhold.Contracts.Transport;
 
-// Inventory carries metadata only. Local files travel solely in explicit, online commands.
+// Inventory carries metadata only, including the description from SKILL.md. Local files travel solely in explicit, online commands.
 public sealed record TargetInventoryItem(
 	string TargetId, string Availability, string DeploymentRoot,
 	IReadOnlyList<string> DiscoveryRoots, IReadOnlyList<string> CoupledTargetIds,
@@ -9,7 +9,11 @@ public sealed record TargetInventoryItem(
 public sealed record LocalSkillInventoryItem(
 	Guid SkillId, string Name, Guid? RevisionId, string Kind, string Status,
 	string? TargetId = null, Guid? SourceSkillId = null, IReadOnlyList<string>? TargetIds = null,
-	string? Location = null, Guid? SharedSkillId = null, string? Relationship = null);
+	string? Location = null, Guid? SharedSkillId = null, string? Relationship = null,
+	string? Description = null) {
+	/// <summary>Devices shorten to this length. Servers reject a report with a longer one, so raising it breaks older servers.</summary>
+	public const int MaxDescriptionLength = 500;
+}
 
 public sealed record DeploymentInventoryRequest(
 	IReadOnlyList<TargetInventoryItem> Targets,

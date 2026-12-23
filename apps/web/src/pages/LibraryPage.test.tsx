@@ -710,6 +710,39 @@ it("keeps separate copies reachable when a shared skill has the same name", asyn
 	await waitFor(() => expect(screen.getByRole("link", { name: "review" })).toHaveAttribute("href", "/skills/review"));
 });
 
+it("describes unshared skills from their devices", async () => {
+	stubServer({
+		inventories: {
+			laptop: {
+				localSkills: [
+					// An older device sends no description.
+					local("lint", "lint-rules"),
+					local("review-laptop", "review", { description: null }),
+					local("sql-laptop", "sql", { description: "Laptop words" }),
+					local("helper", "helper", { kind: "system", targetIds: ["codex"], description: "Ignored" })
+				]
+			},
+			workstation: {
+				localSkills: [
+					local("review-workstation", "review", { description: "Workstation words" }),
+					local("sql-workstation", "sql", { description: "Other words" })
+				]
+			}
+		},
+		skills: []
+	});
+	const router = renderLibrary("/?builtins=1");
+	const primary = async (name: string) => (await row(name)).querySelector('[data-cell="primary"]')!.textContent;
+	await waitFor(async () => expect(await primary("review")).toBe("reviewWorkstation words"));
+	expect(await primary("sql")).toBe("sqlLaptop words");
+	expect(await primary("lint-rules")).toBe("lint-rules");
+	expect(await primary("helper")).toBe("helperBuilt-in · Codex");
+
+	// A device filter opens that device's copy, so the description comes from it too.
+	await router.navigate("/?device=workstation");
+	await waitFor(async () => expect(await primary("sql")).toBe("sqlOther words"));
+});
+
 it("shows a shared copy that has not reached its device yet as waiting", async () => {
 	stubServer({
 		devices: [laptop],

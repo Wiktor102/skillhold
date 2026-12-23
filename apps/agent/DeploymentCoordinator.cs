@@ -140,6 +140,24 @@ public sealed class DeploymentCoordinator {
 		// those paths is provenance, not a second missing personal copy.
 		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
 			SamePath(item.Directory, deployment.Path)));
+		// The server refuses inventories over 2 MiB. Skills past this share of it go without a description.
+		var descriptionBytes = 512 * 1024;
+		const int maximum = Skillhold.Contracts.Transport.LocalSkillInventoryItem.MaxDescriptionLength;
+		string? ReportedDescription(Skillhold.AgentAdapters.LocalSkillInventoryItem item) {
+			// The Library labels built-in skills itself.
+			if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) return null;
+			var text = item.Description?.Trim();
+			if (string.IsNullOrEmpty(text)) return null;
+			if (text.Length > maximum) {
+				var end = maximum - 1;
+				if (char.IsHighSurrogate(text[end - 1])) end--;
+				text = text[..end].TrimEnd() + "…";
+			}
+			var bytes = JsonEncodedText.Encode(text).EncodedUtf8Bytes.Length;
+			if (bytes > descriptionBytes) return null;
+			descriptionBytes -= bytes;
+			return text;
+		}
 		await api.ReportInventoryAsync(new(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
 			personalItems.Select(item => {
 				var dirtyDeployment = scan.Edits.FirstOrDefault(e => SamePath(e.Deployment.Path, item.Directory!));
@@ -163,7 +181,7 @@ public sealed class DeploymentCoordinator {
 					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
 					item.Targets.Select(t => t.Value).ToArray(), item.Directory,
 					relation is "stopped" ? null : association.Value is null ? null : association.Key,
-					relation is "stopped" ? null : relation);
+					relation is "stopped" ? null : relation, ReportedDescription(item));
 			}).ToArray()), ct);
 		return items;
 	}

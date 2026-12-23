@@ -29,7 +29,8 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		foreach (var skill in request.LocalSkills) {
 			Invalid(skill.SkillId == Guid.Empty || string.IsNullOrWhiteSpace(skill.Name) || skill.Name.Length > 200 ||
 				skill.Kind is not ("personal" or "managed" or "unmanaged" or "plugin" or "system") ||
-				skill.Location?.Length > 4096 || skill.Relationship is not (null or "source" or "following" or "exception" or "alias") ||
+				skill.Location?.Length > 4096 || skill.Description?.Length > LocalSkillInventoryItem.MaxDescriptionLength ||
+				skill.Relationship is not (null or "source" or "following" or "exception" or "alias") ||
 				skill.Status is not ("available" or "missing" or "invalid" or "conflict") ||
 				(skill.TargetId is not null && !Targets.Contains(skill.TargetId)) ||
 				(skill.TargetIds is not null && (skill.TargetIds.Count > 5 || skill.TargetIds.Any(t => !Targets.Contains(t)))));

@@ -1386,6 +1386,7 @@ export interface components {
 			/** Format: uuid */
 			sharedSkillId?: null | string;
 			relationship?: null | string;
+			description?: null | string;
 		};
 		LoginRequest: {
 			password: string;

@@ -109,4 +109,14 @@ public sealed class PortableLibraryManifestTests {
 		Assert.Equal("plain value", metadata.Description);
 		Assert.Null(metadata.Get("run"));
 	}
+
+	[Theory]
+	[InlineData(">-")]
+	[InlineData("|+")]
+	public void FrontmatterSkipsBlockScalarsInsteadOfReturningTheirMarker(string marker) {
+		var metadata = FrontmatterMetadataExtractor.Extract($"---\nname: Safe\ndescription: {marker}\n---\n");
+
+		Assert.NotNull(metadata);
+		Assert.Null(metadata!.Description);
+	}
 }
