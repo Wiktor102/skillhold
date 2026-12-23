@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { devicesQuery } from "../api/queries";
+import { devicesQuery, refreshResources } from "../api/queries";
 import { stopSharing } from "../api/library";
 import { newOperationId } from "../api/operationId";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
@@ -53,10 +53,7 @@ export function StopSharingDialog({
 				},
 				csrfToken
 			);
-			await Promise.all([
-				client.invalidateQueries({ queryKey: ["library"] }),
-				client.invalidateQueries({ queryKey: ["deployment"] })
-			]);
+			await refreshResources(client, "library", "deployment");
 			onStopped();
 			close();
 		} catch (error) {

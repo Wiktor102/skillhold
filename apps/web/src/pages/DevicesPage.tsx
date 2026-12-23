@@ -11,7 +11,7 @@ import {
 } from "../api/devices";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { devicesQuery as devicesQueryOptions } from "../api/queries";
+import { devicesQuery as devicesQueryOptions, onlinePollInterval } from "../api/queries";
 import styles from "./DevicesPage.module.css";
 import { DeviceStatus } from "../components/DeviceStatus";
 import { ClientUpdates } from "../components/ClientUpdates";
@@ -21,7 +21,6 @@ import { SkillActions } from "../components/SkillActions";
 import { StatusDot } from "../components/ComputerChip";
 import { InstallInstructions } from "../components/InstallInstructions";
 
-const devicesQueryKey = devicesQueryOptions.queryKey;
 const credentialWarningMs = 7 * 24 * 60 * 60 * 1000;
 
 type DeviceAction = { type: "approve"; id: string } | { type: "reject"; id: string } | { type: "revoke"; id: string };
@@ -187,9 +186,7 @@ export function DevicesPage({ csrfToken }: { csrfToken: string | null }) {
 	const { isUnavailable } = useServerConnection();
 	const devicesQuery = useQuery({
 		...devicesQueryOptions,
-		refetchOnWindowFocus: false,
-		refetchInterval: (initial && !connected) || panel?.type === "recover" ? 2000 : 30_000,
-		retry: false
+		refetchInterval: (initial && !connected) || panel?.type === "recover" ? 2000 : onlinePollInterval
 	});
 	const actionMutation = useMutation({
 		mutationFn: (action: DeviceAction) => {
@@ -211,12 +208,11 @@ export function DevicesPage({ csrfToken }: { csrfToken: string | null }) {
 			if (action.type === "revoke" || panel?.type === "recover") setPanel(null);
 			if (action.type !== "revoke") {
 				queryClient.setQueryData(
-					["devices"],
-					(data: DeviceListResponse | undefined) =>
-						data && { ...data, pairings: data.pairings.filter(p => p.pairingId !== action.id) }
+					devicesQueryOptions.queryKey,
+					data => data && { ...data, pairings: data.pairings.filter(p => p.pairingId !== action.id) }
 				);
 			}
-			void queryClient.invalidateQueries({ queryKey: devicesQueryKey });
+			void queryClient.invalidateQueries({ queryKey: devicesQueryOptions.queryKey });
 		}
 	});
 

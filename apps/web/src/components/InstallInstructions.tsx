@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchReleases } from "../api/updates";
-import { libraryQuery } from "../api/queries";
+import { libraryQuery, releasesQuery } from "../api/queries";
 import styles from "./InstallInstructions.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
@@ -201,12 +200,7 @@ export function InstallInstructions({
 
 function ProductionInstallInstructions({ server, windows }: { server: string; windows: boolean }) {
 	const [releaseId, setReleaseId] = useState("");
-	const releases = useQuery({
-		queryKey: ["releases"],
-		queryFn: ({ signal }) => fetchReleases(signal),
-		staleTime: 60_000,
-		retry: false
-	});
+	const releases = useQuery(releasesQuery);
 	const trustedOrigin = releaseOrigin(releases.data?.releaseOrigin ?? "");
 	const nativeReleases = (releases.data?.releases ?? []).flatMap(release => {
 		const artifact = release.artifacts.find(

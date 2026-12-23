@@ -7,8 +7,8 @@ import { newOperationId } from "../api/operationId";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../api/library";
-import { conflictsQuery, devicesQuery } from "../api/queries";
+import { exportUrl, mutateLibrary } from "../api/library";
+import { conflictsQuery, devicesQuery, historyQuery, refreshResources, skillQuery, snapshotQuery } from "../api/queries";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { sourceDeviceId } from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -25,19 +25,12 @@ export function SkillPage({ csrfToken }: { csrfToken: string | null }) {
 function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: string | null }) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
-	const detail = useQuery({
-		queryKey: ["library", skillId],
-		queryFn: ({ signal }) => getSkill(skillId, signal)
-	});
+	const detail = useQuery(skillQuery(skillId));
 	const snapshot = useQuery({
-		queryKey: ["library", skillId, "snapshot", detail.data?.skill.revisionId],
-		queryFn: ({ signal }) => getSnapshot(skillId, detail.data?.skill.revisionId, signal),
+		...snapshotQuery(skillId, detail.data?.skill.revisionId ?? ""),
 		enabled: !!detail.data
 	});
-	const history = useQuery({
-		queryKey: ["library", skillId, "history"],
-		queryFn: ({ signal }) => getHistory(skillId, signal)
-	});
+	const history = useQuery(historyQuery(skillId));
 	const conflicts = useQuery(conflictsQuery);
 	const openConflicts = conflicts.data?.conflicts.filter(conflict => conflict.skillId === skillId) ?? [];
 	const deviceList = useQuery(devicesQuery);
@@ -197,19 +190,15 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 					"The shared version changed first, so your version was saved next to it. Choose which one to keep."
 				);
 				if (result.conflictId) setRevealed({ conflictId: result.conflictId });
-				await Promise.all([
-					client.invalidateQueries({ queryKey: ["conflicts"] }),
-					client.invalidateQueries({ queryKey: ["library"] })
-				]);
+				await refreshResources(client, "conflicts", "library");
 				return;
 			}
 			if (!result.revisionId) throw new Error("The server did not return a saved revision. Your draft is retained.");
 			// Keep the editor frozen until accepted bytes replace its old base.
-			await client.cancelQueries({ queryKey: ["library", skillId] });
-			const accepted = await getSnapshot(skillId, result.revisionId);
-			client.setQueryData(["library", skillId, "snapshot", result.revisionId], accepted);
+			await client.cancelQueries({ queryKey: skillQuery(skillId).queryKey });
+			const accepted = await client.fetchQuery(snapshotQuery(skillId, result.revisionId));
 			if (detail.data)
-				client.setQueryData(["library", skillId], {
+				client.setQueryData(skillQuery(skillId).queryKey, {
 					...detail.data,
 					skill: {
 						...detail.data.skill,
@@ -257,8 +246,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 				message
 			)
 		);
-		for (const key of ["conflicts", "library", "deployment", "activity"])
-			void client.invalidateQueries({ queryKey: [key] });
+		void refreshResources(client, "conflicts", "library", "deployment", "activity");
 	}
 	function discard() {
 		if (isUnavailable && !base) return;

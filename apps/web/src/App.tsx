@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useParams } from "react-router-dom";
 import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
-import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
+import { logout, signedOutSession, type SessionResponse } from "./api/auth";
+import { currentSessionQuery, isWorkspaceQuery, setupStatusQuery } from "./api/queries";
 import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
 import { ConflictsRedirect } from "./pages/ConflictsRedirect";
@@ -21,18 +22,6 @@ import { notifySessionChanged, sessionChangedEvent } from "./api/sessionEvents";
 const SkillPage = lazy(() => import("./pages/SkillPage").then(m => ({ default: m.SkillPage })));
 const LocalSkillPage = lazy(() => import("./pages/LocalSkillPage").then(m => ({ default: m.LocalSkillPage })));
 const ActivityPage = lazy(() => import("./pages/ActivityPage").then(m => ({ default: m.ActivityPage })));
-
-const setupStatusQueryKey = ["setup-status"] as const;
-const sessionQueryKey = ["auth-session"] as const;
-const signedOutSession: SessionResponse = {
-	isAuthenticated: false,
-	expiresAt: null,
-	csrfToken: null
-};
-
-function isUnauthenticatedSessionError(error: unknown): boolean {
-	return error instanceof ApiRequestError && error.status === 401;
-}
 
 function LocalSkillRoute(props: { csrfToken: string | null }) {
 	const { deviceId, skillId } = useParams();
@@ -58,9 +47,7 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 			return logout(session.csrfToken);
 		},
 		onError: error => {
-			if (isUnauthenticatedSessionError(error)) {
-				onSignedOut();
-			}
+			if (error instanceof ApiRequestError && error.status === 401) onSignedOut();
 		},
 		onSuccess: onSignedOut
 	});
@@ -103,7 +90,7 @@ function AuthenticatedAppRoutes() {
 	useEffect(() => {
 		// A failed request can be older than the current session, so the server decides whether it ended.
 		const refreshSession = () => {
-			void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
+			void queryClient.invalidateQueries({ queryKey: currentSessionQuery.queryKey });
 		};
 		window.addEventListener(sessionChangedEvent, refreshSession);
 		const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("skillhold-session") : null;
@@ -113,33 +100,11 @@ function AuthenticatedAppRoutes() {
 			channel?.close();
 		};
 	}, [queryClient]);
-	const setupQuery = useQuery({
-		queryKey: setupStatusQueryKey,
-		queryFn: ({ signal }) => fetchSetupStatus(signal),
-		refetchOnWindowFocus: false,
-		retry: false
-	});
-	const sessionQuery = useQuery({
-		queryKey: sessionQueryKey,
-		queryFn: async ({ signal }) => {
-			try {
-				return await fetchSession(signal);
-			} catch (error) {
-				// A 401 is authoritative even when React Query retains older data.
-				// Keep it signed out through later network failures until login succeeds.
-				if (isUnauthenticatedSessionError(error)) return signedOutSession;
-				throw error;
-			}
-		},
-		enabled: setupQuery.data?.isConfigured === true,
-		refetchOnWindowFocus: false,
-		retry: false
-	});
+	const setupQuery = useQuery(setupStatusQuery);
+	const sessionQuery = useQuery({ ...currentSessionQuery, enabled: setupQuery.data?.isConfigured === true });
 	useEffect(() => {
 		if (sessionQuery.data?.isAuthenticated) {
-			void queryClient.invalidateQueries({
-				predicate: query => !["auth-session", "setup-status"].includes(String(query.queryKey[0]))
-			});
+			void queryClient.invalidateQueries({ predicate: isWorkspaceQuery });
 		}
 	}, [queryClient, sessionQuery.data?.isAuthenticated, sessionQuery.data?.csrfToken]);
 
@@ -148,11 +113,9 @@ function AuthenticatedAppRoutes() {
 	}
 	const signOut = () => {
 		setRetainedSession(null);
-		queryClient.setQueryData(sessionQueryKey, signedOutSession);
+		queryClient.setQueryData(currentSessionQuery.queryKey, signedOutSession);
 		notifySessionChanged();
-		queryClient.removeQueries({
-			predicate: query => !["auth-session", "setup-status"].includes(String(query.queryKey[0]))
-		});
+		queryClient.removeQueries({ predicate: isWorkspaceQuery });
 	};
 	if (retainedSession) {
 		const authenticated = sessionQuery.data?.isAuthenticated === true;
@@ -203,8 +166,8 @@ function AuthenticatedAppRoutes() {
 		return (
 			<SetupPage
 				onComplete={() => {
-					queryClient.setQueryData(setupStatusQueryKey, { isConfigured: true });
-					queryClient.removeQueries({ queryKey: sessionQueryKey });
+					queryClient.setQueryData(setupStatusQuery.queryKey, { isConfigured: true });
+					queryClient.removeQueries({ queryKey: currentSessionQuery.queryKey });
 				}}
 			/>
 		);
