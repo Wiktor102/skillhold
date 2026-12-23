@@ -1,72 +1,19 @@
-import { deliveryLabel, hasSharedCopy, sharedSkillOn } from "../api/deploymentStatus";
+import { describeDelivery, hasSharedCopy, sharedSkillOn } from "../api/deploymentStatus";
 import { isReadyToShare } from "../api/skillLabels";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
-import { deviceOnline, newSkillAction, skillDeviceAction, type DeploymentState, type SkillAction } from "../api/deployments";
+import { deviceOnline, newSkillAction, skillDeviceAction, type SkillAction } from "../api/deployments";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
-import { ComputerChip, StatusDot } from "./ComputerChip";
+import { ComputerChip } from "./ComputerChip";
 import { SkillSummary } from "./SkillHeader";
-import { SkillActions, SkillPopover } from "./SkillActions";
+import { SkillDeliveryRow } from "./SkillDeliveryRow";
 import styles from "./SkillDelivery.module.css";
-
-type Observation = DeploymentState["observed"][number];
 
 // Past this many chips, the summary counts the rest; "Manage devices" lists them all.
 const maxChips = 4;
-
-/** What a device's copy of the skill is doing, in words a person reads at a glance. */
-function describeComputer({
-	name,
-	observed,
-	attention,
-	conflictId,
-	online,
-	revisionId
-}: {
-	name: string;
-	conflictId?: string;
-	observed: Observation | undefined;
-	attention: boolean;
-	online: boolean;
-	revisionId: string;
-}) {
-	if (conflictId) return "Changed on this device · choose a version";
-	if (attention)
-		return observed?.status === "conflict"
-			? "Changed on this device · choose a version"
-			: observed?.status === "failed"
-				? "Couldn't update · needs attention"
-				: "Needs attention";
-	if (!observed) return online ? `Waiting for ${name}` : "Offline · will update when it reconnects";
-	switch (observed.status) {
-		case "applied":
-		case "coupled":
-			return "Up to date";
-		case "pending":
-			return `Waiting for ${name}`;
-		case "offline":
-			return observed.appliedRevisionId === revisionId
-				? "Offline · up to date"
-				: "Offline · will update when it reconnects";
-		case "local":
-			return "Uses its own version";
-		case "disabled":
-			return "Turned off on this device";
-		case "retained":
-			return "Keeps a copy that no longer syncs";
-		case "not-present":
-			return "Not on this device";
-		case "conflict":
-			return "Changed on this device";
-		case "failed":
-			return "Couldn't update";
-		default:
-			return deliveryLabel(observed.status);
-	}
-}
 
 /**
  * Where a shared skill lives: a summary line of devices, and a list that opens from "Manage devices" with each
@@ -130,7 +77,6 @@ export function SkillDelivery({
 			conflictId,
 			device,
 			inventory,
-			state,
 			online,
 			attention: !!conflictId || delivery.attention
 		};
@@ -152,8 +98,8 @@ export function SkillDelivery({
 	const holding = rows.filter(row => hasSharedCopy(row.observed));
 	const shownChips = holding.length > maxChips ? holding.slice(0, maxChips - 1) : holding;
 	const shareableCopies = choosingComputer
-		? rows.flatMap(({ device, state }) =>
-				(state?.localSkills ?? [])
+		? rows.flatMap(({ device, inventory }) =>
+				(inventory.data?.localSkills ?? [])
 					.filter(item => (item.sharedSkillId ?? item.skillId) === skillId && isReadyToShare(item))
 					.map(item => ({ device, item }))
 			)
@@ -178,7 +124,7 @@ export function SkillDelivery({
 								kind={row.separate ? "local" : "shared"}
 								online={row.online}
 								attention={row.attention && !row.conflictId}
-								title={`${row.device.name}: ${describeComputer({ name: row.device.name, revisionId, ...row })}`}
+								title={`${row.device.name}: ${describeDelivery({ name: row.device.name, revisionId, ...row })}`}
 							/>
 						))}
 						{holding.length > shownChips.length && (
@@ -268,187 +214,26 @@ export function SkillDelivery({
 			)}
 			<ul className={styles.computers} id={listId} hidden={!open} aria-label={`Devices with ${name}`}>
 				{open &&
-					rows.map(({ device, inventory, state, observed, copies, online, attention, separate, conflictId }) => {
-						const actionLabels: Record<string, string> = {
-							"keep-local": attention ? "Keep this device's version" : "Keep a separate version here",
-							"use-shared": "Use the shared version",
-							"discard-local": "Discard this device's version",
-							"use-local-everywhere": "Use this device's version everywhere"
-						};
-						const actions = conflictId
-							? []
-							: (observed?.allowedActions?.filter(action => Object.hasOwn(actionLabels, action)) ?? []);
-						const folders = copies.filter(item => item.location);
-						const originals = folders.filter(item => item.relationship === "source");
-						const canViewLocal = (separate || attention) && observed?.localSkillId;
-						const pending = observed?.status === "pending" || observed?.status === "offline";
-						const requesting =
-							change.isPending &&
-							variables?.deviceId === device.deviceId &&
-							variables.skillId === skillId &&
-							variables.request.action === "keep-local" &&
-							variables.request.operationId !== observed?.operationId;
-						const waiting =
-							pending &&
-							state?.desired.some(
-								item => item.operationId === observed.operationId && item.action === "keep-local"
-							);
-						const status =
-							isUnavailable || inventory.isError
-								? "Status unknown"
-								: !state
-									? "Checking…"
-									: requesting
-										? "Requesting a separate version…"
-										: waiting
-											? "Separate version requested"
-											: describeComputer({
-													name: device.name,
-													observed,
-													attention,
-													conflictId,
-													online,
-													revisionId
-												});
-						function act(action: string) {
-							if (disabled) return;
-							if (
-								(action === "use-shared" || action === "discard-local") &&
-								!window.confirm(
-									action === "discard-local"
-										? `Discard the version on ${device.name}? Its files will be removed after the current local version is checked. The shared skill stays deleted.`
-										: sharingStopped
-											? `Keep a copy of the last shared version on ${device.name}? Sharing stays stopped. The current local version is checked before replacement.`
-											: `Use the shared version on ${device.name}? A changed device-specific version must be checked before replacement.`
-								)
-							)
-								return;
-							if (
-								action === "use-local-everywhere" &&
-								!window.confirm(`Use the version from ${device.name} on all devices?`)
-							)
-								return;
-							change.mutate(newSkillAction(device.deviceId, skillId, revisionId, action, observed));
-						}
-						return (
-							<li
-								className={styles.row}
-								id={`computer-${device.deviceId}`}
-								key={device.deviceId}
-								ref={targetDeviceId === device.deviceId ? targetRow : undefined}
-								tabIndex={-1}
-								data-attention={attention || undefined}
-							>
-								<StatusDot online={online} />
-								<strong className={styles.name} title={device.name}>
-									{device.name}
-									<span className="visually-hidden">{online ? ", online" : ", offline"}</span>
-								</strong>
-								<span className={styles.status}>
-									{inventory.isError && !isNetworkError(inventory.error) ? (
-										<span role="alert">
-											Couldn't load this device.{" "}
-											<button onClick={() => void inventory.refetch()}>Retry</button>
-										</span>
-									) : conflictId && state ? (
-										<button
-											type="button"
-											className={styles.choose}
-											onClick={() => onChooseVersion?.(conflictId)}
-										>
-											{status}
-										</button>
-									) : observed?.errorCode ? (
-										<SkillPopover
-											hover
-											label={`${status}. Details for ${device.name}`}
-											triggerContent={<span>{status}</span>}
-										>
-											{observed.errorCode === "versions_differ" && actions.length ? (
-												<p>
-													This copy differs from the shared version. Choose which one to keep from
-													this device's ⋯ menu.
-												</p>
-											) : (
-												<p>
-													Delivery code: <code>{observed.errorCode}</code>
-												</p>
-											)}
-										</SkillPopover>
-									) : (
-										<span role={requesting || waiting || attention ? "status" : undefined}>
-											{status}
-										</span>
-									)}
-								</span>
-								<span className={styles.folder}>
-									<SkillPopover
-										hover
-										label={`Skill folders for ${device.name}`}
-										triggerContent={
-											<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-											</svg>
-										}
-									>
-										<dl className={styles.folders}>
-											<div>
-												<dt>Shared skills folder</dt>
-												<dd>
-													<code>
-														{state?.targets.find(target => target.targetId === "agents")
-															?.deploymentRoot ?? "HOME/.agents/skills"}
-													</code>
-												</dd>
-											</div>
-											{folders.map(item => (
-												<div key={item.skillId}>
-													<dt>
-														{item.relationship === "source"
-															? "Original skill folder"
-															: "Skill folder on this device"}
-													</dt>
-													<dd>
-														<code>{item.location}</code>
-													</dd>
-												</div>
-											))}
-										</dl>
-									</SkillPopover>
-								</span>
-								<span className={styles.menu}>
-									{(actions.length > 0 || canViewLocal || originals.length > 0) && (
-										<SkillActions label={`Skill actions for ${device.name}`}>
-											{actions.map(action => (
-												<button
-													key={action}
-													type="button"
-													disabled={disabled}
-													data-danger={action === "discard-local" || undefined}
-													onClick={() => act(action)}
-												>
-													{actionLabels[action]}
-												</button>
-											))}
-											{canViewLocal && (
-												<Link to={`/devices/${device.deviceId}/local/${canViewLocal}`}>
-													Open this device's version
-												</Link>
-											)}
-											{originals.map(item => (
-												<Link
-													key={item.skillId}
-													to={`/devices/${device.deviceId}/local/${item.skillId}`}
-												>
-													Open the original on this device
-												</Link>
-											))}
-										</SkillActions>
-									)}
-								</span>
-							</li>
-						);
-					})}
+					rows.map(row => (
+						<SkillDeliveryRow
+							key={row.device.deviceId}
+							delivery={row}
+							revisionId={revisionId}
+							disabled={disabled}
+							separating={
+								change.isPending &&
+								variables?.deviceId === row.device.deviceId &&
+								variables.request.action === "keep-local" &&
+								variables.request.operationId !== row.observed?.operationId
+							}
+							sharingStopped={sharingStopped}
+							rowRef={targetDeviceId === row.device.deviceId ? targetRow : undefined}
+							onAct={action =>
+								change.mutate(newSkillAction(row.device.deviceId, skillId, revisionId, action, row.observed))
+							}
+							onChooseVersion={onChooseVersion}
+						/>
+					))}
 			</ul>
 		</>
 	);

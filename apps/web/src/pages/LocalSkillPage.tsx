@@ -1,30 +1,24 @@
-import { builtinLabel, isOwnCopy, isPersonal } from "../api/skillLabels";
-import { isRevoked } from "../api/devices";
-import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-	deviceOnline,
-	localCommand,
-	newLocalCommand,
-	promotedSkillId,
-	type LocalCommand,
-	type LocalInventory
-} from "../api/deployments";
-import { useSharedLibrary } from "../hooks/useSharedLibrary";
-import { RenameSkillDialog } from "../components/RenameSkillDialog";
-import { deploymentQuery, devicesQuery, onlinePollInterval, refreshResources } from "../api/queries";
-import type { LibraryFileInput } from "../api/library";
+import { deviceOnline } from "../api/deployments";
+import { isBroken } from "../api/deploymentStatus";
+import { isRevoked } from "../api/devices";
+import { deploymentQuery, devicesQuery, onlinePollInterval } from "../api/queries";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
-import { useServerConnection } from "../hooks/useServerConnection";
+import { builtinLabel, isOwnCopy, isPersonal } from "../api/skillLabels";
 import { lastSeenLabel } from "../components/lastSeenLabel";
 import { LibraryBackLink } from "../components/LibraryBackLink";
-import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
-import styles from "./LocalSkillPage.module.css";
+import { RenameSkillDialog } from "../components/RenameSkillDialog";
 import { SkillActions, SkillPopover } from "../components/SkillActions";
 import { SkillHeader, SkillSummary } from "../components/SkillHeader";
 import { decodeText } from "../editor/files";
 import { frontmatterDescription } from "../editor/frontmatter";
+import { useLocalSkillDraft } from "../hooks/useLocalSkillDraft";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { useSharedLibrary } from "../hooks/useSharedLibrary";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
+import styles from "./LocalSkillPage.module.css";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
@@ -48,24 +42,25 @@ function LocalSkillSession({
 	deviceId: string;
 	skillId: string;
 }) {
-	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
 	const navigate = useNavigate();
 	const inventory = useQuery({ ...deploymentQuery(deviceId), refetchInterval: onlinePollInterval });
 	const devices = useQuery({ ...devicesQuery, refetchInterval: onlinePollInterval });
-	const [files, setFiles] = useState<LibraryFileInput[] | null>(null);
-	const [revision, setRevision] = useState<string | null>(null);
-	const [name, setName] = useState("");
-	const [dirty, setDirty] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<unknown>(null);
-	const errorMessage = describeActionError(error, isUnavailable);
-	const [pending, setPending] = useState<LocalCommand | null>(null);
-	const [message, setMessage] = useState("");
-	const [sharingSkillId, setSharingSkillId] = useState<string | null>(null);
 	const [renaming, setRenaming] = useState<string | null>(null);
+	const skill = inventory.data?.localSkills.find(item => item.skillId === skillId);
+	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
+	const revoked = !!owner && isRevoked(owner);
+	const online = !isUnavailable && owner !== undefined && !revoked && deviceOnline(inventory.data);
+	const draft = useLocalSkillDraft({
+		deviceId,
+		skillId,
+		inventoryRevision: skill && (skill.revisionId ?? null),
+		online,
+		csrfToken
+	});
+	const { files, revision, name, dirty, busy, pending, message, sharingSkillId } = draft;
+	const errorMessage = describeActionError(draft.error, isUnavailable);
 	useUnsavedChanges(dirty);
-	const skill: LocalInventory | undefined = inventory.data?.localSkills.find(item => item.skillId === skillId);
 	const { library: sharedLibrary, published } = useSharedLibrary(
 		sharingSkillId,
 		!!skill?.sharedSkillId || sharingSkillId !== null
@@ -80,93 +75,18 @@ function LocalSkillSession({
 	const alias = skill?.relationship === "alias";
 	const editable = !!skill && isOwnCopy(skill) && sharingSkillId === null;
 	const canStartSharing = editable && (!skill.sharedSkillId || canReshare);
-	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
-	const revoked = !!owner && isRevoked(owner);
-	const online = !isUnavailable && owner !== undefined && !revoked && deviceOnline(inventory.data);
-	const mounted = useRef(false);
-	const autoReadStarted = useRef(false);
-	useEffect(() => {
-		mounted.current = true;
-		return () => {
-			mounted.current = false;
-		};
-	}, []);
-	const execute = useCallback(
-		async (request: LocalCommand) => {
-			if (!online) return;
-			if (!csrfToken) {
-				setError(new Error("Sign in again to access this device. Your draft remains here."));
-				return;
-			}
-			setBusy(true);
-			setError(null);
-			setPending(request);
-			setMessage("");
-			try {
-				const result = await localCommand(deviceId, request, csrfToken);
-				if (!mounted.current) return;
-				if (request.action === "read" || request.action === "edit") {
-					if (!result.revisionId || !result.name || (!result.files && request.action === "read"))
-						throw new Error("The device returned incomplete skill content.");
-					if (result.files) setFiles(result.files);
-					setRevision(result.revisionId);
-					setName(result.name);
-					setDirty(false);
-					if (request.action === "edit") setMessage("Saved on this device.");
-				} else if (request.action === "delete") {
-					setDirty(false);
-					navigate("/");
-				} else if (request.action === "promote") {
-					setSharingSkillId(promotedSkillId(result));
-					setMessage("Sharing queued. Opening the shared skill when publication completes.");
-				} else {
-					setMessage("Sharing queued. This skill will follow shared changes on all paired devices.");
-				}
-				setPending(null);
-				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
-				if (request.action === "promote") void refreshResources(client, "library");
-			} catch (failure) {
-				if (!mounted.current) return;
-				setError(failure);
-			} finally {
-				if (mounted.current) setBusy(false);
-			}
-		},
-		[csrfToken, online, deviceId, navigate, client]
-	);
-	const inventoryRevision = skill?.revisionId;
-	const hasSkill = skill !== undefined;
-	useEffect(() => {
-		if (!hasSkill || !online || !csrfToken || autoReadStarted.current) return;
-		autoReadStarted.current = true;
-		void execute(newLocalCommand(skillId, "read", inventoryRevision));
-	}, [hasSkill, online, csrfToken, inventoryRevision, skillId, execute]);
-	function command(action: string) {
-		if (!csrfToken || !online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
-		if (action === "promote" && (!canStartSharing || dirty)) return;
-		void execute(
-			newLocalCommand(skillId, action, revision ?? skill?.revisionId, action === "edit" ? { name, files } : {})
-		);
-	}
-	const canRename = editable && !!csrfToken && online && !busy && pending === null;
-	function rename(next: string) {
-		if (!canRename) return;
-		setName(next);
-		setDirty(true);
-		void execute(newLocalCommand(skillId, "edit", revision ?? skill?.revisionId, { name: next, files }));
+	const ready = online && !!csrfToken && !busy && pending === null;
+	const canRename = editable && ready;
+	function save() {
+		if (editable && ready && dirty) draft.save();
 	}
 	function discard() {
-		if (!window.confirm("Discard your unsaved changes and load the version on this device?")) return;
-		setFiles(null);
-		setRevision(null);
-		setDirty(false);
-		if (csrfToken && online) void execute(newLocalCommand(skillId, "read", skill?.revisionId));
+		if (window.confirm("Discard your unsaved changes and load the version on this device?")) draft.discard();
 	}
 	const computer = owner?.name ?? "this device";
 	const skillFile = files?.find(file => file.relativePath === "SKILL.md");
 	const skillText = skillFile ? decodeText(skillFile) : null;
-	const shareBlocked =
-		!canStartSharing || !csrfToken || !online || busy || dirty || !skill?.revisionId || pending !== null;
+	const shareBlocked = !canStartSharing || !ready || dirty || !skill.revisionId;
 	return (
 		<div className={styles.page}>
 			<LibraryBackLink />
@@ -184,11 +104,7 @@ function LocalSkillSession({
 									Rename
 								</button>
 							)}
-							<button
-								type="button"
-								disabled={!csrfToken || !online || busy || dirty || pending !== null}
-								onClick={() => command("read")}
-							>
+							<button type="button" disabled={!ready || dirty} onClick={() => draft.run("read")}>
 								<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
 									<path d="M21 4v6h-6M3 20v-6h6M20.7 10a9 9 0 0 0-15-4.7L3.5 8m-.2 6a9 9 0 0 0 15 4.7l2.2-2.7" />
 								</svg>
@@ -201,11 +117,9 @@ function LocalSkillSession({
 								<button
 									type="button"
 									data-danger
-									disabled={
-										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
-									}
+									disabled={!ready || dirty || !skill.revisionId}
 									onClick={() => {
-										if (window.confirm(`Delete this skill from ${computer}?`)) command("delete");
+										if (window.confirm(`Delete this skill from ${computer}?`)) draft.run("delete");
 									}}
 								>
 									<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -249,16 +163,14 @@ function LocalSkillSession({
 						) : !online ? (
 							<span>Offline</span>
 						) : null}
-						{(skill.status === "conflict" || skill.status === "invalid") && (
-							<span className={styles.attention}>Needs attention</span>
-						)}
+						{isBroken(skill) && <span className={styles.attention}>Needs attention</span>}
 						{(canStartSharing || sharingSkillId) && (
 							<button
 								type="button"
 								data-pill=""
 								disabled={shareBlocked}
 								title={sharingSkillId ? undefined : `Share ${skill.name} with all devices`}
-								onClick={() => command("promote")}
+								onClick={() => draft.run("promote")}
 							>
 								{sharingSkillId ? "Sharing…" : "Share"}
 							</button>
@@ -341,7 +253,7 @@ function LocalSkillSession({
 							className={styles.secondaryButton}
 							type="button"
 							disabled={busy || !online || !csrfToken}
-							onClick={() => void execute(pending)}
+							onClick={draft.retry}
 						>
 							Retry same action
 						</button>
@@ -351,8 +263,7 @@ function LocalSkillSession({
 						type="button"
 						disabled={busy}
 						onClick={() => {
-							setPending(null);
-							setError(null);
+							draft.dismissError();
 							void inventory.refetch();
 						}}
 					>
@@ -386,7 +297,7 @@ function LocalSkillSession({
 					onClose={() => setRenaming(null)}
 					onRename={next => {
 						setRenaming(null);
-						rename(next);
+						if (canRename) draft.save(next);
 					}}
 				/>
 			)}
@@ -395,12 +306,9 @@ function LocalSkillSession({
 					<SkillFilesEditor
 						editSessionKey={`${deviceId}:${skillId}:${revision}`}
 						files={files}
-						onChange={next => {
-							setFiles(next);
-							setDirty(true);
-						}}
+						onChange={draft.edit}
 						readOnly={!editable || busy || pending !== null}
-						onSave={() => command("edit")}
+						onSave={save}
 						saving={busy}
 						actions={
 							(editable || dirty) && (
@@ -420,8 +328,8 @@ function LocalSkillSession({
 										<button
 											className={styles.primaryButton}
 											type="button"
-											disabled={!csrfToken || !online || busy || !dirty || pending !== null}
-											onClick={() => command("edit")}
+											disabled={!ready || !dirty}
+											onClick={save}
 										>
 											{dirty && busy ? "Saving…" : "Save"}
 										</button>
