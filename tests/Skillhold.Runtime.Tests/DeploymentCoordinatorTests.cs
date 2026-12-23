@@ -317,25 +317,30 @@ public sealed class DeploymentCoordinatorTests {
 	[Fact]
 	public async Task ManyLongDescriptionsStillFitInOneReport() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
-		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Crowded device");
-		// Each character takes six bytes in the report, so without a shared limit these alone would exceed 2 MiB.
+		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Crowded device", new InventoryReportCounter());
+		// Each character takes six bytes in the report. The names and paths alone fill most of its 2 MiB.
+		var prefix = new string('ż', 120);
 		var text = $"---\ndescription: {new string('ż', LocalSkillInventoryItem.MaxDescriptionLength)}\n---\n";
-		for (var index = 0; index < 800; index++) await WriteSkillAsync(agent, $"crowded-{index:D3}", text);
+		for (var index = 0; index < 900; index++) await WriteSkillAsync(agent, $"{prefix}{index:D3}", text);
 
 		await agent.CycleAsync();
 
 		var skills = (await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills;
-		Assert.Equal(800, skills.Count);
-		Assert.NotNull(skills.Single(item => item.Name == "crowded-000").Description);
-		Assert.Null(skills.Single(item => item.Name == "crowded-799").Description);
+		Assert.Equal(900, skills.Count);
+		Assert.NotNull(skills.Single(item => item.Name == prefix + "000").Description);
+		Assert.Null(skills.Single(item => item.Name == prefix + "899").Description);
 	}
 
 	private sealed class InventoryReportCounter : DelegatingHandler {
 		public int Reports;
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			if (request.RequestUri!.AbsolutePath.EndsWith("/deployment/inventory", StringComparison.Ordinal))
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (request.RequestUri!.AbsolutePath.EndsWith("/deployment/inventory", StringComparison.Ordinal)) {
 				Interlocked.Increment(ref Reports);
-			return base.SendAsync(request, cancellationToken);
+				// The in-memory server only enforces its size limit on requests that declare their length.
+				await request.Content!.LoadIntoBufferAsync(cancellationToken);
+				_ = request.Content.Headers.ContentLength;
+			}
+			return await base.SendAsync(request, cancellationToken);
 		}
 	}
 }
