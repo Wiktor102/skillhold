@@ -1,13 +1,14 @@
-import { newOperationId } from "../api/operationId";
+import { useOperationId } from "../hooks/useOperationId";
+import { useSharedLibrary } from "../hooks/useSharedLibrary";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
-import { localCommand } from "../api/deployments";
+import { refreshResources } from "../api/queries";
+import { localCommand, promotedSkillId } from "../api/deployments";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
-import { libraryQuery, refreshResources } from "../api/queries";
 import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
 import { Dialog } from "../components/Dialog";
 import dialog from "../components/Dialog.module.css";
@@ -65,10 +66,10 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 	const [createdId, setCreatedId] = useState<string | null>(null);
 	const [sharing, setSharing] = useState<{ name: string; skillId?: string } | null>(null);
 	const [sharedId, setSharedId] = useState<string | null>(null);
-	const shareOperation = useRef<{ key: string; id: string } | null>(null);
+	const shareOperation = useOperationId();
 	const [shareError, setShareError] = useState<unknown>(null);
 	const clearUnsaved = useUnsavedChanges(!createdId && !!(name || description || archive));
-	const operation = useRef<{ key: string; id: string } | null>(null);
+	const operation = useOperationId();
 	const navigate = useNavigate();
 	const client = useQueryClient();
 	useEffect(() => {
@@ -84,15 +85,9 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		next.delete("group");
 		setParams(next, { replace: true });
 	}, [params, setParams]);
-	const isPublished = (skills: { skillId: string; isShared: boolean; isDeleted: boolean }[] = []) =>
-		skills.some(skill => skill.skillId === sharing?.skillId && skill.isShared && !skill.isDeleted);
-	// Poll like the computer's skill page does until the shared skill appears.
-	const query = useQuery({
-		// A deleted skill still belongs in the default list while a device has edits to settle.
-		...libraryQuery(true),
-		refetchInterval: ({ state }) => (sharing?.skillId && !isPublished(state.data?.skills) ? 1_000 : false)
-	});
-	if (sharing?.skillId && isPublished(query.data?.skills)) {
+	// A deleted skill still belongs in the default list while a device has edits to settle.
+	const { library: query, published } = useSharedLibrary(sharing?.skillId);
+	if (sharing?.skillId && published) {
 		setSharing(null);
 		setSharedId(sharing.skillId);
 	}
@@ -124,14 +119,13 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		setError("");
 		try {
 			const content = importing && archive ? bytesToBase64(new Uint8Array(await archive.arrayBuffer())) : "";
-			const key = JSON.stringify([importing, name, importing ? content : description]);
-			if (operation.current?.key !== key) operation.current = { key, id: newOperationId() };
+			const operationId = operation.idFor(importing, name, importing ? content : description);
 			const result = await mutateLibrary(
 				importing ? "imports/archive" : "skills",
 				importing
-					? { operationId: operation.current.id, name, archiveBase64: content }
+					? { operationId, name, archiveBase64: content }
 					: {
-							operationId: operation.current.id,
+							operationId,
 							name,
 							files: [
 								textFile(
@@ -160,23 +154,19 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		if (!csrfToken || isUnavailable || sharing || !copy.local) return;
 		setSharing({ name: row.name });
 		setShareError(null);
-		// Retrying the same copy and revision replays the operation, so the device reports the earlier result.
-		const key = JSON.stringify([copy.device.deviceId, copy.local.skillId, copy.local.revisionId]);
-		if (shareOperation.current?.key !== key) shareOperation.current = { key, id: newOperationId() };
 		try {
 			const result = await localCommand(
 				copy.device.deviceId,
 				{
-					operationId: shareOperation.current.id,
+					operationId: shareOperation.idFor(copy.device.deviceId, copy.local.skillId, copy.local.revisionId),
 					skillId: copy.local.skillId,
 					action: "promote",
 					expectedRevisionId: copy.local.revisionId ?? null
 				},
 				csrfToken
 			);
-			if (!result.skillId) throw new Error("The device returned no shared skill identity.");
-			shareOperation.current = null;
-			setSharing({ name: row.name, skillId: result.skillId });
+			setSharing({ name: row.name, skillId: promotedSkillId(result) });
+			shareOperation.forget();
 			void refreshResources(client, "library");
 		} catch (failure) {
 			setSharing(null);

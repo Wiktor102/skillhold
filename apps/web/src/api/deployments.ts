@@ -19,6 +19,16 @@ export function fetchDeployments(id: string, signal?: AbortSignal): Promise<Depl
 	});
 }
 
+/** A command checked against the revision this page last read, so the device refuses it once its copy changed. */
+export function newLocalCommand(
+	skillId: string,
+	action: string,
+	revisionId: string | null | undefined,
+	content: Pick<LocalCommand, "name" | "files"> = {}
+): LocalCommand {
+	return { operationId: newOperationId(), skillId, action, expectedRevisionId: revisionId ?? null, ...content };
+}
+
 export async function localCommand(id: string, request: LocalCommand, csrf: string): Promise<LocalResult> {
 	const result = await postJson(
 		`${endpoint(id)}/local-commands`,
@@ -32,6 +42,11 @@ export async function localCommand(id: string, request: LocalCommand, csrf: stri
 			`Local action ${result.status}: ${result.errorCode ?? "The device rejected the request. Reload its metadata before trying again."}`
 		);
 	return result;
+}
+/** The shared skill a device's "promote" command created. */
+export function promotedSkillId(result: LocalResult): string {
+	if (!result.skillId) throw new Error("The device returned no shared skill identity.");
+	return result.skillId;
 }
 export function deviceOnline(state: DeploymentState | undefined): boolean {
 	return state?.lastReportedAt != null && Date.now() - new Date(state.lastReportedAt).getTime() < 90_000;

@@ -9,6 +9,10 @@ export type {
 
 export const DEVICES_ENDPOINT = "/api/devices";
 
+export function isRevoked(device: DeviceSummaryResponse) {
+	return device.revokedAt !== null || device.state.toLowerCase() === "revoked";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }

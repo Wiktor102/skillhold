@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { resolution, resolveConflict, type Conflict } from "../api/conflicts";
 import { deviceOnline, newSkillAction, skillDeviceAction, type SkillAction } from "../api/deployments";
+import { sharedSkillOn } from "../api/deploymentStatus";
 import type { DeviceSummary } from "../api/devices";
 import type { LibrarySnapshot } from "../api/library";
 import { newOperationId } from "../api/operationId";
@@ -81,7 +82,7 @@ export function SkillConflict({
 	const deviceId = sourceDeviceId(incomingRevision?.source);
 	const device = devices?.find(item => item.deviceId === deviceId && item.revokedAt === null);
 	const inventory = useQuery({ ...deploymentQuery(device?.deviceId ?? ""), enabled: !!device });
-	const observed = inventory.data?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
+	const { observed } = sharedSkillOn(inventory.data, skillId);
 	const can = (action: string) => observed?.allowedActions?.includes(action) === true;
 
 	const settle = useMutation({

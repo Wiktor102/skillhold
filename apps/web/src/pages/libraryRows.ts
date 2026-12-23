@@ -1,7 +1,8 @@
 import type { components } from "@skillhold/api-client";
 import { deviceOnline, type DeploymentState, type LocalInventory } from "../api/deployments";
 import type { DeviceSummary } from "../api/devices";
-import { builtinLabel, isBuiltin } from "../api/skillLabels";
+import { hasSharedCopy, isBroken, sharedSkillOn } from "../api/deploymentStatus";
+import { builtinLabel, isBuiltin, isReadyToShare } from "../api/skillLabels";
 
 type SharedSkill = components["schemas"]["LibrarySkillSummary"];
 
@@ -42,9 +43,6 @@ export type LibraryRow = {
 	shareable?: SkillCopy;
 };
 
-// Deliveries that leave no copy of the shared skill on the computer.
-const absent = new Set(["disabled", "retained", "not-present"]);
-
 type Unsettled = "edited" | "failed" | "requested";
 
 /**
@@ -52,10 +50,8 @@ type Unsettled = "edited" | "failed" | "requested";
  * a separate one, is settled. A requested keep or discard stays unsettled until the device reports it done.
  */
 function unsettledDeletion(state: DeploymentState | undefined, skillId: string): Unsettled | undefined {
-	const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
-	const copies = state?.localSkills.filter(item => item.sharedSkillId === skillId) ?? [];
-	if (!observed || observed.status === "local" || absent.has(observed.status)) return;
-	if (copies.some(item => item.relationship === "exception")) return;
+	const { observed, copies, separate } = sharedSkillOn(state, skillId);
+	if (!hasSharedCopy(observed) || separate) return;
 	// An offline device hides its last status, but still reports why delivery stopped.
 	if (observed.status === "conflict" || observed.errorCode === "versions_differ") return "edited";
 	if (observed.needsAttention) return "failed";
@@ -133,8 +129,7 @@ export function buildLibraryRows({
 			if (observation.needsAttention) reportedAttention.add(observation.skillId);
 		}
 		for (const skill of state?.localSkills ?? []) {
-			if (skill.sharedSkillId && (skill.status === "conflict" || skill.status === "invalid"))
-				reportedAttention.add(skill.sharedSkillId);
+			if (skill.sharedSkillId && isBroken(skill)) reportedAttention.add(skill.sharedSkillId);
 		}
 	}
 
@@ -178,20 +173,16 @@ export function buildLibraryRows({
 		}
 		if (!byName.has(skill.name)) byName.set(skill.name, row);
 		for (const { device, state } of computers) {
-			const observed = state?.observed.find(item => item.skillId === skill.skillId && item.targetId === "agents");
-			if (!observed || absent.has(observed.status)) continue;
-			const localCopies = state?.localSkills.filter(item => item.sharedSkillId === skill.skillId) ?? [];
+			const { observed, attention, separate } = sharedSkillOn(state, skill.skillId);
+			if (!hasSharedCopy(observed)) continue;
 			row.copies.push({
 				kind: "shared",
 				device,
 				online: deviceOnline(state),
-				attention:
-					observed.needsAttention === true ||
-					localCopies.some(item => item.status === "conflict" || item.status === "invalid"),
+				attention,
 				to: `/skills/${skill.skillId}#computer-${device.deviceId}`
 			});
-			if (observed.status === "local" || localCopies.some(item => item.relationship === "exception"))
-				specific.set(row, [...(specific.get(row) ?? []), device.name]);
+			if (separate) specific.set(row, [...(specific.get(row) ?? []), device.name]);
 			// An offline computer may already hold the current revision; only a stale one is still waiting.
 			else if (
 				observed.status === "pending" ||
@@ -232,7 +223,7 @@ export function buildLibraryRows({
 						rows.push(row);
 					}
 				}
-				const attention = skill.status === "conflict" || skill.status === "invalid";
+				const attention = isBroken(skill);
 				row.attention ||= attention;
 				row.copies.push({
 					kind: "local",
@@ -260,14 +251,7 @@ export function buildLibraryRows({
 			const skill = only?.local;
 			const sharedId = skill?.sharedSkillId;
 			const stopped = sharedId ? sharedById.get(sharedId) : undefined;
-			if (
-				skill &&
-				(skill.kind === "personal" || skill.kind === "managed") &&
-				skill.relationship !== "following" &&
-				skill.status === "available" &&
-				skill.revisionId &&
-				(!sharedId || (stopped?.isShared === false && !stopped.isDeleted))
-			)
+			if (skill && isReadyToShare(skill) && (!sharedId || (stopped?.isShared === false && !stopped.isDeleted)))
 				row.shareable = only;
 		}
 		const names = localCopies.map(copy => describeCopy(copy, localCopies));
