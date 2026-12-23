@@ -255,8 +255,7 @@ export function buildLibraryRows({
 			row.to = inScope.length === 1 ? inScope[0].to : undefined;
 		if (!row.shared) {
 			// Copies can disagree. The first listed device that reports a description speaks for the row; older ones send none.
-			if (!row.builtin)
-				row.description = inScope.find(copy => copy.local?.description)?.local?.description ?? undefined;
+			row.description = inScope.find(copy => copy.local?.description)?.local?.description ?? row.description;
 			const only = localCopies.length === 1 ? localCopies[0] : undefined;
 			const skill = only?.local;
 			const sharedId = skill?.sharedSkillId;

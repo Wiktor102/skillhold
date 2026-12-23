@@ -315,20 +315,18 @@ public sealed class DeploymentCoordinatorTests {
 	}
 
 	[Fact]
-	public async Task ManyLongDescriptionsStillFitInOneReport() {
+	public async Task ReportsTooLargeWithDescriptionsStillListEverySkill() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Crowded device", new InventoryReportCounter());
-		// Each character takes six bytes in the report. The names and paths alone fill most of its 2 MiB.
-		var prefix = new string('ż', 120);
+		// Each character takes six bytes in the report, so these descriptions alone exceed its 2 MiB.
 		var text = $"---\ndescription: {new string('ż', LocalSkillInventoryItem.MaxDescriptionLength)}\n---\n";
-		for (var index = 0; index < 900; index++) await WriteSkillAsync(agent, $"{prefix}{index:D3}", text);
+		for (var index = 0; index < 750; index++) await WriteSkillAsync(agent, $"skill-{index}", text);
 
 		await agent.CycleAsync();
 
 		var skills = (await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills;
-		Assert.Equal(900, skills.Count);
-		Assert.NotNull(skills.Single(item => item.Name == prefix + "000").Description);
-		Assert.Null(skills.Single(item => item.Name == prefix + "899").Description);
+		Assert.Equal(750, skills.Count);
+		Assert.All(skills, skill => Assert.Null(skill.Description));
 	}
 
 	private sealed class InventoryReportCounter : DelegatingHandler {

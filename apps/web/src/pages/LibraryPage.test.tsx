@@ -719,7 +719,7 @@ it("describes unshared skills from their devices", async () => {
 					local("lint", "lint-rules"),
 					local("review-laptop", "review", { description: null }),
 					local("sql-laptop", "sql", { description: "Laptop words" }),
-					local("helper", "helper", { kind: "system", targetIds: ["codex"], description: "Ignored" })
+					local("helper", "helper", { kind: "system", targetIds: ["codex"] })
 				]
 			},
 			workstation: {

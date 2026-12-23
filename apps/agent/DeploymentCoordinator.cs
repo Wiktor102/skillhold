@@ -139,7 +139,7 @@ public sealed class DeploymentCoordinator {
 		// Discovery omits clean owned folders. Retained inventory metadata for
 		// those paths is provenance, not a second missing personal copy.
 		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
-			SamePath(item.Directory, deployment.Path))).ToArray();
+			SamePath(item.Directory, deployment.Path)));
 		var inventory = new DeploymentInventoryRequest(targets.Where(t => t.TargetId.Value == "agents").Select(ToTransport).ToArray(),
 			personalItems.Select(item => {
 				var dirtyDeployment = scan.Edits.FirstOrDefault(e => SamePath(e.Deployment.Path, item.Directory!));
@@ -163,30 +163,25 @@ public sealed class DeploymentCoordinator {
 					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
 					item.Targets.Select(t => t.Value).ToArray(), item.Directory,
 					relation is "stopped" ? null : association.Value is null ? null : association.Key,
-					relation is "stopped" ? null : relation);
+					relation is "stopped" ? null : relation, ReportedDescription(item));
 			}).ToArray());
-		// The server refuses inventories over 2 MiB, so descriptions only use room the rest leaves. Later skills go without.
-		var descriptionBytes = Math.Min(512 * 1024, 2 * 1024 * 1024 - JsonSerializer.SerializeToUtf8Bytes(inventory, Json).Length);
-		const int maximum = Skillhold.Contracts.Transport.LocalSkillInventoryItem.MaxDescriptionLength;
-		string? ReportedDescription(Skillhold.AgentAdapters.LocalSkillInventoryItem item) {
-			// The Library labels built-in skills itself.
-			if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) return null;
-			var text = item.Description?.Trim();
-			if (string.IsNullOrEmpty(text)) return null;
-			if (text.Length > maximum) {
-				var end = maximum - 1;
-				if (char.IsHighSurrogate(text[end - 1])) end--;
-				text = text[..end].TrimEnd() + "…";
-			}
-			var bytes = JsonEncodedText.Encode(text).EncodedUtf8Bytes.Length;
-			if (bytes > descriptionBytes) return null;
-			descriptionBytes -= bytes;
-			return text;
-		}
-		await api.ReportInventoryAsync(inventory with {
-			LocalSkills = inventory.LocalSkills.Zip(personalItems, (skill, item) => skill with { Description = ReportedDescription(item) }).ToArray(),
-		}, ct);
+		// The server refuses reports over 2 MiB. Listing the skills matters more than describing them.
+		if (JsonSerializer.SerializeToUtf8Bytes(inventory, Json).Length > 2 * 1024 * 1024)
+			inventory = inventory with { LocalSkills = inventory.LocalSkills.Select(skill => skill with { Description = null }).ToArray() };
+		await api.ReportInventoryAsync(inventory, ct);
 		return items;
+	}
+
+	private static string? ReportedDescription(Skillhold.AgentAdapters.LocalSkillInventoryItem item) {
+		const int maximum = Skillhold.Contracts.Transport.LocalSkillInventoryItem.MaxDescriptionLength;
+		// The Library labels built-in skills itself.
+		if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) return null;
+		var text = item.Description?.Trim();
+		if (string.IsNullOrEmpty(text)) return null;
+		if (text.Length <= maximum) return text;
+		var end = maximum - 1;
+		if (char.IsHighSurrogate(text[end - 1])) end--;
+		return text[..end].TrimEnd() + "…";
 	}
 
 	public async Task ReconcileAsync(CancellationToken ct) {

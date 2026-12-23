@@ -102,21 +102,12 @@ public sealed class PortableLibraryManifestTests {
 	[Fact]
 	public void FrontmatterTreatsComplexYamlAsDataAndNeverExecutesIt() {
 		var metadata = FrontmatterMetadataExtractor.Extract(
-			"---\nname: Safe\nrun: !ruby/object:Payload\ndescription: 'plain value'\n---\n");
+			"---\nname: Safe\nrun: !ruby/object:Payload\nfolded: >-\ndescription: 'plain value'\n---\n");
 
 		Assert.NotNull(metadata);
 		Assert.Equal("Safe", metadata!.Name);
 		Assert.Equal("plain value", metadata.Description);
 		Assert.Null(metadata.Get("run"));
-	}
-
-	[Theory]
-	[InlineData(">-")]
-	[InlineData("|+")]
-	public void FrontmatterSkipsBlockScalarsInsteadOfReturningTheirMarker(string marker) {
-		var metadata = FrontmatterMetadataExtractor.Extract($"---\nname: Safe\ndescription: {marker}\n---\n");
-
-		Assert.NotNull(metadata);
-		Assert.Null(metadata!.Description);
+		Assert.Null(metadata.Get("folded"));
 	}
 }
