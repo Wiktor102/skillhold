@@ -98,10 +98,10 @@ try {
 	await page.screenshot({ path: resolve(evidence, "editor-preview.png") });
 	console.log("Real Markdown preview and syntax highlighting passed");
 
-	await page.getByRole("link", { name: "Settings", exact: true }).click();
-	await page.getByText(/^Version /).waitFor();
-	assert.equal(await page.getByRole("button", { name: /update/i }).count(), 0);
-	await page.screenshot({ path: resolve(evidence, "settings.png") });
+	await page
+		.getByRole("banner")
+		.getByText(/^Version /)
+		.waitFor();
 	await page.getByRole("link", { name: "Devices", exact: true }).click();
 	const deviceB = page.locator("li").filter({
 		has: page.getByRole("heading", { name: "Fixture B", exact: true })

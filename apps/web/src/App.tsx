@@ -21,7 +21,6 @@ import { notifySessionChanged, sessionChangedEvent } from "./api/sessionEvents";
 const SkillPage = lazy(() => import("./pages/SkillPage").then(m => ({ default: m.SkillPage })));
 const LocalSkillPage = lazy(() => import("./pages/LocalSkillPage").then(m => ({ default: m.LocalSkillPage })));
 const ActivityPage = lazy(() => import("./pages/ActivityPage").then(m => ({ default: m.ActivityPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then(m => ({ default: m.SettingsPage })));
 
 const setupStatusQueryKey = ["setup-status"] as const;
 const sessionQueryKey = ["auth-session"] as const;
@@ -101,6 +100,7 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 				/>
 				<Route path="conflicts" element={<ConflictsRedirect onSessionExpired={handleSessionExpired} />} />
 				<Route path="library" element={<LibraryRedirect />} />
+				<Route path="settings" element={<LibraryRedirect />} />
 				<Route
 					path="devices"
 					element={<DevicesPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
@@ -108,20 +108,6 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 				<Route
 					path="activity"
 					element={<ActivityPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route
-					path="settings"
-					element={
-						<SettingsPage
-							csrfToken={csrfToken}
-							sessionExpiresAt={session.expiresAt}
-							onLogout={() => {
-								if (!isUnavailable && confirmDiscard()) logoutMutation.mutate();
-							}}
-							isLoggingOut={logoutMutation.isPending}
-							onSessionExpired={handleSessionExpired}
-						/>
-					}
 				/>
 				<Route path="*" element={<NotFoundPage />} />
 			</Route>
