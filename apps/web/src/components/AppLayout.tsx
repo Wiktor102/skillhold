@@ -106,7 +106,7 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							<svg className={styles.sidebarIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
 								<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m3-12 4 4-4 4m-5-4h9" />
 							</svg>
-							{isLoggingOut ? "Signing out…" : "Sign out"}
+							<span className={styles.logoutLabel}>{isLoggingOut ? "Signing out…" : "Sign out"}</span>
 						</button>
 					</div>
 				</div>
