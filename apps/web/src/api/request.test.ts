@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isNetworkError, requestVoid, serverTransportEvent } from "./request";
+import { ApiRequestError, describeActionError, isNetworkError, requestVoid, serverTransportEvent } from "./request";
+import { sessionChangedEvent } from "./sessionEvents";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -120,4 +121,26 @@ it("accepts a slower session probe when newer responses also confirm reachabilit
 	const events = dispatch.mock.calls.map(([event]) => event).filter(event => event.type === serverTransportEvent);
 	expect(events).toHaveLength(2);
 	expect((events[1] as CustomEvent).detail).toEqual({ reachable: true, sessionCheck: true });
+});
+
+it.each([
+	["/api/library/skills", 401, 1],
+	["/api/devices", 403, 1],
+	["/api/devices", 409, 0],
+	["/api/auth/login", 401, 0],
+	["/api/auth/logout", 401, 0],
+	["/api/setup", 403, 0]
+])("%s failing with HTTP %s asks for %s session checks", async (endpoint, status, checks) => {
+	const dispatch = vi.spyOn(window, "dispatchEvent");
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status })));
+	await expect(requestVoid(endpoint, "loading synthetic data", {})).rejects.toMatchObject({ status });
+	expect(dispatch.mock.calls.filter(([event]) => event.type === sessionChangedEvent)).toHaveLength(checks);
+});
+
+it("describes failed actions, leaving outages to the connection banner", () => {
+	const lost = new ApiRequestError("Synthetic connection loss");
+	expect(describeActionError(null, false)).toBeNull();
+	expect(describeActionError(new ApiRequestError("Synthetic refusal", 409), true)).toBe("Synthetic refusal");
+	expect(describeActionError(lost, false, "Submit again.")).toBe("Submit again.");
+	expect(describeActionError(lost, true)).toBeNull();
 });

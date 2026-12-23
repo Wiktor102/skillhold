@@ -86,7 +86,7 @@ function renderPage(url = "/activity") {
 	render(
 		<QueryClientProvider client={client}>
 			<MemoryRouter initialEntries={[url]}>
-				<ActivityPage csrfToken="csrf" />
+				<ActivityPage />
 			</MemoryRouter>
 		</QueryClientProvider>
 	);

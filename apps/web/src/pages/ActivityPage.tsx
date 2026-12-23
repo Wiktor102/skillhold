@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
 import { conflictsQuery, recentChangesQuery, localActivityQuery } from "../api/queries";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { CompactList, CompactListGroup, CompactListRow } from "../components/CompactList";
 import styles from "./ActivityPage.module.css";
@@ -139,7 +139,7 @@ function dayLabel(date: Date) {
 	});
 }
 
-export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
+export function ActivityPage() {
 	const { isUnavailable } = useServerConnection();
 	const { devices, computers } = useComputerInventory();
 	const changes = useQuery(recentChangesQuery);
@@ -148,9 +148,6 @@ export function ActivityPage({ onSessionExpired }: { csrfToken: string | null; o
 	const queries = [devices, changes, localActivity, conflicts, ...computers.map(item => item.inventory)];
 	const error = queries.find(query => query.error && !isNetworkError(query.error))?.error;
 	const loading = queries.some(query => query.isPending);
-	useEffect(() => {
-		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
-	}, [error, onSessionExpired]);
 
 	// Renders again when the date changes, so "Today" stays true on a page left open overnight.
 	const [, setDate] = useState(() => new Date().toDateString());

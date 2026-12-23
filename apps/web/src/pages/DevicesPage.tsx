@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { createSearchParams, Link } from "react-router-dom";
 import {
 	approvePairing,
@@ -9,7 +9,7 @@ import {
 	type DeviceSummary,
 	type PendingPairingSummary
 } from "../api/devices";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { devicesQuery as devicesQueryOptions } from "../api/queries";
 import styles from "./DevicesPage.module.css";
@@ -23,11 +23,6 @@ import { InstallInstructions } from "../components/InstallInstructions";
 
 const devicesQueryKey = devicesQueryOptions.queryKey;
 const credentialWarningMs = 7 * 24 * 60 * 60 * 1000;
-
-type DevicesPageProps = {
-	csrfToken: string | null;
-	onSessionExpired?: () => void;
-};
 
 type DeviceAction = { type: "approve"; id: string } | { type: "reject"; id: string } | { type: "revoke"; id: string };
 
@@ -43,10 +38,6 @@ function formatDate(value: string | null): string {
 
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? value : dateFormatter.format(date);
-}
-
-function isUnauthorized(error: unknown): boolean {
-	return error instanceof ApiRequestError && error.status === 401;
 }
 
 function LoadingState() {
@@ -96,21 +87,19 @@ function DeviceRow({
 	version,
 	observedAt,
 	disabled,
-	onSessionExpired,
 	setPanel
 }: {
 	device: DeviceSummary;
 	version: ReactNode;
 	observedAt: number;
 	disabled: boolean;
-	onSessionExpired?: () => void;
 	setPanel: (panel: Panel) => void;
 }) {
 	const revoked = !!device.revokedAt || device.state.toLowerCase() === "revoked";
 	const remaining =
 		!revoked && device.credentialExpiresAt ? Date.parse(device.credentialExpiresAt) - observedAt : Infinity;
 	return (
-		<DeviceStatus device={device} observedAt={observedAt} onSessionExpired={onSessionExpired}>
+		<DeviceStatus device={device} observedAt={observedAt}>
 			{(status, online, count) => (
 				<CompactListRow
 					title={
@@ -190,7 +179,7 @@ function Confirmation({ title, code, actions }: { title: string; code: string; a
 	);
 }
 
-export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
+export function DevicesPage({ csrfToken }: { csrfToken: string | null }) {
 	const [panel, setPanel] = useState<Panel | null>(null);
 	const [initial, setInitial] = useState<string[] | null>(null);
 	const [connected, setConnected] = useState<string | null>(null);
@@ -218,11 +207,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 
 			return revokeDevice(action.id, csrfToken);
 		},
-		onError: error => {
-			if (isUnauthorized(error)) {
-				onSessionExpired?.();
-			}
-		},
 		onSuccess: (_, action) => {
 			if (action.type === "revoke" || panel?.type === "recover") setPanel(null);
 			if (action.type !== "revoke") {
@@ -235,12 +219,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			void queryClient.invalidateQueries({ queryKey: devicesQueryKey });
 		}
 	});
-
-	useEffect(() => {
-		if (isUnauthorized(devicesQuery.error)) {
-			onSessionExpired?.();
-		}
-	}, [devicesQuery.error, onSessionExpired]);
 
 	if (devicesQuery.isPending && !isUnavailable) {
 		return (
@@ -271,11 +249,10 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 	const devices: DeviceListResponse = devicesQuery.data;
 	const busy = actionMutation.isPending;
 	const disabled = isUnavailable || busy || !csrfToken;
-	const error = actionMutation.isError && (!isNetworkError(actionMutation.error) || !isUnavailable) && (
+	const errorMessage = describeActionError(actionMutation.error, isUnavailable);
+	const error = errorMessage && (
 		<p role="alert" className={styles.actionError}>
-			{isNetworkError(actionMutation.error)
-				? "The connection interrupted this action. Retry to check its result."
-				: describeApiError(actionMutation.error)}
+			{errorMessage}
 		</p>
 	);
 	function start() {
@@ -353,12 +330,7 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 			{!devices.devices.length && !devices.pairings.length && (
 				<p className={styles.statePanel}>Add your first device to sync your shared skills.</p>
 			)}
-			<ClientUpdates
-				devices={devices.devices}
-				csrfToken={csrfToken}
-				onSessionExpired={onSessionExpired}
-				onInstall={start}
-			>
+			<ClientUpdates devices={devices.devices} csrfToken={csrfToken} onInstall={start}>
 				{(version, releases) => {
 					const key = releases.find(r => r.version === panel?.device.agentVersion)?.trustKeyId;
 					return (
@@ -371,7 +343,6 @@ export function DevicesPage({ csrfToken, onSessionExpired }: DevicesPageProps) {
 										version={version(device)}
 										observedAt={devicesQuery.dataUpdatedAt}
 										disabled={disabled}
-										onSessionExpired={onSessionExpired}
 										setPanel={next => {
 											if (!busy) {
 												actionMutation.reset();

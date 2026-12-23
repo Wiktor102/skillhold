@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
 import { deploymentQuery, devicesQuery, libraryQuery } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
-import { describeApiError, ApiRequestError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "../components/lastSeenLabel";
 import { LibraryBackLink } from "../components/LibraryBackLink";
@@ -19,20 +19,26 @@ import { frontmatterDescription } from "../editor/frontmatter";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
-type LocalSkillPageProps = {
-	csrfToken: string | null;
-	onSessionExpired?: () => void;
-};
-export function LocalSkillPage(props: LocalSkillPageProps) {
+export function LocalSkillPage({ csrfToken }: { csrfToken: string | null }) {
 	const { deviceId = "", skillId = "" } = useParams();
-	return <LocalSkillSession key={JSON.stringify([deviceId, skillId])} {...props} deviceId={deviceId} skillId={skillId} />;
+	return (
+		<LocalSkillSession
+			key={JSON.stringify([deviceId, skillId])}
+			csrfToken={csrfToken}
+			deviceId={deviceId}
+			skillId={skillId}
+		/>
+	);
 }
 function LocalSkillSession({
 	csrfToken,
-	onSessionExpired,
 	deviceId,
 	skillId
-}: LocalSkillPageProps & { deviceId: string; skillId: string }) {
+}: {
+	csrfToken: string | null;
+	deviceId: string;
+	skillId: string;
+}) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
 	const navigate = useNavigate();
@@ -46,16 +52,13 @@ function LocalSkillSession({
 		retry: false,
 		refetchInterval: 30_000
 	});
-	useEffect(() => {
-		if ([inventory.error, devices.error].some(error => error instanceof ApiRequestError && error.status === 401))
-			onSessionExpired?.();
-	}, [inventory.error, devices.error, onSessionExpired]);
 	const [files, setFiles] = useState<LibraryFileInput[] | null>(null);
 	const [revision, setRevision] = useState<string | null>(null);
 	const [name, setName] = useState("");
 	const [dirty, setDirty] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
+	const errorMessage = describeActionError(error, isUnavailable);
 	const [pending, setPending] = useState<LocalCommand | null>(null);
 	const [message, setMessage] = useState("");
 	const [sharingSkillId, setSharingSkillId] = useState<string | null>(null);
@@ -139,12 +142,11 @@ function LocalSkillSession({
 			} catch (failure) {
 				if (!mounted.current) return;
 				setError(failure);
-				if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
 			} finally {
 				if (mounted.current) setBusy(false);
 			}
 		},
-		[csrfToken, online, deviceId, navigate, client, onSessionExpired]
+		[csrfToken, online, deviceId, navigate, client]
 	);
 	const inventoryRevision = skill?.revisionId;
 	const hasSkill = skill !== undefined;
@@ -367,11 +369,9 @@ function LocalSkillSession({
 			{!inventory.isPending && inventory.data && !skill && (
 				<p className={styles.notice}>This skill is no longer on {computer}.</p>
 			)}
-			{error != null && (!isNetworkError(error) || !isUnavailable) && (
+			{errorMessage && (
 				<p role="alert" className={styles.error}>
-					{isNetworkError(error)
-						? "The connection interrupted this action. Retry to check its result."
-						: describeApiError(error)}{" "}
+					{errorMessage}{" "}
 					{pending && (
 						<button
 							className={styles.secondaryButton}

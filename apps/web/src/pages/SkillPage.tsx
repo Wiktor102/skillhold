@@ -9,7 +9,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exportUrl, getHistory, getSkill, getSnapshot, mutateLibrary } from "../api/library";
 import { conflictsQuery, devicesQuery } from "../api/queries";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { sourceDeviceId } from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
@@ -18,19 +18,11 @@ import { SkillHeader } from "../components/SkillHeader";
 import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./SkillPage.module.css";
-export function SkillPage({ csrfToken, onSessionExpired }: { csrfToken: string | null; onSessionExpired?: () => void }) {
+export function SkillPage({ csrfToken }: { csrfToken: string | null }) {
 	const { skillId = "" } = useParams();
-	return <SkillEditor key={skillId} skillId={skillId} csrfToken={csrfToken} onSessionExpired={onSessionExpired} />;
+	return <SkillEditor key={skillId} skillId={skillId} csrfToken={csrfToken} />;
 }
-function SkillEditor({
-	skillId,
-	csrfToken,
-	onSessionExpired
-}: {
-	skillId: string;
-	csrfToken: string | null;
-	onSessionExpired?: () => void;
-}) {
+function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: string | null }) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
 	const detail = useQuery({
@@ -64,6 +56,11 @@ function SkillEditor({
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<ReactNode>("");
 	const [error, setError] = useState<unknown>(null);
+	const errorMessage = describeActionError(
+		error,
+		isUnavailable,
+		"The connection interrupted this action. Retry to check its result. Your draft is retained."
+	);
 	const [showHistory, setShowHistory] = useState(false);
 	const [openedRevision, setOpenedRevision] = useState<{ revisionId: string; linked: boolean } | null>(null);
 	const location = useLocation();
@@ -158,10 +155,6 @@ function SkillEditor({
 		persist(null);
 	}
 
-	useEffect(() => {
-		const failure = detail.error ?? snapshot.error ?? history.error ?? conflicts.error;
-		if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
-	}, [detail.error, snapshot.error, history.error, conflicts.error, onSessionExpired]);
 	// Saving a stale draft stores it as the other side of a conflict, where the choice about it is made.
 	const draftInConflict = (conflict: { incomingRevisionId: string }) =>
 		!!draft && findRevision(conflict.incomingRevisionId)?.operationId === draft.operationId;
@@ -236,7 +229,6 @@ function SkillEditor({
 			await client.invalidateQueries({ queryKey: ["library"] });
 		} catch (error) {
 			setError(error);
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
 		}
@@ -390,7 +382,6 @@ function SkillEditor({
 						}
 						checkingConflicts={conflicts.isPending || (openConflicts.length > 0 && history.isPending)}
 						onChooseVersion={conflictId => setRevealed({ conflictId })}
-						onSessionExpired={onSessionExpired}
 					/>
 				)}
 			</SkillHeader>
@@ -410,7 +401,6 @@ function SkillEditor({
 					csrfToken={csrfToken}
 					revealed={revealed}
 					onSettled={settled}
-					onSessionExpired={onSessionExpired}
 				/>
 			))}
 			{conflicts.isError && !isNetworkError(conflicts.error) && (
@@ -473,11 +463,9 @@ function SkillEditor({
 					<span className={styles.hint}>Save this draft to compare the two and choose.</span>
 				</div>
 			)}
-			{!!error && (!isNetworkError(error) || !isUnavailable) && (
+			{errorMessage && (
 				<p role="alert" className={styles.alert}>
-					{isNetworkError(error)
-						? "The connection interrupted this action. Retry to check its result. Your draft is retained."
-						: describeApiError(error)}
+					{errorMessage}
 				</p>
 			)}
 			{message && (
@@ -494,7 +482,6 @@ function SkillEditor({
 					onStopped={() =>
 						setMessage("Sharing stopped. Offline devices will apply your choice when they reconnect.")
 					}
-					onSessionExpired={onSessionExpired}
 				/>
 			)}
 			{showHistory && (

@@ -5,18 +5,12 @@ import { describeApiError } from "../api/request";
 import styles from "./AuthPage.module.css";
 import { notifySessionChanged } from "../api/sessionEvents";
 
-type LoginPageProps = {
-	onComplete: () => void;
-};
-
-export function LoginPage({ onComplete }: LoginPageProps) {
+/** Announces the new session, which the app and every other tab then load. */
+export function LoginPage() {
 	const [password, setPassword] = useState("");
 	const loginMutation = useMutation({
 		mutationFn: () => login(password),
-		onSuccess: () => {
-			notifySessionChanged();
-			onComplete();
-		}
+		onSuccess: notifySessionChanged
 	});
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {

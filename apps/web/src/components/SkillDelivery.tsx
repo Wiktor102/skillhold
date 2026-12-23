@@ -11,7 +11,7 @@ import {
 	type LocalInventory,
 	type SkillAction
 } from "../api/deployments";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { ComputerChip, StatusDot } from "./ComputerChip";
 import { SkillSummary } from "./SkillHeader";
@@ -95,8 +95,7 @@ export function SkillDelivery({
 	action,
 	conflicts,
 	checkingConflicts = false,
-	onChooseVersion,
-	onSessionExpired
+	onChooseVersion
 }: {
 	skillId: string;
 	name: string;
@@ -112,7 +111,6 @@ export function SkillDelivery({
 	/** Conflicts are still loading, so a device that needs attention may turn out to have one. */
 	checkingConflicts?: boolean;
 	onChooseVersion?: (conflictId: string) => void;
-	onSessionExpired?: () => void;
 }) {
 	const { devices, computers } = useComputerInventory();
 	const { hash, key } = useLocation();
@@ -129,12 +127,10 @@ export function SkillDelivery({
 		},
 		// Keep the list open while someone acts on a device, even once the attention that opened it clears.
 		onMutate: () => setExpanded({ open: true, reason: openReason }),
-		onSuccess: () => client.invalidateQueries({ queryKey: ["deployment"] }),
-		onError: error => {
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
-		}
+		onSuccess: () => client.invalidateQueries({ queryKey: ["deployment"] })
 	});
 	const { error, variables } = change;
+	const errorMessage = describeActionError(error, isUnavailable);
 	const disabled = isUnavailable || !csrfToken || change.isPending || change.isError;
 	const rows = computers.map(({ device, inventory }) => {
 		const state = inventory.data;
@@ -274,11 +270,9 @@ export function SkillDelivery({
 					{describeApiError(devices.error)} <button onClick={() => void devices.refetch()}>Retry devices</button>
 				</p>
 			)}
-			{!!error && (!isNetworkError(error) || !isUnavailable) && (
+			{errorMessage && (
 				<p role="alert" className={styles.note}>
-					{isNetworkError(error)
-						? "The connection interrupted this action. Retry to check its result."
-						: describeApiError(error)}{" "}
+					{errorMessage}{" "}
 					{variables && (
 						<button disabled={isUnavailable || !csrfToken} onClick={() => change.mutate(variables)}>
 							Retry same action
