@@ -1,3 +1,4 @@
+import { markdown } from "@codemirror/lang-markdown";
 import { EditorState, type TransactionSpec } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import {
@@ -5,6 +6,7 @@ import {
 	buildFieldOptions,
 	decorationSpans,
 	fieldCompletionTarget,
+	frontmatterSyntax,
 	mapFrontmatter,
 	navigateFrontmatter,
 	nextTabTarget,
@@ -26,6 +28,19 @@ function caret(target: FrontmatterTabTarget | null): number | "add" | null {
 const MOCKUP = "---\nname: release-notes\ndescription: Draft release notes from merged changes.\n---\n# Release notes\n";
 
 const WITH_METADATA = "---\nname: demo\ndescription: hi\nmetadata:\n  author: ada\n---\nBody\n";
+
+describe("frontmatterSyntax", () => {
+	it("keeps fields out of Markdown headings, even around a --- inside a value", () => {
+		const block = "---\nname: demo\ndescription: |\n  one\n  ---\n  two\n---";
+		const { parser } = markdown({ extensions: frontmatterSyntax }).language;
+		const nodes: string[] = [];
+		parser.parse(`${block}\n# Title\n`).iterate({
+			enter: node => void nodes.push(`${node.name} ${node.from}-${node.to}`)
+		});
+		expect(nodes[1]).toBe(`Frontmatter 0-${block.length}`);
+		expect(nodes[2]).toBe(`ATXHeading1 ${block.length + 1}-${block.length + 8}`);
+	});
+});
 
 describe("mapFrontmatter", () => {
 	it("maps the mockup to a four-line block with two value stops", () => {
