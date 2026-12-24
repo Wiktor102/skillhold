@@ -132,12 +132,14 @@ async function openDirtyEditor() {
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	// Find the mock by label, because a role query scans the whole page again on every change while it loads.
+	// The first test also renders the lazy page for the first time, which can take over a second on a busy machine.
+	const editor = await screen.findByLabelText("Draft file", undefined, { timeout: 5000 });
 	await waitFor(() => expect(transport.reconnected).toBeTypeOf("function"));
 	await waitFor(() => expect(client.getQueryState(["auth-session"])?.fetchStatus).toBe("idle"));
 	const user = userEvent.setup();
 	await user.clear(editor);
-	await user.type(editor, "unsaved draft");
+	await user.paste("unsaved draft");
 	return {
 		client,
 		editor,
@@ -344,9 +346,9 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 it("shows one outage banner, retains the local draft and recovers metadata without rereading local files", async () => {
 	const fixture = await openLocalSkillPage();
 	const user = userEvent.setup();
-	const editor = await screen.findByRole("textbox", { name: "Draft file" });
+	const editor = await screen.findByLabelText("Draft file");
 	await user.clear(editor);
-	await user.type(editor, "local unsaved draft");
+	await user.paste("local unsaved draft");
 	fixture.setOffline(true);
 	await act(async () => {
 		transport.reconnecting?.();
@@ -413,7 +415,7 @@ it("keeps cached device status visible while disabling revocation", async () => 
 
 it("keeps HTTP failures visible and actions enabled during a socket-only interruption", async () => {
 	const fixture = await openLocalSkillPage();
-	await screen.findByRole("textbox", { name: "Draft file" });
+	await screen.findByLabelText("Draft file");
 	fixture.setDeviceFailure(true);
 	await act(async () => {
 		transport.reconnecting?.();
