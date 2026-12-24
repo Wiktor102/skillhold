@@ -16,10 +16,6 @@
 	composes: draftState from "./SkillPage.module.css";
 }
 
-.renameForm {
-	composes: renameForm from "./SkillPage.module.css";
-}
-
 .error {
 	composes: alert from "./SkillPage.module.css";
 }

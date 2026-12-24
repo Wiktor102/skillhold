@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { createSearchParams, Link } from "react-router-dom";
 import {
 	approvePairing,
+	isRevoked,
 	rejectPairing,
 	revokeDevice,
 	type DeviceListResponse,
@@ -94,7 +95,7 @@ function DeviceRow({
 	disabled: boolean;
 	setPanel: (panel: Panel) => void;
 }) {
-	const revoked = !!device.revokedAt || device.state.toLowerCase() === "revoked";
+	const revoked = isRevoked(device);
 	const remaining =
 		!revoked && device.credentialExpiresAt ? Date.parse(device.credentialExpiresAt) - observedAt : Infinity;
 	return (

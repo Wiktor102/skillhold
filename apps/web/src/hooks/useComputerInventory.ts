@@ -1,10 +1,10 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { isRevoked } from "../api/devices";
 import { deploymentQuery, devicesQuery, onlinePollInterval } from "../api/queries";
 
 export function useComputerInventory(deviceId?: string | null) {
 	const devices = useQuery(devicesQuery);
-	const enrolledComputers =
-		devices.data?.devices.filter(device => device.revokedAt === null && device.state.toLowerCase() !== "revoked") ?? [];
+	const enrolledComputers = devices.data?.devices.filter(device => !isRevoked(device)) ?? [];
 	const computers = deviceId ? enrolledComputers.filter(device => device.deviceId === deviceId) : enrolledComputers;
 	const inventories = useQueries({
 		queries: computers.map(device => ({ ...deploymentQuery(device.deviceId), refetchInterval: onlinePollInterval }))

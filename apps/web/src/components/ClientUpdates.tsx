@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
-import type { DeviceSummary } from "../api/devices";
+import { isRevoked, type DeviceSummary } from "../api/devices";
 import { describeActionError, isNetworkError } from "../api/request";
 import { newOperationId } from "../api/operationId";
 import { cancelUpdate, createUpdates, type CreateUpdates, type ReleaseSummary, type UpdateJob } from "../api/updates";
@@ -107,7 +107,7 @@ export function ClientUpdates({
 		mutation.mutate(batches);
 	}
 	function version(device: DeviceSummary) {
-		if (device.revokedAt || device.state.toLowerCase() === "revoked") return device.agentVersion;
+		if (isRevoked(device)) return device.agentVersion;
 		const job = latestJob.get(device.deviceId);
 		if (job?.state === "queued")
 			return (

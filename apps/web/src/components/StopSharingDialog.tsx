@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { devicesQuery, refreshResources } from "../api/queries";
 import { stopSharing } from "../api/library";
-import { newOperationId } from "../api/operationId";
+import { useOperationId } from "../hooks/useOperationId";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 
@@ -28,7 +28,7 @@ export function StopSharingDialog({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
 	const errorMessage = describeActionError(error, isUnavailable);
-	const operation = useRef<{ key: string; id: string } | null>(null);
+	const operation = useOperationId();
 	useEffect(() => {
 		dialog.current?.showModal();
 	}, []);
@@ -38,15 +38,13 @@ export function StopSharingDialog({
 	}
 	async function submit() {
 		if (isUnavailable || busy || (retention === "keep-one" && !deviceId)) return;
-		const key = JSON.stringify([retention, deviceId, revisionId]);
-		if (operation.current?.key !== key) operation.current = { key, id: newOperationId() };
 		setBusy(true);
 		setError("");
 		try {
 			await stopSharing(
 				skillId,
 				{
-					operationId: operation.current.id,
+					operationId: operation.idFor(retention, deviceId, revisionId),
 					expectedSharedRevisionId: revisionId,
 					retention,
 					keepOnDeviceId: retention === "keep-one" ? deviceId : null

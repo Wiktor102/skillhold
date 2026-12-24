@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import type { DeviceSummary } from "../api/devices";
+import { hasSharedCopy, isBroken } from "../api/deploymentStatus";
+import { isRevoked, type DeviceSummary } from "../api/devices";
 import { deploymentQuery, onlinePollInterval } from "../api/queries";
 import { describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -39,7 +40,7 @@ export function DeviceStatus({
 		};
 	}, [open]);
 	const state = device.state.toLowerCase();
-	const revoked = device.revokedAt !== null || state === "revoked";
+	const revoked = isRevoked(device);
 	const health = state === "degraded" ? "Degraded" : state === "error" ? "Error" : null;
 	const online =
 		!isUnavailable &&
@@ -62,9 +63,7 @@ export function DeviceStatus({
 	const attention = data
 		? new Set([
 				...data.observed.filter(item => item.needsAttention).map(item => item.skillId),
-				...data.localSkills
-					.filter(item => item.status === "conflict" || item.status === "invalid")
-					.map(item => item.sharedSkillId ?? item.skillId)
+				...data.localSkills.filter(isBroken).map(item => item.sharedSkillId ?? item.skillId)
 			]).size
 		: 0;
 	const pending = data?.observed.filter(item => item.status === "pending").length ?? 0;
@@ -141,9 +140,7 @@ export function DeviceStatus({
 
 	const count = data?.lastReportedAt
 		? new Set([
-				...data.observed
-					.filter(item => !["disabled", "retained", "not-present"].includes(item.status))
-					.map(item => item.skillId),
+				...data.observed.filter(hasSharedCopy).map(item => item.skillId),
 				...data.localSkills.map(item => item.sharedSkillId ?? item.skillId)
 			]).size
 		: undefined;

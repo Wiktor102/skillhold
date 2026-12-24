@@ -14,8 +14,10 @@ import { sourceDeviceId } from "../api/revisionSource";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { SkillFilesEditor } from "../components/SkillFilesEditor";
 import { LibraryBackLink } from "../components/LibraryBackLink";
+import { RenameSkillDialog } from "../components/RenameSkillDialog";
 import { SkillHeader } from "../components/SkillHeader";
 import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
+import { useOperationId } from "../hooks/useOperationId";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./SkillPage.module.css";
 export function SkillPage({ csrfToken }: { csrfToken: string | null }) {
@@ -68,12 +70,10 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 	const [showStopSharing, setShowStopSharing] = useState(false);
 	const [choosingComputer, setChoosingComputer] = useState(false);
 	const [rename, setRename] = useState<{ name: string; version: SharedDraft } | null>(null);
-	const renameDialog = useRef<HTMLDialogElement>(null);
-	const renaming = rename !== null;
 	const skill = detail.data?.skill;
 	const isShared = skill?.isShared !== false;
 	const isDeleted = skill?.isDeleted === true;
-	const actionOperation = useRef<{ key: string; id: string } | null>(null);
+	const operation = useOperationId();
 	const base = snapshot.data;
 	const current = !draftLoaded
 		? null
@@ -89,13 +89,6 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 				: null));
 	const dirty = draft !== null;
 	useUnsavedChanges(dirty || (rename !== null && rename.name !== rename.version.name));
-	useEffect(() => {
-		if (renaming) renameDialog.current?.showModal();
-	}, [renaming]);
-	function closeRename() {
-		renameDialog.current?.close();
-		setRename(null);
-	}
 	const loadDraft = useCallback(() => {
 		const generation = ++loadGeneration.current;
 		void readDraft(skillId)
@@ -170,9 +163,8 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 		setError("");
 		setMessage("");
 		try {
-			const key = JSON.stringify([action, version.baseRevisionId, revisionId]);
-			if (actionOperation.current?.key !== key) actionOperation.current = { key, id: newOperationId() };
-			const operationId = action === "save" ? version.operationId || newOperationId() : actionOperation.current.id;
+			const actionId = operation.idFor(action, version.baseRevisionId, revisionId);
+			const operationId = action === "save" ? version.operationId || newOperationId() : actionId;
 			const common = { operationId, expectedBaseRevisionId: version.baseRevisionId };
 			const body =
 				action === "save"
@@ -487,48 +479,19 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 				/>
 			)}
 			{rename && (
-				<dialog
-					ref={renameDialog}
-					className="draft-dialog"
-					aria-labelledby="rename-skill-title"
-					onCancel={event => {
-						event.preventDefault();
-						closeRename();
+				<RenameSkillDialog
+					name={rename.name}
+					currentName={rename.version.name}
+					disabled={!canRename}
+					submitLabel={canSave ? (dirty ? "Save name and draft" : "Save name") : "Keep in draft"}
+					onChange={name => setRename({ ...rename, name })}
+					onClose={() => setRename(null)}
+					onRename={name => {
+						const renamed = change({ name }, rename.version);
+						setRename(null);
+						if (canSave && renamed) void mutate("save", undefined, renamed);
 					}}
-				>
-					<form
-						className={styles.renameForm}
-						onSubmit={event => {
-							event.preventDefault();
-							const name = rename.name.trim();
-							if (!canRename || !name || name === rename.version.name) return;
-							const renamed = change({ name }, rename.version);
-							closeRename();
-							if (canSave && renamed) void mutate("save", undefined, renamed);
-						}}
-					>
-						<h2 id="rename-skill-title">Rename skill</h2>
-						<label>
-							Skill name
-							<input
-								value={rename.name}
-								onChange={event => setRename({ ...rename, name: event.target.value })}
-								required
-							/>
-						</label>
-						<div className="dialog-actions">
-							<button className={styles.ghost} type="button" onClick={closeRename}>
-								Cancel
-							</button>
-							<button
-								className={styles.save}
-								disabled={!canRename || !rename.name.trim() || rename.name.trim() === rename.version.name}
-							>
-								{canSave ? (dirty ? "Save name and draft" : "Save name") : "Keep in draft"}
-							</button>
-						</div>
-					</form>
-				</dialog>
+				/>
 			)}
 			{current && canFoldEditor && (
 				<div className={styles.fold}>
@@ -557,7 +520,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 					onChange={files => change({ files })}
 					readOnly={!isShared || busy || (isDeleted && !dirty)}
 					onSave={() => {
-						if (dirty && !renaming && !showStopSharing) void mutate("save");
+						if (dirty && !rename && !showStopSharing) void mutate("save");
 					}}
 					saving={busy}
 					actions={

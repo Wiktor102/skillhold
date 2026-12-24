@@ -1,16 +1,10 @@
-import { deliveryLabel } from "../api/deploymentStatus";
+import { deliveryLabel, hasSharedCopy, sharedSkillOn } from "../api/deploymentStatus";
+import { isReadyToShare } from "../api/skillLabels";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import { useComputerInventory } from "../hooks/useComputerInventory";
-import {
-	deviceOnline,
-	newSkillAction,
-	skillDeviceAction,
-	type DeploymentState,
-	type LocalInventory,
-	type SkillAction
-} from "../api/deployments";
+import { deviceOnline, newSkillAction, skillDeviceAction, type DeploymentState, type SkillAction } from "../api/deployments";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { ComputerChip, StatusDot } from "./ComputerChip";
@@ -20,14 +14,8 @@ import styles from "./SkillDelivery.module.css";
 
 type Observation = DeploymentState["observed"][number];
 
-// Deliveries that leave no copy of the shared skill on the device.
-const absent = new Set(["disabled", "retained", "not-present"]);
 // Past this many chips, the summary counts the rest; "Manage devices" lists them all.
 const maxChips = 4;
-
-function needsAttention(observed: Observation | undefined, copies: LocalInventory[]) {
-	return observed?.needsAttention === true || copies.some(item => item.status === "conflict" || item.status === "invalid");
-}
 
 /** What a device's copy of the skill is doing, in words a person reads at a glance. */
 function describeComputer({
@@ -134,20 +122,17 @@ export function SkillDelivery({
 	const disabled = isUnavailable || !csrfToken || change.isPending || change.isError;
 	const rows = computers.map(({ device, inventory }) => {
 		const state = inventory.data;
-		const observed = state?.observed.find(item => item.skillId === skillId && item.targetId === "agents");
-		const copies = state?.localSkills.filter(item => item.sharedSkillId === skillId) ?? [];
+		const delivery = sharedSkillOn(state, skillId);
 		const online = !isUnavailable && deviceOnline(state);
 		const conflictId = conflicts?.get(device.deviceId);
 		return {
+			...delivery,
 			conflictId,
 			device,
 			inventory,
 			state,
-			observed,
-			copies,
 			online,
-			attention: !!conflictId || needsAttention(observed, copies),
-			separate: observed?.status === "local" || copies.some(item => item.relationship === "exception")
+			attention: !!conflictId || delivery.attention
 		};
 	});
 	// A conflict has its own panel on the page, so it doesn't need the list open as well.
@@ -164,20 +149,12 @@ export function SkillDelivery({
 		row.scrollIntoView?.({ block: "center" });
 	}, [key, targetDeviceId]);
 	const conflictExplains = !anyAttention && rows.some(row => row.conflictId);
-	const holding = rows.filter(row => row.observed && !absent.has(row.observed.status));
+	const holding = rows.filter(row => hasSharedCopy(row.observed));
 	const shownChips = holding.length > maxChips ? holding.slice(0, maxChips - 1) : holding;
 	const shareableCopies = choosingComputer
 		? rows.flatMap(({ device, state }) =>
 				(state?.localSkills ?? [])
-					.filter(
-						item =>
-							(item.sharedSkillId ?? item.skillId) === skillId &&
-							(item.kind === "personal" || item.kind === "managed") &&
-							item.relationship !== "following" &&
-							item.relationship !== "alias" &&
-							item.status === "available" &&
-							item.revisionId
-					)
+					.filter(item => (item.sharedSkillId ?? item.skillId) === skillId && isReadyToShare(item))
 					.map(item => ({ device, item }))
 			)
 		: [];
