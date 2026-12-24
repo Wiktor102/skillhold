@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
 import type { LibraryFileInput } from "../api/library";
 import { fileBytes } from "../editor/files";
+import { usePopover } from "../hooks/usePopover";
 import styles from "./SkillFilesEditor.module.css";
 
 function download(file: LibraryFileInput) {
@@ -28,37 +28,9 @@ export function FileOptionsMenu({
 	onChange: (file: LibraryFileInput) => void;
 	onRemove: () => void;
 }) {
-	const [open, setOpen] = useState(false);
-	const root = useRef<HTMLDivElement>(null);
-	const trigger = useRef<HTMLButtonElement>(null);
-	const id = useId();
-	useEffect(() => {
-		if (!open) return;
-		function outside(event: PointerEvent) {
-			if (!root.current?.contains(event.target as Node)) setOpen(false);
-		}
-		function escape(event: KeyboardEvent) {
-			if (event.key === "Escape") {
-				event.preventDefault();
-				setOpen(false);
-				trigger.current?.focus();
-			}
-		}
-		document.addEventListener("pointerdown", outside);
-		document.addEventListener("keydown", escape);
-		return () => {
-			document.removeEventListener("pointerdown", outside);
-			document.removeEventListener("keydown", escape);
-		};
-	}, [open]);
+	const { open, setOpen, root, trigger, id, closeToTrigger, onBlur } = usePopover();
 	return (
-		<div
-			ref={root}
-			className={styles.actionMenu}
-			onBlur={event => {
-				if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-			}}
-		>
+		<div ref={root} className={styles.actionMenu} onBlur={onBlur}>
 			<button
 				ref={trigger}
 				type="button"
@@ -78,8 +50,7 @@ export function FileOptionsMenu({
 							type="button"
 							disabled={saving}
 							onClick={() => {
-								setOpen(false);
-								trigger.current?.focus();
+								closeToTrigger();
 								onRename();
 							}}
 						>
@@ -93,8 +64,7 @@ export function FileOptionsMenu({
 						type="button"
 						onClick={() => {
 							download(file);
-							setOpen(false);
-							trigger.current?.focus();
+							closeToTrigger();
 						}}
 					>
 						<svg className={styles.actionIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -119,8 +89,7 @@ export function FileOptionsMenu({
 							disabled={file.relativePath === "SKILL.md"}
 							onClick={() => {
 								onRemove();
-								setOpen(false);
-								trigger.current?.focus();
+								closeToTrigger();
 							}}
 						>
 							<svg className={styles.actionIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">

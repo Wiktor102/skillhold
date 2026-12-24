@@ -284,3 +284,43 @@ it("puts the skill's own actions in the toolbar after the open file's options", 
 	expect(save.parentElement?.parentElement).toBe(fileOptions.closest("div")?.parentElement);
 	expect(fileOptions.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+it("closes the file and add menus from outside or with Escape, and returns focus to their buttons", async () => {
+	render(
+		<>
+			<SkillFilesEditor files={[textFile("SKILL.md", "entry")]} onChange={vi.fn()} />
+			<button type="button">Elsewhere</button>
+		</>
+	);
+	await screen.findByRole("textbox", { name: "Code" });
+	const fileOptions = screen.getByRole("button", { name: "File options" });
+	const addFiles = screen.getByRole("button", { name: "Add files" });
+	const expanded = (button: HTMLElement) => button.getAttribute("aria-expanded") === "true";
+	const escape = (handled = false) => {
+		const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		if (handled) event.preventDefault();
+		fireEvent(document, event);
+		return event;
+	};
+	for (const button of [fileOptions, addFiles]) {
+		fireEvent.click(button);
+		fireEvent.pointerDown(button);
+		expect(expanded(button)).toBe(true);
+		fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
+		expect(expanded(button)).toBe(false);
+		fireEvent.click(button);
+		fireEvent.blur(button, { relatedTarget: screen.getByRole("button", { name: "Elsewhere" }) });
+		expect(expanded(button)).toBe(false);
+		fireEvent.click(button);
+		expect(escape().defaultPrevented).toBe(true);
+		expect(expanded(button)).toBe(false);
+		expect(button).toHaveFocus();
+	}
+	// Only the file menu closes on an Escape that something else already handled.
+	fireEvent.click(fileOptions);
+	escape(true);
+	expect(expanded(fileOptions)).toBe(false);
+	fireEvent.click(addFiles);
+	escape(true);
+	expect(expanded(addFiles)).toBe(true);
+});

@@ -112,57 +112,6 @@ function UpdatePicker({
 	);
 }
 
-function FailedUpdate({
-	job,
-	retryRelease,
-	disabled,
-	busy,
-	error,
-	onRetry,
-	onReinstall,
-	onClose
-}: {
-	job: UpdateJob;
-	retryRelease: ReleaseSummary | undefined;
-	disabled: boolean;
-	busy: boolean;
-	error: ReactNode;
-	onRetry: (release: ReleaseSummary) => void;
-	onReinstall: () => void;
-	onClose: () => void;
-}) {
-	return (
-		<Dialog title={"Update to " + job.version + " failed"} busy={busy} onClose={onClose}>
-			{job.state === "rolled-back" && (
-				<p>Rolled back{job.observedVersion ? " · restored " + job.observedVersion : ""}</p>
-			)}
-			{job.errorCode === "msix-repair-required" ? (
-				<p>
-					Windows package repair is required on this device. Reinstall the trusted signed MSIX and reopen
-					Skillhold. Keep enrollment and pending edits. Automatic rollback is not guaranteed for Windows packages.
-				</p>
-			) : (
-				<p>Check the device diagnostics before retrying.</p>
-			)}
-			{job.errorCode && <code>{job.errorCode}</code>}
-			{error}
-			<footer>
-				{job.errorCode === "msix-repair-required" ? (
-					<button className={styles.primaryButton} onClick={onReinstall}>
-						Reinstall Skillhold
-					</button>
-				) : (
-					retryRelease && (
-						<button className={styles.primaryButton} disabled={disabled} onClick={() => onRetry(retryRelease)}>
-							Update to {retryRelease.version}
-						</button>
-					)
-				)}
-			</footer>
-		</Dialog>
-	);
-}
-
 export function ClientUpdates({
 	devices,
 	csrfToken,
@@ -392,22 +341,52 @@ export function ClientUpdates({
 				/>
 			)}
 			{failure && (
-				<FailedUpdate
-					job={failure}
-					retryRelease={retryTarget?.release}
-					disabled={disabled}
+				<Dialog
+					title={"Update to " + failure.version + " failed"}
 					busy={mutation.isPending}
-					error={error}
-					onRetry={release => submit(release, [failure.deviceId])}
-					onReinstall={() => {
-						setFailure(null);
-						onInstall();
-					}}
 					onClose={() => {
 						setFailure(null);
 						mutation.reset();
 					}}
-				/>
+				>
+					{failure.state === "rolled-back" && (
+						<p>Rolled back{failure.observedVersion ? " · restored " + failure.observedVersion : ""}</p>
+					)}
+					{failure.errorCode === "msix-repair-required" ? (
+						<p>
+							Windows package repair is required on this device. Reinstall the trusted signed MSIX and reopen
+							Skillhold. Keep enrollment and pending edits. Automatic rollback is not guaranteed for Windows
+							packages.
+						</p>
+					) : (
+						<p>Check the device diagnostics before retrying.</p>
+					)}
+					{failure.errorCode && <code>{failure.errorCode}</code>}
+					{error}
+					<footer>
+						{failure.errorCode === "msix-repair-required" ? (
+							<button
+								className={styles.primaryButton}
+								onClick={() => {
+									setFailure(null);
+									onInstall();
+								}}
+							>
+								Reinstall Skillhold
+							</button>
+						) : (
+							retryTarget && (
+								<button
+									className={styles.primaryButton}
+									disabled={disabled}
+									onClick={() => submit(retryTarget.release, [failure.deviceId])}
+								>
+									Update to {retryTarget.release.version}
+								</button>
+							)
+						)}
+					</footer>
+				</Dialog>
 			)}
 		</>
 	);
