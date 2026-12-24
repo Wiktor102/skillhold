@@ -1,24 +1,14 @@
 // Real owner API and dashboard check. All state and device identities are disposable.
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, rm, open } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { createServer } from "node:net";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { join } from "node:path";
+import { evidenceDirectory, launchBrowser, startServer } from "./browser-fixture.mjs";
 const root = await mkdtemp(join(tmpdir(), "skillhold-stage07-browser-"));
-const evidence = resolve("docs/implementation/evidence/stage07");
-const listener = createServer();
-await new Promise(done => listener.listen(0, "127.0.0.1", done));
-const port = listener.address().port;
-await new Promise(done => listener.close(done));
-const url = `http://127.0.0.1:${port}`;
-const secret = randomUUID() + randomUUID();
-const password = "Fixture-only-" + randomUUID();
+const evidence = await evidenceDirectory("stage07");
 const catalog = join(root, "catalog", "0.7.1");
 await mkdir(catalog, { recursive: true });
-await mkdir(evidence, { recursive: true });
 execFileSync(
 	"openssl",
 	["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072", "-out", join(root, "private.pem")],
@@ -59,56 +49,22 @@ const signature = execFileSync("openssl", [
 	join(catalog, "release.json")
 ]);
 await writeFile(join(catalog, "release.sig"), signature.toString("base64"));
-const log = await open(join(root, "server.log"), "w");
-const server = spawn(
-	"dotnet",
-	[
-		resolve("apps/server/bin/Release/net10.0/Skillhold.Server.dll"),
-		"--urls",
-		url,
-		"--contentRoot",
-		resolve("apps/server/bin/Release/net10.0"),
-		"--webroot",
-		resolve("apps/web/dist")
-	],
-	{
-		env: {
-			...process.env,
-			ASPNETCORE_ENVIRONMENT: "Development",
-			Authority__BootstrapSecret: secret,
-			Authority__AllowInsecureCookies: "true",
-			Authority__DatabasePath: join(root, "authority.sqlite3"),
-			Library__StoreRoot: join(root, "store"),
-			Skillhold__Updates__CatalogRoot: join(root, "catalog"),
-			Skillhold__Updates__PublicKeyPath: join(root, "public.pem"),
-			Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
-		},
-		stdio: ["ignore", log.fd, log.fd]
+const server = await startServer(root, {
+	env: {
+		Skillhold__Updates__CatalogRoot: join(root, "catalog"),
+		Skillhold__Updates__PublicKeyPath: join(root, "public.pem"),
+		Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
 	}
-);
+});
+const { url } = server;
 let browser;
 try {
-	for (let attempt = 0; attempt < 100; attempt++) {
-		try {
-			if ((await fetch(url + "/api/setup/status")).ok) break;
-		} catch {}
-		if (server.exitCode !== null) throw new Error("Fixture server exited.");
-		await new Promise(done => setTimeout(done, 100));
-	}
-	browser = await chromium.launch({
-		headless: true,
-		...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
-	});
+	browser = await launchBrowser();
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 	const page = await context.newPage();
 	const errors = [];
 	page.on("pageerror", error => errors.push(error.message));
-	const setup = await context.request.post(url + "/api/setup", {
-		headers: { "X-Skillhold-Bootstrap": secret },
-		data: { bootstrapSecret: secret, password }
-	});
-	assert.ok(setup.ok());
-	const csrf = (await setup.json()).csrfToken;
+	const csrf = (await server.setUp(context)).csrfToken;
 	const begin = await context.request.post(url + "/api/pairings", {
 		data: {
 			name: "Linux fixture",
@@ -166,8 +122,6 @@ try {
 	);
 } finally {
 	await browser?.close();
-	server.kill("SIGTERM");
-	await new Promise(done => (server.exitCode !== null ? done() : server.once("exit", done)));
-	await log.close();
+	await server.stop();
 	await rm(root, { recursive: true, force: true });
 }
