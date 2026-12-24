@@ -6,6 +6,8 @@ const MARGIN = 48;
 const SIZE = 5;
 const ROWS = 4;
 const CELL = 45;
+const TUBE = 19.5;
+const DISC = 18.2;
 // Heights are measured down from the stretch of hose that carries the headline.
 const LOOP = 52;
 const NOZZLE = 88;
@@ -56,10 +58,14 @@ const skills = [
 		ctx.fillStyle = gold;
 		ctx.beginPath();
 		for (let i = 0; i < 16; i++) {
-			const radius = i % 2 ? 7 : 16;
+			const radius = i % 2 ? 6.5 : 14.5;
 			ctx.lineTo(Math.sin((i * Math.PI) / 8) * radius, Math.cos((i * Math.PI) / 8) * radius);
 		}
 		ctx.fill();
+		ctx.lineWidth = 2.2;
+		ctx.strokeStyle = gold;
+		circle(ctx, 0, 0, 18.4);
+		ctx.stroke();
 	},
 	ctx => {
 		fillDisc(ctx, rust);
@@ -111,14 +117,14 @@ function dropRack(root, headline) {
 		paint.stroke();
 		return ctx.createPattern(tile, "repeat");
 	})();
-	const slot = (column, row) => ({ x: 13 + CELL * (column + 0.5), y: 10 + CELL * (ROWS - row - 0.5) });
-	for (let column = 0; column < SIZE; column++) {
-		for (let row = 0; row < ROWS; row++) {
-			const { x, y } = slot(column, row);
-			holes.moveTo(x + 18.5, y);
-			holes.arc(x, y, 18.5, 0, Math.PI * 2);
-		}
-	}
+	// Every other tube ends higher, so the discs never line up in rows.
+	const tubeEnd = column => PLATE.height - (column % 2 ? 27 : 8);
+	const slot = (column, row) => ({
+		x: 13 + CELL * (column + 0.5),
+		y: tubeEnd(column) - DISC - 1 - row * (DISC * 2 + 0.6)
+	});
+	const tubes = Array.from({ length: SIZE }, (_, column) => ({ x: slot(column, 0).x, end: tubeEnd(column) }));
+	for (const { x, end } of tubes) holes.roundRect(x - TUBE, 8, TUBE * 2, end - 8, TUBE);
 
 	const jobs = [];
 	let job;
@@ -151,12 +157,15 @@ function dropRack(root, headline) {
 	// Fill both racks ahead of time so the hero never opens on an empty toy.
 	for (const [column, skill] of [
 		[0, 0],
+		[0, 2],
+		[0, 1],
 		[1, 3],
-		[1, 1],
+		[2, 4],
+		[2, 0],
 		[3, 2],
-		[4, 0],
+		[3, 1],
 		[3, 4],
-		[0, 2]
+		[4, 0]
 	]) {
 		for (const rack of racks) {
 			const row = rack.heights[column]++;
@@ -253,7 +262,13 @@ function dropRack(root, headline) {
 		};
 		shape("#eadebf", [0, 0], [20, -13], [width + 20, -13], [width, 0]);
 		shape(hatch, [width, 0], [width + 20, -13], [width + 20, height - 13], [width, height]);
-		ctx.fillStyle = "#24211b";
+		ctx.fillStyle = "#625946";
+		ctx.fillRect(1, 1, width - 2, height - 1);
+		// The back of each tube is in shade near the top.
+		const shade = ctx.createLinearGradient(0, 0, 0, height * 0.75);
+		shade.addColorStop(0, "#24211bf0");
+		shade.addColorStop(1, "#24211b00");
+		ctx.fillStyle = shade;
 		ctx.fillRect(1, 1, width - 2, height - 1);
 		// Discs disappear into this slot.
 		ctx.lineWidth = 5;
@@ -274,11 +289,13 @@ function dropRack(root, headline) {
 			ctx.save();
 			ctx.translate(slot(disc.column, 0).x, disc.y);
 			ctx.rotate(disc.angle ?? 0);
-			circle(ctx, 0, 0, 21.4);
+			circle(ctx, 0, 0, DISC);
 			ctx.save();
 			ctx.clip();
+			ctx.scale(DISC / 21.4, DISC / 21.4);
 			skills[disc.skill](ctx);
 			ctx.restore();
+			circle(ctx, 0, 0, DISC);
 			ctx.lineWidth = 2;
 			ctx.strokeStyle = ink;
 			ctx.stroke();
@@ -303,16 +320,23 @@ function dropRack(root, headline) {
 		ctx.lineWidth = 2;
 		ctx.strokeStyle = ink;
 		ctx.stroke(holes);
-		// Light catches the lower lip of every hole.
+		// Light catches the lower lip of every tube.
 		ctx.strokeStyle = "#f3e8cd";
 		ctx.lineWidth = 1.4;
 		ctx.beginPath();
-		for (let column = 0; column < SIZE; column++) {
-			for (let row = 0; row < ROWS; row++) {
-				const { x, y } = slot(column, row);
-				ctx.moveTo(x + 20.4 * Math.cos(0.3), y + 20.4 * Math.sin(0.3));
-				ctx.arc(x, y, 20.4, 0.3, 2.3);
-			}
+		for (const { x, end } of tubes) {
+			ctx.moveTo(x + TUBE + 1.7, 8 + TUBE);
+			ctx.arc(x, end - TUBE, TUBE + 1.7, 0, 2.3);
+		}
+		ctx.stroke();
+		// A reflection down the glass.
+		ctx.lineCap = "round";
+		ctx.strokeStyle = "#fff6df38";
+		ctx.lineWidth = 4;
+		ctx.beginPath();
+		for (const { x, end } of tubes) {
+			ctx.moveTo(x - 11, 28);
+			ctx.lineTo(x - 11, end - 30);
 		}
 		ctx.stroke();
 		ctx.restore();
