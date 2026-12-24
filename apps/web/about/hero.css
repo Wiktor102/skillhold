@@ -1,0 +1,121 @@
+/* The headline runs the full width and stands on the hose between the two racks. */
+.hero {
+	container-type: inline-size;
+	display: grid;
+	justify-items: center;
+	padding-block: 30px 56px;
+}
+.hero > * {
+	grid-area: 1 / 1;
+}
+.hero h1 {
+	z-index: 1;
+	place-self: start;
+	/* One optical size keeps the letter widths, and so the fit, the same on every screen. */
+	font-variation-settings: "opsz" 96;
+	font-size: calc(100cqw / 8.88);
+	white-space: nowrap;
+}
+.hero h1 br {
+	display: none;
+}
+.letter {
+	display: inline-block;
+	color: inherit;
+	will-change: transform;
+}
+/* Fills the space between the headline and the ground, so its content sits in the middle of it. */
+.pitch {
+	z-index: 2;
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	align-self: end;
+	height: 32cqw;
+	margin-bottom: 1.8cqw;
+	text-align: center;
+}
+.pitch p {
+	max-width: 41ch;
+	margin: 0;
+	font-size: clamp(1rem, 1.5cqw, 1.3rem);
+	line-height: 1.5;
+	text-wrap: balance;
+}
+.pitch .lead {
+	max-width: 17em;
+	margin-bottom: 0.5em;
+	color: var(--ivory);
+	font:
+		620 clamp(1.4rem, 2.65cqw, 2.3rem)/1.14 Bricolage,
+		sans-serif;
+	letter-spacing: -0.025em;
+}
+.pitch .actions {
+	margin-top: clamp(20px, 2.5cqw, 36px);
+}
+.hero-art {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 1152 / 514;
+	touch-action: manipulation;
+}
+/* The hose bends outside the text column on both sides. */
+.hero-art canvas {
+	position: absolute;
+	top: 0;
+	left: calc(-100% * 48 / 1152);
+	width: calc(100% * 1248 / 1152);
+	height: 100%;
+}
+/* Sits just below the right rack, clear of the text. */
+.motion {
+	place-self: end;
+	inline-size: 36px;
+	block-size: 36px;
+	margin-bottom: -40px;
+	padding: 0;
+}
+/* Smaller windows leave less room between the machines. */
+@container (800px < width < 960px) {
+	.pitch .button {
+		padding-inline: 1em;
+		font-size: 1rem;
+	}
+}
+@media (max-width: 900px) {
+	.hero {
+		justify-items: start;
+		padding-bottom: 40px;
+	}
+	.hero > * {
+		grid-area: auto;
+	}
+	.hero h1 {
+		font-size: calc(100cqw / 4.67);
+	}
+	.hero h1 br {
+		display: inline;
+	}
+	.hero-art {
+		grid-area: 2 / 1;
+		aspect-ratio: 620 / 434;
+		margin-top: -8cqw;
+	}
+	.hero-art canvas {
+		left: calc(-100% * 48 / 620);
+		width: calc(100% * 716 / 620);
+	}
+	.pitch {
+		grid-area: 3 / 1;
+		height: auto;
+		margin: 22px 0 0;
+		justify-self: center;
+	}
+	/* Fits between the two nozzles, wherever they slide. */
+	.motion {
+		grid-area: 2 / 1;
+		place-self: start center;
+		margin: 9cqw 0 0;
+	}
+}

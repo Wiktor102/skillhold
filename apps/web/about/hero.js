@@ -1,131 +1,638 @@
-// A Cassini oval is a single contour around two points. As the points move
-// apart its inner contours split into two matching sets of grooves.
-function printSleeve(canvas) {
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
-	const win = globalThis;
-	const reduced = win.matchMedia("(prefers-reduced-motion: reduce)");
-	const paper = "#e47e42";
-	const ink = "#29221b";
-	const steps = 150;
-	const rippleDuration = 1100;
-	const circle = Array.from({ length: steps + 1 }, (_, i) => {
-		const t = (i * 2 * Math.PI) / steps;
-		return { x: Math.cos(t), y: Math.sin(t) };
-	});
-	let width,
-		height,
-		scale,
-		frame = 0,
-		visible = false,
-		started;
-	let touch = null,
-		echo = null;
+// Two racks joined by a hose, with the headline standing on it. Whatever drops into one rack is
+// swallowed, piped along under the letters and dropped into the other.
+const { document, requestAnimationFrame, matchMedia, IntersectionObserver, ResizeObserver, Path2D } = globalThis;
 
-	function displacement(point, x, y, now) {
-		if (!point) return 0;
-		const ageMs = now - point.time;
-		if (ageMs < 0 || ageMs > rippleDuration) return 0;
-		const age = ageMs / 1000;
-		const distance = Math.hypot(x - point.x, y - point.y);
-		const front = (distance - age * 0.49) / 0.07;
-		return 0.061 * Math.exp(-front * front - 3.1 * age) * Math.sin(front * 1.6);
+const MARGIN = 48;
+const SIZE = 5;
+const ROWS = 4;
+const CELL = 45;
+// Heights are measured down from the stretch of hose that carries the headline.
+const LOOP = 52;
+const NOZZLE = 88;
+const TOP = 144;
+const PLATE = { width: SIZE * CELL + 26, height: ROWS * CELL + 20 };
+const BASE = TOP + PLATE.height;
+const ink = "#342f26";
+const tan = "#dbccaf";
+const cream = "#f3ecdb";
+const orange = "#e47e42";
+const gold = "#edb34d";
+const rust = "#a9502a";
+
+function circle(ctx, x, y, radius) {
+	ctx.beginPath();
+	ctx.arc(x, y, radius, 0, Math.PI * 2);
+}
+
+// Each design is one skill. The same skill looks the same in both racks.
+const skills = [
+	ctx => {
+		fillDisc(ctx, orange);
+		ctx.lineWidth = 5;
+		ctx.strokeStyle = cream;
+		circle(ctx, 0, 0, 12);
+		ctx.stroke();
+		ctx.fillStyle = ink;
+		circle(ctx, 0, 0, 3.6);
+		ctx.fill();
+	},
+	ctx => {
+		fillDisc(ctx, gold);
+		ctx.fillStyle = ink;
+		for (const x of [-15, -5, 5, 15]) ctx.fillRect(x - 2.4, -22, 4.8, 44);
+	},
+	ctx => {
+		fillDisc(ctx, cream);
+		ctx.fillStyle = orange;
+		for (let i = 0; i < 4; i++) {
+			ctx.beginPath();
+			ctx.moveTo(0, 0);
+			ctx.arc(0, 0, 22, (i * Math.PI) / 2, (i * Math.PI) / 2 + Math.PI / 4);
+			ctx.fill();
+		}
+	},
+	ctx => {
+		fillDisc(ctx, "#3c372d");
+		ctx.fillStyle = gold;
+		ctx.beginPath();
+		for (let i = 0; i < 16; i++) {
+			const radius = i % 2 ? 7 : 16;
+			ctx.lineTo(Math.sin((i * Math.PI) / 8) * radius, Math.cos((i * Math.PI) / 8) * radius);
+		}
+		ctx.fill();
+	},
+	ctx => {
+		fillDisc(ctx, rust);
+		ctx.fillStyle = cream;
+		for (let i = 0; i < 6; i++) {
+			circle(ctx, Math.sin((i * Math.PI) / 3) * 11, Math.cos((i * Math.PI) / 3) * 11, 3.3);
+			ctx.fill();
+		}
+		circle(ctx, 0, 0, 3.3);
+		ctx.fill();
+	}
+];
+function fillDisc(ctx, color) {
+	ctx.fillStyle = color;
+	ctx.fillRect(-23, -23, 46, 46);
+}
+
+function dropRack(root, headline) {
+	const canvas = root.firstElementChild;
+	const ctx = canvas.getContext("2d");
+	const letters = splitLetters(headline);
+	let stage = 1152;
+	let trip = 1.9;
+	let drop = 0;
+	const racks = [
+		{ name: "Laptop", x: 12 },
+		{ name: "Desktop", x: 868 }
+	].map(rack => ({ ...rack, discs: [], heights: Array(SIZE).fill(0), jolt: 0, nozzle: 2, sway: 0, swayV: 0, puff: 0 }));
+
+	const holes = new Path2D();
+	holes.rect(0, 0, PLATE.width, PLATE.height);
+	const hatch = (() => {
+		const tile = document.createElement("canvas");
+		tile.width = tile.height = 6;
+		const paint = tile.getContext("2d");
+		paint.fillStyle = "#a79576";
+		paint.fillRect(0, 0, 6, 6);
+		paint.strokeStyle = "#675e4e";
+		paint.lineWidth = 1.1;
+		paint.beginPath();
+		for (const [a, b, c, d] of [
+			[-1, 1, 1, -1],
+			[-1, 7, 7, -1],
+			[5, 7, 7, 5]
+		]) {
+			paint.moveTo(a, b);
+			paint.lineTo(c, d);
+		}
+		paint.stroke();
+		return ctx.createPattern(tile, "repeat");
+	})();
+	const slot = (column, row) => ({ x: 13 + CELL * (column + 0.5), y: 10 + CELL * (ROWS - row - 0.5) });
+	for (let column = 0; column < SIZE; column++) {
+		for (let row = 0; row < ROWS; row++) {
+			const { x, y } = slot(column, row);
+			holes.moveTo(x + 18.5, y);
+			holes.arc(x, y, 18.5, 0, Math.PI * 2);
+		}
 	}
 
-	function draw(now) {
-		frame = 0;
-		if (!visible || win.document.hidden) return;
-		started ??= now;
-		const elapsed = reduced.matches ? 3 : (now - started) / 1000;
-		ctx.setTransform(scale, 0, 0, scale, 0, 0);
-		ctx.fillStyle = paper;
-		ctx.fillRect(0, 0, width, height);
-		ctx.save();
-		ctx.translate(width * 0.5, height * 0.51);
-		const unit = Math.max(width, height);
-		ctx.scale(unit, unit);
-		ctx.rotate(-0.43);
-		// Fill alternating bands from the outside inward. At the split the two
-		// branches meet on the imaginary axis; walking both halves closes the loop.
-		for (let band = 40; band >= 1; band--) {
-			// The inner grooves separate first, like ink passing through a screen.
-			const progress = Math.max(0, Math.min(1, (elapsed - band * 0.01) / 1.34));
-			const registration = progress * progress * (3 - 2 * progress);
-			const focus = 0.015 + 0.252 * registration;
-			const gap = focus * focus;
-			const radius = band * 0.024;
-			const r2 = radius * radius;
-			const joined = r2 > gap;
-			const path = new globalThis.Path2D();
-			for (const sign of [1, -1]) {
-				for (let i = 0; i <= steps; i++) {
-					const u = gap + r2 * circle[i].x,
-						v = r2 * circle[i].y;
-					const magnitude = Math.hypot(u, v);
-					const halfTurn = joined && i > steps / 2 ? -1 : 1;
-					const x = sign * halfTurn * Math.sqrt(Math.max(0, (magnitude + u) / 2));
-					const y = sign * halfTurn * (i > steps / 2 ? -1 : 1) * Math.sqrt(Math.max(0, (magnitude - u) / 2));
-					const ripple = displacement(touch, x, y, now) + displacement(echo, x, y, now);
-					if (i === 0 && (!joined || sign === 1)) path.moveTo(x, y + ripple);
-					else path.lineTo(x, y + ripple);
+	const jobs = [];
+	let job;
+	let lastSkill = 0;
+	let nextAuto = 0.5;
+	let emptying = 0;
+	let clock = 0;
+
+	function choose() {
+		const open = [0, 1, 2, 3, 4].filter(column => racks[0].heights[column] < ROWS);
+		// Never repeat a skill back to back, so each trip through the hose is easy to follow.
+		lastSkill = (lastSkill + 1 + Math.floor(Math.random() * (skills.length - 1))) % skills.length;
+		return {
+			from: Math.random() < 0.62 ? 0 : 1,
+			column: open[Math.floor(Math.random() * open.length)],
+			skill: lastSkill
+		};
+	}
+	function release(rack, { column, skill }) {
+		rack.puff = 1;
+		rack.discs.push({
+			column,
+			skill,
+			row: rack.heights[column]++,
+			y: NOZZLE + 22 - TOP,
+			speed: 60,
+			spin: (Math.random() - 0.5) * 2
+		});
+	}
+	// Fill both racks ahead of time so the hero never opens on an empty toy.
+	for (const [column, skill] of [
+		[0, 0],
+		[1, 3],
+		[1, 1],
+		[3, 2],
+		[4, 0],
+		[3, 4],
+		[0, 2]
+	]) {
+		for (const rack of racks) {
+			const row = rack.heights[column]++;
+			rack.discs.push({
+				column,
+				skill,
+				row,
+				y: slot(column, row).y,
+				speed: 0,
+				spin: 0,
+				angle: column + row,
+				still: true
+			});
+		}
+	}
+
+	function step(time, delta) {
+		clock = time;
+		if (emptying) {
+			if (time > emptying + 1.1) {
+				emptying = 0;
+				nextAuto = time + 0.3;
+				for (const rack of racks) {
+					rack.discs = [];
+					rack.heights.fill(0);
 				}
-				if (!joined || sign === -1) path.closePath();
 			}
-			if (band % 2 === 0 && registration < 1) {
-				ctx.save();
-				ctx.translate((1 - registration) * 0.018, (1 - registration) * 0.012);
-				ctx.fillStyle = "#f4c38a";
-				ctx.fill(path);
-				ctx.restore();
+		} else if (!job) {
+			if (racks[0].heights.every(height => height === ROWS) || racks[0].discs.length >= 17) {
+				if (time > nextAuto) {
+					emptying = time;
+					for (const rack of racks) for (const disc of rack.discs) Object.assign(disc, { still: false, speed: 0 });
+				}
+			} else {
+				if (!jobs.length && time > nextAuto) jobs.push(choose());
+				job = jobs.shift();
+				if (job && racks[0].heights[job.column] === ROWS) job = undefined;
 			}
-			ctx.fillStyle = band % 2 === 0 ? ink : paper;
-			ctx.fill(path);
+		}
+		if (job) {
+			const settled = racks.every(rack => Math.abs(rack.nozzle - job.column) < 0.02);
+			if (job.sent === undefined && settled) {
+				job.sent = time;
+				release(racks[job.from], job);
+			}
+			if (job.sent !== undefined && time > job.sent + trip) {
+				release(racks[1 - job.from], job);
+				job = undefined;
+				nextAuto = time + 0.6;
+			}
+		}
+		for (const rack of racks) {
+			const goal = job?.column ?? rack.hover ?? rack.nozzle;
+			const before = rack.nozzle;
+			rack.nozzle += (goal - rack.nozzle) * (1 - Math.exp(-13 * delta));
+			// The hose lags behind its nozzle and swings back.
+			rack.swayV += (-rack.sway * 120 - rack.swayV * 7) * delta - (rack.nozzle - before) * CELL * 9;
+			rack.sway += rack.swayV * delta;
+			rack.puff *= Math.exp(-9 * delta);
+			rack.jolt *= Math.exp(-14 * delta);
+			for (const disc of rack.discs) {
+				if (disc.still) continue;
+				disc.speed += 2100 * delta;
+				disc.y += disc.speed * delta;
+				disc.angle = (disc.angle ?? disc.spin * 2) + disc.spin * delta * 5;
+				const floor = emptying ? 900 : slot(disc.column, disc.row).y;
+				if (disc.y >= floor) {
+					disc.y = floor;
+					if (disc.speed > 260) rack.jolt = 1;
+					disc.speed *= -0.3;
+					disc.spin *= 0.4;
+					if (Math.abs(disc.speed) < 55) disc.still = true;
+				}
+			}
+		}
+	}
+
+	const nozzleX = rack => rack.x + slot(rack.nozzle, 0).x;
+
+	function drawRack(rack) {
+		ctx.save();
+		ctx.translate(rack.x, TOP + rack.jolt * 2.5);
+		ctx.lineWidth = 2;
+		ctx.strokeStyle = ink;
+		ctx.lineJoin = "round";
+		const { width, height } = PLATE;
+		const shape = (fill, ...points) => {
+			ctx.beginPath();
+			points.forEach(([x, y]) => ctx.lineTo(x, y));
+			ctx.closePath();
+			ctx.fillStyle = fill;
+			ctx.fill();
+			ctx.stroke();
+		};
+		shape("#eadebf", [0, 0], [20, -13], [width + 20, -13], [width, 0]);
+		shape(hatch, [width, 0], [width + 20, -13], [width + 20, height - 13], [width, height]);
+		ctx.fillStyle = "#24211b";
+		ctx.fillRect(1, 1, width - 2, height - 1);
+		// Discs disappear into this slot.
+		ctx.lineWidth = 5;
+		ctx.beginPath();
+		ctx.moveTo(18, -7);
+		ctx.lineTo(width + 2, -7);
+		ctx.stroke();
+		ctx.restore();
+	}
+
+	function drawDiscs(rack) {
+		ctx.save();
+		ctx.beginPath();
+		ctx.rect(rack.x, 0, PLATE.width, BASE + 1);
+		ctx.clip();
+		ctx.translate(rack.x, TOP);
+		for (const disc of rack.discs) {
+			ctx.save();
+			ctx.translate(slot(disc.column, 0).x, disc.y);
+			ctx.rotate(disc.angle ?? 0);
+			circle(ctx, 0, 0, 21.4);
+			ctx.save();
+			ctx.clip();
+			skills[disc.skill](ctx);
+			ctx.restore();
+			ctx.lineWidth = 2;
+			ctx.strokeStyle = ink;
+			ctx.stroke();
+			ctx.restore();
 		}
 		ctx.restore();
-		if (touch && now - touch.time > rippleDuration) touch = null;
-		if (echo && now - echo.time > rippleDuration) echo = null;
-		if (!reduced.matches && (elapsed < 1.78 || touch || echo)) schedule();
 	}
-	function schedule() {
-		if (!frame && visible && !win.document.hidden) frame = win.requestAnimationFrame(draw);
+
+	function drawFront(rack) {
+		ctx.save();
+		ctx.translate(rack.x, TOP + rack.jolt * 2.5);
+		const { width } = PLATE;
+		ctx.fillStyle = "#eadebf";
+		ctx.beginPath();
+		ctx.moveTo(1, 0);
+		ctx.lineTo(9, -5);
+		ctx.lineTo(width + 7, -5);
+		ctx.lineTo(width, 0);
+		ctx.fill();
+		ctx.fillStyle = tan;
+		ctx.fill(holes, "evenodd");
+		ctx.lineWidth = 2;
+		ctx.strokeStyle = ink;
+		ctx.stroke(holes);
+		// Light catches the lower lip of every hole.
+		ctx.strokeStyle = "#f3e8cd";
+		ctx.lineWidth = 1.4;
+		ctx.beginPath();
+		for (let column = 0; column < SIZE; column++) {
+			for (let row = 0; row < ROWS; row++) {
+				const { x, y } = slot(column, row);
+				ctx.moveTo(x + 20.4 * Math.cos(0.3), y + 20.4 * Math.sin(0.3));
+				ctx.arc(x, y, 20.4, 0.3, 2.3);
+			}
+		}
+		ctx.stroke();
+		ctx.restore();
+
+		ctx.save();
+		ctx.translate(rack.x - 9, BASE);
+		ctx.lineWidth = 2;
+		ctx.strokeStyle = ink;
+		ctx.lineJoin = "round";
+		const base = width + 18;
+		ctx.fillStyle = hatch;
+		ctx.beginPath();
+		ctx.moveTo(base, 0);
+		ctx.lineTo(base + 20, -13);
+		ctx.lineTo(base + 20, 21);
+		ctx.lineTo(base, 34);
+		ctx.closePath();
+		ctx.fill();
+		ctx.stroke();
+		ctx.fillStyle = "#514b3d";
+		ctx.fillRect(0, 0, base, 34);
+		ctx.strokeRect(0, 0, base, 34);
+		ctx.strokeStyle = "#8d8369";
+		ctx.lineWidth = 1;
+		ctx.strokeRect(4.5, 4.5, base - 9, 25);
+		ctx.fillStyle = "#f3e8cd";
+		ctx.strokeStyle = ink;
+		ctx.lineWidth = 1.5;
+		ctx.beginPath();
+		ctx.roundRect(base / 2 - 47, 6, 94, 22, 2);
+		ctx.fill();
+		ctx.stroke();
+		ctx.fillStyle = "#30271f";
+		ctx.font = "650 15px Bricolage, sans-serif";
+		ctx.textAlign = "center";
+		ctx.textBaseline = "middle";
+		ctx.fillText(rack.name, base / 2, 17.5);
+		ctx.restore();
 	}
-	function resize() {
-		width = canvas.clientWidth;
-		height = canvas.clientHeight;
-		scale = Math.min(win.devicePixelRatio || 1, 2);
-		canvas.width = Math.round(width * scale);
-		canvas.height = Math.round(height * scale);
-		schedule();
+
+	// Out of the nozzle, away from the middle, round a bend, and along under the headline.
+	function branch(rack, edge, outward) {
+		const x = nozzleX(rack);
+		const points = [{ x, y: NOZZLE }];
+		const turn = 22;
+		for (let i = 0; i <= 8; i++) {
+			const angle = (i / 8) * (Math.PI / 2);
+			points.push({ x: x + outward * turn * (1 - Math.cos(angle)), y: LOOP + turn - turn * Math.sin(angle) });
+		}
+		const reach = edge + outward * Math.max(-6, Math.min(8, rack.sway * -0.2 * outward));
+		for (let i = 0; i <= 16; i++) {
+			const angle = (i / 16) * Math.PI;
+			points.push({
+				x: reach + outward * (LOOP / 2) * Math.sin(angle),
+				y: LOOP / 2 + (LOOP / 2) * Math.cos(angle)
+			});
+		}
+		return points;
 	}
-	function impress(event) {
-		if (reduced.matches || !visible) return;
-		const now = win.performance.now();
-		if (echo && now - echo.time <= rippleDuration) return;
-		// offsetX/Y are in the canvas's own (unrotated) CSS coordinate system.
-		const unit = Math.max(width, height);
-		const dx = (event.offsetX - width * 0.5) / unit,
-			dy = (event.offsetY - height * 0.51) / unit;
-		const x = dx * Math.cos(0.43) - dy * Math.sin(0.43);
-		const y = dx * Math.sin(0.43) + dy * Math.cos(0.43);
-		touch = { x, y, time: now };
-		echo = { x: -x, y: -y, time: now + 155 };
-		schedule();
+	const ripple = x => Math.sin(x * 0.011 + clock * 1.6) * 1.8;
+
+	function drawHose() {
+		const ends = [8, stage - 8];
+		const corners = [...branch(racks[0], ends[0], -1), ...branch(racks[1], ends[1], 1).reverse()];
+		// Even spacing keeps the ribs and the bulge smooth through the bends.
+		const points = [];
+		let travelled = 0;
+		let carry = 0;
+		let runStart = 0;
+		for (let i = 1; i < corners.length; i++) {
+			const from = corners[i - 1];
+			const to = corners[i];
+			const length = Math.hypot(to.x - from.x, to.y - from.y);
+			if (i === corners.length / 2) runStart = travelled;
+			for (; carry <= length; carry += 6) {
+				const share = carry / length;
+				points.push({
+					x: from.x + (to.x - from.x) * share,
+					y: from.y + (to.y - from.y) * share + (i === corners.length / 2 ? ripple(from.x + carry) : 0),
+					nx: -(to.y - from.y) / length,
+					ny: (to.x - from.x) / length,
+					at: travelled + carry
+				});
+			}
+			carry -= length;
+			travelled += length;
+		}
+		let lump = -400;
+		if (job?.sent !== undefined) {
+			const share = (clock - job.sent) / trip;
+			lump = (job.from ? 1 - share : share) * travelled;
+		}
+		const swell = at => 17 * Math.exp(-(((at - lump) / 27) ** 2));
+		const outline = grow => {
+			ctx.beginPath();
+			for (const side of [1, -1]) {
+				for (let i = 0; i < points.length; i++) {
+					const point = points[side > 0 ? i : points.length - 1 - i];
+					const half = (9 + swell(point.at) + grow) * side;
+					ctx.lineTo(point.x + point.nx * half, point.y + point.ny * half);
+				}
+			}
+			ctx.closePath();
+		};
+		outline(0);
+		ctx.fillStyle = "#7d725a";
+		ctx.fill();
+		ctx.lineWidth = 1.6;
+		ctx.strokeStyle = "#4a4334";
+		ctx.beginPath();
+		points.forEach((point, i) => {
+			if (i % 2) return;
+			const half = 9 + swell(point.at);
+			ctx.moveTo(point.x + point.nx * half, point.y + point.ny * half);
+			ctx.lineTo(point.x - point.nx * half, point.y - point.ny * half);
+		});
+		ctx.stroke();
+		if (lump > 0 && lump < travelled) {
+			const at = points.find(point => point.at >= lump) ?? points.at(-1);
+			ctx.save();
+			outline(-1);
+			ctx.clip();
+			const glow = ctx.createRadialGradient(at.x, at.y, 5, at.x, at.y, 46);
+			glow.addColorStop(0, "#f6b25fe6");
+			glow.addColorStop(1, "#e47e4200");
+			ctx.fillStyle = glow;
+			ctx.fillRect(at.x - 50, at.y - 50, 100, 100);
+			ctx.restore();
+		}
+		outline(0);
+		ctx.lineWidth = 2;
+		ctx.strokeStyle = "#14120e";
+		ctx.stroke();
+
+		// The letters stand on the hose, so they rise and tip as the bulge rolls underneath.
+		const height = x => ripple(x) - swell(runStart + x - ends[0]) * 1.5;
+		for (const letter of letters) {
+			const lift = height(letter.x) * letter.share;
+			const slope = (height(letter.x + 9) - height(letter.x - 9)) / 18;
+			letter.node.style.transform = `translateY(${lift * letter.unit}px) rotate(${slope * 13 * letter.share}deg)`;
+		}
 	}
-	canvas.addEventListener("pointerenter", event => {
-		if (event.pointerType !== "touch") impress(event);
+
+	function drawNozzle(rack) {
+		const x = nozzleX(rack);
+		const fat = 1 + rack.puff * 0.16;
+		ctx.save();
+		ctx.translate(x, NOZZLE);
+		ctx.scale(fat, 1);
+		ctx.lineJoin = "round";
+		ctx.strokeStyle = "#1a1712";
+		ctx.lineWidth = 2;
+		ctx.fillStyle = orange;
+		ctx.beginPath();
+		ctx.moveTo(-13, 0);
+		ctx.lineTo(13, 0);
+		ctx.quadraticCurveTo(15, 17, 28, 24);
+		ctx.lineTo(28, 40);
+		ctx.lineTo(-28, 40);
+		ctx.lineTo(-28, 24);
+		ctx.quadraticCurveTo(-15, 17, -13, 0);
+		ctx.fill();
+		ctx.stroke();
+		ctx.fillStyle = "#c2622d";
+		ctx.beginPath();
+		ctx.moveTo(13, 1);
+		ctx.quadraticCurveTo(15, 17, 27, 24.5);
+		ctx.lineTo(27, 39);
+		ctx.lineTo(16, 39);
+		ctx.lineTo(16, 27);
+		ctx.quadraticCurveTo(8, 18, 6, 1);
+		ctx.fill();
+		ctx.fillStyle = gold;
+		ctx.fillRect(-15.5, -6, 31, 10);
+		ctx.strokeRect(-15.5, -6, 31, 10);
+		ctx.beginPath();
+		ctx.moveTo(-28, 32);
+		ctx.lineTo(28, 32);
+		ctx.stroke();
+		ctx.restore();
+	}
+
+	function draw(time, delta) {
+		step(time, delta);
+		const scale = canvas.width / (stage + MARGIN * 2);
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		ctx.setTransform(scale, 0, 0, scale, MARGIN * scale, drop * scale);
+		ctx.fillStyle = "#12110d";
+		for (const rack of racks) {
+			ctx.beginPath();
+			ctx.ellipse(rack.x + PLATE.width / 2 + 6, BASE + 35, 148, 9, 0, 0, 7);
+			ctx.fill();
+		}
+		for (const rack of racks) {
+			drawRack(rack);
+			drawDiscs(rack);
+			drawFront(rack);
+		}
+		drawHose();
+		for (const rack of racks) drawNozzle(rack);
+	}
+
+	function locate(event) {
+		const box = canvas.getBoundingClientRect();
+		const unit = box.width / (stage + MARGIN * 2);
+		const x = (event.clientX - box.left) / unit - MARGIN;
+		const y = (event.clientY - box.top) / unit - drop;
+		const from = racks.findIndex(rack => x > rack.x - 9 && x < rack.x + PLATE.width + 20);
+		if (from < 0 || y < LOOP) return;
+		return { from, column: Math.max(0, Math.min(SIZE - 1, Math.floor((x - racks[from].x - 13) / CELL))) };
+	}
+	root.addEventListener("pointermove", event => {
+		if (event.pointerType === "touch") return;
+		const at = locate(event);
+		root.style.cursor = at ? "pointer" : "";
+		for (const rack of racks) rack.hover = at?.column;
+		if (at) nextAuto = Math.max(nextAuto, clock + 2.5);
 	});
-	canvas.addEventListener("pointerdown", impress);
-	new globalThis.ResizeObserver(resize).observe(canvas);
-	new globalThis.IntersectionObserver(([entry]) => {
-		visible = entry.isIntersecting;
-		schedule();
-	}).observe(canvas);
-	reduced.addEventListener("change", () => {
-		touch = null;
-		echo = null;
-		schedule();
+	root.addEventListener("pointerleave", () => racks.forEach(rack => (rack.hover = undefined)));
+	root.addEventListener("pointerdown", event => {
+		const at = locate(event);
+		if (!at || jobs.length > 3 || emptying) return;
+		lastSkill = (lastSkill + 1) % skills.length;
+		jobs.push({ ...at, skill: lastSkill });
 	});
-	win.document.addEventListener("visibilitychange", schedule);
-	resize();
+
+	const stacked = matchMedia("(max-width: 900px)");
+	function layOut() {
+		stage = stacked.matches ? 620 : 1152;
+		trip = stacked.matches ? 1.4 : 1.9;
+		racks[1].x = stage - 284;
+		const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
+		canvas.width = Math.round(canvas.clientWidth * ratio);
+		canvas.height = Math.round(canvas.clientHeight * ratio);
+		const box = canvas.getBoundingClientRect();
+		const unit = box.width / (stage + MARGIN * 2);
+		// An empty inline block sits exactly on the baseline, which is where the hose has to go.
+		const probe = document.createElement("i");
+		probe.style.display = "inline-block";
+		headline.append(probe);
+		const baseline = probe.getBoundingClientRect().bottom;
+		probe.remove();
+		drop = (baseline - box.top) / unit + 11;
+		for (const letter of letters) {
+			letter.node.style.transform = "";
+			const { left, bottom, width } = letter.node.getBoundingClientRect();
+			letter.x = (left + width / 2 - box.left) / unit - MARGIN;
+			letter.unit = unit;
+			// On phones the first line sits on the second, so it only feels part of the bump.
+			letter.share = bottom > baseline ? 1 : 0.4;
+		}
+		draw(clock, 0);
+	}
+	new ResizeObserver(layOut).observe(root);
+	document.fonts.load("650 15px Bricolage").then(layOut);
+	return draw;
 }
-printSleeve(globalThis.document.querySelector(".engraving"));
+/** Wraps each letter so it can move, while the heading keeps its full text for assistive tech. */
+function splitLetters(heading) {
+	heading.setAttribute("aria-label", heading.textContent.replace(/\s+/g, " ").trim());
+	const letters = [];
+	for (const text of [...heading.childNodes].flatMap(node => (node.nodeType === 3 ? node : [...node.childNodes]))) {
+		const parts = [...text.data].map(character => {
+			if (/\s/.test(character)) return " ";
+			const node = document.createElement("span");
+			node.className = "letter";
+			node.ariaHidden = "true";
+			node.textContent = character;
+			letters.push({ node, x: 0, unit: 0, share: 0 });
+			return node;
+		});
+		text.replaceWith(...parts);
+	}
+	return letters;
+}
+
+/** Runs `draw` with a clock that only advances while the art is on screen and nobody paused it. */
+function run(element, draw, toggle) {
+	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+	let frame = 0;
+	let visible = false;
+	let paused = false;
+	let last;
+	let time = 0;
+	function request() {
+		if (!frame && visible && !paused && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
+		else if (!frame) last = undefined;
+	}
+	function tick(now) {
+		frame = 0;
+		const delta = Math.min((now - (last ?? now)) / 1000, 0.05);
+		time += delta;
+		last = now;
+		draw(time, delta);
+		request();
+	}
+	function refresh() {
+		const shape = paused ? "M8 5l11 7-11 7Z" : "M8.5 5.5v13m7-13v13";
+		toggle.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+			stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shape}"/></svg>`;
+		toggle.ariaLabel = paused ? "Play animation" : "Pause animation";
+		// Without motion there is nothing to pause, and a click on a rack would have no effect.
+		toggle.hidden = reduced.matches;
+		element.inert = paused || reduced.matches;
+		request();
+	}
+	draw(0, 0);
+	refresh();
+	toggle.addEventListener("click", () => {
+		paused = !paused;
+		refresh();
+	});
+	new IntersectionObserver(entries => {
+		visible = entries.at(-1).isIntersecting;
+		request();
+	}).observe(element);
+	reduced.addEventListener("change", refresh);
+	document.addEventListener("visibilitychange", request);
+}
+
+const art = document.querySelector(".hero-art");
+run(art, dropRack(art, document.querySelector("#headline")), document.querySelector(".motion"));
