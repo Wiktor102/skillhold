@@ -43,6 +43,19 @@ network must permit the same connection. Optional `SKILLHOLD_DEV_API_PORT` and
 `SKILLHOLD_DEV_WEB_PORT` variables select different ports. Ctrl+C stops both
 server and dashboard.
 
+## Preview and publish the landing page
+
+The public landing page is a separate static site in `apps/landing`. The Skillhold server
+does not include it. The files run in the browser as they are, so there is no build step.
+Preview them at `http://localhost:5180` with:
+
+```sh
+pnpm dev:landing
+```
+
+To publish the page, upload that folder to any static host. It works at the root of a
+domain or in a subfolder.
+
 ## Build, test and run the companion from source
 
 Use `pnpm build` for a release build and `pnpm test` to run the test suites.

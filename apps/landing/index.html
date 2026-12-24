@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#201e19" />
+		<meta
+			name="description"
+			content="Skillhold syncs complete skill folders between your paired Windows and Linux computers."
+		/>
+		<title>Skillhold · Sync your coding-agent skills</title>
+		<meta name="color-scheme" content="light dark" />
+		<script src="./theme.js"></script>
+		<link rel="icon" href="./skillhold-mark.svg" />
+		<link rel="stylesheet" href="./page.css" />
+		<link rel="stylesheet" href="./hero.css" />
+		<script type="module" src="./hero.js"></script>
+	</head>
+	<body>
+		<a class="skip" href="#content">Skip to content</a>
+		<div class="studio">
+			<header class="wrap mast">
+				<a class="brand" href="#content"
+					><img src="./skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a
+				>
+				<nav aria-label="Main">
+					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
+					><a class="button nav-setup" href="./setup.html">Setup guide</a>
+					<button
+						class="button theme-choice"
+						type="button"
+						aria-label="Color theme"
+						popovertarget="theme-options"
+						hidden
+					></button>
+				</nav>
+			</header>
+		</div>
+		<main id="content">
+			<div class="studio">
+				<section class="hero wrap" aria-labelledby="headline">
+					<h1 id="headline">Sync your <br /><span>agent skills.</span></h1>
+					<div class="hero-art" aria-hidden="true"><canvas></canvas></div>
+					<div class="pitch">
+						<p class="lead">Keep your coding-agent skills in one self-hosted library.</p>
+						<p>Share a folder across Windows&nbsp;and&nbsp;Linux, or keep it on one machine.</p>
+						<div class="actions">
+							<a class="button button--large button--gold" href="./setup.html">Set up Skillhold</a
+							><a class="button button--large" href="#how-it-works">How it works</a>
+						</div>
+					</div>
+					<div class="hero-controls">
+						<button class="button sound" type="button" hidden></button>
+						<button class="button motion" type="button" hidden></button>
+					</div>
+				</section>
+			</div>
+			<section class="why wrap" aria-labelledby="why-title">
+				<h2 id="why-title">Why Skillhold?</h2>
+				<div>
+					<h3>Fix a skill on your laptop. Use it on your desktop.</h3>
+					<p>
+						Suppose you keep your skills in a GitHub repository. After fixing a skill on your laptop, you commit
+						the change, push it, and pull it on your desktop. Forget that last step and your desktop agent still
+						follows the old instructions.
+					</p>
+					<p>
+						With Skillhold, you choose a folder to share and keep editing it as usual. Save a change on either
+						machine and your own server delivers it to the other. The dashboard shows when it arrives.
+					</p>
+				</div>
+			</section>
+			<section class="sync-guide wrap" id="how-it-works" aria-labelledby="sync-guide-title">
+				<h2 id="sync-guide-title">How skill folders sync</h2>
+				<figure class="sync-figure">
+					<div class="sync-route">
+						<div>
+							<h3>Paired computer</h3>
+							<div class="sync-device laptop">
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+									<defs>
+										<pattern id="case-hatching" width="6" height="6" patternUnits="userSpaceOnUse">
+											<rect width="6" height="6" stroke="none" fill="var(--case-side)" />
+											<path
+												d="M-1 1 1-1M-1 7 7-1M5 7 7 5"
+												stroke="var(--case-hatch)"
+												stroke-width="1"
+											/>
+										</pattern>
+										<pattern id="deck-hatching" href="#case-hatching" patternTransform="rotate(90)" />
+										<g id="two-way-arrow">
+											<path id="outgoing-arrow" d="M3 8h38V3l12 8-12 8v-5H3Z" />
+											<use href="#outgoing-arrow" transform="rotate(180 28 21)" />
+										</g>
+										<pattern id="keycaps" width="16" height="6" patternUnits="userSpaceOnUse">
+											<rect width="16" height="6" fill="var(--art-ink)" />
+											<rect
+												stroke="none"
+												x="1"
+												y=".65"
+												width="13.5"
+												height="4.7"
+												rx=".8"
+												fill="var(--case-front)"
+											/>
+										</pattern>
+									</defs>
+									<path fill="var(--case-top)" d="m37 25 8.4-6h264l-8.4 6Z" />
+									<path fill="url(#case-hatching)" d="m301 25 8.4-6v128l-8.4 6Z" />
+									<rect x="37" y="25" width="264" height="128" rx="1.5" fill="var(--case-front)" />
+									<rect class="device-screen" x="42" y="30" width="254" height="118" rx="1" />
+									<!-- Every point on the front edge shifts 35 units left and 50 down from the hinge. -->
+									<path fill="var(--case-front)" d="M2 203h264v12H2Z" />
+									<path fill="url(#deck-hatching)" d="m266 203 35-50v12l-35 50Z" />
+									<path class="case-highlight" d="M7 206h254" />
+									<g transform="matrix(1 0 -0.7 1 37 153)">
+										<rect width="264" height="50" fill="var(--case-front)" />
+										<rect x="13" y="5" width="238" height="25" rx="1" fill="url(#keycaps)" />
+										<rect
+											x="88"
+											y="25"
+											width="82"
+											height="4"
+											rx=".8"
+											fill="var(--case-front)"
+											stroke-width="1"
+										/>
+										<rect
+											x="98"
+											y="34"
+											width="68"
+											height="12"
+											rx="1"
+											fill="var(--case-front)"
+											stroke-width="1"
+										/>
+									</g>
+									<rect
+										x="37"
+										y="150.5"
+										width="264"
+										height="4"
+										rx="2"
+										fill="var(--case-side)"
+										stroke-width="1.4"
+									/>
+									<path d="M56 151v3m226-3v3" stroke-width="1.2" />
+								</svg>
+								<div class="skill-folder">
+									<p class="folder-tab"><code>release-notes/</code></p>
+									<ul class="folder-files" aria-label="Files in release-notes">
+										<li><code>SKILL.md</code></li>
+										<li><code>scripts/check.sh</code></li>
+										<li><code>templates/note.md</code></li>
+									</ul>
+									<p class="local-folder"><code>drafts/</code> <span>Local only</span></p>
+								</div>
+							</div>
+						</div>
+						<svg class="sync-arrow" viewBox="0 0 56 42" aria-hidden="true" focusable="false">
+							<use href="#two-way-arrow" />
+						</svg>
+						<div class="sync-server">
+							<h3>Your server</h3>
+							<div class="library-drawer">
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+									<g>
+										<!-- The front file carries the same orange tab as the folder on both screens. -->
+										<path fill="var(--case-recess)" d="m20 106 54-39h222v99l-54 39H20Z" />
+										<path fill="var(--case-front)" d="M68 73V32h105l8-10h54l8 10h46v42l-45 33Z" />
+										<path fill="var(--case-top)" d="M57 83V45h42l8-10h56l8 10h107v45l-34 25Z" />
+										<path fill="var(--case-front)" d="M46 94V59h92l8-10h52l8 10h61v43l-23 17Z" />
+										<path fill="var(--folder-orange)" d="M33 112V76h18l8-11h57l8 11h130v36Z" />
+										<path fill="none" stroke="#925733" stroke-width="1" d="M40 82h206M40 86h206" />
+										<path fill="url(#case-hatching)" d="m242 106 54-39v99l-54 39Z" />
+										<path fill="#514b3d" d="M20 106h222v99H20Z" />
+										<path class="case-highlight" d="M25 111h212v89H25Z" />
+										<rect x="48" y="120" width="166" height="37" rx="1" fill="var(--case-side)" />
+										<rect x="55" y="125" width="152" height="27" fill="#f3e8cd" stroke-width="1.2" />
+										<g fill="var(--art-ink)" stroke="none">
+											<circle cx="51.5" cy="138" r="1.2" />
+											<circle cx="210.5" cy="138" r="1.2" />
+										</g>
+										<path fill="var(--case-side)" d="M96 173h70v7l-6 5h-58l-6-5Z" />
+										<path class="case-highlight" d="M100 176h62" />
+									</g>
+								</svg>
+								<span class="drawer-label">Shared skill folders</span>
+							</div>
+						</div>
+						<svg class="sync-arrow" viewBox="0 0 56 42" aria-hidden="true" focusable="false">
+							<use href="#two-way-arrow" />
+						</svg>
+						<div>
+							<h3>Paired computer</h3>
+							<div class="sync-device">
+								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
+									<!-- Draw the chassis first so the foot sits on its top plane. -->
+									<path fill="var(--case-top)" d="m10 186 35-25h266l-35 25Z" />
+									<path fill="url(#case-hatching)" d="m276 186 35-25v26l-35 25Z" />
+									<path fill="var(--case-front)" d="M10 186h266v26H10Z" />
+									<path class="case-highlight" d="M15 189h255" />
+									<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
+									<path
+										fill="none"
+										stroke="var(--case-recess)"
+										stroke-width="1.6"
+										d="M55 194h55m-55 4h55m-55 4h55"
+									/>
+									<rect
+										x="179"
+										y="192"
+										width="83"
+										height="13"
+										rx="1"
+										fill="var(--case-side)"
+										stroke-width="1.2"
+									/>
+									<path stroke-width="3" d="M185 197h68" />
+									<path class="case-highlight" d="M247 201h8" />
+									<path fill="var(--case-recess)" d="M24 213h27v3H24zm214 0h26v3h-26z" />
+									<path fill="var(--case-side)" d="m72 174 14-10h153l-14 10v4H72Z" />
+									<path fill="var(--case-front)" d="M72 174h153v4H72Z" />
+									<path fill="var(--case-top)" d="m26 25 28-20h247l-28 20Z" />
+									<path fill="url(#case-hatching)" d="m273 25 28-20v144l-28 20Z" />
+									<rect x="26" y="25" width="247" height="144" rx="4" fill="var(--case-front)" />
+									<rect x="33" y="31" width="233" height="130" rx="4" fill="var(--case-recess)" />
+									<rect class="device-screen" x="37" y="35" width="225" height="122" rx="3" />
+									<path class="case-highlight" d="M30 154V29h237" />
+								</svg>
+								<div class="skill-folder">
+									<p class="folder-tab"><code>release-notes/</code></p>
+									<ul class="folder-files" aria-label="Files in release-notes">
+										<li><code>SKILL.md</code></li>
+										<li><code>scripts/check.sh</code></li>
+										<li><code>templates/note.md</code></li>
+									</ul>
+								</div>
+							</div>
+						</div>
+					</div>
+				</figure>
+				<div class="sync-notes">
+					<div>
+						<h3>What stays local</h3>
+						<p>A personal skill folder stays on its computer until you choose to share it.</p>
+					</div>
+					<div>
+						<h3>Working offline</h3>
+						<p>Keep editing shared skill folders offline. Changes sync when your computer reconnects.</p>
+					</div>
+					<div>
+						<h3>When edits conflict</h3>
+						<p>Skillhold keeps both versions of the skill folder for you to review.</p>
+					</div>
+				</div>
+			</section>
+			<section class="setup" id="setup">
+				<div class="wrap setup-grid">
+					<div>
+						<h2>Set up Skillhold</h2>
+						<p>Run Skillhold on your server, pair a computer, and share a skill folder.</p>
+					</div>
+					<a class="button button--large button--gold setup-button" href="./setup.html">Open setup guide</a>
+				</div>
+			</section>
+		</main>
+		<footer class="wrap">
+			<a class="brand" href="#content"><img src="./skillhold-mark.svg" width="28" height="28" alt="" />Skillhold</a
+			><span>Windows &amp; Linux</span>
+		</footer>
+	</body>
+</html>
