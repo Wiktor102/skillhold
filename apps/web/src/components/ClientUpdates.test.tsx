@@ -52,11 +52,15 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 });
-function mount(devices = [device], handler?: (url: string, init?: RequestInit) => Response | Promise<Response>) {
+function mount(
+	devices = [device],
+	handler?: (url: string, init?: RequestInit) => Response | Promise<Response>,
+	catalog: typeof release = release
+) {
 	const fetch = vi.fn(async (url: string, init?: RequestInit) => {
 		if (handler && (init?.method === "POST" || url === "/api/updates")) return handler(url, init);
 		return new Response(
-			JSON.stringify(url === "/api/releases" ? { releases: [release], unavailableReason: null } : { jobs: [] })
+			JSON.stringify(url === "/api/releases" ? { releases: [catalog], unavailableReason: null } : { jobs: [] })
 		);
 	});
 	vi.stubGlobal("fetch", fetch);
@@ -169,7 +173,7 @@ it("shows reported version, rollback and local health separately", async () => {
 			)
 	);
 	fireEvent.click(await screen.findByText("Update failed · Details"));
-	expect(await screen.findByText("Rolled back · restored 0.6.0")).toBeInTheDocument();
+	expect(await screen.findByText("Version 0.7.0 did not start, so Skillhold went back to 0.6.0.")).toBeInTheDocument();
 	expect(screen.queryByText(/Waiting for server acknowledgement/)).not.toBeInTheDocument();
 	expect(screen.getByText(/health-timeout/)).toBeInTheDocument();
 });
@@ -188,15 +192,55 @@ it("matches Windows runtime identifiers and semantic version precedence", () => 
 	).toMatch(/newer/);
 });
 
-it("explains native Windows manual repair without promising automatic rollback", async () => {
-	mount(
-		[device],
-		() => new Response(JSON.stringify({ jobs: [{ ...job, state: "failed", errorCode: "msix-repair-required" }] }))
-	);
+const windowsDevice = {
+	...device,
+	name: "Synthetic Windows",
+	platform: "win-x64",
+	capabilities: ["remote-updates-v1", "native-msix-updates-v1"]
+};
+const windowsRelease = {
+	...release,
+	artifacts: [{ ...release.artifacts[0], platform: "windows", fileName: "agent.msix" }]
+};
+function mountJob(target: DeviceSummary, changes: object) {
+	return mount([target], () => Response.json({ jobs: [{ ...job, ...changes }] }), windowsRelease);
+}
+
+it("offers a retry when Windows kept the previous version", async () => {
+	const fetch = mountJob(windowsDevice, { state: "failed", errorCode: "msix-repair-required", observedVersion: "0.6.0" });
 	fireEvent.click(await screen.findByText("Update failed · Details"));
-	expect(await screen.findByText(/Windows package repair is required/)).toHaveTextContent(
-		"Automatic rollback is not guaranteed"
-	);
+	const dialog = await screen.findByRole("dialog");
+	expect(dialog).toHaveTextContent("Windows did not install the new version");
+	expect(dialog).toHaveTextContent("Synthetic Windows still runs 0.6.0");
+	expect(within(dialog).getByRole("button", { name: "Reinstall Skillhold" })).toBeEnabled();
+	fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+	await waitFor(() => expect(fetch.mock.calls.some(call => call[1]?.method === "POST")).toBe(true));
+});
+it("clears a failed update once the device runs that version", async () => {
+	mountJob({ ...windowsDevice, agentVersion: "0.7.0" }, { state: "failed", errorCode: "msix-repair-required" });
+	expect(await screen.findByText("0.7.0 · up to date")).toBeInTheDocument();
+	expect(screen.queryByText("Update failed · Details")).toBeNull();
+});
+it("calls a dropped download what it is", async () => {
+	mountJob(windowsDevice, { state: "failed", errorCode: "download-failed" });
+	fireEvent.click(await screen.findByText("Update failed · Details"));
+	expect(await screen.findByRole("dialog")).toHaveTextContent("The download did not finish");
+	expect(screen.queryByRole("button", { name: "Reinstall Skillhold" })).toBeNull();
+});
+it("says when a device went quiet during an update", async () => {
+	const lastSeenAt = new Date(Date.now() - 10 * 60_000).toISOString();
+	mountJob({ ...windowsDevice, lastSeenAt }, { state: "restarting" });
+	fireEvent.click(await screen.findByText("Update not confirmed · Details"));
+	const dialog = await screen.findByRole("dialog");
+	expect(dialog).toHaveTextContent("stopped responding while updating to 0.7.0. Last seen 10 minutes ago");
+	expect(within(dialog).getByRole("button", { name: "Reinstall Skillhold" })).toBeEnabled();
+	expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
+});
+it("keeps showing progress while the device restarts", async () => {
+	const lastSeenAt = new Date(Date.now() - 2 * 60_000).toISOString();
+	mountJob({ ...windowsDevice, lastSeenAt }, { state: "restarting" });
+	expect(await screen.findByRole("progressbar")).toBeInTheDocument();
+	expect(screen.queryByText("Update not confirmed · Details")).toBeNull();
 });
 it("queues only the chosen row", async () => {
 	const fetch = mount([device, { ...device, deviceId: "other" }], (_, init) =>
@@ -209,7 +253,9 @@ it("queues only the chosen row", async () => {
 	]);
 });
 it("shows progress without offering another update", async () => {
-	mount([device], () => Response.json({ jobs: [{ ...job, state: "installing", localHealthy: true }] }));
+	mount([device], () =>
+		Response.json({ jobs: [{ ...job, state: "restarting", localHealthy: true, updatedAt: new Date().toISOString() }] })
+	);
 	expect(await screen.findByRole("progressbar")).toHaveAccessibleName("Waiting for server acknowledgement");
 	expect(screen.queryByText("Choose version…")).toBeNull();
 });

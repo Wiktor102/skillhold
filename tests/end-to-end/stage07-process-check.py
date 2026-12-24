@@ -328,15 +328,22 @@ def main():
         wait(lambda: health('0.7.1'), 'actual process restored after OS rejected executable')
         print('PASS OS executable-start error rolls back to the healthy previous process')
 
-        for version, schema, interrupted_transfer in [('0.7.7', 2, False), ('0.7.8', 1, True)]:
-            previous_pid = health('0.7.1')['processId']
-            release = publish(version, broken=True, state_schema=schema)
-            truncate_transfer[0] = interrupted_transfer
-            rejected = create(release)
-            wait(lambda: job_state(rejected, 'failed'), 'state compatibility or interrupted download rejection', 90)
-            os.kill(previous_pid, 0)
-            assert shared.read_bytes() == edited and (config / 'device.json').read_bytes() == identity
-            print('PASS ' + ('interrupted transfer' if interrupted_transfer else 'incompatible state schema') + ' preserves running client and outstanding edit')
+        previous_pid = health('0.7.1')['processId']
+        rejected = create(publish('0.7.7', broken=True, state_schema=2))
+        wait(lambda: job_state(rejected, 'failed'), 'state compatibility rejection', 90)
+        os.kill(previous_pid, 0)
+        assert shared.read_bytes() == edited and (config / 'device.json').read_bytes() == identity
+        print('PASS incompatible state schema preserves running client and outstanding edit')
+
+        # Only a complete second download gets the broken release as far as starting and rolling back.
+        release = publish('0.7.8', broken=True)
+        truncate_transfer[0] = True
+        interrupted = create(release)
+        wait(lambda: job_state(interrupted, 'rolled-back'), 'recovery from an interrupted download', 120)
+        assert not truncate_transfer[0]
+        wait(lambda: health('0.7.1'), 'background process after the interrupted download')
+        assert shared.read_bytes() == edited and (config / 'device.json').read_bytes() == identity
+        print('PASS interrupted download is retried and preserves the outstanding edit')
 
         print('Stage 07 Linux process acceptance passed; native systemd/Windows remain separate checks.')
     finally:

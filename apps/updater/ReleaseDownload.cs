@@ -1,0 +1,54 @@
+using System.Net;
+using Skillhold.Contracts;
+
+namespace Skillhold.Updater;
+
+public sealed class ReleaseDownloadException(Exception cause) : IOException("The release could not be downloaded.", cause);
+
+public static class ReleaseDownload {
+	private static readonly TimeSpan[] RetryPauses = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+	private static readonly TimeSpan StalledAfter = TimeSpan.FromMinutes(1);
+
+	/// <summary>Downloads the signed artifact, retrying interruptions. The caller still verifies its hash.</summary>
+	public static async Task FetchAsync(UpdateInstallation installation, string version, ReleaseArtifact artifact, string path,
+		CancellationToken token, HttpMessageHandler? handler = null, IReadOnlyList<TimeSpan>? retryPauses = null) {
+		var pauses = retryPauses ?? RetryPauses;
+		using var http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = StalledAfter };
+		var address = new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + version + "/" + artifact.FileName);
+		for (var attempt = 0; ; attempt++) {
+			try {
+				await FetchOnceAsync(http, address, artifact, path, token);
+				return;
+			} catch (Exception exception) when (IsInterruption(exception) && !token.IsCancellationRequested) {
+				if (attempt == pauses.Count || !IsWorthRetrying(exception)) throw new ReleaseDownloadException(exception);
+				await Task.Delay(pauses[attempt], token);
+			}
+		}
+	}
+
+	private static bool IsInterruption(Exception exception) => exception is HttpRequestException or IOException or OperationCanceledException;
+
+	private static bool IsWorthRetrying(Exception exception) => exception is not HttpRequestException { StatusCode: { } status } ||
+		(int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
+
+	private static async Task FetchOnceAsync(HttpClient http, Uri address, ReleaseArtifact artifact, string path, CancellationToken token) {
+		using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, token);
+		response.EnsureSuccessStatusCode();
+		await using var input = await response.Content.ReadAsStreamAsync(token);
+		await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+		using var stalled = CancellationTokenSource.CreateLinkedTokenSource(token);
+		var buffer = new byte[65536];
+		long total = 0;
+		while (true) {
+			// HttpClient's timeout ends at the headers, so a connection that goes quiet needs its own limit.
+			stalled.CancelAfter(StalledAfter);
+			var count = await input.ReadAsync(buffer, stalled.Token);
+			if (count == 0) break;
+			total += count;
+			if (total > artifact.SizeBytes) throw new InvalidDataException("The download is larger than its signed size.");
+			await output.WriteAsync(buffer.AsMemory(0, count), token);
+		}
+		if (total < artifact.SizeBytes) throw new IOException("The download ended early.");
+		output.Flush(true);
+	}
+}
