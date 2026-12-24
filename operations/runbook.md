@@ -24,7 +24,7 @@ pnpm build
 pnpm test
 pnpm lint
 pnpm format:check
-pnpm test:format-hook
+pnpm test:scripts
 pnpm api:check
 pnpm contracts:check
 python3 -m unittest discover -s tests/operations -p 'test_*.py'
