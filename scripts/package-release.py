@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,27 +32,19 @@ def publish(project, destination, runtime, version):
         "-p:NuGetLockFilePath=packages.release.lock.json", "-p:RestoreLockedMode=false")
 
 
-def archive_tree(folder, output, platform):
-    if platform == "linux":
-        with tarfile.open(output, "w:gz", format=tarfile.PAX_FORMAT) as archive:
-            for path in sorted(folder.rglob("*")):
-                if path.is_symlink():
-                    raise ValueError("Release packages cannot contain symlinks")
-                relative = path.relative_to(folder).as_posix()
-                info = archive.gettarinfo(str(path), arcname=relative)
-                info.mode = 0o755 if path.is_dir() or relative in ("bin/Skillhold.Agent", "bin/Skillhold.Server", "bin/updater/Skillhold.Updater") else 0o644
-                if path.is_file():
-                    with path.open("rb") as content:
-                        archive.addfile(info, content)
-                else:
-                    archive.addfile(info)
-    else:
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-            for path in sorted(folder.rglob("*")):
-                if path.is_symlink():
-                    raise ValueError("Release packages cannot contain symlinks")
-                if path.is_file():
-                    archive.write(path, path.relative_to(folder).as_posix())
+def archive_tree(folder, output):
+    with tarfile.open(output, "w:gz", format=tarfile.PAX_FORMAT) as archive:
+        for path in sorted(folder.rglob("*")):
+            if path.is_symlink():
+                raise ValueError("Release packages cannot contain symlinks")
+            relative = path.relative_to(folder).as_posix()
+            info = archive.gettarinfo(str(path), arcname=relative)
+            info.mode = 0o755 if path.is_dir() or relative in ("bin/Skillhold.Agent", "bin/Skillhold.Server", "bin/updater/Skillhold.Updater") else 0o644
+            if path.is_file():
+                with path.open("rb") as content:
+                    archive.addfile(info, content)
+            else:
+                archive.addfile(info)
 
 
 def tray_entry_point(folder):
@@ -224,7 +215,7 @@ def main():
                                       args.windows_certificate_thumbprint, args.development,
                                       args.windows_development_sequence, args.windows_release_origin)
             else:
-                archive_tree(folder, output / name, platform)
+                archive_tree(folder, output / name)
             artifact_bytes = (output / name).read_bytes()
             artifacts.append({"component": component, "platform": platform, "architecture": "x64",
                               "fileName": name, "sha256": hashlib.sha256(artifact_bytes).hexdigest(), "sizeBytes": len(artifact_bytes)})

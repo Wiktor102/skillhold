@@ -28,9 +28,8 @@ class PackageTests(unittest.TestCase):
             outside = root / "unmanaged"
             outside.write_bytes(b"synthetic unmanaged data")
             (folder / "escape").symlink_to(outside)
-            for platform in ("linux", "windows"):
-                with self.assertRaisesRegex(ValueError, "symlinks"):
-                    package.archive_tree(folder, root / (platform + ".archive"), platform)
+            with self.assertRaisesRegex(ValueError, "symlinks"):
+                package.archive_tree(folder, root / "client.tar.gz")
 
     def test_linux_entry_points_are_executable_without_host_permission_bits(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -41,7 +40,7 @@ class PackageTests(unittest.TestCase):
             binary.write_bytes(b"synthetic server")
             binary.chmod(0o600)
             output = root / "server.tar.gz"
-            package.archive_tree(folder, output, "linux")
+            package.archive_tree(folder, output)
             with tarfile.open(output) as archive:
                 self.assertEqual(archive.getmember("bin/Skillhold.Server").mode, 0o755)
 
