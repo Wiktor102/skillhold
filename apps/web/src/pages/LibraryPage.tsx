@@ -1,21 +1,18 @@
-import { useOperationId } from "../hooks/useOperationId";
-import { useSharedLibrary } from "../hooks/useSharedLibrary";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { mutateLibrary } from "../api/library";
-import { refreshResources } from "../api/queries";
 import { localCommand, promotedSkillId } from "../api/deployments";
-import { describeActionError, describeApiError, isNetworkError } from "../api/request";
-import { useServerConnection } from "../hooks/useServerConnection";
-import { bytesToBase64, textFile } from "../editor/files";
-import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
-import { Dialog } from "../components/Dialog";
-import dialog from "../components/Dialog.module.css";
-import { SkillActions, SkillPopover } from "../components/SkillActions";
-import styles from "./LibraryPage.module.css";
+import { refreshResources } from "../api/queries";
+import { describeApiError, isNetworkError } from "../api/request";
+import { CompactList } from "../components/CompactList";
+import { CreateSkillDialog } from "../components/CreateSkillDialog";
+import { SkillActions } from "../components/SkillActions";
 import { useComputerInventory } from "../hooks/useComputerInventory";
-import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
+import { useOperationId } from "../hooks/useOperationId";
+import { useServerConnection } from "../hooks/useServerConnection";
+import { useSharedLibrary } from "../hooks/useSharedLibrary";
+import styles from "./LibraryPage.module.css";
+import { LibrarySkillRow } from "./LibrarySkillRow";
 import { buildLibraryRows, type LibraryRow, type SkillCopy } from "./libraryRows";
 
 const categories = [
@@ -25,68 +22,16 @@ const categories = [
 	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
 ];
 
-export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null }) {
+/** The library, and sharing one device's skill from its row until the shared skill appears in the list. */
+function useRowSharing(csrfToken: string | null) {
+	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
-	const [params, setParams] = useSearchParams();
-	const search = params.get("q") ?? "";
-	const { key: locationKey } = useLocation();
-	const navigationType = useNavigationType();
-	const [searchInputKey, setSearchInputKey] = useState(locationKey);
-	// Keep the input mounted while typing replaces the current history entry.
-	if (navigationType !== "REPLACE" && searchInputKey !== locationKey) setSearchInputKey(locationKey);
-	const searchInput = useRef<HTMLInputElement>(null);
-	const deferredSearch = useDeferredValue(search);
-	const deleted = params.get("show") === "deleted";
-	const showBuiltins = params.get("builtins") === "1";
-	// The deleted view has no categories, so a remembered category must not hide its rows.
-	const category = (!deleted && categories.find(item => item.id === params.get("filter"))) || categories[0];
-	const computerId = deleted ? null : params.get("device") || null;
-	const hasFilters = search !== "" || deleted || showBuiltins || !!category.id || params.has("device");
-	const librarySearch = params.toString();
-	const inventory = useComputerInventory();
-	const computers = [...inventory.computers].sort((left, right) => left.device.name.localeCompare(right.device.name));
-	const selectedComputer = computerId
-		? inventory.enrolledComputers.find(device => device.deviceId === computerId)
-		: undefined;
-	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
-	// The page keeps the draft, so closing the dialog does not lose it.
-	const [creating, setCreating] = useState(false);
-	const [importing, setImporting] = useState(false);
-	const firstField = useRef<HTMLInputElement>(null);
-	const [name, setName] = useState("");
-	const [description, setDescription] = useState("");
-	const [archive, setArchive] = useState<File | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<unknown>(null);
-	const errorMessage = describeActionError(
-		error,
-		isUnavailable,
-		"The connection interrupted this action. Submit again to check its result."
-	);
-	const [createdId, setCreatedId] = useState<string | null>(null);
 	const [sharing, setSharing] = useState<{ name: string; skillId?: string } | null>(null);
 	const [sharedId, setSharedId] = useState<string | null>(null);
 	const shareOperation = useOperationId();
 	const [shareError, setShareError] = useState<unknown>(null);
-	const clearUnsaved = useUnsavedChanges(!createdId && !!(name || description || archive));
-	const operation = useOperationId();
-	const navigate = useNavigate();
-	const client = useQueryClient();
-	useEffect(() => {
-		if (createdId) {
-			clearUnsaved();
-			navigate(`/skills/${createdId}`);
-		}
-	}, [createdId, navigate, clearUnsaved]);
-	// Devices links still use the earlier `group=computer&device=<id>` form; the device alone selects the filter now.
-	useEffect(() => {
-		if (!params.has("group")) return;
-		const next = new URLSearchParams(params);
-		next.delete("group");
-		setParams(next, { replace: true });
-	}, [params, setParams]);
 	// A deleted skill still belongs in the default list while a device has edits to settle.
-	const { library: query, published } = useSharedLibrary(sharing?.skillId);
+	const { library, published } = useSharedLibrary(sharing?.skillId);
 	if (sharing?.skillId && published) {
 		setSharing(null);
 		setSharedId(sharing.skillId);
@@ -95,59 +40,6 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 	useEffect(() => {
 		if (sharedId) void client.invalidateQueries({ queryKey: ["deployment"] });
 	}, [sharedId, client]);
-
-	function updateFilters(changes: Record<string, string>) {
-		const next = new URLSearchParams(params);
-		for (const [key, value] of Object.entries(changes)) {
-			if (value) next.set(key, value);
-			else next.delete(key);
-		}
-		setParams(next, { replace: true });
-	}
-
-	function clearFilters() {
-		if (searchInput.current) {
-			searchInput.current.value = "";
-			searchInput.current.focus();
-		}
-		updateFilters({ q: "", show: "", group: "", device: "", builtins: "", filter: "" });
-	}
-
-	async function create() {
-		if (isUnavailable || !csrfToken || busy) return;
-		setBusy(true);
-		setError("");
-		try {
-			const content = importing && archive ? bytesToBase64(new Uint8Array(await archive.arrayBuffer())) : "";
-			const operationId = operation.idFor(importing, name, importing ? content : description);
-			const result = await mutateLibrary(
-				importing ? "imports/archive" : "skills",
-				importing
-					? { operationId, name, archiveBase64: content }
-					: {
-							operationId,
-							name,
-							files: [
-								textFile(
-									"SKILL.md",
-									`---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${name}\n\n`
-								)
-							]
-						},
-				csrfToken
-			);
-			if (result.outcome === "conflict") {
-				setError("This change created a conflict. Open the skill to choose a version.");
-				return;
-			}
-			await refreshResources(client, "library");
-			setCreatedId(result.skillId);
-		} catch (error) {
-			setError(error);
-		} finally {
-			setBusy(false);
-		}
-	}
 
 	// The same local "promote" command the computer's skill page sends when it starts sharing.
 	async function share(row: LibraryRow, copy: SkillCopy) {
@@ -174,6 +66,60 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		}
 	}
 
+	return { library, sharing, shareError, share };
+}
+
+export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null }) {
+	const { isUnavailable } = useServerConnection();
+	const [params, setParams] = useSearchParams();
+	const search = params.get("q") ?? "";
+	const { key: locationKey } = useLocation();
+	const navigationType = useNavigationType();
+	const [searchInputKey, setSearchInputKey] = useState(locationKey);
+	// Keep the input mounted while typing replaces the current history entry.
+	if (navigationType !== "REPLACE" && searchInputKey !== locationKey) setSearchInputKey(locationKey);
+	const searchInput = useRef<HTMLInputElement>(null);
+	const deferredSearch = useDeferredValue(search);
+	const deleted = params.get("show") === "deleted";
+	const showBuiltins = params.get("builtins") === "1";
+	// The deleted view has no categories, so a remembered category must not hide its rows.
+	const category = (!deleted && categories.find(item => item.id === params.get("filter"))) || categories[0];
+	const computerId = deleted ? null : params.get("device") || null;
+	const hasFilters = search !== "" || deleted || showBuiltins || !!category.id || params.has("device");
+	const librarySearch = params.toString();
+	const inventory = useComputerInventory();
+	const computers = [...inventory.computers].sort((left, right) => left.device.name.localeCompare(right.device.name));
+	const selectedComputer = computerId
+		? inventory.enrolledComputers.find(device => device.deviceId === computerId)
+		: undefined;
+	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
+	const [creating, setCreating] = useState(false);
+	const { library: query, sharing, shareError, share } = useRowSharing(csrfToken);
+	// Devices links still use the earlier `group=computer&device=<id>` form; the device alone selects the filter now.
+	useEffect(() => {
+		if (!params.has("group")) return;
+		const next = new URLSearchParams(params);
+		next.delete("group");
+		setParams(next, { replace: true });
+	}, [params, setParams]);
+
+	function updateFilters(changes: Record<string, string>) {
+		const next = new URLSearchParams(params);
+		for (const [key, value] of Object.entries(changes)) {
+			if (value) next.set(key, value);
+			else next.delete(key);
+		}
+		setParams(next, { replace: true });
+	}
+
+	function clearFilters() {
+		if (searchInput.current) {
+			searchInput.current.value = "";
+			searchInput.current.focus();
+		}
+		updateFilters({ q: "", show: "", group: "", device: "", builtins: "", filter: "" });
+	}
+
 	const searchTerm = deferredSearch.trim().toLowerCase();
 	const searching = searchTerm !== "";
 	const rows = buildLibraryRows({
@@ -198,123 +144,6 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		query.data.skills.every(skill => skill.isDeleted) &&
 		inventory.devices.isSuccess &&
 		!inventory.enrolledComputers.length;
-
-	function renderWhere(row: LibraryRow) {
-		const where = row.where;
-		if (!where) return null;
-		const synced = !!row.shared && !row.shared.isDeleted;
-		return (
-			<span className={styles.where} data-kind={synced ? "shared" : "local"} title={where.title}>
-				{synced ? <SyncedIcon /> : <ComputerIcon />}
-				<span className={styles.whereLabel}>
-					{where.linked ? (
-						<>
-							{where.linked.length === 1 && "Only "}
-							{where.linked.map((copy, index) => (
-								<span key={copy.device.deviceId}>
-									{index > 0 && ", "}
-									<Link
-										to={copy.to}
-										state={{ librarySearch }}
-										aria-label={`${row.name} on ${copy.device.name}`}
-									>
-										{copy.device.name}
-									</Link>
-								</span>
-							))}
-						</>
-					) : (
-						where.label
-					)}
-				</span>
-				{!where.linked && where.title && where.label !== where.title && (
-					<span className="visually-hidden">: {where.title}</span>
-				)}
-			</span>
-		);
-	}
-
-	// Rows the name alone cannot open in full list every copy, with the folder that tells same-device copies apart.
-	function renderCopies(row: LibraryRow) {
-		const separate = row.copies.filter(copy => copy.kind === "local");
-		if (separate.length < (row.shared ? 1 : 2)) return null;
-		return (
-			<div className={styles.copies}>
-				<SkillPopover
-					label={`Copies of ${row.name}`}
-					triggerContent={<span className={styles.pillLabel}>Copies</span>}
-				>
-					{row.shared && (
-						<Link to={`/skills/${row.shared.skillId}`} state={{ librarySearch }}>
-							<SyncedIcon />
-							<strong>Shared skill</strong>
-						</Link>
-					)}
-					{separate.map(copy => (
-						<Link key={copy.to} to={copy.to} state={{ librarySearch }}>
-							<ComputerIcon />
-							<span>
-								<strong>{copy.device.name}</strong>{" "}
-								{copy.local?.location && <code className={styles.location}>{copy.local.location}</code>}
-							</span>
-						</Link>
-					))}
-				</SkillPopover>
-			</div>
-		);
-	}
-
-	function renderRow(row: LibraryRow) {
-		const rowSharing = sharing?.name === row.name;
-		const status = rowSharing ? { label: "Sharing…" } : row.status;
-		const shareable = row.shareable;
-		const shareBlocked = !shareable
-			? null
-			: !csrfToken
-				? "Sign in again to share this skill"
-				: isUnavailable
-					? "Sharing is available when the connection returns"
-					: !shareable.online
-						? `${shareable.device.name} is offline`
-						: null;
-		return (
-			<CompactListRow
-				key={row.key}
-				to={row.to}
-				linkState={{ librarySearch }}
-				title={row.name}
-				description={row.description}
-				secondary={renderWhere(row)}
-				end={
-					status && (
-						<span
-							className={styles.statusCell}
-							data-wrap={row.shared?.isDeleted || undefined}
-							title={status.title}
-						>
-							<CompactListStatus tone={status.tone}>{status.label}</CompactListStatus>
-						</span>
-					)
-				}
-				action={
-					shareable ? (
-						<button
-							type="button"
-							className={styles.share}
-							disabled={!!shareBlocked || !!sharing}
-							title={shareBlocked ?? `Share ${row.name} with all devices`}
-							aria-label={`Share ${row.name}`}
-							onClick={() => void share(row, shareable)}
-						>
-							<span className={styles.pillLabel}>Share</span>
-						</button>
-					) : (
-						renderCopies(row)
-					)
-				}
-			/>
-		);
-	}
 
 	const activeOptions = [
 		computerId && {
@@ -425,84 +254,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 				))}
 			</div>
 			{/* An open dialog would block signing in again, so it waits until the session returns. */}
-			{creating && csrfToken && (
-				<Dialog title="New skill" busy={busy} initialFocus={firstField} onClose={() => setCreating(false)}>
-					<form
-						onSubmit={event => {
-							event.preventDefault();
-							void create();
-						}}
-					>
-						<div className={dialog.tabs}>
-							{["From scratch", "Import a ZIP"].map((label, i) => (
-								<button
-									key={label}
-									type="button"
-									aria-pressed={importing === !!i}
-									disabled={busy}
-									onClick={() => {
-										setImporting(!!i);
-										setError(null);
-									}}
-								>
-									{label}
-								</button>
-							))}
-						</div>
-						{importing && (
-							<label>
-								ZIP file
-								<input
-									// A reopened dialog has a new, empty file input.
-									ref={input => {
-										if (input && archive && !input.files?.length) {
-											const chosen = new DataTransfer();
-											chosen.items.add(archive);
-											input.files = chosen.files;
-										}
-									}}
-									required
-									disabled={busy}
-									type="file"
-									accept=".zip,application/zip"
-									onChange={event => setArchive(event.target.files?.[0] ?? null)}
-								/>
-							</label>
-						)}
-						<label>
-							Name
-							<input
-								ref={firstField}
-								required
-								readOnly={busy}
-								value={name}
-								onChange={event => setName(event.target.value)}
-								pattern={"[a-z0-9][a-z0-9\\-]*"}
-								placeholder="my-skill"
-							/>
-						</label>
-						{importing ? (
-							<p>The description comes from SKILL.md in the ZIP.</p>
-						) : (
-							<label>
-								Description
-								<input
-									required
-									readOnly={busy}
-									value={description}
-									onChange={event => setDescription(event.target.value)}
-								/>
-							</label>
-						)}
-						{errorMessage && <p role="alert">{errorMessage}</p>}
-						<footer>
-							<button className={styles.primary} disabled={isUnavailable || busy}>
-								{busy ? "Saving…" : importing ? "Import ZIP" : "Create skill"}
-							</button>
-						</footer>
-					</form>
-				</Dialog>
-			)}
+			<CreateSkillDialog open={creating && !!csrfToken} csrfToken={csrfToken} onClose={() => setCreating(false)} />
 			{!!shareError && (
 				<p role="alert" className={styles.alert}>
 					{isNetworkError(shareError)
@@ -549,7 +301,16 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 				(visibleRows.length && !missingComputer ? (
 					<div className={styles.listFrame}>
 						<CompactList aligned className={styles.skillList}>
-							{visibleRows.map(renderRow)}
+							{visibleRows.map(row => (
+								<LibrarySkillRow
+									key={row.key}
+									row={row}
+									librarySearch={librarySearch}
+									csrfToken={csrfToken}
+									sharing={sharing?.name}
+									onShare={(row, copy) => void share(row, copy)}
+								/>
+							))}
 						</CompactList>
 					</div>
 				) : missingComputer ? (
@@ -585,23 +346,6 @@ function Check({ on }: { on: boolean }) {
 	return (
 		<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" style={{ visibility: on ? "visible" : "hidden" }}>
 			<path d="m5 12 5 5L20 7" />
-		</svg>
-	);
-}
-
-function SyncedIcon() {
-	return (
-		<svg className={styles.whereIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-			<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8m0-4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" />
-		</svg>
-	);
-}
-
-function ComputerIcon() {
-	return (
-		<svg className={styles.whereIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-			<rect x="3" y="4.5" width="18" height="12" rx="2" />
-			<path d="M12 16.5v3.5m-4 0h8" />
 		</svg>
 	);
 }

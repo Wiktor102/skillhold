@@ -4,7 +4,7 @@ import { SkillConflict, type SettledConflict } from "../components/SkillConflict
 import { SkillHistory } from "../components/SkillHistory";
 import { StopSharingDialog } from "../components/StopSharingDialog";
 import { newOperationId } from "../api/operationId";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { exportUrl, mutateLibrary } from "../api/library";
@@ -16,8 +16,9 @@ import { SkillFilesEditor } from "../components/SkillFilesEditor";
 import { LibraryBackLink } from "../components/LibraryBackLink";
 import { RenameSkillDialog } from "../components/RenameSkillDialog";
 import { SkillHeader } from "../components/SkillHeader";
-import { readDraft, writeDraft, type SharedDraft } from "../editor/files";
+import type { SharedDraft } from "../editor/files";
 import { useOperationId } from "../hooks/useOperationId";
+import { useSharedDraft } from "../hooks/useSharedDraft";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./SkillPage.module.css";
 export function SkillPage({ csrfToken }: { csrfToken: string | null }) {
@@ -40,13 +41,9 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 	const findRevision = (revisionId: string | null) =>
 		history.data?.revisions.find(revision => revision.revisionId === revisionId);
 	const [revealed, setRevealed] = useState<{ conflictId: string } | null>(null);
-	const [draft, setDraft] = useState<SharedDraft | null>(null);
-	const [draftLoaded, setDraftLoaded] = useState(false);
+	const stored = useSharedDraft(skillId);
+	const { draft } = stored;
 	const [editorOpened, setEditorOpened] = useState(false);
-	const [storageError, setStorageError] = useState("");
-	const storageGeneration = useRef(0);
-	const loadGeneration = useRef(0);
-	const draftRef = useRef<SharedDraft | null>(null);
 	const [editSession, setEditSession] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<ReactNode>("");
@@ -75,7 +72,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 	const isDeleted = skill?.isDeleted === true;
 	const operation = useOperationId();
 	const base = snapshot.data;
-	const current = !draftLoaded
+	const current = !stored.loaded
 		? null
 		: (draft ??
 			(base
@@ -89,58 +86,6 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 				: null));
 	const dirty = draft !== null;
 	useUnsavedChanges(dirty || (rename !== null && rename.name !== rename.version.name));
-	const loadDraft = useCallback(() => {
-		const generation = ++loadGeneration.current;
-		void readDraft(skillId)
-			.then(saved => {
-				if (generation === loadGeneration.current) {
-					draftRef.current = saved;
-					setDraft(saved);
-					setDraftLoaded(true);
-					setStorageError("");
-				}
-			})
-			.catch(() => {
-				if (generation === loadGeneration.current) {
-					setStorageError(
-						"Could not load your browser draft. Retry to recover it, or continue with an in-memory draft."
-					);
-				}
-			});
-	}, [skillId, setDraftLoaded]);
-	useEffect(() => {
-		const loadState = loadGeneration;
-		loadDraft();
-		return () => {
-			loadState.current++;
-		};
-	}, [loadDraft]);
-	function persist(next: SharedDraft | null) {
-		const generation = ++storageGeneration.current;
-		void writeDraft(skillId, next)
-			.then(() => {
-				if (generation === storageGeneration.current) setStorageError("");
-			})
-			.catch(() => {
-				if (generation === storageGeneration.current)
-					setStorageError(
-						next
-							? "Could not store your draft in this browser. Keep this page open until you save on the server or retry storage."
-							: "Could not remove your browser draft. Retry removal before leaving, or it may reappear."
-					);
-			});
-	}
-	function retryStorage() {
-		if (draftLoaded) persist(draft);
-		else loadDraft();
-	}
-	function clearDraft() {
-		loadGeneration.current++;
-		draftRef.current = null;
-		setDraft(null);
-		persist(null);
-	}
-
 	// Saving a stale draft stores it as the other side of a conflict, where the choice about it is made.
 	const draftInConflict = (conflict: { incomingRevisionId: string }) =>
 		!!draft && findRevision(conflict.incomingRevisionId)?.operationId === draft.operationId;
@@ -148,12 +93,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 	const stale = !!current && !!detail.data && current.baseRevisionId !== detail.data.skill.revisionId && !draftIsInPanel;
 	function change(patch: Partial<Pick<SharedDraft, "name" | "files">>, version = current) {
 		if (!version) return;
-		const operationId = newOperationId();
-		loadGeneration.current++;
-		const next = { ...(draftRef.current ?? version), ...patch, operationId };
-		draftRef.current = next;
-		setDraft(next);
-		persist(next);
+		const next = stored.edit(version, patch);
 		setMessage("");
 		return next;
 	}
@@ -199,7 +139,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 						isDeleted: accepted.isTombstone
 					}
 				});
-			clearDraft();
+			stored.clear();
 			setMessage(
 				action === "save"
 					? "Saved. Changes will sync to your devices."
@@ -215,18 +155,14 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 		}
 	}
 	function settled({ conflict, revisionId, keptShared, message, createdSkill }: SettledConflict) {
-		const saved = draftRef.current;
+		const saved = stored.latest();
 		if (saved && draftInConflict(conflict)) {
 			// The server holds this draft, and the choice about it is made.
 			setEditSession(value => value + 1);
-			clearDraft();
+			stored.clear();
 		} else if (saved && keptShared && revisionId && saved.baseRevisionId === detail.data?.skill.revisionId) {
 			// Keeping the shared version republishes the same files, so other unsaved edits still start from them.
-			loadGeneration.current++;
-			const next = { ...saved, baseRevisionId: revisionId, operationId: newOperationId() };
-			draftRef.current = next;
-			setDraft(next);
-			persist(next);
+			stored.edit(saved, { baseRevisionId: revisionId });
 		}
 		setError(null);
 		setMessage(
@@ -255,7 +191,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 			)
 		) {
 			setEditSession(value => value + 1);
-			clearDraft();
+			stored.clear();
 			if (!isUnavailable) {
 				reload();
 			}
@@ -410,22 +346,15 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 					</button>
 				</p>
 			)}
-			{storageError && (
+			{stored.storageError && (
 				<p role="alert" className={styles.alert}>
-					{storageError} <button onClick={retryStorage}>Retry draft storage</button>
-					{!draftLoaded && (
-						<button
-							onClick={() => {
-								loadGeneration.current++;
-								setDraftLoaded(true);
-							}}
-						>
-							Continue without recovered draft
-						</button>
+					{stored.storageError} <button onClick={stored.retryStorage}>Retry draft storage</button>
+					{!stored.loaded && (
+						<button onClick={stored.continueWithoutStored}>Continue without recovered draft</button>
 					)}
 				</p>
 			)}
-			{!draftLoaded && !storageError && (
+			{!stored.loaded && !stored.storageError && (
 				<p role="status" className={styles.line}>
 					Loading browser draft…
 				</p>
