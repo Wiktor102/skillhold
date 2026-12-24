@@ -1034,7 +1034,7 @@ if run_client install --development --public-key "$ROOT/public-key.pem" --ca-fil
     --origin "$ORIGIN_URL" --no-start >/dev/null 2>"$ROOT/active-version.err"; then
     fail "active release was silently switched to a new version"
 fi
-grep -F 'belongs to Stage 07' "$ROOT/active-version.err" >/dev/null || fail "active-version rejection missing"
+grep -F 'Choose Update on the dashboard' "$ROOT/active-version.err" >/dev/null || fail "active-version rejection missing"
 
 # A unit name is not sufficient ownership evidence.  A marked unit that now
 # points to another installation is retained during uninstall.
@@ -1205,7 +1205,7 @@ if run_server install --mode server --development --public-key "$ROOT/public-key
     >/dev/null 2>"$ROOT/server-version.err"; then
     fail "server active release was silently switched to a new version"
 fi
-grep -F 'belongs to Stage 07' "$ROOT/server-version.err" >/dev/null || fail "server active-version rejection missing"
+grep -F 'Back up the server' "$ROOT/server-version.err" >/dev/null || fail "server active-version rejection missing"
 [ "$(sha256sum "$SERVER_CONFIG/server.env" | awk '{print $1}')" = "$SERVER_ENV_BEFORE" ] ||
     fail "server settings changed before active-version rejection"
 cp "$ROOT/server-release.json.good" "$ORIGIN/release.json"

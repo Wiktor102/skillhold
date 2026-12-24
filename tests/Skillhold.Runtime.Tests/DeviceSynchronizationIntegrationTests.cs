@@ -159,6 +159,41 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	}
 
 	[Fact]
+	public async Task BrokenSyncDoesNotHoldBackUpdates() {
+		await using var fixture = await Fixture.CreateAsync();
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Broken sync");
+		runner.InstallUpdater();
+		File.WriteAllText(Path.Combine(runner.Paths.StateRoot, "deployment-observation-sequence.policies.json"), "null");
+
+		Assert.Equal(6, await runner.RunOnceAsync());
+		Assert.Contains("/api/devices/me/updates", runner.Network.Requested);
+
+		// Failing to check for updates as well must not hide what is wrong with sync.
+		runner.Network.OfflinePath = "/api/devices/me/updates";
+		Assert.Equal(6, await runner.RunOnceAsync().WaitAsync(TimeSpan.FromSeconds(60)));
+		Assert.True(runner.Network.Failures > 0);
+	}
+
+	[Fact]
+	public async Task UpdaterCanStopAnAgentThatIsWaitingToRetry() {
+		await using var fixture = await Fixture.CreateAsync();
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Waiting to retry");
+		runner.InstallUpdater();
+		runner.Network.Offline = true;
+		var firstFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		runner.Network.OnFailure = _ => firstFailure.TrySetResult();
+
+		// The clock never moves, so only the stop request can end the first pause.
+		var run = runner.RunOnceAsync(new StoppedClock());
+		await firstFailure.Task.WaitAsync(TimeSpan.FromSeconds(30));
+		await Task.Delay(TimeSpan.FromSeconds(3));
+		var attempted = runner.Network.Failures;
+		File.WriteAllText(Path.Combine(runner.Paths.StateRoot, "update-stop.json"), "{}");
+		Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(30)));
+		Assert.Equal(1, attempted);
+	}
+
+	[Fact]
 	public async Task RunOnceReportsADeliveryConflictInItsExitStatusAndCountsItOnce() {
 		await using var fixture = await Fixture.CreateAsync();
 		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Deleted while edited", "base\n");
@@ -634,8 +669,23 @@ public sealed class DeviceSynchronizationIntegrationTests {
 				fixture.CreateApi(enrolled.Credential, network), home, network);
 		}
 
-		public async Task<int> RunOnceAsync() {
-			await using var runner = new BackgroundServiceRunner(Paths, config, api);
+		/// <summary>Lets the runner receive updates, like an installed release.</summary>
+		public void InstallUpdater() {
+			var install = Path.Combine(Paths.DataRoot, "app");
+			Directory.CreateDirectory(install);
+			Directory.CreateDirectory(Paths.StateRoot);
+			using var signer = System.Security.Cryptography.RSA.Create(3072);
+			var key = Path.Combine(Paths.ConfigRoot, "release-public-key.pem");
+			var helper = Path.Combine(install, "helper");
+			System.IO.File.WriteAllText(key, signer.ExportSubjectPublicKeyInfoPem());
+			System.IO.File.WriteAllText(helper, "fixture");
+			Skillhold.Updater.UpdateFiles.Write(Path.Combine(Paths.ConfigRoot, "update-config.json"),
+				new Skillhold.Updater.UpdateInstallation(install, Paths.ConfigRoot, Paths.DataRoot, Paths.StateRoot,
+					"http://127.0.0.1:1/releases", key, helper, "1.0.0", "process", FixtureMode: true));
+		}
+
+		public async Task<int> RunOnceAsync(TimeProvider? clock = null) {
+			await using var runner = new BackgroundServiceRunner(Paths, config, api, clock);
 			return await runner.RunAsync(true, CancellationToken.None);
 		}
 
@@ -655,13 +705,21 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		}
 	}
 
+	private sealed class StoppedClock : TimeProvider {
+		public override long GetTimestamp() => 0;
+	}
+
 	private sealed class SwitchableNetwork : DelegatingHandler {
+		public System.Collections.Concurrent.ConcurrentQueue<string> Requested { get; } = new();
 		public volatile bool Offline;
+		public volatile string? OfflinePath;
 		public int Failures;
 		public Action<int>? OnFailure;
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			if (!Offline) return base.SendAsync(request, cancellationToken);
-			OnFailure?.Invoke(Interlocked.Increment(ref Failures));
+			Requested.Enqueue(request.RequestUri!.AbsolutePath);
+			if (!Offline && request.RequestUri.AbsolutePath != OfflinePath) return base.SendAsync(request, cancellationToken);
+			var failures = Interlocked.Increment(ref Failures);
+			OnFailure?.Invoke(failures);
 			throw new HttpRequestException("Synthetic network outage.");
 		}
 	}

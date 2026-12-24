@@ -1412,12 +1412,12 @@ check_active_release() {
     requested_version=$2
     current_link=$target_root/current
     [ -L "$current_link" ] || return 0
-    python3 - "$current_link" "$target_root/releases" "$requested_version" "$DEVELOPMENT_REFRESH" <<'PY'
+    python3 - "$current_link" "$target_root/releases" "$requested_version" "$DEVELOPMENT_REFRESH" "$MODE" <<'PY'
 import os
 import pathlib
 import sys
 
-current, releases, requested, development_refresh = sys.argv[1:]
+current, releases, requested, development_refresh, component = sys.argv[1:]
 target = pathlib.Path(os.path.realpath(current))
 release_root = pathlib.Path(os.path.realpath(releases))
 try:
@@ -1428,7 +1428,11 @@ if len(relative.parts) != 1:
     raise SystemExit("active release symlink does not point to one version directory")
 if relative.name != requested and development_refresh != "1":
     raise SystemExit(
-        f"active release {relative.name} is already selected; installing {requested} is an update and belongs to Stage 07")
+        f"Skillhold {relative.name} is already installed, so {requested} was not installed. "
+        + ("Choose Update on the dashboard's Devices page. If that is not offered, run this installer with "
+           "'uninstall', then install again. " if component == "client" else
+           "Back up the server, run this installer with 'uninstall', then install the new version. ")
+        + "Uninstalling keeps your settings and data.")
 if not target.is_dir() or target.is_symlink():
     raise SystemExit("active release symlink target is not a real release directory")
 PY
@@ -2215,10 +2219,18 @@ EOF
         write_unit client
         if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
             ensure_private_dir "$DATA_ROOT/state"
+            # A running agent may be replacing the updater at this moment.
+            if [ "$REFRESH_LOCKED" -eq 0 ]; then
+                require_command flock
+                assert_no_symlink_ancestors "$DATA_ROOT/state/updater.lock"
+                exec 8>>"$DATA_ROOT/state/updater.lock"
+                flock -w 60 8 || die "the updater is still running; try again in a few minutes"
+            fi
             ensure_private_dir "$target_root/updater"
             assert_update_cleanup_safe
             cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
             chmod u+x "$target_root/updater/Skillhold.Updater"
+            [ "$REFRESH_LOCKED" -eq 1 ] || exec 8>&-
             cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"
             chmod 600 "$CONFIG_ROOT/release-public-key.pem"
             python3 - "$target_root" "$CONFIG_ROOT" "$DATA_ROOT" "$ORIGIN" "$version" "$UNIT_PATH" "$SYSTEMD_SCOPE" "$ACCOUNT_HOME" <<'PYUPDATE'

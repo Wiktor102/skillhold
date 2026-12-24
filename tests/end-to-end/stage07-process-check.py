@@ -51,6 +51,10 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def read_text(path):
+    return path.read_text() if path.exists() else None
+
+
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value))
@@ -204,6 +208,8 @@ def main():
                 binary.chmod(0o755)
             else:
                 shutil.copytree(fixtures / 'agent-0.7.1', tree / 'bin')
+                shutil.copytree(fixtures / 'updater', tree / 'bin/updater')
+                (tree / 'bin/updater/release.txt').write_text(version)
             write(tree / 'version.json', {'version': version, 'protocol': 1, 'component': 'client', 'clientStateSchema': state_schema, 'rollbackReadableSchema': state_schema})
             archive = package / 'fixture-linux-x64.tar.gz'
             with tarfile.open(archive, 'w:gz') as output:
@@ -267,6 +273,9 @@ def main():
                 return response.read() == edited
         wait(canonical_edit, 'retained outbox edit published after reconnect')
         assert shared.read_bytes() == edited
+        # Every later scenario in this check therefore runs with the updater delivered by 0.7.1.
+        wait(lambda: read_text(install / 'updater/release.txt') == '0.7.1', 'updater replaced by the new release')
+        wait(lambda: not (install / 'updater.next').exists(), 'old updater removed')
         print('PASS actual v1 -> v2 replacement, offline health/reconnect, duplicate delivery, identity/local edit preservation')
 
         broken_release = publish('0.7.2', broken=True)
