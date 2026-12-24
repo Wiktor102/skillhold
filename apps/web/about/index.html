@@ -13,7 +13,7 @@
 		<script src="/about-theme.js"></script>
 		<link rel="icon" href="/skillhold-mark.svg" />
 		<link rel="stylesheet" href="./record.css" />
-		<link rel="stylesheet" href="./sleeve.css" />
+		<link rel="stylesheet" href="./hero.css" />
 		<script type="module" src="./hero.js"></script>
 	</head>
 	<body>
@@ -23,9 +23,9 @@
 				<a class="brand" href="#content"><img src="/skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a>
 				<nav aria-label="Main">
 					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
-					><a class="nav-setup" href="./setup.html">Setup guide</a>
+					><a class="button nav-setup" href="./setup.html">Setup guide</a>
 					<button
-						class="theme-choice"
+						class="button theme-choice"
 						type="button"
 						aria-label="Color theme"
 						popovertarget="theme-options"
@@ -37,31 +37,16 @@
 		<main id="content">
 			<div class="studio">
 				<section class="hero wrap" aria-labelledby="headline">
+					<h1 id="headline">Sync your <br /><span>agent skills.</span></h1>
+					<div class="hero-art" aria-hidden="true"><canvas></canvas></div>
 					<div class="pitch">
-						<h1 id="headline">Sync your<br /><span>agent skills.</span></h1>
 						<p>
 							Keep your coding-agent skills in one self-hosted library. Share a folder across Windows and
 							Linux, or keep it on one machine.
 						</p>
 						<div class="actions">
-							<a class="get-started" href="./setup.html">Set up Skillhold</a
-							><a href="#how-it-works">How it works</a>
-						</div>
-					</div>
-					<div class="record-art" aria-hidden="true">
-						<div class="record-art__assembly" aria-hidden="true">
-							<div class="record-art__disc" aria-hidden="true">
-								<div class="record-art__vinyl">
-									<div class="record-art__label">
-										<span>Skillhold</span>
-										<i class="record-art__spindle"></i>
-									</div>
-								</div>
-							</div>
-							<div class="record-art__jacket">
-								<div class="record-art__print"><canvas class="engraving"></canvas></div>
-								<div class="record-art__imprint">Skillhold</div>
-							</div>
+							<a class="button button--large button--gold" href="./setup.html">Set up Skillhold</a
+							><a class="button button--large" href="#how-it-works">How it works</a>
 						</div>
 					</div>
 				</section>
@@ -272,7 +257,7 @@
 						<h2>Set up Skillhold</h2>
 						<p>Run Skillhold on your server, pair a computer, and share a skill folder.</p>
 					</div>
-					<a class="setup-button" href="./setup.html">Open setup guide</a>
+					<a class="button button--large button--gold setup-button" href="./setup.html">Open setup guide</a>
 				</div>
 			</section>
 		</main>

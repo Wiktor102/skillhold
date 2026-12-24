@@ -72,7 +72,6 @@ a:hover {
 .mast,
 nav,
 .brand,
-.actions,
 footer {
 	display: flex;
 	align-items: center;
@@ -100,31 +99,71 @@ nav {
 	font-size: 0.92rem;
 	font-weight: 550;
 }
-.theme-choice,
-.nav-setup {
-	padding-block: 0.64em;
-	line-height: 1.5;
+/* Buttons are skill discs seen from the side: round ends, and an edge that sinks when pressed. */
+.button {
+	--edge: 0px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	block-size: 42px;
+	padding: 0 1.4em;
+	color: var(--ivory);
+	background: #29261f;
+	border: 1.5px solid #8e8571;
+	border-radius: 100px;
+	box-shadow: 0 var(--edge) var(--side, transparent);
+	font: inherit;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		translate 0.12s,
+		box-shadow 0.12s,
+		background-color 0.12s;
+}
+.button:hover {
+	background-color: #3a3429;
+	text-decoration: none;
+}
+.button--large {
+	--edge: 5px;
+	--side: #5d5545;
+	block-size: 54px;
+	margin-bottom: 5px;
+	padding-inline: 1.75em;
+	font-size: 1.05rem;
+	font-weight: 700;
+}
+.button--large:hover {
+	--edge: 7px;
+	translate: 0 -2px;
+}
+.button--large:active {
+	--edge: 1px;
+	translate: 0 4px;
+}
+.button--gold {
+	--side: #a9692a;
+	color: var(--ink);
+	background: var(--gold);
+	border-color: var(--gold);
+}
+.button--gold:hover {
+	background-color: #fac46a;
+	border-color: #fac46a;
 }
 .theme-choice {
 	color-scheme: dark;
-	color: var(--ivory);
-	background-color: #29261f;
-	border: 1px solid #8e8571;
-	border-radius: 4px;
-	padding-inline: 0.64em;
 	anchor-name: --theme-choice;
-	font-family: inherit;
-	font-size: inherit;
-	cursor: pointer;
+	inline-size: 42px;
+	padding: 0;
+}
+.theme-choice[hidden] {
+	display: none;
 }
 .theme-choice svg {
-	display: block;
-	block-size: 1lh;
-	inline-size: 1lh;
-	margin: auto;
-}
-.theme-choice:hover {
-	background-color: #3a3429;
+	block-size: 22px;
+	inline-size: 22px;
 }
 #theme-options {
 	position: fixed;
@@ -132,12 +171,12 @@ nav {
 	position-anchor: --theme-choice;
 	inset-block-start: anchor(bottom);
 	inset-inline-end: anchor(right);
-	margin: 6px 0 0;
-	padding: 4px;
+	margin: 8px 0 0;
+	padding: 6px;
 	color: var(--ivory);
 	background-color: #29261f;
-	border: 1px solid #8e8571;
-	border-radius: 4px;
+	border: 1.5px solid #8e8571;
+	border-radius: 22px;
 	font: inherit;
 }
 #theme-options button {
@@ -146,9 +185,9 @@ nav {
 	gap: 0.55em;
 	white-space: nowrap;
 	width: 100%;
-	padding: 0.45em 0.7em;
+	padding: 0.45em 1.1em 0.45em 0.8em;
 	border: 0;
-	border-radius: 2px;
+	border-radius: 100px;
 	background: transparent;
 	color: inherit;
 	font: inherit;
@@ -164,26 +203,6 @@ nav {
 #theme-options button:focus-visible {
 	outline-offset: -2px;
 }
-.setup-button {
-	padding-block: 0.64em;
-}
-.nav-setup,
-.setup-button {
-	padding-inline: 1.3em;
-	border: 1px solid #8e8571;
-	border-radius: 4px;
-}
-.hero {
-	display: grid;
-	grid-template-columns: 0.93fr 1.07fr;
-	align-items: center;
-	column-gap: 1%;
-	padding-block: clamp(28px, 3.8vw, 60px);
-}
-.pitch {
-	position: relative;
-	z-index: 2;
-}
 h1,
 h2,
 p {
@@ -196,7 +215,6 @@ h2 {
 	line-height: 0.95;
 }
 h1 {
-	font-size: clamp(4.9rem, 8.8vw, 9rem);
 	font-weight: 650;
 }
 h1 span {
@@ -208,32 +226,11 @@ h1 span {
 	margin: 26px 0;
 	color: #d4cdbd;
 }
+/* Equal halves, so neither button pulls the pair to one side. */
 .actions {
-	gap: clamp(15px, 2vw, 30px);
-	flex-wrap: wrap;
-	font-size: 0.95rem;
-	font-weight: 600;
-}
-.actions a:not(.get-started) {
-	border-bottom: 1px solid #847d6b;
-	padding-block: 4px;
-}
-.get-started,
-.setup-button {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	background: var(--gold);
-	color: var(--ink);
-	border: 0;
-	border-radius: 4px;
-	min-height: 48px;
-	padding: 0.7rem 1.25rem;
-	font-weight: 700;
-}
-.get-started:hover {
-	background: #fac46a;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 14px;
 }
 .why {
 	display: grid;
@@ -488,8 +485,6 @@ h2 {
 }
 .setup-button {
 	margin-left: auto;
-	background: var(--text);
-	color: var(--page);
 	flex: none;
 }
 footer {
@@ -508,9 +503,6 @@ footer > span {
 	}
 }
 @media (max-width: 800px) {
-	h1 {
-		font-size: clamp(4rem, 9vw, 6rem);
-	}
 	.setup-grid {
 		display: grid;
 	}
@@ -537,32 +529,22 @@ footer > span {
 		width: 30px;
 		height: 30px;
 	}
-	.theme-choice,
+	nav .button {
+		block-size: 36px;
+	}
 	.nav-setup {
-		padding-block: 0.45em;
+		padding-inline: 0.8em;
 	}
 	.theme-choice {
-		padding-inline: 0.45em;
-	}
-	.nav-setup {
-		padding-inline: 0.7em;
-	}
-	.hero {
-		grid-template-columns: 1fr;
-		padding-top: 44px;
-	}
-	.pitch > p {
-		margin: 19px 0 24px;
-		max-width: 39ch;
-	}
-	h1 {
-		font-size: clamp(4.4rem, 14vw, 6rem);
+		inline-size: 36px;
 	}
 	.actions {
-		font-size: 0.9rem;
+		width: 100%;
+		max-width: 25rem;
 	}
-	.hero .record-art {
-		margin: 20px auto 0;
+	.actions .button {
+		padding-inline: 0.5em;
+		font-size: 1rem;
 	}
 	.setup-grid {
 		display: grid;
@@ -577,11 +559,12 @@ footer > span {
 	.mast {
 		height: auto;
 		flex-wrap: wrap;
-		gap: 0.6rem 1rem;
+		gap: 0.6rem;
 		padding-block: 0.85rem;
 	}
 	.mast nav {
 		flex-wrap: wrap;
+		gap: 8px;
 		margin-left: auto;
 	}
 }
