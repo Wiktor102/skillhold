@@ -184,9 +184,27 @@ describe("frontmatterDescription", () => {
 		expect(frontmatterDescription("---\ndescription: 'It''s fine'\n---\n")).toBe("It's fine");
 	});
 
-	it("skips missing, block and unclosed descriptions", () => {
+	it.each([
+		["description: >\n  First line.\n  Second line.", "First line. Second line."],
+		["description: |+2 # comment\n  First line.\n\n    Second line.", "First line. Second line."],
+		[
+			"description: >\n  Use for:\n  description: other\n  # kept\n  ---\n  end",
+			"Use for: description: other # kept --- end"
+		],
+		["description: Plain text\n  that: continues\n  # a comment\n  here", "Plain text that: continues here"],
+		["description:\n  On the next line", "On the next line"],
+		['description: "Quoted\n  # text"', "Quoted # text"],
+		["description: 'It''s\n  quoted'", "It's quoted"]
+	])("reads %j as one line", (field, expected) => {
+		expect(frontmatterDescription(`---\nname: a\n${field}\nlicense: MIT\n---\n`)).toBe(expected);
+	});
+
+	it("skips missing, empty, unsupported and unclosed descriptions", () => {
 		expect(frontmatterDescription("# No front matter")).toBeUndefined();
-		expect(frontmatterDescription("---\ndescription: >\n  folded\n---\n")).toBeUndefined();
+		expect(frontmatterDescription("---\ndescription: >\nname: a\n---\n")).toBeUndefined();
+		expect(frontmatterDescription("---\ndescription: [a, b]\n---\n")).toBeUndefined();
+		expect(frontmatterDescription("---\ndescription:\n  nested: value\n---\n")).toBeUndefined();
+		expect(frontmatterDescription("---\nmetadata:\n  description: other\n---\n")).toBeUndefined();
 		expect(frontmatterDescription("---\ndescription: open")).toBeUndefined();
 	});
 });

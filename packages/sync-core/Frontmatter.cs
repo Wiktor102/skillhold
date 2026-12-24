@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Skillhold.SyncCore;
 
@@ -37,9 +38,10 @@ public sealed class FrontmatterMetadata {
 }
 
 /// <summary>
-/// Safe, scalar-only extraction of Markdown frontmatter.
+/// Safe, scalar-only extraction of Markdown frontmatter. A value written over
+/// several lines is returned as one line of text.
 /// </summary>
-public static class FrontmatterMetadataExtractor {
+public static partial class FrontmatterMetadataExtractor {
 	private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
 	public static FrontmatterMetadata? Extract(
@@ -72,6 +74,7 @@ public static class FrontmatterMetadataExtractor {
 
 		var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		var closed = false;
+		int? fieldIndent = null;
 		for (var index = 1; index < lines.Length; index++) {
 			var line = lines[index].Trim();
 			if (line is "---" or "...") {
@@ -83,18 +86,52 @@ public static class FrontmatterMetadataExtractor {
 				continue;
 			}
 
-			var colon = line.IndexOf(':');
-			if (colon <= 0) {
-				return null;
-			}
-
-			var key = line[..colon].Trim();
-			var rawValue = line[(colon + 1)..].Trim();
-			if (!IsSafeKey(key) || rawValue.Length == 0) {
+			var indent = Indent(lines[index]);
+			fieldIndent ??= indent;
+			var isBlock = BlockScalarHeader().IsMatch(line);
+			if (indent > fieldIndent && !isBlock) {
+				// Part of the value above, never a field.
 				continue;
 			}
 
-			if (!TryReadScalar(rawValue, out var value)) {
+			var colon = line.IndexOf(':');
+			var key = colon < 0 ? string.Empty : line[..colon].Trim();
+			var parts = new List<string>();
+			if (!isBlock && colon >= 0 && line[(colon + 1)..].Trim() is { Length: > 0 } firstPart) {
+				parts.Add(firstPart);
+			}
+
+			var startsOnNextLine = parts.Count == 0;
+			var next = index + 1;
+			for (; next < lines.Length; next++) {
+				var part = lines[next].Trim();
+				if (part.Length == 0) {
+					continue;
+				}
+
+				if (Indent(lines[next]) <= indent || (!isBlock && part is "---" or "...")) {
+					break;
+				}
+
+				var isComment = !isBlock && part[0] == '#' && !(parts.Count > 0 && parts[0][0] is '"' or '\'');
+				if (!isComment) {
+					parts.Add(part);
+				}
+			}
+
+			if (isBlock) {
+				// Block text can contain anything, including a `---` line.
+				index = next - 1;
+			}
+
+			if (indent > fieldIndent || !IsSafeKey(key) || parts.Count == 0 ||
+				(!isBlock && startsOnNextLine && NestedCollection().IsMatch(parts[0]))) {
+				continue;
+			}
+
+			var rawValue = string.Join(' ', parts);
+			var value = rawValue;
+			if (isBlock ? ContainsUnsafeText(value) : !TryReadScalar(rawValue, out value)) {
 				// Complex YAML values are deliberately ignored.  Treating a tag,
 				// anchor, or collection as metadata would make this parser an
 				// instruction/data execution boundary.
@@ -132,6 +169,28 @@ public static class FrontmatterMetadataExtractor {
 		}
 	}
 
+	// Keep in step with findFrontmatterClose in the web editor.
+	[GeneratedRegex("""^(?:[A-Za-z0-9_.-]+|"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*:\s*[|>](?:[+-]?[1-9]?|[1-9][+-]?)\s*(?:#.*)?$""")]
+	private static partial Regex BlockScalarHeader();
+
+	[GeneratedRegex("""^-(?:\s|$)|^[^"'].*:(?:\s|$)""")]
+	private static partial Regex NestedCollection();
+
+	private static int Indent(string line) {
+		var indent = 0;
+		foreach (var character in line) {
+			if (character == ' ') {
+				indent++;
+			} else if (character == '\t') {
+				indent += 8;
+			} else {
+				break;
+			}
+		}
+
+		return indent;
+	}
+
 	private static bool IsSafeKey(string key) {
 		foreach (var character in key) {
 			if (char.IsLetterOrDigit(character) || character is '_' or '-' or '.') {
@@ -154,7 +213,7 @@ public static class FrontmatterMetadataExtractor {
 
 		if (rawValue.Length >= 2 && rawValue[0] == '"' && rawValue[^1] == '"') {
 			try {
-				value = JsonSerializer.Deserialize<string>(rawValue) ?? string.Empty;
+				value = (JsonSerializer.Deserialize<string>(rawValue) ?? string.Empty).ReplaceLineEndings(" ");
 				return !ContainsUnsafeText(value);
 			} catch (JsonException) {
 				return false;

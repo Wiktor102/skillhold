@@ -30,6 +30,8 @@ export const QUOTED_KEY_PATTERN = `"(?:[^"\\\\]|\\\\.)*"|'(?:[^']|'')*'`;
 export const FIELD_PATTERN = new RegExp(`^(${KEY_PATTERN})\\s*:(.*)$`);
 export const NESTED_PATTERN = new RegExp(`^([ \\t]+)(${KEY_PATTERN})\\s*:(.*)$`);
 
+const BLOCK_SCALAR_PATTERN = "[|>](?:[+-]?[1-9]?|[1-9][+-]?)?\\s*(?:#.*)?$";
+
 export function isFrontmatterDelimiter(line: string): boolean {
 	const trimmed = line.trim();
 	return trimmed === "---" || trimmed === "...";
@@ -48,7 +50,7 @@ export function isFrontmatterDelimiter(line: string): boolean {
 export function findFrontmatterClose(lines: string[]): number {
 	if (lines.length === 0 || lines[0].trim() !== "---") return -1;
 	const BLOCK_HEADER_PATTERN = new RegExp(
-		`^([ \\t]*)(?:${KEY_PATTERN}|${QUOTED_KEY_PATTERN})\\s*:\\s*([|>](?:[+-]?[1-9]?|[1-9][+-]?)?)\\s*(#.*)?$`
+		`^([ \\t]*)(?:${KEY_PATTERN}|${QUOTED_KEY_PATTERN})\\s*:\\s*${BLOCK_SCALAR_PATTERN}`
 	);
 	let scalarIndent: number | null = null;
 	for (let index = 1; index < lines.length; index++) {
@@ -217,23 +219,36 @@ export function validateSkillName(rawValue: string): string | null {
 	return null;
 }
 
-/** The one-line `description` from SKILL.md front matter, for showing under the skill name. */
+/**
+ * The `description` from SKILL.md front matter as one line, for showing under
+ * the skill name. The Library's comes from FrontmatterMetadataExtractor, so
+ * both must read multi-line values the same way.
+ */
 export function frontmatterDescription(text: string): string | undefined {
 	const { closed, blockLines } = splitFrontmatter(text);
 	if (!closed) return undefined;
-	for (const line of blockLines) {
-		const field = FIELD_PATTERN.exec(line);
-		if (field?.[1] !== "description") continue;
-		const value = field[2].trim();
-		if (value.startsWith('"')) {
-			try {
-				return String(JSON.parse(value)) || undefined;
-			} catch {
-				return value;
-			}
-		}
-		if (/^'.*'$/s.test(value)) return value.slice(1, -1).replaceAll("''", "'") || undefined;
-		return /^[|>]/.test(value) ? undefined : value || undefined;
+	const start = blockLines.findIndex(line => FIELD_PATTERN.exec(line)?.[1] === "description");
+	if (start < 0) return undefined;
+	const first = FIELD_PATTERN.exec(blockLines[start])![2].trim();
+	const isBlock = new RegExp(`^${BLOCK_SCALAR_PATTERN}`).test(first);
+	const parts = isBlock || !first ? [] : [first];
+	for (const line of blockLines.slice(start + 1)) {
+		const part = line.trim();
+		if (!part) continue;
+		if (!/^[ \t]/.test(line)) break;
+		if (isBlock || !part.startsWith("#") || /^["']/.test(parts[0] ?? "")) parts.push(part);
 	}
-	return undefined;
+	const value = parts.join(" ");
+	if (isBlock) return value || undefined;
+	// Tags, anchors and collections are not text.
+	if (/^[!&*[{|>]/.test(value) || (!first && /^-(\s|$)|^[^"'].*:(\s|$)/.test(parts[0] ?? ""))) return undefined;
+	if (/^".*"$/.test(value)) {
+		try {
+			return String(JSON.parse(value)) || undefined;
+		} catch {
+			return undefined;
+		}
+	}
+	if (/^'.*'$/.test(value)) return value.slice(1, -1).replaceAll("''", "'") || undefined;
+	return value || undefined;
 }
