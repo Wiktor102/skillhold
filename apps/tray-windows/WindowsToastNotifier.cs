@@ -14,7 +14,8 @@ internal sealed class WindowsToastNotifier : IDisposable {
 
 	public bool IsRegistered => _registered;
 
-	public string Status { get; private set; } = "Native notifications are unavailable until the Windows App SDK runtime is installed.";
+	/// <summary>Why Windows shows no notifications, or null when it does.</summary>
+	public string? Problem { get; private set; } = "Notifications are not available yet.";
 
 	public void Register(Action<string>? activationHandler = null) {
 		if (_registered || _disposed) {
@@ -23,7 +24,7 @@ internal sealed class WindowsToastNotifier : IDisposable {
 
 		try {
 			if (!AppNotificationManager.IsSupported()) {
-				Status = "Windows reports that native notifications are unavailable.";
+				Problem = "Windows does not support notifications on this computer.";
 				return;
 			}
 
@@ -36,12 +37,9 @@ internal sealed class WindowsToastNotifier : IDisposable {
 			// Windows App SDK registers the COM activation server for this process.
 			AppNotificationManager.Default.Register();
 			_registered = true;
-			IsSupported = AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled;
-			Status = IsSupported
-				? "Native notifications are enabled."
-				: $"Windows notifications are {AppNotificationManager.Default.Setting}.";
+			ReadSetting();
 		} catch (Exception exception) when (exception is COMException or InvalidOperationException or TypeInitializationException or DllNotFoundException or BadImageFormatException or PlatformNotSupportedException) {
-			Status = $"Native notifications could not be registered: {exception.Message}";
+			Problem = $"Notifications could not be set up. {exception.Message}";
 			IsSupported = false;
 		}
 	}
@@ -63,13 +61,13 @@ internal sealed class WindowsToastNotifier : IDisposable {
 			notification.Tag = $"{item.Kind}-{item.LastSequence}";
 			AppNotificationManager.Default.Show(notification);
 			if (notification.Id == 0) {
-				Status = "Windows accepted the notification without assigning an identifier.";
+				Problem = "Windows did not show the last notification.";
 				return false;
 			}
 
 			return true;
 		} catch (Exception exception) when (exception is COMException or InvalidOperationException or DllNotFoundException or BadImageFormatException or PlatformNotSupportedException) {
-			Status = $"Windows rejected a native notification: {exception.Message}";
+			Problem = $"Windows did not show the last notification. {exception.Message}";
 			return false;
 		}
 	}
@@ -80,14 +78,22 @@ internal sealed class WindowsToastNotifier : IDisposable {
 		}
 
 		try {
-			IsSupported = AppNotificationManager.Default.Setting == AppNotificationSetting.Enabled;
-			Status = IsSupported
-				? "Native notifications are enabled."
-				: $"Windows notifications are {AppNotificationManager.Default.Setting}.";
+			ReadSetting();
 		} catch (Exception exception) when (exception is COMException or InvalidOperationException or TypeInitializationException or DllNotFoundException or BadImageFormatException or PlatformNotSupportedException) {
 			IsSupported = false;
-			Status = $"Windows notification settings could not be read: {exception.Message}";
+			Problem = $"Windows notification settings could not be read. {exception.Message}";
 		}
+	}
+
+	private void ReadSetting() {
+		var setting = AppNotificationManager.Default.Setting;
+		IsSupported = setting == AppNotificationSetting.Enabled;
+		Problem = setting switch {
+			AppNotificationSetting.Enabled => null,
+			AppNotificationSetting.DisabledForUser => "All notifications are turned off in Windows.",
+			AppNotificationSetting.DisabledByGroupPolicy => "Your administrator turned off notifications.",
+			_ => "Skillhold notifications are turned off in Windows."
+		};
 	}
 
 	public void DetachActivationHandler() {

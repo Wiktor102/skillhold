@@ -102,7 +102,7 @@ internal sealed class NativeTray : IDisposable {
 			}
 		} catch (Exception) {
 			// Never unwind a managed exception across WndProc.
-			_record("The notification area icon could not be updated. Restart the tray to restore it.");
+			_record("The tray icon could not be updated. Quit and start Skillhold again to restore it.");
 		}
 		return DefWindowProc(hwnd, message, wParam, lParam);
 	}
@@ -111,9 +111,10 @@ internal sealed class NativeTray : IDisposable {
 		var menu = CreatePopupMenu();
 		if (menu == 0) throw new Win32Exception();
 		try {
-			AppendMenu(menu, 0, 1, "&Status and preferences");
+			AppendMenu(menu, 0, 1, "&Open Skillhold");
 			AppendMenu(menu, 0, 2, "Open &dashboard");
-			AppendMenu(menu, 0, 3, "Start sync for this &session");
+			AppendMenu(menu, 0, 3, "&Start sync");
+			AppendMenu(menu, 0x0800, 0, null);
 			AppendMenu(menu, 0, 4, "&Quit tray");
 			SetForegroundWindow(_window);
 			var selected = TrackPopupMenuEx(menu, 0x0100 | 0x0002, x, y, _window, 0);
@@ -177,7 +178,7 @@ internal sealed class NativeTray : IDisposable {
 	[StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
 	[DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
 	[DllImport("user32.dll")] private static extern nint CreatePopupMenu();
-	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(nint menu, uint flags, nuint id, string text);
+	[DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(nint menu, uint flags, nuint id, string? text);
 	[DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint hwnd, nint parameters);
 	[DllImport("user32.dll")] private static extern bool DestroyMenu(nint menu);
 	[DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);

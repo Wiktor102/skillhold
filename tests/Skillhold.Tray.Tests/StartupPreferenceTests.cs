@@ -25,7 +25,7 @@ public sealed class StartupPreferenceTests {
 		Assert.Equal(enables, enabled);
 		Assert.Equal(disables, disabled);
 		Assert.Equal(1, launches);
-		Assert.StartsWith("Pairing succeeded.", result);
+		Assert.StartsWith("Sync is starting.", result);
 	}
 
 	[Theory]
@@ -39,8 +39,8 @@ public sealed class StartupPreferenceTests {
 			() => throw new IOException("fixture"), () => throw new IOException("fixture"),
 			() => { launches++; return Task.CompletedTask; });
 		Assert.Equal(1, launches);
-		Assert.Contains("Pairing succeeded.", result);
-		Assert.Contains("Startup could not be configured.", result);
+		Assert.StartsWith("Sync is starting.", result);
+		Assert.Contains("Start at sign-in could not be set.", result);
 		Assert.Contains("Windows Settings", result);
 	}
 
@@ -49,7 +49,7 @@ public sealed class StartupPreferenceTests {
 		var result = await TrayStartupPreference.CompletePairingAsync(false,
 			() => Task.FromResult(TrayStartupState.DisabledByUser), () => throw new InvalidOperationException("Unexpected enable"),
 			() => throw new InvalidOperationException("Unexpected disable"), () => throw new IOException("fixture"));
-		Assert.StartsWith("Pairing succeeded. Sync could not start.", result);
+		Assert.StartsWith("Sync could not start.", result);
 		Assert.Contains("Windows Settings", result);
 	}
 
@@ -79,13 +79,13 @@ public sealed class StartupPreferenceTests {
 			Assert.Empty(errors);
 			Assert.Equal(bytes, await File.ReadAllBytesAsync(enrollment));
 			Assert.True(launched);
-			Assert.Contains("Pairing succeeded.", result);
-			Assert.Contains("Startup could not be configured.", result);
+			Assert.StartsWith("Sync is starting.", result);
+			Assert.Contains("Start at sign-in could not be set.", result);
 		} finally { Directory.Delete(root, true); }
 	}
 
 	[Theory]
-	[InlineData((int)TrayStartupState.Disabled, "disabled")]
+	[InlineData((int)TrayStartupState.Disabled, "is off")]
 	[InlineData((int)TrayStartupState.DisabledByUser, "Windows Settings")]
 	[InlineData((int)TrayStartupState.DisabledByPolicy, "administrator")]
 	public async Task DeniedEnableReportsFreshWindowsState(int finalState, string guidance) {
@@ -95,7 +95,7 @@ public sealed class StartupPreferenceTests {
 			() => Task.CompletedTask, () => throw new InvalidOperationException("Unexpected disable"), () => Task.CompletedTask);
 		Assert.Equal(2, reads);
 		Assert.Contains(guidance, result);
-		Assert.DoesNotContain("is enabled", result);
+		Assert.DoesNotContain("starts by itself", result);
 	}
 
 	[Fact]
