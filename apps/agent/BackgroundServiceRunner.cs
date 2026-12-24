@@ -58,10 +58,14 @@ internal sealed class BackgroundServiceRunner(
 					result = await reconciler.ReconcileAsync(cancellationToken);
 					await deployments.ReconcileAsync(cancellationToken);
 					await deployments.PollCommandsAsync(cancellationToken);
-				} finally {
-					// A failing sync must not hold back the update that may fix it.
-					await updates.PollAsync(cancellationToken);
+				} catch (Exception) when (!cancellationToken.IsCancellationRequested) {
+					// A failing sync must not hold back the update that may fix it, and stays the reported failure.
+					try { await updates.PollAsync(cancellationToken); } catch (Exception exception) {
+						Console.Error.WriteLine($"Updates could not be checked: {exception.Message}");
+					}
+					throw;
 				}
+				await updates.PollAsync(cancellationToken);
 				var totals = SyncTotals.From(await reconciler.ListPendingAsync(cancellationToken), deployments.LastObservations);
 				status.Publish("completed", totals);
 				Console.WriteLine(

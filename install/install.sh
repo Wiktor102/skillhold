@@ -2219,10 +2219,18 @@ EOF
         write_unit client
         if [ -f "$CURRENT_LINK/bin/updater/Skillhold.Updater" ] && [ "$NO_SYSTEMD" -eq 0 ]; then
             ensure_private_dir "$DATA_ROOT/state"
+            # A running agent may be replacing the updater at this moment.
+            if [ "$REFRESH_LOCKED" -eq 0 ]; then
+                require_command flock
+                assert_no_symlink_ancestors "$DATA_ROOT/state/updater.lock"
+                exec 8>>"$DATA_ROOT/state/updater.lock"
+                flock -w 60 8 || die "the updater is still running; try again in a few minutes"
+            fi
             ensure_private_dir "$target_root/updater"
             assert_update_cleanup_safe
             cp -R "$CURRENT_LINK/bin/updater/." "$target_root/updater/"
             chmod u+x "$target_root/updater/Skillhold.Updater"
+            [ "$REFRESH_LOCKED" -eq 1 ] || exec 8>&-
             cp "$PUBLIC_KEY_FILE" "$CONFIG_ROOT/release-public-key.pem"
             chmod 600 "$CONFIG_ROOT/release-public-key.pem"
             python3 - "$target_root" "$CONFIG_ROOT" "$DATA_ROOT" "$ORIGIN" "$version" "$UNIT_PATH" "$SYSTEMD_SCOPE" "$ACCOUNT_HOME" <<'PYUPDATE'

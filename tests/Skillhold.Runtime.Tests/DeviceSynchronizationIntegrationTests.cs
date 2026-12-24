@@ -167,6 +167,11 @@ public sealed class DeviceSynchronizationIntegrationTests {
 
 		Assert.Equal(6, await runner.RunOnceAsync());
 		Assert.Contains("/api/devices/me/updates", runner.Network.Requested);
+
+		// Failing to check for updates as well must not hide what is wrong with sync.
+		runner.Network.OfflinePath = "/api/devices/me/updates";
+		Assert.Equal(6, await runner.RunOnceAsync().WaitAsync(TimeSpan.FromSeconds(60)));
+		Assert.True(runner.Network.Failures > 0);
 	}
 
 	[Fact]
@@ -175,10 +180,17 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		await using var runner = await RunnerFixture.CreateAsync(fixture, "Waiting to retry");
 		runner.InstallUpdater();
 		runner.Network.Offline = true;
-		runner.Network.OnFailure = _ => File.WriteAllText(Path.Combine(runner.Paths.StateRoot, "update-stop.json"), "{}");
+		var firstFailure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		runner.Network.OnFailure = _ => firstFailure.TrySetResult();
 
-		// The clock never moves, so only the stop request can end the pause.
-		Assert.Equal(0, await runner.RunOnceAsync(new StoppedClock()).WaitAsync(TimeSpan.FromSeconds(30)));
+		// The clock never moves, so only the stop request can end the first pause.
+		var run = runner.RunOnceAsync(new StoppedClock());
+		await firstFailure.Task.WaitAsync(TimeSpan.FromSeconds(30));
+		await Task.Delay(TimeSpan.FromSeconds(3));
+		var attempted = runner.Network.Failures;
+		File.WriteAllText(Path.Combine(runner.Paths.StateRoot, "update-stop.json"), "{}");
+		Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(30)));
+		Assert.Equal(1, attempted);
 	}
 
 	[Fact]
@@ -700,11 +712,12 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	private sealed class SwitchableNetwork : DelegatingHandler {
 		public System.Collections.Concurrent.ConcurrentQueue<string> Requested { get; } = new();
 		public volatile bool Offline;
+		public volatile string? OfflinePath;
 		public int Failures;
 		public Action<int>? OnFailure;
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
 			Requested.Enqueue(request.RequestUri!.AbsolutePath);
-			if (!Offline) return base.SendAsync(request, cancellationToken);
+			if (!Offline && request.RequestUri.AbsolutePath != OfflinePath) return base.SendAsync(request, cancellationToken);
 			OnFailure?.Invoke(Interlocked.Increment(ref Failures));
 			throw new HttpRequestException("Synthetic network outage.");
 		}
