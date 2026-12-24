@@ -5,7 +5,7 @@ import { deviceOnline, newSkillAction, skillDeviceAction, type SkillAction } fro
 import type { DeviceSummary } from "../api/devices";
 import type { LibrarySnapshot } from "../api/library";
 import { newOperationId } from "../api/operationId";
-import { deploymentQuery, snapshotQuery } from "../api/queries";
+import { deploymentQuery, refreshResources, snapshotQuery } from "../api/queries";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import {
 	describeRevision,
@@ -106,7 +106,7 @@ export function SkillConflict({
 		}
 	});
 	function refresh() {
-		for (const key of ["conflicts", "library", "deployment"]) void client.invalidateQueries({ queryKey: [key] });
+		void refreshResources(client, "conflicts", "library", "deployment");
 	}
 	useEffect(() => {
 		if (revealed?.conflictId !== conflict.conflictId) return;

@@ -4,7 +4,7 @@ import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
-import { deploymentQuery, devicesQuery, libraryQuery } from "../api/queries";
+import { deploymentQuery, devicesQuery, libraryQuery, onlinePollInterval, refreshResources } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -42,16 +42,8 @@ function LocalSkillSession({
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
 	const navigate = useNavigate();
-	const inventory = useQuery({
-		...deploymentQuery(deviceId),
-		retry: false,
-		refetchInterval: 30_000
-	});
-	const devices = useQuery({
-		...devicesQuery,
-		retry: false,
-		refetchInterval: 30_000
-	});
+	const inventory = useQuery({ ...deploymentQuery(deviceId), refetchInterval: onlinePollInterval });
+	const devices = useQuery({ ...devicesQuery, refetchInterval: onlinePollInterval });
 	const [files, setFiles] = useState<LibraryFileInput[] | null>(null);
 	const [revision, setRevision] = useState<string | null>(null);
 	const [name, setName] = useState("");
@@ -138,7 +130,7 @@ function LocalSkillSession({
 				}
 				setPending(null);
 				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
-				if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
+				if (request.action === "promote") void refreshResources(client, "library");
 			} catch (failure) {
 				if (!mounted.current) return;
 				setError(failure);

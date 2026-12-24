@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { DeviceSummary } from "../api/devices";
-import { deploymentQuery } from "../api/queries";
+import { deploymentQuery, onlinePollInterval } from "../api/queries";
 import { describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "./lastSeenLabel";
@@ -17,7 +17,7 @@ export function DeviceStatus({
 	observedAt: number;
 	children?: (status: ReactNode, online: boolean, count: number | undefined) => ReactNode;
 }) {
-	const inventory = useQuery({ ...deploymentQuery(device.deviceId), refetchInterval: 30_000 });
+	const inventory = useQuery({ ...deploymentQuery(device.deviceId), refetchInterval: onlinePollInterval });
 	const { isUnavailable } = useServerConnection();
 	const [open, setOpen] = useState(false);
 	const id = useId();

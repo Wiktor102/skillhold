@@ -1,104 +1,68 @@
 import { useQueryClient } from "@tanstack/react-query";
+import type { HubConnection } from "@microsoft/signalr";
 import { useEffect, useState } from "react";
+import { currentSessionQuery, isLiveQuery } from "../api/queries";
 
-export function dashboardQueryAffected(queryKey: readonly unknown[]): boolean {
-	// Revision-addressed snapshots are immutable.
-	return (
-		queryKey[0] !== "auth-session" &&
-		queryKey[0] !== "setup-status" &&
-		!(queryKey[0] === "library" && queryKey[2] === "snapshot" && typeof queryKey[3] === "string")
-	);
-}
-
+/** Refreshes the page when the server announces a change, and after the live connection was away. */
 export function useDashboardEvents() {
 	const queryClient = useQueryClient();
 	const [state, setState] = useState<"connecting" | "connected" | "disconnected">("connecting");
 	useEffect(() => {
 		let disposed = false;
-		let stop: (() => Promise<void>) | undefined;
-		let retry: ReturnType<typeof setTimeout> | undefined;
-		const refresh = () => {
+		let connection: HubConnection | undefined;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+		const refresh = () => void queryClient.invalidateQueries({ predicate: isLiveQuery }, { cancelRefetch: false });
+		const scheduleRefresh = () => {
+			refreshTimer ??= setTimeout(() => {
+				refreshTimer = undefined;
+				refresh();
+			}, 150);
+		};
+		const report = (connected: boolean) => {
 			if (disposed) return;
-			void queryClient.invalidateQueries(
-				{
-					predicate: query => dashboardQueryAffected(query.queryKey)
-				},
-				{ cancelRefetch: false }
-			);
-		};
-		const refreshSession = () => {
-			if (!disposed) void queryClient.invalidateQueries({ queryKey: ["auth-session"] }, { cancelRefetch: false });
-		};
-		const refreshAfterRecovery = () => {
-			refreshSession();
-			refresh();
+			setState(connected ? "connected" : "disconnected");
+			// Losing the connection can mean the session ended.
+			void queryClient.invalidateQueries({ queryKey: currentSessionQuery.queryKey }, { cancelRefetch: false });
+			// Events sent while disconnected are gone.
+			if (connected) refresh();
 		};
 		// The event client is loaded only after authentication.
 		void import("@microsoft/signalr")
 			.then(({ HubConnectionBuilder, LogLevel }) => {
 				if (disposed) return;
-				const connection = new HubConnectionBuilder()
+				const hub = new HubConnectionBuilder()
 					.withUrl("/hubs/dashboard")
 					.withAutomaticReconnect({ nextRetryDelayInMilliseconds: () => 5000 })
 					.configureLogging(LogLevel.None)
 					.build();
-				stop = () => connection.stop();
-				let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-				const scheduleRefresh = () => {
-					if (refreshTimer) return;
-					refreshTimer = setTimeout(() => {
-						refreshTimer = undefined;
-						refresh();
-					}, 150);
-				};
+				connection = hub;
 				for (const event of ["LibraryChanged", "DeploymentChanged", "AuthorityChanged"])
-					connection.on(event, scheduleRefresh);
-				connection.onreconnecting(() => {
-					if (!disposed) {
-						setState("disconnected");
-						refreshSession();
-					}
-				});
-				connection.onreconnected(() => {
-					if (!disposed) {
-						setState("connected");
-						refreshAfterRecovery();
-					}
-				});
+					hub.on(event, scheduleRefresh);
+				hub.onreconnecting(() => report(false));
+				hub.onreconnected(() => report(true));
+				// Automatic reconnection only covers a connection that started once.
 				const start = async () => {
 					try {
-						await connection.start();
-						if (disposed) {
-							await connection.stop();
-							return;
-						}
-						setState("connected");
-						refreshAfterRecovery();
+						await hub.start();
+						if (disposed) await hub.stop();
+						else report(true);
 					} catch {
-						if (!disposed) {
-							setState("disconnected");
-							refreshSession();
-							retry = setTimeout(() => void start(), 5000);
-						}
+						if (disposed) return;
+						report(false);
+						retryTimer = setTimeout(() => void start(), 5000);
 					}
 				};
 				void start();
-				const previousStop = stop;
-				stop = async () => {
-					if (refreshTimer) clearTimeout(refreshTimer);
-					await previousStop();
-				};
 			})
 			.catch(() => {
 				if (!disposed) setState("disconnected");
 			});
-		const reconnect = () => refreshAfterRecovery();
-		window.addEventListener("online", reconnect);
 		return () => {
 			disposed = true;
-			if (retry) clearTimeout(retry);
-			window.removeEventListener("online", reconnect);
-			void stop?.();
+			clearTimeout(retryTimer);
+			clearTimeout(refreshTimer);
+			void connection?.stop();
 		};
 	}, [queryClient]);
 	return state;

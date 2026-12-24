@@ -276,6 +276,13 @@ it("removes persisted drafts on discard and save without a route revisit resurre
 	await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
 	await screen.findByText(/Changes will sync to your devices/);
 	expect(await readDraft("skill-one")).toBeNull();
+	// Discarding and saving refresh the skill, but load each version only once.
+	const requested = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+	expect(requested.filter(url => url.includes("/snapshot"))).toEqual([
+		"/api/library/skills/skill-one/snapshot?revisionId=base",
+		"/api/library/skills/skill-one/snapshot?revisionId=new"
+	]);
+	expect(requested.filter(url => url.endsWith("/history")).length).toBeGreaterThan(1);
 	view.unmount();
 	mountEditor();
 	expect(await screen.findByRole("textbox", { name: "Draft file" })).toHaveValue("server bytes");

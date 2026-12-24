@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { serverTransportEvent } from "../api/request";
-import { dashboardQueryAffected } from "../hooks/useDashboardEvents";
+import { currentSessionQuery, isRefreshable } from "../api/queries";
 import { ConnectionContext } from "../hooks/useServerConnection";
 
 export function ServerConnectionProvider({ children }: { children: ReactNode }) {
@@ -18,7 +18,7 @@ export function ServerConnectionProvider({ children }: { children: ReactNode }) 
 		setRetrying(true);
 		try {
 			// Use the app's session query so an expired session remains authoritative.
-			await client.refetchQueries({ queryKey: ["auth-session"], exact: true }, { cancelRefetch: false });
+			await client.refetchQueries({ queryKey: currentSessionQuery.queryKey, exact: true }, { cancelRefetch: false });
 		} finally {
 			probing.current = false;
 			if (mounted.current) setRetrying(false);
@@ -38,19 +38,7 @@ export function ServerConnectionProvider({ children }: { children: ReactNode }) 
 			if (!reachable) setRestored(false);
 			if (reachable && previous) {
 				setRestored(true);
-				void client.invalidateQueries({ queryKey: ["auth-session"], exact: true }, { cancelRefetch: false });
-				void client.invalidateQueries(
-					{
-						predicate: query =>
-							dashboardQueryAffected(query.queryKey) ||
-							// A failed first load still needs recovery, even for an immutable snapshot.
-							(query.state.data === undefined &&
-								query.state.status === "error" &&
-								query.queryKey[0] !== "auth-session" &&
-								query.queryKey[0] !== "setup-status")
-					},
-					{ cancelRefetch: false }
-				);
+				void client.invalidateQueries({ predicate: isRefreshable }, { cancelRefetch: false });
 			}
 		};
 		const offline = () => {

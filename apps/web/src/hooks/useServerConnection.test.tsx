@@ -128,15 +128,21 @@ it("refreshes mutable data and failed first snapshots while retaining successful
 	client.clear();
 });
 
-it("starts unavailable when the browser is offline and verifies the session on returning online", async () => {
+it("starts unavailable when the browser is offline, then verifies the session and refreshes on returning online", async () => {
 	const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
 	const fetch = vi.fn(async () => Response.json(session));
 	vi.stubGlobal("fetch", fetch);
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+	const mutable = vi.fn(async () => ({ value: "refreshed" }));
+	function Data() {
+		useQuery({ queryKey: ["devices"], queryFn: mutable, initialData: { value: "old" }, staleTime: Infinity });
+		return null;
+	}
 	render(
 		<QueryClientProvider client={client}>
 			<ServerConnectionProvider>
 				<Probe />
+				<Data />
 			</ServerConnectionProvider>
 		</QueryClientProvider>
 	);
@@ -147,5 +153,6 @@ it("starts unavailable when the browser is offline and verifies the session on r
 	});
 	await screen.findByText("Restored");
 	expect(fetch).toHaveBeenCalledWith("/api/auth/session", expect.any(Object));
+	expect(mutable).toHaveBeenCalledTimes(1);
 	client.clear();
 });

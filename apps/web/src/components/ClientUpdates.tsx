@@ -3,16 +3,8 @@ import { useRef, useState, type ReactNode } from "react";
 import type { DeviceSummary } from "../api/devices";
 import { describeActionError, isNetworkError } from "../api/request";
 import { newOperationId } from "../api/operationId";
-import {
-	cancelUpdate,
-	createUpdates,
-	fetchReleases,
-	fetchUpdates,
-	type CreateUpdates,
-	type ReleaseSummary,
-	type UpdateJob,
-	type UpdateJobs
-} from "../api/updates";
+import { cancelUpdate, createUpdates, type CreateUpdates, type ReleaseSummary, type UpdateJob } from "../api/updates";
+import { devicesQuery, releasesQuery, updatesQuery } from "../api/queries";
 import { newer, terminalStates, updateEligibility } from "../api/updateEligibility";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { Dialog } from "./Dialog";
@@ -35,18 +27,8 @@ export function ClientUpdates({
 }) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
-	const releases = useQuery({
-		queryKey: ["releases"],
-		queryFn: ({ signal }) => fetchReleases(signal),
-		staleTime: 60_000,
-		retry: false
-	});
-	const updates = useQuery({
-		queryKey: ["updates"],
-		queryFn: ({ signal }) => fetchUpdates(signal),
-		refetchInterval: 5_000,
-		retry: false
-	});
+	const releases = useQuery(releasesQuery);
+	const updates = useQuery({ ...updatesQuery, refetchInterval: 5_000 });
 
 	const [picker, setPicker] = useState<string | null>(null);
 	const [checked, setChecked] = useState<string[]>([]);
@@ -74,8 +56,8 @@ export function ClientUpdates({
 			if (!csrfToken) throw new Error("Refresh the page and sign in again before updating devices.");
 			for (const batch of batches) {
 				const result = await createUpdates(batch, csrfToken);
-				await client.cancelQueries({ queryKey: ["updates"] });
-				client.setQueryData(["updates"], (previous: UpdateJobs | undefined) => ({
+				await client.cancelQueries({ queryKey: updatesQuery.queryKey });
+				client.setQueryData(updatesQuery.queryKey, previous => ({
 					jobs: [
 						...(previous?.jobs ?? []).filter(job => !result.jobs.some(next => next.jobId === job.jobId)),
 						...result.jobs
@@ -87,7 +69,7 @@ export function ClientUpdates({
 			requests.current = [];
 			setPicker(null);
 			setFailure(null);
-			void client.invalidateQueries({ queryKey: ["devices"] });
+			void client.invalidateQueries({ queryKey: devicesQuery.queryKey });
 		},
 		onSettled: () => {
 			submitting.current = false;
@@ -99,7 +81,7 @@ export function ClientUpdates({
 			return cancelUpdate(id, csrfToken);
 		},
 		onSuccess: () => {
-			void client.invalidateQueries({ queryKey: ["updates"] });
+			void client.invalidateQueries({ queryKey: updatesQuery.queryKey });
 		}
 	});
 	const retryTarget = failure && options.find(option => option.ids.includes(failure.deviceId));
