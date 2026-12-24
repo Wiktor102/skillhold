@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import type { DeviceSummary } from "../api/devices";
 import { deploymentQuery } from "../api/queries";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "./lastSeenLabel";
 import styles from "./DeviceStatus.module.css";
@@ -11,13 +11,11 @@ import styles from "./DeviceStatus.module.css";
 export function DeviceStatus({
 	device,
 	observedAt,
-	children,
-	onSessionExpired
+	children
 }: {
 	device: DeviceSummary;
 	observedAt: number;
 	children?: (status: ReactNode, online: boolean, count: number | undefined) => ReactNode;
-	onSessionExpired?: () => void;
 }) {
 	const inventory = useQuery({ ...deploymentQuery(device.deviceId), refetchInterval: 30_000 });
 	const { isUnavailable } = useServerConnection();
@@ -25,9 +23,6 @@ export function DeviceStatus({
 	const id = useId();
 	const wrapper = useRef<HTMLDivElement>(null);
 	const pointerWasOpen = useRef(false);
-	useEffect(() => {
-		if (inventory.error instanceof ApiRequestError && inventory.error.status === 401) onSessionExpired?.();
-	}, [inventory.error, onSessionExpired]);
 	useEffect(() => {
 		if (!open) return;
 		const dismiss = (event: KeyboardEvent) => {

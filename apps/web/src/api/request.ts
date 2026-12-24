@@ -85,6 +85,8 @@ async function request(endpoint: string, operation: string, init: RequestInit): 
 
 		reportTransport(true, sequence, endpoint);
 		if (!response.ok) {
+			// The app checks the session again, so callers never handle an expired one themselves. Sign-in and setup
+			// failures are answers to the form instead.
 			if (
 				(response.status === 401 || response.status === 403) &&
 				!endpoint.startsWith("/api/auth/") &&
@@ -203,4 +205,18 @@ export function describeApiError(error: unknown): string {
 
 export function isNetworkError(error: unknown): boolean {
 	return error instanceof ApiRequestError && error.status === null;
+}
+
+/**
+ * What to say about a failed action. A lost connection leaves its result unknown, and says nothing while the outage
+ * banner is up.
+ */
+export function describeActionError(
+	error: unknown,
+	isUnavailable: boolean,
+	interrupted = "The connection interrupted this action. Retry to check its result."
+): string | null {
+	if (!error) return null;
+	if (!isNetworkError(error)) return describeApiError(error);
+	return isUnavailable ? null : interrupted;
 }

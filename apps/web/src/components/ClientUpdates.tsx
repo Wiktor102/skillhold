@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { DeviceSummary } from "../api/devices";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, isNetworkError } from "../api/request";
 import { newOperationId } from "../api/operationId";
 import {
 	cancelUpdate,
@@ -25,13 +25,11 @@ function count(n: number) {
 export function ClientUpdates({
 	devices,
 	csrfToken,
-	onSessionExpired,
 	onInstall,
 	children
 }: {
 	devices: DeviceSummary[];
 	csrfToken: string | null;
-	onSessionExpired?: () => void;
 	onInstall: () => void;
 	children: (version: (device: DeviceSummary) => ReactNode, releases: ReleaseSummary[]) => ReactNode;
 }) {
@@ -71,9 +69,6 @@ export function ClientUpdates({
 	const selected = options.find(option => option.release.releaseId === picker);
 	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
 	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
-	const expire = (error: unknown) => {
-		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
-	};
 	const mutation = useMutation({
 		mutationFn: async (batches: CreateUpdates[]) => {
 			if (!csrfToken) throw new Error("Refresh the page and sign in again before updating devices.");
@@ -88,7 +83,6 @@ export function ClientUpdates({
 				}));
 			}
 		},
-		onError: expire,
 		onSuccess: () => {
 			requests.current = [];
 			setPicker(null);
@@ -104,18 +98,10 @@ export function ClientUpdates({
 			if (!csrfToken) throw new Error("Refresh the page and sign in again.");
 			return cancelUpdate(id, csrfToken);
 		},
-		onError: expire,
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["updates"] });
 		}
 	});
-	useEffect(() => {
-		if (
-			(releases.error instanceof ApiRequestError && releases.error.status === 401) ||
-			(updates.error instanceof ApiRequestError && updates.error.status === 401)
-		)
-			onSessionExpired?.();
-	}, [releases.error, updates.error, onSessionExpired]);
 	const retryTarget = failure && options.find(option => option.ids.includes(failure.deviceId));
 	function closePicker() {
 		setPicker(null);
@@ -199,9 +185,15 @@ export function ClientUpdates({
 		mutation.variables?.length === 1 && mutation.variables[0].deviceIds.length === 1
 			? mutation.variables[0].deviceIds[0]
 			: null;
-	const error = mutation.isError && (!isNetworkError(mutation.error) || !isUnavailable) && (
+	const errorMessage = describeActionError(mutation.error, isUnavailable, "The connection interrupted this action.");
+	const cancelError = describeActionError(
+		cancel.error,
+		isUnavailable,
+		"Cancellation is unconfirmed. Retry to check its result."
+	);
+	const error = errorMessage && (
 		<p role="alert">
-			{isNetworkError(mutation.error) ? "The connection interrupted this action." : describeApiError(mutation.error)}{" "}
+			{errorMessage}{" "}
 			{failedRow
 				? "Check the update status before retrying."
 				: "Retry the same selection to check or reuse the original job."}
@@ -223,13 +215,7 @@ export function ClientUpdates({
 					</button>
 				</p>
 			)}
-			{cancel.isError && (!isNetworkError(cancel.error) || !isUnavailable) && (
-				<p role="alert">
-					{isNetworkError(cancel.error)
-						? "Cancellation is unconfirmed. Retry to check its result."
-						: describeApiError(cancel.error)}
-				</p>
-			)}
+			{cancelError && <p role="alert">{cancelError}</p>}
 			{releases.data?.isConfigured && releases.data.unavailableReason && devices.length > 0 && (
 				<p className={styles.notice}>
 					Devices can’t be updated right now. The server’s update settings or files have a problem.

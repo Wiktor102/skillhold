@@ -50,11 +50,11 @@ type Props = {
 	csrfToken: string | null;
 	revealed: { conflictId: string } | null;
 	onSettled: (settled: SettledConflict) => void;
-	onSessionExpired?: () => void;
 };
 
 /** A refused choice changed nothing. Any other failure can hide a choice the server already applied. */
-const wasRefused = (error: unknown) => error instanceof ApiRequestError && error.status !== null && error.status < 500;
+const wasRefused = (error: unknown): error is ApiRequestError =>
+	error instanceof ApiRequestError && error.status !== null && error.status < 500;
 
 /** Two versions of one skill that both changed, and the choice between them. */
 export function SkillConflict({
@@ -67,8 +67,7 @@ export function SkillConflict({
 	isShared,
 	csrfToken,
 	revealed,
-	onSettled,
-	onSessionExpired
+	onSettled
 }: Props) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
@@ -102,16 +101,13 @@ export function SkillConflict({
 			});
 		},
 		onError: error => {
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
-			else if (wasRefused(error)) refresh();
+			// Signing in again already refreshes everything.
+			if (wasRefused(error) && error.status !== 401) refresh();
 		}
 	});
 	function refresh() {
 		for (const key of ["conflicts", "library", "deployment"]) void client.invalidateQueries({ queryKey: [key] });
 	}
-	useEffect(() => {
-		if (incoming.error instanceof ApiRequestError && incoming.error.status === 401) onSessionExpired?.();
-	}, [incoming.error, onSessionExpired]);
 	useEffect(() => {
 		if (revealed?.conflictId !== conflict.conflictId) return;
 		heading.current?.focus({ preventScroll: true });

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { devicesQuery } from "../api/queries";
 import { stopSharing } from "../api/library";
 import { newOperationId } from "../api/operationId";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 
 export function StopSharingDialog({
@@ -11,15 +11,13 @@ export function StopSharingDialog({
 	revisionId,
 	csrfToken,
 	onClose,
-	onStopped,
-	onSessionExpired
+	onStopped
 }: {
 	skillId: string;
 	revisionId: string;
 	csrfToken: string;
 	onClose: () => void;
 	onStopped: () => void;
-	onSessionExpired?: () => void;
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const { isUnavailable } = useServerConnection();
@@ -29,6 +27,7 @@ export function StopSharingDialog({
 	const [deviceId, setDeviceId] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
+	const errorMessage = describeActionError(error, isUnavailable);
 	const operation = useRef<{ key: string; id: string } | null>(null);
 	useEffect(() => {
 		dialog.current?.showModal();
@@ -62,7 +61,6 @@ export function StopSharingDialog({
 			close();
 		} catch (error) {
 			setError(error);
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
 		}
@@ -125,13 +123,7 @@ export function StopSharingDialog({
 						: "The selected device keeps an independent copy. Other devices remove their shared copies once any unsent edits are resolved."}{" "}
 					Device-specific versions stay separate. Offline devices apply the change when they reconnect.
 				</p>
-				{!!error && (!isNetworkError(error) || !isUnavailable) && (
-					<p role="alert">
-						{isNetworkError(error)
-							? "The connection interrupted this action. Retry to check its result."
-							: describeApiError(error)}
-					</p>
-				)}
+				{errorMessage && <p role="alert">{errorMessage}</p>}
 				<div className="dialog-actions">
 					<button type="button" disabled={busy} onClick={close}>
 						Cancel

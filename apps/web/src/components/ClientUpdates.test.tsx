@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DeviceSummary } from "../api/devices";
+import { sessionChangedEvent } from "../api/sessionEvents";
 import { ClientUpdates } from "./ClientUpdates";
 import { updateEligibility } from "../api/updateEligibility";
 const device: DeviceSummary = {
@@ -51,11 +52,7 @@ afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
 });
-function mount(
-	devices = [device],
-	handler?: (url: string, init?: RequestInit) => Response | Promise<Response>,
-	onSessionExpired = vi.fn()
-) {
+function mount(devices = [device], handler?: (url: string, init?: RequestInit) => Response | Promise<Response>) {
 	const fetch = vi.fn(async (url: string, init?: RequestInit) => {
 		if (handler && (init?.method === "POST" || url === "/api/updates")) return handler(url, init);
 		return new Response(
@@ -65,12 +62,7 @@ function mount(
 	vi.stubGlobal("fetch", fetch);
 	render(
 		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-			<ClientUpdates
-				devices={devices}
-				csrfToken="synthetic-csrf"
-				onSessionExpired={onSessionExpired}
-				onInstall={vi.fn()}
-			>
+			<ClientUpdates devices={devices} csrfToken="synthetic-csrf" onInstall={vi.fn()}>
 				{version => devices.map(d => <div key={d.deviceId}>{version(d)}</div>)}
 			</ClientUpdates>
 		</QueryClientProvider>
@@ -150,11 +142,13 @@ it("cancels queued jobs and refreshes durable state", async () => {
 	expect(fetch.mock.calls.some(call => call[0] === "/api/updates/synthetic-job/cancel")).toBe(true);
 	expect(screen.queryByRole("button", { name: "Queued · Cancel" })).not.toBeInTheDocument();
 });
-it("propagates expired sessions and says the update check failed", async () => {
+it("asks for a session check and says the update check failed when the session expired", async () => {
 	const expired = vi.fn();
-	mount([device], () => new Response("{}", { status: 401 }), expired);
+	window.addEventListener(sessionChangedEvent, expired);
+	mount([device], () => new Response("{}", { status: 401 }));
 	expect(await screen.findByRole("alert")).toHaveTextContent("Could not check for device updates");
-	await waitFor(() => expect(expired).toHaveBeenCalled());
+	expect(expired).toHaveBeenCalled();
+	window.removeEventListener(sessionChangedEvent, expired);
 });
 it("shows reported version, rollback and local health separately", async () => {
 	mount(

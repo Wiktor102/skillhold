@@ -1,7 +1,7 @@
 import { useServerConnection } from "./hooks/useServerConnection";
 import { ServerConnectionProvider } from "./components/ServerConnectionProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useParams } from "react-router-dom";
 import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
@@ -34,7 +34,7 @@ function isUnauthenticatedSessionError(error: unknown): boolean {
 	return error instanceof ApiRequestError && error.status === 401;
 }
 
-function LocalSkillRoute(props: { csrfToken: string | null; onSessionExpired?: () => void }) {
+function LocalSkillRoute(props: { csrfToken: string | null }) {
 	const { deviceId, skillId } = useParams();
 	return <LocalSkillPage key={`${deviceId}:${skillId}`} {...props} />;
 }
@@ -49,7 +49,6 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 	const { isUnavailable } = useServerConnection();
 	const csrfToken = session.csrfToken;
 	const confirmDiscard = useConfirmDiscard();
-	const queryClient = useQueryClient();
 	const logoutMutation = useMutation({
 		mutationFn: () => {
 			if (session.csrfToken === null) {
@@ -65,11 +64,6 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 		},
 		onSuccess: onSignedOut
 	});
-
-	// A page can still hold a 401 from before the owner signed in again, so the server decides.
-	const handleSessionExpired = useCallback(() => {
-		void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
-	}, [queryClient]);
 
 	return (
 		<Routes>
@@ -89,26 +83,14 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 					/>
 				}
 			>
-				<Route index element={<LibraryPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />} />
-				<Route
-					path="skills/:skillId"
-					element={<SkillPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route
-					path="devices/:deviceId/local/:skillId"
-					element={<LocalSkillRoute csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route path="conflicts" element={<ConflictsRedirect onSessionExpired={handleSessionExpired} />} />
+				<Route index element={<LibraryPage csrfToken={csrfToken} />} />
+				<Route path="skills/:skillId" element={<SkillPage csrfToken={csrfToken} />} />
+				<Route path="devices/:deviceId/local/:skillId" element={<LocalSkillRoute csrfToken={csrfToken} />} />
+				<Route path="conflicts" element={<ConflictsRedirect />} />
 				<Route path="library" element={<LibraryRedirect />} />
 				<Route path="settings" element={<LibraryRedirect />} />
-				<Route
-					path="devices"
-					element={<DevicesPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route
-					path="activity"
-					element={<ActivityPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
+				<Route path="devices" element={<DevicesPage csrfToken={csrfToken} />} />
+				<Route path="activity" element={<ActivityPage />} />
 				<Route path="*" element={<NotFoundPage />} />
 			</Route>
 		</Routes>
@@ -119,6 +101,7 @@ function AuthenticatedAppRoutes() {
 	const [retainedSession, setRetainedSession] = useState<SessionResponse | null>(null);
 	const queryClient = useQueryClient();
 	useEffect(() => {
+		// A failed request can be older than the current session, so the server decides whether it ended.
 		const refreshSession = () => {
 			void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
 		};
@@ -192,14 +175,7 @@ function AuthenticatedAppRoutes() {
 				{!authenticated ? (
 					<ReauthenticationDialog>
 						<p role="status">Your session ended. Sign in to continue. Unsaved edits remain open.</p>
-						<LoginPage
-							onComplete={() => {
-								void queryClient.refetchQueries({ queryKey: sessionQueryKey });
-								void queryClient.invalidateQueries({
-									predicate: query => !["auth-session", "setup-status"].includes(String(query.queryKey[0]))
-								});
-							}}
-						/>
+						<LoginPage />
 					</ReauthenticationDialog>
 				) : null}
 			</>
@@ -238,7 +214,7 @@ function AuthenticatedAppRoutes() {
 		return <AuthStatusPage message="Checking your signed-in session." title="Checking session" />;
 	}
 
-	if (sessionQuery.isError && !isUnauthenticatedSessionError(sessionQuery.error)) {
+	if (sessionQuery.isError) {
 		return (
 			<AuthStatusPage
 				error
@@ -249,21 +225,8 @@ function AuthenticatedAppRoutes() {
 		);
 	}
 
-	if (sessionQuery.isError || !sessionQuery.data.isAuthenticated) {
-		return (
-			<LoginPage
-				onComplete={() => {
-					void queryClient.refetchQueries({ queryKey: sessionQueryKey });
-				}}
-			/>
-		);
-	}
-
-	return (
-		<Suspense fallback={<p role="status">Loading page…</p>}>
-			<SignedInRoutes session={sessionQuery.data} onSignedOut={signOut} />
-		</Suspense>
-	);
+	// A signed-in session is retained and rendered above.
+	return <LoginPage />;
 }
 
 export function AppRoutes() {

@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } fr
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mutateLibrary } from "../api/library";
 import { localCommand } from "../api/deployments";
-import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
+import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
 import { libraryQuery } from "../api/queries";
@@ -24,13 +24,7 @@ const categories = [
 	{ id: "attention", label: "Needs attention", matches: (row: LibraryRow) => row.attention }
 ];
 
-export function LibraryPage({
-	csrfToken = null,
-	onSessionExpired
-}: {
-	csrfToken?: string | null;
-	onSessionExpired?: () => void;
-}) {
+export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null }) {
 	const { isUnavailable } = useServerConnection();
 	const [params, setParams] = useSearchParams();
 	const search = params.get("q") ?? "";
@@ -63,6 +57,11 @@ export function LibraryPage({
 	const [archive, setArchive] = useState<File | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<unknown>(null);
+	const errorMessage = describeActionError(
+		error,
+		isUnavailable,
+		"The connection interrupted this action. Submit again to check its result."
+	);
 	const [createdId, setCreatedId] = useState<string | null>(null);
 	const [sharing, setSharing] = useState<{ name: string; skillId?: string } | null>(null);
 	const [sharedId, setSharedId] = useState<string | null>(null);
@@ -101,14 +100,6 @@ export function LibraryPage({
 	useEffect(() => {
 		if (sharedId) void client.invalidateQueries({ queryKey: ["deployment"] });
 	}, [sharedId, client]);
-	useEffect(() => {
-		if (
-			[query.error, inventory.devices.error, ...inventory.computers.map(({ inventory }) => inventory.error)].some(
-				error => error instanceof ApiRequestError && error.status === 401
-			)
-		)
-			onSessionExpired?.();
-	}, [query.error, inventory.devices.error, inventory.computers, onSessionExpired]);
 
 	function updateFilters(changes: Record<string, string>) {
 		const next = new URLSearchParams(params);
@@ -159,7 +150,6 @@ export function LibraryPage({
 			setCreatedId(result.skillId);
 		} catch (error) {
 			setError(error);
-			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 		} finally {
 			setBusy(false);
 		}
@@ -191,7 +181,6 @@ export function LibraryPage({
 		} catch (failure) {
 			setSharing(null);
 			setShareError(failure);
-			if (failure instanceof ApiRequestError && failure.status === 401) onSessionExpired?.();
 		}
 	}
 
@@ -515,13 +504,7 @@ export function LibraryPage({
 								/>
 							</label>
 						)}
-						{!!error && (!isNetworkError(error) || !isUnavailable) && (
-							<p role="alert">
-								{isNetworkError(error)
-									? "The connection interrupted this action. Submit again to check its result."
-									: describeApiError(error)}
-							</p>
-						)}
+						{errorMessage && <p role="alert">{errorMessage}</p>}
 						<footer>
 							<button className={styles.primary} disabled={isUnavailable || busy}>
 								{busy ? "Saving…" : importing ? "Import ZIP" : "Create skill"}
