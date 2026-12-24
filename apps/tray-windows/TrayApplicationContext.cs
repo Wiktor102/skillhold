@@ -125,9 +125,10 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 			if (Closing) return;
 			_status.SetAgentStatus(snapshot);
 			var update = TrayUpdate.Read(_paths.StateRoot);
-			_status.SetUpdateStatus(update?.Describe(_reader.InstalledVersion, snapshot.CheckedAt));
-			_tray.SetTip(update?.IsProgressing(snapshot.CheckedAt) == true ? $"Skillhold: updating to {update.Version}" : "Skillhold");
-			if (_restart.TryBegin(snapshot, update)) await RestartAgentAsync();
+			var isUpdaterRunning = TrayUpdate.IsUpdaterRunning(_paths.StateRoot, update);
+			_status.SetUpdateStatus(update?.Describe(_reader.InstalledVersion, isUpdaterRunning, snapshot.IsRunning));
+			_tray.SetTip(isUpdaterRunning && update is not null ? $"Skillhold: updating to {update.Version}" : "Skillhold");
+			if (_restart.TryBegin(snapshot, isUpdaterRunning)) await RestartAgentAsync();
 			_notifier.RefreshSetting(); _status.SetNotificationStatus(_notifier.Status);
 			await ReadStartupAsync();
 			await ConnectAsync();

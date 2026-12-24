@@ -16,7 +16,6 @@ public sealed class AgentRestartTests {
 	public void LeavesAnAgentAloneThatNobodyStarted() => Assert.False(Check(0, "stopped"));
 
 	[Theory]
-	[InlineData("authorization required")]
 	[InlineData("unpaired")]
 	[InlineData("unknown")]
 	[InlineData("failed")]
@@ -40,17 +39,23 @@ public sealed class AgentRestartTests {
 	}
 
 	[Fact]
-	public void LeavesTheAgentStoppedWhileAnUpdateRunsAndResumesAnInterruptedOne() {
-		var update = new TrayUpdate("1.0.0", "1.1.0", "switching", null, Start);
-		Assert.False(Check(0, "applied", isRunning: true, update));
-		Assert.False(Check(60, "stopped", update: update));
-		Assert.True(Check(360, "stopped", update: update));
+	public void LeavesTheAgentStoppedWhileTheUpdaterRuns() {
+		Assert.False(Check(0, "applied", isRunning: true));
+		Assert.False(Check(900, "stopped", isUpdaterRunning: true));
+		Assert.True(Check(930, "stopped"));
 	}
 
 	[Fact]
-	public void InterruptedUpdateIsResumedByATrayThatNeverSawTheAgent() =>
-		Assert.True(Check(360, "stopped", update: new TrayUpdate("1.0.0", "1.1.0", "switching", null, Start)));
+	public void RejectedAgentStaysStoppedWhenTheServerIsUnreachableLater() {
+		Assert.False(Check(0, "applied", isRunning: true));
+		Assert.False(Check(30, "authorization required", isRunning: true));
+		Assert.False(Check(60, "authorization required"));
+		Assert.False(Check(90, "offline"));
 
-	private bool Check(int seconds, string state, bool isRunning = false, TrayUpdate? update = null) =>
-		_restart.TryBegin(new(state, "", Start.AddSeconds(seconds), isRunning), update);
+		_restart.Started(Start.AddSeconds(120));
+		Assert.True(Check(150, "offline"));
+	}
+
+	private bool Check(int seconds, string state, bool isRunning = false, bool isUpdaterRunning = false) =>
+		_restart.TryBegin(new(state, "", Start.AddSeconds(seconds), isRunning), isUpdaterRunning);
 }

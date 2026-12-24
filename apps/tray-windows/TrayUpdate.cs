@@ -3,13 +3,21 @@ using System.Text.Json;
 namespace Skillhold.Tray;
 
 /// <summary>The last update of this computer, read from the checkpoints that the updater leaves behind.</summary>
-internal sealed record TrayUpdate(string OldVersion, string Version, string State, string? ErrorCode, DateTimeOffset ChangedAt) {
-	// Windows may take five minutes to replace the app, and the updater records nothing meanwhile.
-	private static readonly TimeSpan QuietAfter = TimeSpan.FromMinutes(6);
+internal sealed record TrayUpdate(string OldVersion, string Version, string State, string? ObservedVersion, DateTimeOffset ChangedAt) {
+	private bool IsFinished => State is "healthy" or "failed";
 
-	public bool IsUnfinished => State is not ("healthy" or "failed");
-
-	public bool IsProgressing(DateTimeOffset now) => IsUnfinished && now - ChangedAt < QuietAfter;
+	/// <summary>The updater holds its lock from the first step of an update to the last.</summary>
+	public static bool IsUpdaterRunning(string stateRoot, TrayUpdate? update) {
+		if (update?.IsFinished == true) return false;
+		try {
+			using var free = new FileStream(Path.Combine(stateRoot, "updater.lock"), FileMode.Open, FileAccess.Read, FileShare.Read);
+			return false;
+		} catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) {
+			return false;
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+			return true;
+		}
+	}
 
 	// Checkpoints are never rewritten, unlike the journal, so reading one cannot get in the way of the updater.
 	public static TrayUpdate? Read(string stateRoot) {
@@ -26,22 +34,23 @@ internal sealed record TrayUpdate(string OldVersion, string Version, string Stat
 				root.GetProperty("oldVersion").GetString() ?? "",
 				root.GetProperty("version").GetString() ?? "",
 				root.GetProperty("state").GetString() ?? "",
-				root.GetProperty("errorCode").GetString(),
+				root.GetProperty("observedVersion").GetString(),
 				latest.LastWriteTimeUtc);
 		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException) {
 			return null;
 		}
 	}
 
-	public string? Describe(string? installedVersion, DateTimeOffset now) => State switch {
+	public string? Describe(string? installedVersion, bool isUpdaterRunning, bool isSyncRunning) => State switch {
 		"healthy" => installedVersion == Version ? $"Updated to {Version} on {ChangedAt.ToLocalTime():d}." : null,
 		// A later reinstall can bring the version that this update did not.
 		"failed" => installedVersion == OldVersion
 			? $"The update to {Version} failed. Skillhold still runs {OldVersion}. Open Devices in the dashboard to try again."
-			: null,
+			: installedVersion is not null && installedVersion == ObservedVersion && !isSyncRunning
+				? $"Skillhold {Version} was installed, but sync did not start correctly. If it stays off, reinstall Skillhold."
+				: null,
+		_ when !isUpdaterRunning => $"The update to {Version} was interrupted. It continues while sync is running.",
 		"downloading" or "verifying" or "staged" => $"Downloading {Version}.",
-		_ => IsProgressing(now)
-			? $"Installing {Version}. Sync stops for a few minutes and starts again by itself."
-			: $"The update to {Version} was interrupted. Skillhold tries to finish it.",
+		_ => $"Installing {Version}. Sync stops for a few minutes and starts again by itself.",
 	};
 }
