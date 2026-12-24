@@ -13,7 +13,7 @@
 		<script src="/about-theme.js"></script>
 		<link rel="icon" href="/skillhold-mark.svg" />
 		<link rel="stylesheet" href="./record.css" />
-		<link rel="stylesheet" href="./sleeve.css" />
+		<link rel="stylesheet" href="./hero.css" />
 		<script type="module" src="./hero.js"></script>
 	</head>
 	<body>
@@ -23,9 +23,9 @@
 				<a class="brand" href="#content"><img src="/skillhold-mark.svg" width="36" height="36" alt="" />Skillhold</a>
 				<nav aria-label="Main">
 					<a href="#how-it-works">How it works</a><a href="https://github.com/Wiktor102/skills-sync">GitHub</a
-					><a class="nav-setup" href="./setup.html">Setup guide</a>
+					><a class="button nav-setup" href="./setup.html">Setup guide</a>
 					<button
-						class="theme-choice"
+						class="button theme-choice"
 						type="button"
 						aria-label="Color theme"
 						popovertarget="theme-options"
@@ -37,31 +37,14 @@
 		<main id="content">
 			<div class="studio">
 				<section class="hero wrap" aria-labelledby="headline">
+					<h1 id="headline">Sync your <br /><span>agent skills.</span></h1>
+					<div class="hero-art" aria-hidden="true"></div>
 					<div class="pitch">
-						<h1 id="headline">Sync your<br /><span>agent skills.</span></h1>
-						<p>
-							Keep your coding-agent skills in one self-hosted library. Share a folder across Windows and
-							Linux, or keep it on one machine.
-						</p>
+						<p class="lead">Keep your coding-agent skills in one self-hosted library.</p>
+						<p>Share a folder across Windows&nbsp;and&nbsp;Linux, or keep it on one machine.</p>
 						<div class="actions">
-							<a class="get-started" href="./setup.html">Set up Skillhold</a
-							><a href="#how-it-works">How it works</a>
-						</div>
-					</div>
-					<div class="record-art" aria-hidden="true">
-						<div class="record-art__assembly" aria-hidden="true">
-							<div class="record-art__disc" aria-hidden="true">
-								<div class="record-art__vinyl">
-									<div class="record-art__label">
-										<span>Skillhold</span>
-										<i class="record-art__spindle"></i>
-									</div>
-								</div>
-							</div>
-							<div class="record-art__jacket">
-								<div class="record-art__print"><canvas class="engraving"></canvas></div>
-								<div class="record-art__imprint">Skillhold</div>
-							</div>
+							<a class="button button--large button--gold" href="./setup.html">Set up Skillhold</a
+							><a class="button button--large" href="#how-it-works">How it works</a>
 						</div>
 					</div>
 				</section>
@@ -116,46 +99,48 @@
 											/>
 										</pattern>
 									</defs>
-									<path fill="var(--case-top)" d="m37 25 8.4-6h264l-8.4 6Z" />
-									<path fill="url(#case-hatching)" d="m301 25 8.4-6v128l-8.4 6Z" />
-									<rect x="37" y="25" width="264" height="128" rx="1.5" fill="var(--case-front)" />
-									<rect class="device-screen" x="42" y="30" width="254" height="118" rx="1" />
-									<!-- Every point on the front edge shifts 35 units left and 50 down from the hinge. -->
-									<path fill="var(--case-front)" d="M2 203h264v12H2Z" />
-									<path fill="url(#deck-hatching)" d="m266 203 35-50v12l-35 50Z" />
-									<path class="case-highlight" d="M7 206h254" />
-									<g transform="matrix(1 0 -0.7 1 37 153)">
-										<rect width="264" height="50" fill="var(--case-front)" />
-										<rect x="13" y="5" width="238" height="25" rx="1" fill="url(#keycaps)" />
+									<g id="laptop-art">
+										<path fill="var(--case-top)" d="m37 25 8.4-6h264l-8.4 6Z" />
+										<path fill="url(#case-hatching)" d="m301 25 8.4-6v128l-8.4 6Z" />
+										<rect x="37" y="25" width="264" height="128" rx="1.5" fill="var(--case-front)" />
+										<rect class="device-screen" x="42" y="30" width="254" height="118" rx="1" />
+										<!-- Every point on the front edge shifts 35 units left and 50 down from the hinge. -->
+										<path fill="var(--case-front)" d="M2 203h264v12H2Z" />
+										<path fill="url(#deck-hatching)" d="m266 203 35-50v12l-35 50Z" />
+										<path class="case-highlight" d="M7 206h254" />
+										<g transform="matrix(1 0 -0.7 1 37 153)">
+											<rect width="264" height="50" fill="var(--case-front)" />
+											<rect x="13" y="5" width="238" height="25" rx="1" fill="url(#keycaps)" />
+											<rect
+												x="88"
+												y="25"
+												width="82"
+												height="4"
+												rx=".8"
+												fill="var(--case-front)"
+												stroke-width="1"
+											/>
+											<rect
+												x="98"
+												y="34"
+												width="68"
+												height="12"
+												rx="1"
+												fill="var(--case-front)"
+												stroke-width="1"
+											/>
+										</g>
 										<rect
-											x="88"
-											y="25"
-											width="82"
+											x="37"
+											y="150.5"
+											width="264"
 											height="4"
-											rx=".8"
-											fill="var(--case-front)"
-											stroke-width="1"
+											rx="2"
+											fill="var(--case-side)"
+											stroke-width="1.4"
 										/>
-										<rect
-											x="98"
-											y="34"
-											width="68"
-											height="12"
-											rx="1"
-											fill="var(--case-front)"
-											stroke-width="1"
-										/>
+										<path d="M56 151v3m226-3v3" stroke-width="1.2" />
 									</g>
-									<rect
-										x="37"
-										y="150.5"
-										width="264"
-										height="4"
-										rx="2"
-										fill="var(--case-side)"
-										stroke-width="1.4"
-									/>
-									<path d="M56 151v3m226-3v3" stroke-width="1.2" />
 								</svg>
 								<div class="skill-folder">
 									<p class="folder-tab"><code>release-notes/</code></p>
@@ -206,38 +191,40 @@
 							<h3>Paired computer</h3>
 							<div class="sync-device">
 								<svg class="sync-art" viewBox="0 0 320 226" aria-hidden="true" focusable="false">
-									<!-- Draw the chassis first so the foot sits on its top plane. -->
-									<path fill="var(--case-top)" d="m10 186 35-25h266l-35 25Z" />
-									<path fill="url(#case-hatching)" d="m276 186 35-25v26l-35 25Z" />
-									<path fill="var(--case-front)" d="M10 186h266v26H10Z" />
-									<path class="case-highlight" d="M15 189h255" />
-									<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
-									<path
-										fill="none"
-										stroke="var(--case-recess)"
-										stroke-width="1.6"
-										d="M55 194h55m-55 4h55m-55 4h55"
-									/>
-									<rect
-										x="179"
-										y="192"
-										width="83"
-										height="13"
-										rx="1"
-										fill="var(--case-side)"
-										stroke-width="1.2"
-									/>
-									<path stroke-width="3" d="M185 197h68" />
-									<path class="case-highlight" d="M247 201h8" />
-									<path fill="var(--case-recess)" d="M24 213h27v3H24zm214 0h26v3h-26z" />
-									<path fill="var(--case-side)" d="m72 174 14-10h153l-14 10v4H72Z" />
-									<path fill="var(--case-front)" d="M72 174h153v4H72Z" />
-									<path fill="var(--case-top)" d="m26 25 28-20h247l-28 20Z" />
-									<path fill="url(#case-hatching)" d="m273 25 28-20v144l-28 20Z" />
-									<rect x="26" y="25" width="247" height="144" rx="4" fill="var(--case-front)" />
-									<rect x="33" y="31" width="233" height="130" rx="4" fill="var(--case-recess)" />
-									<rect class="device-screen" x="37" y="35" width="225" height="122" rx="3" />
-									<path class="case-highlight" d="M30 154V29h237" />
+									<g id="desktop-art">
+										<!-- Draw the chassis first so the foot sits on its top plane. -->
+										<path fill="var(--case-top)" d="m10 186 35-25h266l-35 25Z" />
+										<path fill="url(#case-hatching)" d="m276 186 35-25v26l-35 25Z" />
+										<path fill="var(--case-front)" d="M10 186h266v26H10Z" />
+										<path class="case-highlight" d="M15 189h255" />
+										<rect x="34" y="194" width="8" height="8" fill="var(--case-recess)" />
+										<path
+											fill="none"
+											stroke="var(--case-recess)"
+											stroke-width="1.6"
+											d="M55 194h55m-55 4h55m-55 4h55"
+										/>
+										<rect
+											x="179"
+											y="192"
+											width="83"
+											height="13"
+											rx="1"
+											fill="var(--case-side)"
+											stroke-width="1.2"
+										/>
+										<path stroke-width="3" d="M185 197h68" />
+										<path class="case-highlight" d="M247 201h8" />
+										<path fill="var(--case-recess)" d="M24 213h27v3H24zm214 0h26v3h-26z" />
+										<path fill="var(--case-side)" d="m72 174 14-10h153l-14 10v4H72Z" />
+										<path fill="var(--case-front)" d="M72 174h153v4H72Z" />
+										<path fill="var(--case-top)" d="m26 25 28-20h247l-28 20Z" />
+										<path fill="url(#case-hatching)" d="m273 25 28-20v144l-28 20Z" />
+										<rect x="26" y="25" width="247" height="144" rx="4" fill="var(--case-front)" />
+										<rect x="33" y="31" width="233" height="130" rx="4" fill="var(--case-recess)" />
+										<rect class="device-screen" x="37" y="35" width="225" height="122" rx="3" />
+										<path class="case-highlight" d="M30 154V29h237" />
+									</g>
 								</svg>
 								<div class="skill-folder">
 									<p class="folder-tab"><code>release-notes/</code></p>
@@ -272,7 +259,7 @@
 						<h2>Set up Skillhold</h2>
 						<p>Run Skillhold on your server, pair a computer, and share a skill folder.</p>
 					</div>
-					<a class="setup-button" href="./setup.html">Open setup guide</a>
+					<a class="button button--large button--gold setup-button" href="./setup.html">Open setup guide</a>
 				</div>
 			</section>
 		</main>
