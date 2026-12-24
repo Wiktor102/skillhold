@@ -1,6 +1,6 @@
 (() => {
 	const { document } = globalThis;
-	const key = "skillhold.about.theme";
+	const key = "skillhold.landing.theme";
 	const apply = value => {
 		const theme = value === "dark" || value === "light" ? value : "system";
 		document.documentElement.style.colorScheme = theme === "system" ? "" : theme;

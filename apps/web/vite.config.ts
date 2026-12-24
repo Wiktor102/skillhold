@@ -7,11 +7,6 @@ export default defineConfig(({ mode }) => {
 
 	return {
 		plugins: [react()],
-		build: {
-			rollupOptions: {
-				input: { dashboard: "index.html", about: "about/index.html", setupGuide: "about/setup.html" }
-			}
-		},
 		server: {
 			host: "0.0.0.0",
 			proxy: {
