@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AppRoutes } from "./App";
 import type { SkillFilesEditorProps } from "./components/SkillFilesEditor";
 import { textFile, writeDraft } from "./editor/files";
+// The app loads these pages on demand. Load them here, so no test spends its time limit on imports.
+import "./pages/LocalSkillPage";
+import "./pages/SkillPage";
 
 const transport = vi.hoisted(() => ({
 	reconnecting: undefined as (() => void) | undefined,
@@ -129,7 +132,7 @@ async function openDirtyEditor() {
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	const editor = await screen.findByRole("textbox", { name: "Draft file" }, { timeout: 5000 });
+	const editor = await screen.findByRole("textbox", { name: "Draft file" });
 	await waitFor(() => expect(transport.reconnected).toBeTypeOf("function"));
 	await waitFor(() => expect(client.getQueryState(["auth-session"])?.fetchStatus).toBe("idle"));
 	const user = userEvent.setup();
