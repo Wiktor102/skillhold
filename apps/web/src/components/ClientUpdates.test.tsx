@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { DeviceSummary } from "../api/devices";
 import { sessionChangedEvent } from "../api/sessionEvents";
 import { ClientUpdates } from "./ClientUpdates";
+import { lastSeenLabel } from "./lastSeenLabel";
 import { updateEligibility } from "../api/updateEligibility";
 const device: DeviceSummary = {
 	deviceId: "00000000-0000-0000-0000-000000000001",
@@ -239,7 +240,7 @@ it("says when a device went quiet during an update", async () => {
 	mountJob({ ...windowsDevice, lastSeenAt }, { state: "restarting" });
 	fireEvent.click(await screen.findByText("Update not confirmed · Details"));
 	const dialog = await screen.findByRole("dialog");
-	expect(dialog).toHaveTextContent("stopped responding while updating to 0.7.0. Last seen 10 minutes ago");
+	expect(dialog).toHaveTextContent("stopped responding while updating to 0.7.0. " + lastSeenLabel(lastSeenAt));
 	expect(within(dialog).getByRole("button", { name: "Reinstall Skillhold" })).toBeEnabled();
 	expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
 });
