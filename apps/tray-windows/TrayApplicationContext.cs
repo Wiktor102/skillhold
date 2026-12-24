@@ -18,6 +18,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 	private readonly NativeTray _tray;
 	private readonly DispatcherQueueTimer _timer;
 	private readonly Func<Task> _quit;
+	private readonly AgentRestart _restart = new();
 	private readonly CancellationTokenSource _stopping = new();
 	private TrayPreferences _preferences = null!;
 	private NotificationBrokerClient? _broker;
@@ -47,7 +48,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 			// Present Status for the notification click before waiting for agent startup.
 			if (requestForeground) _status.ShowRetained(requestForeground: true);
 			// Automatic launch honors startup state; explicit session actions do not depend on it.
-			try { await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) { ShowMessage("Automatic session startup needs attention. Start sync for this session can be used independently of startup settings. " + exception.Message); }
+			try { if (await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath)) _restart.Started(DateTimeOffset.UtcNow); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) { ShowMessage("Automatic session startup needs attention. Start sync for this session can be used independently of startup settings. " + exception.Message); }
 			if (!startHidden && !requestForeground) _status.ShowRetained();
 		}
 		await RefreshAsync();
@@ -81,7 +82,7 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 	}
 	private Task StartSessionCoreAsync() => _session is { IsCompleted: false } ? _session : _session = StartAgentAsync();
 	private async Task StartAgentAsync() {
-		try { await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath, pairedNow: true); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) {
+		try { if (await _lifecycle.StartEnrolledAgentAsync(_paths, _agentPath, pairedNow: true)) _restart.Started(DateTimeOffset.UtcNow); } catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) {
 			_status.SetLifecycleStatus("Sync could not start. Use Start sync for this session to retry. " + exception.Message);
 			throw;
 		}
@@ -123,12 +124,24 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 			var snapshot = await _reader.ReadAsync();
 			if (Closing) return;
 			_status.SetAgentStatus(snapshot);
+			var update = TrayUpdate.Read(_paths.StateRoot);
+			var isUpdaterRunning = TrayUpdate.IsUpdaterRunning(_paths.StateRoot, update);
+			_status.SetUpdateStatus(update?.Describe(_reader.InstalledVersion, isUpdaterRunning, snapshot.IsRunning));
+			_tray.SetTip(isUpdaterRunning && update is not null ? $"Skillhold: updating to {update.Version}" : "Skillhold");
+			if (_restart.TryBegin(snapshot, isUpdaterRunning)) await RestartAgentAsync();
 			_notifier.RefreshSetting(); _status.SetNotificationStatus(_notifier.Status);
 			await ReadStartupAsync();
 			await ConnectAsync();
 		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) {
 			if (!Closing) _status.SetLifecycleStatus("Status could not be refreshed. " + exception.Message);
 		}
+	}
+	private async Task RestartAgentAsync() {
+		// StartAgentAsync shows its own failures, and the next attempt waits longer.
+		try {
+			await StartSessionCoreAsync();
+			_status.SetLifecycleStatus("Background sync had stopped, so Skillhold started it again.");
+		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) { }
 	}
 	private async Task ConnectAsync() {
 		if (_broker is not null || _connecting || Closing) return;

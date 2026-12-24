@@ -15,6 +15,11 @@ public sealed partial class TrayDashboardForm : Window {
 		StateLabel.Text = $"Background sync: {snapshot.State}";
 		DetailsLabel.Text = snapshot.Details;
 	}
+	internal void SetUpdateStatus(string? status) {
+		// Setting the text again would make a screen reader repeat it.
+		if (UpdateLabel.Text != (status ?? "")) UpdateLabel.Text = status ?? "";
+		UpdateLabel.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
+	}
 	internal void SetLifecycleStatus(string status) => LifecycleLabel.Text = status;
 	internal void SetNotificationStatus(string status) => NotificationLabel.Text = status;
 	internal void SetNotifications(bool enabled) => Notifications.IsChecked = enabled;
