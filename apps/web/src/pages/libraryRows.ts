@@ -1,4 +1,5 @@
 import type { components } from "@skillhold/api-client";
+import type { Conflict } from "../api/conflicts";
 import { deviceOnline, type DeploymentState, type LocalInventory } from "../api/deployments";
 import type { DeviceSummary } from "../api/devices";
 import { hasSharedCopy, isBroken, sharedSkillOn } from "../api/deploymentStatus";
@@ -107,12 +108,15 @@ function count(items: string[], one: (name: string) => string, many: (count: num
 
 export function buildLibraryRows({
 	skills,
+	conflicts,
 	computers,
 	deviceId,
 	deleted,
 	showBuiltins
 }: {
 	skills: SharedSkill[] | undefined;
+	/** Versions waiting for a choice. No device reports one that started in the dashboard. */
+	conflicts: Conflict[] | undefined;
 	computers: LibraryComputer[];
 	/** The device the list is filtered to; names then open that device's copy. */
 	deviceId?: string | null;
@@ -123,6 +127,7 @@ export function buildLibraryRows({
 	const activeIds = new Set(
 		skills?.filter(skill => !skill.isDeleted && skill.isShared !== false).map(skill => skill.skillId)
 	);
+	const openConflicts = new Set(conflicts?.map(conflict => conflict.skillId));
 	const reportedAttention = new Set<string>();
 	for (const { state } of computers) {
 		for (const observation of state?.observed ?? []) {
@@ -144,8 +149,10 @@ export function buildLibraryRows({
 					const state = unsettledDeletion(inventory, skill.skillId);
 					return state ? [{ device, online: deviceOnline(inventory), name: device.name, state }] : [];
 				});
+		const conflicted = openConflicts.has(skill.skillId);
+		// A conflict alone doesn't list a skill whose sharing stopped: its shared version can no longer change.
 		const visible = skill.isDeleted
-			? deleted || unsettled.length > 0
+			? deleted || conflicted || unsettled.length > 0
 			: !deleted && (skill.isShared !== false || reportedAttention.has(skill.skillId));
 		if (!visible) continue;
 		const row: LibraryRow = {
@@ -156,7 +163,7 @@ export function buildLibraryRows({
 			shared: skill,
 			builtin: false,
 			copies: [],
-			attention: skill.isDeleted ? unsettled.length > 0 : reportedAttention.has(skill.skillId)
+			attention: conflicted || (skill.isDeleted ? unsettled.length > 0 : reportedAttention.has(skill.skillId))
 		};
 		rows.push(row);
 		if (skill.isDeleted) {
@@ -168,7 +175,10 @@ export function buildLibraryRows({
 				attention: true,
 				to: `/skills/${skill.skillId}#computer-${device.deviceId}`
 			}));
-			if (unsettled.length) row.status = describeDeletion(unsettled);
+			// Waiting for a device must not hide that a version still has to be chosen.
+			if (conflicted && unsettled.every(item => item.state === "requested"))
+				row.status = { label: "Deleted · Needs attention", tone: "danger" };
+			else if (unsettled.length) row.status = describeDeletion(unsettled);
 			continue;
 		}
 		if (!byName.has(skill.name)) byName.set(skill.name, row);
@@ -238,7 +248,7 @@ export function buildLibraryRows({
 	}
 
 	for (const row of rows) {
-		if (!deleted || row.copies.length) row.where = describeWhere(row, computers.length);
+		if (!row.shared?.isDeleted || row.copies.length) row.where = describeWhere(row, computers.length);
 		const localCopies = row.copies.filter(copy => copy.kind === "local");
 		const inScope = deviceId ? row.copies.filter(copy => copy.device.deviceId === deviceId) : row.copies;
 		// A shared skill opens its own page unless the filtered device only has separate copies with its name.
