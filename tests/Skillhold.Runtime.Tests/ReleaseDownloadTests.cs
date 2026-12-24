@@ -14,10 +14,18 @@ public sealed class ReleaseDownloadTests : IDisposable {
 			() => throw new HttpRequestException("Synthetic dropped connection."),
 			() => new(HttpStatusCode.ServiceUnavailable),
 			() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release[..5]) },
+			() => new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream()) },
 			() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) });
 		await FetchAsync(server);
 		Assert.Equal(Release, await File.ReadAllBytesAsync(path));
-		Assert.Equal(4, server.Requests);
+		Assert.Equal(5, server.Requests);
+	}
+
+	[Fact]
+	public async Task DoesNotCallALocalFileProblemADownloadProblem() {
+		var server = new Server(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) });
+		await Assert.ThrowsAsync<DirectoryNotFoundException>(() => FetchAsync(server, Path.Combine(path, "missing", "file")));
+		Assert.Equal(1, server.Requests);
 	}
 
 	[Fact]
@@ -38,16 +46,23 @@ public sealed class ReleaseDownloadTests : IDisposable {
 		Assert.Equal(1, oversized.Requests);
 	}
 
-	private Task FetchAsync(Server server) => ReleaseDownload.FetchAsync(
+	private Task FetchAsync(Server server, string? destination = null) => ReleaseDownload.FetchAsync(
 		new("/app", "/config", "/data", "/state", "https://releases.example.invalid/skillhold/", "/key", "/helper", "1.0.0", "process"),
 		"1.1.0", new("client", "linux", "x64", "client.tar.gz", new string('0', 64), Release.Length),
-		path, CancellationToken.None, server, [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero]);
+		destination ?? path, CancellationToken.None, server, Enumerable.Repeat(TimeSpan.Zero, server.Retries).ToArray());
 
 	public void Dispose() => File.Delete(path);
+
+	/// <summary>A response whose connection drops while its content arrives.</summary>
+	private sealed class BrokenStream : MemoryStream {
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+			throw new IOException("Synthetic connection reset.");
+	}
 
 	/// <summary>Answers requests in order and repeats the last answer.</summary>
 	private sealed class Server(params Func<HttpResponseMessage>[] answers) : HttpMessageHandler {
 		public int Requests { get; private set; }
+		public int Retries => Math.Max(3, answers.Length - 1);
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
 			Assert.Equal("https://releases.example.invalid/skillhold/1.1.0/client.tar.gz", request.RequestUri!.AbsoluteUri);
 			return Task.FromResult(answers[Math.Min(Requests++, answers.Length - 1)]());

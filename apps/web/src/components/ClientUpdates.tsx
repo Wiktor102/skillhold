@@ -52,6 +52,16 @@ function FailedUpdate({ job, device }: { job: UpdateJob; device: DeviceSummary }
 				Version {job.version} did not start, so Skillhold went back to {job.observedVersion ?? current}.
 			</p>
 		);
+	if (job.errorCode === "rollback-health-failed")
+		return (
+			<>
+				<p>
+					Version {job.version} did not start. Skillhold tried to go back to the previous version, but could not
+					confirm that it works.
+				</p>
+				<p>If {device.name} stays offline, reinstall Skillhold on it. Its skills and unsent edits are safe.</p>
+			</>
+		);
 	return (
 		<>
 			<p>

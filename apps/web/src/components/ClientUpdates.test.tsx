@@ -227,6 +227,13 @@ it("calls a dropped download what it is", async () => {
 	expect(await screen.findByRole("dialog")).toHaveTextContent("The download did not finish");
 	expect(screen.queryByRole("button", { name: "Reinstall Skillhold" })).toBeNull();
 });
+it("does not claim that the old version runs after a failed rollback", async () => {
+	mountJob(device, { state: "failed", errorCode: "rollback-health-failed" });
+	fireEvent.click(await screen.findByText("Update failed · Details"));
+	const dialog = await screen.findByRole("dialog");
+	expect(dialog).toHaveTextContent("could not confirm that it works");
+	expect(dialog).not.toHaveTextContent("still runs");
+});
 it("says when a device went quiet during an update", async () => {
 	const lastSeenAt = new Date(Date.now() - 10 * 60_000).toISOString();
 	mountJob({ ...windowsDevice, lastSeenAt }, { state: "restarting" });

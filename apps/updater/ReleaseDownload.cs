@@ -26,7 +26,7 @@ public static class ReleaseDownload {
 		}
 	}
 
-	private static bool IsInterruption(Exception exception) => exception is HttpRequestException or IOException or OperationCanceledException;
+	private static bool IsInterruption(Exception exception) => exception is HttpRequestException or OperationCanceledException;
 
 	private static bool IsWorthRetrying(Exception exception) => exception is not HttpRequestException { StatusCode: { } status } ||
 		(int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
@@ -42,13 +42,15 @@ public static class ReleaseDownload {
 		while (true) {
 			// HttpClient's timeout ends at the headers, so a connection that goes quiet needs its own limit.
 			stalled.CancelAfter(StalledAfter);
-			var count = await input.ReadAsync(buffer, stalled.Token);
+			int count;
+			// A full disk is an IOException too, but downloading again does not help against it.
+			try { count = await input.ReadAsync(buffer, stalled.Token); } catch (IOException exception) { throw new HttpRequestException("The connection was lost.", exception); }
 			if (count == 0) break;
 			total += count;
 			if (total > artifact.SizeBytes) throw new InvalidDataException("The download is larger than its signed size.");
 			await output.WriteAsync(buffer.AsMemory(0, count), token);
 		}
-		if (total < artifact.SizeBytes) throw new IOException("The download ended early.");
+		if (total < artifact.SizeBytes) throw new HttpRequestException("The download ended early.");
 		output.Flush(true);
 	}
 }
