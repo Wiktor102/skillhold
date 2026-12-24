@@ -54,6 +54,26 @@ public sealed class LibraryIntegrationTests {
 	}
 
 	[Fact]
+	public async Task RestartFillsInDescriptionsThatWereSavedAsMissing() {
+		await using var fixture = await LibraryFixture.CreateAsync();
+		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			"/api/library/skills", new(Guid.NewGuid(), "folded",
+				[File("SKILL.md", "---\nname: folded\ndescription: >\n  Synthetic words\n  on two lines.\n---\n")]));
+		await using (var connection = await fixture.Factory.Services.GetRequiredService<LibraryDatabase>().OpenConnectionAsync()) {
+			await using var command = connection.CreateCommand();
+			command.CommandText = "UPDATE skill_revisions SET description = NULL;";
+			Assert.Equal(1, await command.ExecuteNonQueryAsync());
+		}
+
+		await using var restarted = new LibraryFactory(fixture.Root);
+		_ = restarted.Server;
+
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
+		Assert.Equal("Synthetic words on two lines.", detail!.Skill.Description);
+		Assert.Equal(created.RevisionId, detail.Skill.RevisionId);
+	}
+
+	[Fact]
 	public async Task RecentActivityIsBoundedAndDoesNotChangeDurableCursorPages() {
 		await using var fixture = await LibraryFixture.CreateAsync();
 		for (var index = 0; index < 4; index++)

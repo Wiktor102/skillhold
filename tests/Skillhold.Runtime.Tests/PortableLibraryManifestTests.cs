@@ -110,4 +110,50 @@ public sealed class PortableLibraryManifestTests {
 		Assert.Null(metadata.Get("run"));
 		Assert.Null(metadata.Get("folded"));
 	}
+
+	[Theory]
+	[InlineData("description: >\n  First line.\n  Second line.", "First line. Second line.")]
+	[InlineData("description: |\n  First line.\n\n    Second line.\n", "First line. Second line.")]
+	[InlineData("description: >-\n  Folded", "Folded")]
+	[InlineData("description: |+2 # comment\n  Kept\n\n", "Kept")]
+	[InlineData("description: >2-\n    Indented", "Indented")]
+	[InlineData("description: >\n  Use for:\n  name: other\n  # not a comment\n  ---\n  - end", "Use for: name: other # not a comment --- - end")]
+	[InlineData("description: Plain text\n  that: continues\n  # a comment\n  here", "Plain text that: continues here")]
+	[InlineData("description:\n  On the next line\n  and another", "On the next line and another")]
+	[InlineData("description: \"Quoted \\\"text\\\"\n  # continues\"", "Quoted \"text\" # continues")]
+	[InlineData("description: \"Escaped\\nbreak\"", "Escaped break")]
+	[InlineData("description: 'It''s\n  quoted'", "It's quoted")]
+	[InlineData("description: >\n", null)]
+	[InlineData("description:\n  nested: value", null)]
+	[InlineData("description: [a,\n  b]", null)]
+	public void FrontmatterReadsMultiLineValuesAsOneLine(string field, string? expected) {
+		foreach (var newline in new[] { "\n", "\r\n" }) {
+			var metadata = FrontmatterMetadataExtractor.Extract($"---\nname: real\n{field}\nlicense: MIT\n---\n".Replace("\n", newline));
+
+			Assert.NotNull(metadata);
+			Assert.Equal("real", metadata!.Name);
+			Assert.Equal(expected, metadata.Description);
+			Assert.Equal("MIT", metadata.Get("license"));
+		}
+	}
+
+	[Fact]
+	public void FrontmatterNeverReadsNestedLinesAsFields() {
+		var metadata = FrontmatterMetadataExtractor.Extract(
+			"---\nname: real\ndescription: Kept\ntags:\n- one\n- two\nmetadata:\n  name: other\n  notes: |\n    ---\n    description: other\nrun: !tag\n  name: other\n---\n");
+
+		Assert.Equal("real", metadata!.Name);
+		Assert.Equal("Kept", metadata.Description);
+		Assert.Equal(["description", "name"], metadata.Values.Keys.Order());
+	}
+
+	[Fact]
+	public void FrontmatterStillDropsOversizedAndUnclosedMultiLineValues() {
+		var oversized = string.Concat(Enumerable.Repeat("  aaaaaaaaaaaaaaaa\n", 1024));
+
+		var metadata = FrontmatterMetadataExtractor.Extract($"---\nname: real\ndescription: >\n{oversized}---\n");
+		Assert.Equal("real", metadata!.Name);
+		Assert.Null(metadata.Description);
+		Assert.Null(FrontmatterMetadataExtractor.Extract("---\nname: real\ndescription: >\n  open\n"));
+	}
 }
