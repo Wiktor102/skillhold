@@ -39,13 +39,14 @@ const isSnapshot = ({ queryKey }: Query) => queryKey[0] === "library" && queryKe
 export const isWorkspaceQuery = ({ queryKey }: Query) => !accountKeys.includes(queryKey[0]);
 /** What a live update can change. One exact version never does. */
 export const isLiveQuery = (query: Query) => isWorkspaceQuery(query) && !isSnapshot(query);
-/** What an outage can leave behind: old data, or a version that never loaded. */
-export const isOutdatedByOutage = (query: Query) =>
-	isLiveQuery(query) || (isSnapshot(query) && query.state.status === "error" && query.state.data === undefined);
+/** What to load again after a change or an outage: everything but the exact versions that did load. */
+export const isRefreshable = (query: Query) => isLiveQuery(query) || (isSnapshot(query) && query.state.status !== "success");
 
 type Resource = "library" | "conflicts" | "deployment" | "activity";
 export const refreshResources = (client: QueryClient, ...resources: Resource[]) =>
-	Promise.all(resources.map(resource => client.invalidateQueries({ queryKey: [resource] })));
+	client.invalidateQueries({
+		predicate: query => resources.some(resource => resource === query.queryKey[0]) && isRefreshable(query)
+	});
 
 export const bootstrapQuery = queryOptions({
 	queryKey: ["bootstrap"],

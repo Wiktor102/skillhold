@@ -4,7 +4,7 @@ import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { localCommand, deviceOnline, type LocalCommand, type LocalInventory } from "../api/deployments";
-import { deploymentQuery, devicesQuery, libraryQuery, onlinePollInterval } from "../api/queries";
+import { deploymentQuery, devicesQuery, libraryQuery, onlinePollInterval, refreshResources } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -130,7 +130,7 @@ function LocalSkillSession({
 				}
 				setPending(null);
 				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
-				if (request.action === "promote") void client.invalidateQueries({ queryKey: ["library"] });
+				if (request.action === "promote") void refreshResources(client, "library");
 			} catch (failure) {
 				if (!mounted.current) return;
 				setError(failure);

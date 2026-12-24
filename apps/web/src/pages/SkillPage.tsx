@@ -215,7 +215,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 						? "Skill deleted. Its history remains available."
 						: "Revision restored."
 			);
-			await client.invalidateQueries({ queryKey: ["library"] });
+			await refreshResources(client, "library");
 		} catch (error) {
 			setError(error);
 		} finally {
@@ -248,6 +248,10 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 		);
 		void refreshResources(client, "conflicts", "library", "deployment", "activity");
 	}
+	function reload() {
+		void detail.refetch();
+		if (!snapshot.isSuccess) void snapshot.refetch();
+	}
 	function discard() {
 		if (isUnavailable && !base) return;
 		if (
@@ -261,8 +265,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 			setEditSession(value => value + 1);
 			clearDraft();
 			if (!isUnavailable) {
-				void detail.refetch();
-				void snapshot.refetch();
+				reload();
 			}
 			setMessage("");
 		}
@@ -410,13 +413,7 @@ function SkillEditor({ skillId, csrfToken }: { skillId: string; csrfToken: strin
 			{[detail.error, snapshot.error].some(error => error && !isNetworkError(error)) && (
 				<p role="alert" className={styles.alert}>
 					{describeApiError([detail.error, snapshot.error].find(error => error && !isNetworkError(error)))}{" "}
-					<button
-						className={styles.ghost}
-						onClick={() => {
-							void detail.refetch();
-							void snapshot.refetch();
-						}}
-					>
+					<button className={styles.ghost} onClick={reload}>
 						Retry
 					</button>
 				</p>

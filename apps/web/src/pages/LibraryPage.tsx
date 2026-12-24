@@ -7,7 +7,7 @@ import { localCommand } from "../api/deployments";
 import { describeActionError, describeApiError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { bytesToBase64, textFile } from "../editor/files";
-import { libraryQuery } from "../api/queries";
+import { libraryQuery, refreshResources } from "../api/queries";
 import { CompactList, CompactListRow, CompactListStatus } from "../components/CompactList";
 import { Dialog } from "../components/Dialog";
 import dialog from "../components/Dialog.module.css";
@@ -146,7 +146,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 				setError("This change created a conflict. Open the skill to choose a version.");
 				return;
 			}
-			await client.invalidateQueries({ queryKey: ["library"] });
+			await refreshResources(client, "library");
 			setCreatedId(result.skillId);
 		} catch (error) {
 			setError(error);
@@ -177,7 +177,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 			if (!result.skillId) throw new Error("The device returned no shared skill identity.");
 			shareOperation.current = null;
 			setSharing({ name: row.name, skillId: result.skillId });
-			void client.invalidateQueries({ queryKey: ["library"] });
+			void refreshResources(client, "library");
 		} catch (failure) {
 			setSharing(null);
 			setShareError(failure);

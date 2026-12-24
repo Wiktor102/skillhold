@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { serverTransportEvent } from "../api/request";
-import { currentSessionQuery, isOutdatedByOutage } from "../api/queries";
+import { currentSessionQuery, isRefreshable } from "../api/queries";
 import { ConnectionContext } from "../hooks/useServerConnection";
 
 export function ServerConnectionProvider({ children }: { children: ReactNode }) {
@@ -38,7 +38,7 @@ export function ServerConnectionProvider({ children }: { children: ReactNode }) 
 			if (!reachable) setRestored(false);
 			if (reachable && previous) {
 				setRestored(true);
-				void client.invalidateQueries({ predicate: isOutdatedByOutage }, { cancelRefetch: false });
+				void client.invalidateQueries({ predicate: isRefreshable }, { cancelRefetch: false });
 			}
 		};
 		const offline = () => {
