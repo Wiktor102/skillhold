@@ -929,7 +929,7 @@ for artifact in artifacts:
         raise SystemExit("server artifacts are Linux-only")
     if not isinstance(file_name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,180}", file_name):
         raise SystemExit("release artifact file name is unsafe")
-    if ".." in file_name or not file_name.endswith(".tar.gz" if platform == "linux" else ".zip"):
+    if ".." in file_name or not file_name.endswith(".tar.gz" if platform == "linux" else ".msix"):
         raise SystemExit("release artifact file name has an invalid extension")
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise SystemExit("release artifact sha256 must be lowercase hexadecimal")

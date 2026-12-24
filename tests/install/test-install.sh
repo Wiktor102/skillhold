@@ -121,6 +121,11 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps({
             "fileName": "Skillhold.Server-linux-x64.tar.gz",
             "sha256": sys.argv[4], "sizeBytes": int(sys.argv[5]),
         },
+        {
+            "component": "client", "platform": "windows", "architecture": "x64",
+            "fileName": "Skillhold.Agent-windows-x64.msix",
+            "sha256": "0" * 64, "sizeBytes": 1,
+        },
     ],
 }, separators=(",", ":")))
 PY

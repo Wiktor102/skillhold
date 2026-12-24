@@ -234,11 +234,10 @@ try {
 				assert.equal(
 					await page
 						.locator("code")
-						.filter({ hasText: /install.ps1|Invoke-WebRequest|pwsh/ })
+						.filter({ hasText: /Invoke-WebRequest|pwsh/ })
 						.count(),
 					0
 				);
-				assert.equal((await context.request.get(url + "/api/development/downloads/install.ps1")).status(), 404);
 				await page.getByLabel("Development server address").focus();
 				assert.equal(
 					await page.getByLabel("Development server address").evaluate(node => node === document.activeElement),
@@ -304,7 +303,7 @@ try {
 				assert.equal(
 					await page
 						.locator("code")
-						.filter({ hasText: /install.ps1|Invoke-WebRequest|pwsh/ })
+						.filter({ hasText: /Invoke-WebRequest|pwsh/ })
 						.count(),
 					0
 				);

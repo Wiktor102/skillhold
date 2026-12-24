@@ -45,13 +45,6 @@ function mount(serverOrigin: string, releaseOrigin: string | null) {
 				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "previous.msix" }]
 			},
 			{
-				releaseId: "legacy-fixture",
-				version: "0.7.0",
-				artifacts: [
-					{ component: "client", platform: "windows", architecture: "x64", fileName: "skillhold-windows-x64.zip" }
-				]
-			},
-			{
 				releaseId: "unsafe-fixture",
 				version: "0.8.1",
 				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "../unsafe.msix" }]

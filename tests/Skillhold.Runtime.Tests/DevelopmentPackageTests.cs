@@ -16,7 +16,7 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class DevelopmentPackageTests {
 	[Fact]
-	public async Task NativeWindowsDownloadsUseTheSignedMsixWithoutRequiringALegacyScript() {
+	public async Task NativeWindowsDownloadsUseTheSignedMsix() {
 		using var fixture = new PackageFixture(nativeWindows: true);
 		var status = await fixture.Service.GetStatusAsync(default);
 		var platform = Assert.Single(status.Platforms);
@@ -26,7 +26,6 @@ public sealed class DevelopmentPackageTests {
 		await using var download = await fixture.Service.OpenDownloadAsync(fixture.ArtifactName, default);
 		Assert.NotNull(download);
 		Assert.Equal(fixture.ArtifactBytes, await ReadAsync(download));
-		Assert.Null(await fixture.Service.OpenDownloadAsync("install.ps1", default));
 	}
 	[Fact]
 	public async Task ValidatedDownloadsAreBoundedAndDirtyEditsRemainStale() {

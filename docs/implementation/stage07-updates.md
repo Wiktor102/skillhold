@@ -70,9 +70,7 @@ when no update is pending. Uninstall removes its
 owned recovery registration and update configuration but preserves its files.
 Finish or recover a pending update before uninstalling. Pending requests,
 nonterminal journals and unreadable update state block cleanup so the recovery
-registration, configuration and binaries remain available. A retained Windows
-helper also retains the install-root ownership marker, allowing reinstall into
-that owned root.
+registration, configuration and binaries remain available.
 
 ## Recovery and health
 
@@ -106,10 +104,9 @@ Linux uses a separate enabled `skillhold-updater.service` pointing to the
 stable helper. Its recorded lifecycle selects the user manager or, for an
 explicit root companion, the system manager. Root units must retain `User=root`,
 the recorded home, root ownership and boot startup; mismatches block updates.
-Existing user update metadata remains compatible. Windows uses a separate limited current-user Updater scheduled
-task with a logon trigger. The helper remains independent when it stops the
-agent and Windows tray. Both recovery registrations can start without a working
-current agent binary. Lifecycle operations verify owned registrations before
+The helper remains independent when it stops the agent, and its registration can
+start without a working current agent binary. Windows updates its
+[native package](../../install/windows/README.md) instead of switching version directories. Lifecycle operations verify owned registrations before
 changing them. Fixture process mode and interruption hooks require explicit
 fixture configuration and are absent from production installer configuration.
 

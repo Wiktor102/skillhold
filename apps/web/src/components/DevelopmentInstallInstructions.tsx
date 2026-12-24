@@ -22,13 +22,8 @@ export function DevelopmentInstallInstructions({
 			</p>
 		);
 	const origin = server + "/api/development/downloads";
-	const platform = packages.platforms.find(p =>
-		windows
-			? p.platform === "windows" &&
-				p.architecture === "x64" &&
-				p.artifactFileName.endsWith(".msix") &&
-				p.installerFileName === p.artifactFileName
-			: p.platform === "linux" && p.architecture === "x64"
+	const platform = packages.platforms.find(
+		p => p.platform === (windows ? "windows" : "linux") && p.architecture === "x64"
 	);
 	const installer = platform && origin + "/" + encodeURIComponent(platform.installerFileName);
 	return (
@@ -68,10 +63,7 @@ export function DevelopmentInstallInstructions({
 				<summary>Development build</summary>
 				{developmentIdentity(packages)}
 				{windows && !platform && (
-					<p>
-						{packages.windowsPrerequisite ||
-							"Build and sign a matching MSIX on Windows. Legacy ZIP packages are not native installers."}
-					</p>
+					<p>{packages.windowsPrerequisite || "Build and sign a matching MSIX on Windows."}</p>
 				)}
 			</details>
 		</>

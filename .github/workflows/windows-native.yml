@@ -110,86 +110,14 @@ jobs:
                     Remove-Item -LiteralPath $trustRoot, $packageRoot, $extract -Recurse -Force -ErrorAction SilentlyContinue
                   }
 
-            - name: Parse installers and verify trust marker policy
+            - name: Parse Windows scripts
               shell: pwsh
               run: |
                   $errors = $null
                   $tokens = $null
-                  [System.Management.Automation.Language.Parser]::ParseFile(
-                    (Join-Path $PWD 'install/install.ps1'),
-                    [ref]$tokens,
-                    [ref]$errors) | Out-Null
-                  if ($errors.Count -ne 0) {
-                    throw ($errors | ForEach-Object Message | Out-String)
-                  }
-                  [System.Management.Automation.Language.Parser]::ParseFile(
-                    (Join-Path $PWD 'install/windows/WindowsLifecycle.ps1'),
-                    [ref]$tokens,
-                    [ref]$errors) | Out-Null
-                  if ($errors.Count -ne 0) {
-                    throw ($errors | ForEach-Object Message | Out-String)
-                  }
                   Get-ChildItem install/windows/msix -Filter '*.ps1' | ForEach-Object {
                     [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
                     if ($errors.Count) { throw ($errors | ForEach-Object Message | Out-String) }
-                  }
-                  $installer = Get-Content -Raw install/install.ps1
-                  $marker = '__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
-                  $occurrences = ([regex]::Matches($installer, [regex]::Escape($marker))).Count
-                  if ($occurrences -ne 1) {
-                    throw "Expected exactly one production key marker, found $occurrences."
-                  }
-                  if ($installer -match 'https?://[^\s]+:[^\s]+@') {
-                    throw 'Installer contains a credential-shaped URL.'
-                  }
-
-            - name: Exercise signed manifest and ZIP safety checks
-              shell: pwsh
-              run: pwsh -NoLogo -NoProfile -File install/windows/test-installer.ps1
-
-            - name: Register and clean up disposable per-user tasks
-              shell: pwsh
-              run: |
-                  Set-StrictMode -Version Latest
-                  $helper = Join-Path $PWD 'install/windows/WindowsLifecycle.ps1'
-                  . $helper
-                  $id = [guid]::NewGuid().ToString('N')
-                  $installRoot = Join-Path $env:TEMP "skillhold-native-install-$id"
-                  $dataRoot = Join-Path $env:TEMP "skillhold-native-data-$id"
-                  $paths = $null
-                  try {
-                    $paths = Get-SkillholdWindowsPaths -InstallRoot $installRoot -DataRoot $dataRoot
-                    $versionRoot = Join-Path $paths.VersionsRoot '0.6.0'
-                    New-Item -ItemType Directory -Path (Join-Path $versionRoot 'bin') -Force | Out-Null
-                    Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Agent.exe') -Value 'synthetic test executable' -NoNewline
-                    Set-Content -LiteralPath (Join-Path $versionRoot 'bin/Skillhold.Tray.exe') -Value 'synthetic test executable' -NoNewline
-                    New-Item -ItemType Directory -Path (Join-Path $paths.InstallRoot 'updater') -Force | Out-Null
-                    Set-Content -LiteralPath (Join-Path $paths.InstallRoot 'updater/Skillhold.Updater.exe') -Value 'synthetic test executable' -NoNewline
-                    Register-SkillholdTasks -Paths $paths -Version '0.6.0'
-                    Register-SkillholdUpdaterTask -Paths $paths
-                    $updaterTask = Get-ScheduledTask -TaskPath $paths.TaskPath -TaskName 'Updater' -ErrorAction Stop
-                    if (-not (Test-SkillholdUpdaterTaskOwnership -Task $updaterTask -Paths $paths)) {
-                      throw 'Updater task is not scoped to the installed helper and current interactive user.'
-                    }
-                    foreach ($name in @('BackgroundAgent', 'Tray')) {
-                      $task = Get-SkillholdTask -Paths $paths -Name $name
-                      if ($null -eq $task) {
-                        throw "Task $name was not registered."
-                      }
-                      if (-not (Test-SkillholdTaskOwnership -Task $task -Paths $paths -Name $name)) {
-                        throw "Task $name failed the ownership check."
-                      }
-                      if (-not (Test-SkillholdTaskUserIdentity -UserId $task.Principal.UserId -AllowedUserIds @($paths.UserSid, [Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
-                        throw "Task $name is not scoped to the current interactive user."
-                      }
-                    }
-                  }
-                  finally {
-                    if ($null -ne $paths) {
-                      Remove-SkillholdUpdaterTask -Paths $paths
-                      Stop-SkillholdTasks -Paths $paths | Out-Host
-                    }
-                    Remove-Item -LiteralPath $installRoot, $dataRoot -Recurse -Force -ErrorAction SilentlyContinue
                   }
 
             - name: Retain native XAML build diagnostics

@@ -30,13 +30,10 @@ internal sealed class NativePackageLifecycle {
 		return state;
 	}
 
-	public Task<string> CompletePairingAsync(TrayPaths paths, string? agentPath, bool selected, Func<Task>? startSession = null) {
-		// Keep the existing migration guard ahead of any native startup changes.
-		if (IsPackaged) TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(paths);
-		return TrayStartupPreference.CompletePairingAsync(selected, ReadStartupAsync,
+	public Task<string> CompletePairingAsync(TrayPaths paths, string? agentPath, bool selected, Func<Task>? startSession = null) =>
+		TrayStartupPreference.CompletePairingAsync(selected, ReadStartupAsync,
 			async () => { if (_task is not null) await _task.RequestEnableAsync(); },
 			() => _task?.Disable(), startSession ?? (() => StartEnrolledAgentAsync(paths, agentPath, pairedNow: true)));
-	}
 
 	public async Task RefreshAsync() {
 		await ReadStartupAsync();
@@ -61,7 +58,6 @@ internal sealed class NativePackageLifecycle {
 
 	public async Task StartEnrolledAgentAsync(TrayPaths paths, string? agentPath, bool pairedNow = false) {
 		if (!File.Exists(paths.ConfigPath) || (!IsPackaged && !pairedNow)) return;
-		if (IsPackaged) TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(paths);
 		if (!pairedNow) await RefreshAsync();
 		if (!pairedNow && _task?.State is not (StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy)) return;
 		var start = new ProcessStartInfo(agentPath ?? Path.Combine(AppContext.BaseDirectory, "Skillhold.Agent.exe")) {

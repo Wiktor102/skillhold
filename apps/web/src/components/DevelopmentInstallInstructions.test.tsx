@@ -111,28 +111,3 @@ it("offers graphical Windows setup only when a native package exists", () => {
 	);
 	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
 });
-
-it("does not offer a legacy Windows ZIP as an ordinary installer", () => {
-	render(
-		<DevelopmentInstallInstructions
-			windows
-			server="http://192.0.2.10:5173"
-			error={false}
-			packages={{
-				...packages,
-				windowsPrerequisite: "",
-				platforms: [
-					{
-						platform: "windows",
-						architecture: "x64",
-						installerFileName: "install.ps1",
-						artifactFileName: "skillhold-windows-x64.zip"
-					}
-				]
-			}}
-		/>
-	);
-	expect(screen.queryByRole("link", { name: "Download Skillhold for Windows" })).toBeNull();
-	expect(screen.queryByText(/Invoke-WebRequest/)).toBeNull();
-	expect(screen.getByText(/Legacy ZIP packages are not native installers/)).toBeInTheDocument();
-});

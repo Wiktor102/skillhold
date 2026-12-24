@@ -80,10 +80,7 @@ sh ./skillhold-install.sh install --origin 'https://releases.example.invalid/ski
   --pair --server 'https://dashboard.example.invalid'
 ```
 
-```powershell
-Invoke-WebRequest 'https://releases.example.invalid/skillhold/install.ps1' -OutFile .\skillhold-install.ps1
-pwsh -NoProfile -File .\skillhold-install.ps1 -Origin 'https://releases.example.invalid/skillhold' -Server 'https://dashboard.example.invalid'
-```
+On Windows, open **Devices > Add device > Windows**, download the package, open it and start Skillhold from the Start menu.
 
 If root is the Linux account running the coding agents, add `--allow-root` to
 the companion install command. Keep `HOME` set to the intended root home and
@@ -176,6 +173,6 @@ Check the actual restored schema before running maintenance SQL; the session tab
 
 Dashboard updates replace device clients only. Keep the signed package, configuration and a verified offline backup together. Restore only with a compatible server build. Use fresh roots for a new installation and follow the historical-restore procedure when rolling back.
 
-Uninstall through the original owned installer. Linux uses `sh ./skillhold-install.sh uninstall` with the same mode and custom roots; Windows uses `pwsh -NoProfile -File .\skillhold-install.ps1 -Operation Uninstall` with the same roots. Uninstall preserves config, credentials and skills by default and refuses pending update recovery. Modified owned copies and unrelated files remain. Credential revocation is a separate dashboard action. Inspect retained content before deleting data manually.
+On Linux, uninstall through the original owned installer: `sh ./skillhold-install.sh uninstall` with the same mode and custom roots. On Windows, uninstall Skillhold in Windows Settings. Uninstall preserves config, credentials and skills by default and refuses pending update recovery. Modified owned copies and unrelated files remain. Credential revocation is a separate dashboard action. Inspect retained content before deleting data manually.
 
 For diagnostics, use the installed agent's `status` and `diagnostics` with its config/data roots, the server version in Settings and the owned service/task status. Keep diagnostic output metadata-only. Share error codes, operation/revision IDs and platform information, never credential/config files, skill bodies or full sensitive HTTP logs.

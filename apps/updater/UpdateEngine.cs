@@ -54,7 +54,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 			var manifest = ReleaseVerifier.Verify(Convert.FromBase64String(envelope.ManifestBase64), envelope.SignatureBase64, key, installation.FixtureMode);
 			if (manifest.Version != journal.Version || !ReleaseVersion.IsUpgrade(journal.OldVersion, manifest.Version))
 				throw new InvalidDataException("Updates require a newer signed version.");
-			var artifact = ReleaseVerifier.SelectArtifact(manifest, "client", OperatingSystem.IsWindows() ? "windows" : "linux",
+			var artifact = ReleaseVerifier.SelectArtifact(manifest, "client", "linux",
 				RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "x64" : "unsupported", 1, installation.FixtureMode);
 			if (journal.State is "downloading" or "verifying") {
 				var archive = Path.Combine(installation.StateRoot, "update-artifact");
@@ -67,7 +67,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 				var staging = destination + ".stage";
 				if (Directory.Exists(staging)) Directory.Delete(staging, true);
 				Directory.CreateDirectory(staging);
-				Extract(archive, staging, artifact.Platform);
+				Extract(archive, staging);
 				using (var metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(staging, "version.json"))))
 					if (metadata.RootElement.GetProperty("version").GetString() != journal.Version || metadata.RootElement.GetProperty("protocol").GetInt32() != 1 ||
 						!metadata.RootElement.TryGetProperty("clientStateSchema", out var schema) || schema.GetInt32() != 1 ||
@@ -161,10 +161,6 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 		}
 	}
 	private string CurrentVersion() {
-		if (OperatingSystem.IsWindows()) {
-			using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(installation.InstallRoot, "current.json")));
-			return document.RootElement.GetProperty("version").GetString() ?? throw new InvalidDataException("No active release.");
-		}
 		var target = new DirectoryInfo(Path.Combine(installation.InstallRoot, "current")).ResolveLinkTarget(true);
 		if (target is null || Path.GetDirectoryName(target.FullName) != Path.Combine(installation.InstallRoot, "releases"))
 			throw new InvalidDataException("Active release pointer is outside owned versions.");
@@ -173,7 +169,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 	private string VersionRoot(string version) {
 		if (Skillhold.SyncCore.PortablePath.NormalizeAndValidate(version) != version || version.Contains('/'))
 			throw new InvalidDataException("Unsafe release version.");
-		var parent = Path.Combine(installation.InstallRoot, OperatingSystem.IsWindows() ? "versions" : "releases");
+		var parent = Path.Combine(installation.InstallRoot, "releases");
 		var root = Path.Combine(parent, version);
 		foreach (var path in new[] { parent, root, root + ".stage" })
 			if ((Directory.Exists(path) || File.Exists(path)) && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
@@ -184,11 +180,10 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 		using var stream = File.OpenRead(path);
 		return System.Security.Cryptography.SHA256.HashData(stream);
 	}
-	private static string AgentPath(string root) => Path.Combine(root, "bin", OperatingSystem.IsWindows() ? "Skillhold.Agent.exe" : "Skillhold.Agent");
+	private static string AgentPath(string root) => Path.Combine(root, "bin", "Skillhold.Agent");
 	[LibraryImport("libc", EntryPoint = "rename", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
 	private static partial int Rename(string source, string destination);
 	private void Switch(string version) {
-		if (OperatingSystem.IsWindows()) { WindowsLifecycle("switch", version); return; }
 		var next = Path.Combine(installation.InstallRoot, "current.update");
 		File.Delete(next);
 		Directory.CreateSymbolicLink(next, VersionRoot(version));
@@ -198,7 +193,6 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 	private void Start(string version) {
 		File.Delete(stopPath);
 		File.Delete(healthPath);
-		if (installation.Lifecycle == "task-scheduler") { WindowsLifecycle("start", version); return; }
 		if (SystemdLifecycle.IsSystemd(installation)) {
 			SystemdLifecycle.Run(installation, "restart");
 			return;
@@ -207,17 +201,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 		foreach (var argument in new[] { "run", "--config-root", installation.ConfigRoot, "--data-root", installation.DataRoot }) info.ArgumentList.Add(argument);
 		Process.Start(info)?.Dispose();
 	}
-	private void WindowsLifecycle(string action, string version) {
-		var script = Path.Combine(installation.InstallRoot, "updater", "UpdateLifecycle.ps1");
-		if (!File.Exists(script)) throw new IOException("Installed Windows lifecycle adapter is missing.");
-		var info = new ProcessStartInfo("pwsh.exe") { UseShellExecute = false };
-		foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-File", script, "-Action", action,
-			"-InstallRoot", installation.InstallRoot, "-DataRoot", installation.DataRoot, "-Version", version }) info.ArgumentList.Add(argument);
-		using var process = Process.Start(info) ?? throw new IOException("Cannot start Windows lifecycle adapter.");
-		if (!process.WaitForExit(30000) || process.ExitCode != 0) throw new IOException("Windows lifecycle operation failed.");
-	}
 	private async Task WaitStoppedAsync(CancellationToken token) {
-		if (installation.Lifecycle == "task-scheduler") WindowsLifecycle("stop", journal.OldVersion);
 		if (SystemdLifecycle.IsSystemd(installation)) SystemdLifecycle.Run(installation, "stop");
 		var deadline = DateTime.UtcNow.AddSeconds(30);
 		while (true) {
@@ -250,24 +234,15 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 				mode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(file)
 			})
 			.OrderBy(row => row.path, StringComparer.Ordinal).ToArray();
-		if (OperatingSystem.IsWindows()) {
-			File.WriteAllText(Path.Combine(root, ".skillhold-artifact-sha256"), artifactHash + "\n");
-			UpdateFiles.Write(Path.Combine(root, ".skillhold-release-files.json"), new {
-				schemaVersion = 1,
-				artifactSha256 = artifactHash,
-				files = rows.Select(row => new { row.path, row.sha256, row.sizeBytes })
-			});
-		} else {
-			var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows, ReleaseVerifier.JsonOptions);
-			var treeHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
-			var manifestHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(manifest));
-			Directory.CreateDirectory(Path.Combine(root, "metadata"));
-			File.WriteAllBytes(Path.Combine(root, "metadata", "release.json"), manifest);
-			File.WriteAllText(Path.Combine(root, "metadata", "tree.sha256"), treeHash + "\n");
-			File.WriteAllText(Path.Combine(root, ".skillhold-release"), $"version={journal.Version}\nartifactSha256={artifactHash}\nmanifestSha256={manifestHash}\ntreeSha256={treeHash}\ncomponent=client\n");
-		}
+		var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows, ReleaseVerifier.JsonOptions);
+		var treeHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+		var manifestHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(manifest));
+		Directory.CreateDirectory(Path.Combine(root, "metadata"));
+		File.WriteAllBytes(Path.Combine(root, "metadata", "release.json"), manifest);
+		File.WriteAllText(Path.Combine(root, "metadata", "tree.sha256"), treeHash + "\n");
+		File.WriteAllText(Path.Combine(root, ".skillhold-release"), $"version={journal.Version}\nartifactSha256={artifactHash}\nmanifestSha256={manifestHash}\ntreeSha256={treeHash}\ncomponent=client\n");
 	}
-	private static void Extract(string archive, string root, string platform) {
+	private static void Extract(string archive, string root) {
 		long total = 0; int count = 0;
 		var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		void Write(string name, Stream? source, long length, int mode) {
@@ -288,20 +263,11 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 			if (written != length) throw new InvalidDataException("Truncated archive entry.");
 			if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(target, (UnixFileMode)(mode & 511));
 		}
-		if (platform == "linux") {
-			using var file = File.OpenRead(archive); using var gzip = new GZipStream(file, CompressionMode.Decompress); using var tar = new TarReader(gzip);
-			TarEntry? entry;
-			while ((entry = tar.GetNextEntry()) is not null) {
-				if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory)) throw new InvalidDataException("Archive links and special entries are forbidden.");
-				Write(entry.Name.TrimEnd('/'), entry.DataStream, entry.Length, (int)entry.Mode);
-			}
-		} else {
-			using var zip = ZipFile.OpenRead(archive);
-			foreach (var entry in zip.Entries) {
-				if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000) throw new InvalidDataException("Archive symlink.");
-				using var input = entry.Name.Length == 0 ? null : entry.Open();
-				Write(entry.FullName.TrimEnd('/'), input, entry.Length, 384);
-			}
+		using var file = File.OpenRead(archive); using var gzip = new GZipStream(file, CompressionMode.Decompress); using var tar = new TarReader(gzip);
+		TarEntry? entry;
+		while ((entry = tar.GetNextEntry()) is not null) {
+			if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.Directory)) throw new InvalidDataException("Archive links and special entries are forbidden.");
+			Write(entry.Name.TrimEnd('/'), entry.DataStream, entry.Length, (int)entry.Mode);
 		}
 	}
 }
