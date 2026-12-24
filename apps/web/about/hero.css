@@ -1,0 +1,24 @@
+/* The sash hangs past the top and bottom of the hero, behind the copy. */
+main > .studio {
+	position: relative;
+}
+.hero {
+	min-height: min(45vw, 660px);
+}
+.hero-art {
+	position: absolute;
+	inset: 0 0 0 auto;
+	width: 54%;
+	height: 100%;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+@media (max-width: 640px) {
+	.hero .hero-art {
+		position: static;
+		width: 100vw;
+		height: 100vw;
+		margin: 12px calc(50% - 50vw) -28px;
+		mask-image: linear-gradient(transparent, #000 9%);
+	}
+}
