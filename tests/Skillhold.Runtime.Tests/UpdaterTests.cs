@@ -260,6 +260,41 @@ public sealed class UpdaterTests {
 		}
 	}
 
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	public void NewReleaseReplacesTheInstalledUpdater() {
+		using var fixture = new Fixture();
+		var (packaged, installation) = fixture.InstalledUpdater("#!/bin/sh\nexit 2\n");
+		var installed = Path.GetDirectoryName(installation.HelperPath)!;
+		Assert.True(UpdaterRefresh.TryRun(packaged, installation));
+		Assert.Equal("#!/bin/sh\nexit 2\n", File.ReadAllText(installation.HelperPath));
+		Assert.True(File.GetUnixFileMode(installation.HelperPath).HasFlag(UnixFileMode.UserExecute));
+		Assert.Equal("new", File.ReadAllText(Path.Combine(installed, "runtime", "library.dll")));
+		Assert.False(File.Exists(Path.Combine(installed, "removed.dll")));
+		Assert.False(Directory.Exists(installed + ".next"));
+	}
+
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	public void UpdaterThatDoesNotRunIsNotInstalled() {
+		using var fixture = new Fixture();
+		var (packaged, installation) = fixture.InstalledUpdater("#!/bin/sh\nexit 1\n");
+		Assert.Throws<IOException>(() => UpdaterRefresh.TryRun(packaged, installation));
+		Assert.Equal("old updater", File.ReadAllText(installation.HelperPath));
+	}
+
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	public void RunningUpdaterIsNotReplaced() {
+		using var fixture = new Fixture();
+		var (packaged, installation) = fixture.InstalledUpdater("#!/bin/sh\nexit 2\n");
+		using (new FileStream(Path.Combine(installation.StateRoot, "updater.lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None)) {
+			Assert.False(UpdaterRefresh.TryRun(packaged, installation));
+			Assert.Equal("old updater", File.ReadAllText(installation.HelperPath));
+		}
+		Assert.True(UpdaterRefresh.TryRun(packaged, installation));
+	}
+
 	private sealed class Fixture : IDisposable {
 		private readonly string root = Path.Combine(Path.GetTempPath(), "skillhold-updater-" + Guid.NewGuid().ToString("N"));
 		public RSA Signer { get; } = RSA.Create(3072);
@@ -274,6 +309,21 @@ public sealed class UpdaterTests {
 			var helper = Path.Combine(install, "helper"); File.WriteAllText(helper, "fixture");
 			EditPath = Path.Combine(data, "pending-edit.txt"); File.WriteAllText(EditPath, "unsent edit");
 			Installation = new(install, config, data, state, "http://127.0.0.1:1/releases", key, helper, "1.0.0", "process", FixtureMode: true);
+		}
+		/// <summary>Installs an old updater and returns a release folder holding a new one that runs the given script.</summary>
+		[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+		public (string BinaryRoot, UpdateInstallation Installation) InstalledUpdater(string script) {
+			var binaries = Path.Combine(Installation.InstallRoot, "releases", "1.1.0", "bin");
+			var installed = Path.Combine(Installation.InstallRoot, "updater");
+			Directory.CreateDirectory(Path.Combine(binaries, "updater", "runtime"));
+			Directory.CreateDirectory(installed);
+			File.WriteAllText(Path.Combine(installed, "Skillhold.Updater"), "old updater");
+			File.WriteAllText(Path.Combine(installed, "removed.dll"), "old");
+			File.WriteAllText(Path.Combine(binaries, "updater", "runtime", "library.dll"), "new");
+			var updater = Path.Combine(binaries, "updater", "Skillhold.Updater");
+			File.WriteAllText(updater, script);
+			File.SetUnixFileMode(updater, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+			return (binaries, Installation with { HelperPath = Path.Combine(installed, "Skillhold.Updater") });
 		}
 		public UpdateInstallation SystemdInstallation(bool system) {
 			var units = Path.Combine(root, "units");

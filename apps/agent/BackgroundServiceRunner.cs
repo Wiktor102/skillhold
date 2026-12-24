@@ -52,11 +52,16 @@ internal sealed class BackgroundServiceRunner(
 					await deployments.CaptureOfflineAsync(cancellationToken);
 					throw;
 				}
-				await deployments.CaptureAsync(cancellationToken);
-				var result = await reconciler.ReconcileAsync(cancellationToken);
-				await deployments.ReconcileAsync(cancellationToken);
-				await deployments.PollCommandsAsync(cancellationToken);
-				await updates.PollAsync(cancellationToken);
+				ReconciliationResult result;
+				try {
+					await deployments.CaptureAsync(cancellationToken);
+					result = await reconciler.ReconcileAsync(cancellationToken);
+					await deployments.ReconcileAsync(cancellationToken);
+					await deployments.PollCommandsAsync(cancellationToken);
+				} finally {
+					// A failing sync must not hold back the update that may fix it.
+					await updates.PollAsync(cancellationToken);
+				}
 				var totals = SyncTotals.From(await reconciler.ListPendingAsync(cancellationToken), deployments.LastObservations);
 				status.Publish("completed", totals);
 				Console.WriteLine(
@@ -73,17 +78,17 @@ internal sealed class BackgroundServiceRunner(
 				  exception.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) {
 				status.Publish("offline");
 				Console.Error.WriteLine($"Sync offline ({exception.Code}). Retrying in {retry.TotalSeconds:0} seconds.");
-				await Task.Delay(retry, cancellationToken);
+				await WaitToRetryAsync(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (HttpRequestException) {
 				status.Publish("offline");
 				Console.Error.WriteLine($"Sync offline. Retrying in {retry.TotalSeconds:0} seconds.");
-				await Task.Delay(retry, cancellationToken);
+				await WaitToRetryAsync(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
 				status.Publish("offline");
 				Console.Error.WriteLine($"Sync timed out. Retrying in {retry.TotalSeconds:0} seconds.");
-				await Task.Delay(retry, cancellationToken);
+				await WaitToRetryAsync(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (InvalidDataException exception) {
 				status.Publish("failed");
@@ -92,17 +97,24 @@ internal sealed class BackgroundServiceRunner(
 					return 6;
 				}
 
-				await Task.Delay(retry, cancellationToken);
+				await WaitToRetryAsync(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
 				status.Publish("failed");
 				Console.Error.WriteLine($"Local files are not stable: {exception.Message}. Retrying in {retry.TotalSeconds:0} seconds.");
-				await Task.Delay(retry, cancellationToken);
+				await WaitToRetryAsync(retry, cancellationToken);
 				retry = TimeSpan.FromSeconds(Math.Min(60, retry.TotalSeconds * 2));
 			}
 		}
 
 		return 0;
+	}
+
+	// The updater waits only briefly for this process to stop, so a long retry pause must notice its request.
+	private async Task WaitToRetryAsync(TimeSpan pause, CancellationToken cancellationToken) {
+		var started = clock.GetTimestamp();
+		while (!updates.ShouldStop && clock.GetElapsedTime(started) < pause)
+			await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
 	}
 
 	private static bool IsUnreachable(Exception exception, CancellationToken cancellationToken) => exception switch {

@@ -62,8 +62,11 @@ Automatic updates require a strictly newer semantic version. Downgrades, equal
 versions and unsupported version syntax fail. Rollback may return to the
 recorded previous installation after a failed start. Keep previous release
 directories until the operator has checked data compatibility and recovery.
-The stable helper stays outside version directories and is replaced only by a
-verified installer operation when no update is pending. Uninstall removes its
+The stable helper stays outside version directories. After a Linux update has
+finished, the new client replaces the helper with the one from its own verified
+release. It first checks that the new helper runs, and leaves the old one in
+place if it does not. A verified installer operation also replaces the helper
+when no update is pending. Uninstall removes its
 owned recovery registration and update configuration but preserves its files.
 Finish or recover a pending update before uninstalling. Pending requests,
 nonterminal journals and unreadable update state block cleanup so the recovery

@@ -9,16 +9,19 @@ internal sealed class AgentUpdates {
 	private readonly BackgroundServiceApiClient api;
 	private readonly UpdateInstallation? installation;
 	private readonly string journalPath;
+	private readonly string binaryRoot;
+	private bool isUpdaterCurrent;
 	private Process? helper;
 	private DateTimeOffset nextNativeLaunch;
 	public AgentUpdates(BackgroundServicePaths paths, BackgroundServiceApiClient api, string? binaryRoot = null) {
 		this.paths = paths;
 		this.api = api;
+		this.binaryRoot = binaryRoot ?? AppContext.BaseDirectory;
 		journalPath = Path.Combine(paths.StateRoot, "update-journal.json");
 		try {
 			var configured = UpdateInstallation.Load(paths.ConfigRoot);
 			var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-			if (configured is not null && NativePackageInstallation.MatchesActivePackage(binaryRoot ?? AppContext.BaseDirectory, configured) &&
+			if (configured is not null && NativePackageInstallation.MatchesActivePackage(this.binaryRoot, configured) &&
 				string.Equals(configured.ConfigRoot, paths.ConfigRoot, comparison) &&
 				string.Equals(configured.DataRoot, paths.DataRoot, comparison) &&
 				string.Equals(configured.StateRoot, paths.StateRoot, comparison)) installation = configured;
@@ -64,12 +67,24 @@ internal sealed class AgentUpdates {
 				}
 			if (journal.State is not ("healthy" or "failed" or "rolled-back")) { StartHelper(); return; }
 		}
+		// Replace the updater before claiming another job, so the next update runs with the new one.
+		if (!RefreshUpdater()) return;
 		var jobs = await api.GetUpdatesAsync(token);
 		var queued = jobs.Jobs.FirstOrDefault(job => job.State is "queued" or "downloading");
 		if (queued is null) return;
 		var command = await api.ClaimUpdateAsync(queued.JobId, token);
 		UpdateFiles.Write(Path.Combine(paths.StateRoot, "update-request.json"), command);
 		StartHelper();
+	}
+	private bool RefreshUpdater() {
+		if (isUpdaterCurrent) return true;
+		try {
+			return isUpdaterCurrent = UpdaterRefresh.TryRun(binaryRoot, installation!);
+		} catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) {
+			// The installed updater still works. Try again the next time the background service starts.
+			Console.Error.WriteLine($"The updater could not be replaced and stays on its previous version: {exception.Message}");
+			return isUpdaterCurrent = true;
+		}
 	}
 	private void StartHelper() {
 		if (helper is not null && !helper.HasExited) return;

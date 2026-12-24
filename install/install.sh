@@ -1412,12 +1412,12 @@ check_active_release() {
     requested_version=$2
     current_link=$target_root/current
     [ -L "$current_link" ] || return 0
-    python3 - "$current_link" "$target_root/releases" "$requested_version" "$DEVELOPMENT_REFRESH" <<'PY'
+    python3 - "$current_link" "$target_root/releases" "$requested_version" "$DEVELOPMENT_REFRESH" "$MODE" <<'PY'
 import os
 import pathlib
 import sys
 
-current, releases, requested, development_refresh = sys.argv[1:]
+current, releases, requested, development_refresh, component = sys.argv[1:]
 target = pathlib.Path(os.path.realpath(current))
 release_root = pathlib.Path(os.path.realpath(releases))
 try:
@@ -1428,7 +1428,11 @@ if len(relative.parts) != 1:
     raise SystemExit("active release symlink does not point to one version directory")
 if relative.name != requested and development_refresh != "1":
     raise SystemExit(
-        f"active release {relative.name} is already selected; installing {requested} is an update and belongs to Stage 07")
+        f"Skillhold {relative.name} is already installed, so {requested} was not installed. "
+        + ("Choose Update on the dashboard's Devices page. If that is not offered, run this installer with "
+           "'uninstall', then install again. " if component == "client" else
+           "Back up the server, run this installer with 'uninstall', then install the new version. ")
+        + "Uninstalling keeps your settings and data.")
 if not target.is_dir() or target.is_symlink():
     raise SystemExit("active release symlink target is not a real release directory")
 PY
