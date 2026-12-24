@@ -718,7 +718,8 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
 			Requested.Enqueue(request.RequestUri!.AbsolutePath);
 			if (!Offline && request.RequestUri.AbsolutePath != OfflinePath) return base.SendAsync(request, cancellationToken);
-			OnFailure?.Invoke(Interlocked.Increment(ref Failures));
+			var failures = Interlocked.Increment(ref Failures);
+			OnFailure?.Invoke(failures);
 			throw new HttpRequestException("Synthetic network outage.");
 		}
 	}
