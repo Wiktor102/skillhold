@@ -154,16 +154,9 @@ sh install.sh uninstall
 
 For native Windows, use Windows Settings to uninstall or reinstall the signed
 MSIX to repair binaries. State and skill folders are retained; revoke enrollment
-separately. The following commands apply only to an existing legacy script
-installation using PowerShell 7.4+:
+separately.
 
-```powershell
-pwsh -File ./install.ps1 -Operation Stop
-pwsh -File ./install.ps1 -Operation Repair
-pwsh -File ./install.ps1 -Operation Uninstall
-```
-
-Repeat installs preserve enrollment, settings, private data and pending edits.
+Repeat Linux installs preserve enrollment, settings, private data and pending edits.
 Explicit development installs can refresh verified development releases after a
 rebuild, including changed package bytes with the same display version or a new
 source commit. The installer stops owned background tasks and refuses an active
@@ -172,8 +165,7 @@ replacement restores the previous release selection; check status and restart
 it after correcting the failure. Production release directories remain immutable.
 Stop before repair. Use the retained `app/bin/skillhold-install` for Linux
 operations; it reads recorded roots and service scope. A separately saved script
-needs `--install-root` for a relocated installation. Windows keeps its custom
-root options. Uninstall
+needs `--install-root` for a relocated installation. Uninstall
 preserves configuration, state, skills and unmanaged files by default. Review
 retained data before removing it separately. Revoking a device in Devices is a
 separate action that invalidates its credentials. See

@@ -23,7 +23,7 @@ Pairing starts the agent for the current session even if startup is disabled or
 cannot be changed. The tray's Start at sign-in action remains available later.
 User-disabled startup must be changed in Windows Settings > Apps > Startup;
 administrator policy takes precedence over the checkbox. Fully logged-out Windows
-sync is unsupported. Advanced installations keep their existing startup controls.
+sync is unsupported.
 
 Enrollment uses CurrentUser DPAPI. The retained `%LOCALAPPDATA%\Skillhold` tree
 contains config, outbox, private state, notification preferences and recovery
@@ -114,45 +114,3 @@ if deployment fails; a failed new-agent health check reports `msix-repair-requir
 There is no automatic MSIX downgrade promise. Repair can require manual reinstall.
 An interrupted helper can leave an inert `Skillhold.NativeUpdate.<guid>` task;
 normal helper completion deletes it. These tasks have no trigger or stored password.
-
-## Migrate a script installation
-
-Native startup refuses a retained `task-scheduler` update configuration. First use
-the old installer to uninstall its owned binaries and tasks while retaining data.
-Confirm its tasks are removed, then remove only `config/update-config.json` from
-the retained Skillhold directory. Keep `device.json`, the data tree and all skill
-folders. Open the native package to reuse enrollment and pending edits. Custom
-legacy roots need explicit advanced arguments and separate verification; the
-ordinary native install uses the current user's default roots.
-
-## Advanced legacy script operations
-
-Use PowerShell 7.4 or later (`pwsh`), x64 Windows and the enrolled user's
-account. Stage 09 downloads contain a standalone `install.ps1` with its
-lifecycle helper embedded; a source checkout uses `WindowsLifecycle.ps1`
-beside the installer. The ordinary installation path is the native MSIX described above.
-Only use Windows packages built and validated on Windows.
-
-For a Development server, download `install.ps1` and
-`release-public-key.pem` from the dashboard first. Then run:
-
-```powershell
-pwsh -File .\install.ps1 -Origin http://<LAN-host>:5173/api/development/downloads -AllowDevelopment -PublicKeyPath .\release-public-key.pem -AllowHttp -Server http://<LAN-host>:5173
-```
-
-Approve the code in the dashboard. No owner password or device credential is
-included in these downloads or URLs. The external key and development manifest
-require `-AllowDevelopment`; HTTP also requires `-AllowHttp`. Production uses
-HTTPS and the embedded production verification key. RSA-PSS signatures and
-archive hashes are checked for both flows. HTTP pairing and subsequent
-credential requests require the server bootstrap to report Development mode.
-
-`-InstallRoot` and `-DataRoot` select isolated roots for disposable tests. The
-installer prints the complete pairing command with config and data roots.
-Repeat installs retain enrollment, settings, skill content and pending edits.
-`-Operation Stop` stops owned background and tray tasks while retaining their
-registration. `-Operation Repair` repairs owned lifecycle tasks. `-Operation Uninstall`
-stops/removes verified owned binaries and tasks while preserving config and
-data; changed or unmanaged content is retained. Device revocation is separate
-and must be performed in the dashboard. Task Scheduler logout behavior and
-native tray notifications need validation on a real Windows host.

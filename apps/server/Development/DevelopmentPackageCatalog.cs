@@ -29,7 +29,7 @@ public sealed class DevelopmentPackageCatalog(DevelopmentPackageSettings setting
 				manifest.PublishedAt, current is null || current.InputFingerprint != build.InputFingerprint ||
 					current.Version != manifest.Version || current.SourceCommit != build.SourceCommit || current.Dirty != build.Dirty,
 				manifest.Artifacts.Select(artifact => new DevelopmentPlatformDownload(artifact.Platform, artifact.Architecture,
-					artifact.Platform == "linux" ? "install.sh" : artifact.FileName.EndsWith(".msix", StringComparison.Ordinal) ? artifact.FileName : "install.ps1", artifact.FileName)).ToArray(), WindowsPrerequisite);
+					artifact.Platform == "linux" ? "install.sh" : artifact.FileName, artifact.FileName)).ToArray(), WindowsPrerequisite);
 		} catch (Exception exception) when (IsUnavailable(exception)) {
 			return new(current?.Version ?? ProductVersion.Value, current?.SourceCommit ?? "unknown",
 				current?.Dirty ?? false, current?.InputFingerprint ?? "", null, true, [], WindowsPrerequisite);

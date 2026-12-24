@@ -96,7 +96,6 @@ internal sealed class TrayApplicationContext : IAsyncDisposable {
 	}
 	public async Task SetStartupAsync(bool enabled) {
 		try {
-			TrayEnrollmentSafety.EnsureNativeLifecycleCompatible(_paths);
 			await _lifecycle.SetStartupAsync(enabled);
 		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception)) {
 			_status.SetLifecycleStatus("Startup could not be changed. Check Windows Settings > Apps > Startup. " + exception.Message);

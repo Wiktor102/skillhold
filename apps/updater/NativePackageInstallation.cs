@@ -19,7 +19,7 @@ public static class NativePackageInstallation {
 			throw new InvalidDataException("Native package identity is unsupported.");
 		var existing = UpdateInstallation.LoadForNativeRegistration(configRoot);
 		if (existing is not null && existing.Lifecycle != "msix")
-			throw new InvalidDataException("Remove the previous script installation's startup tasks before migrating to MSIX. Keep its configuration and data.");
+			throw new InvalidDataException("The retained update configuration does not belong to the native package.");
 		// A development package without an HTTPS release origin can still pair and sync.
 		if (metadata.ReleaseOrigin is null || metadata.Development) {
 			if (existing is not null)

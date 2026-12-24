@@ -39,9 +39,8 @@ public static class DevelopmentPackageVerifier {
 		var servedKey = Encoding.UTF8.GetString(ReadAsset("release-public-key.pem", 16 * 1024));
 		if (ReleaseVerifier.KeyId(servedKey) != ReleaseVerifier.KeyId(pinnedKey))
 			throw new InvalidDataException("Development public key differs from local trust.");
-		var expectedInstallers = manifest.Artifacts.Where(artifact => !artifact.FileName.EndsWith(".msix", StringComparison.Ordinal))
-			.Select(artifact => artifact.Platform == "linux" ? "install.sh" : "install.ps1")
-			.ToHashSet(StringComparer.Ordinal);
+		var expectedInstallers = manifest.Artifacts.Where(artifact => artifact.Platform == "linux")
+			.Select(_ => "install.sh").ToHashSet(StringComparer.Ordinal);
 		foreach (var installer in build.Installers) {
 			if (installer is null || !expectedInstallers.Remove(installer.FileName) || !ReleaseVerifier.IsSha256(installer.Sha256) ||
 				installer.SizeBytes is <= 0 or > ReleaseVerifier.MaximumArtifactBytes)

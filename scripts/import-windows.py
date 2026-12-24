@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 RUNTIME_FILES = ["hostfxr.dll", "hostpolicy.dll", "coreclr.dll", "clrjit.dll", "System.Private.CoreLib.dll"]
-COMPONENTS = [("bin", "Skillhold.Agent"), ("bin/updater", "Skillhold.Updater"), ("bin/tray", "Skillhold.Tray")]
+COMPONENTS = [("", "Skillhold.Agent"), ("updater", "Skillhold.Updater"), ("tray", "Skillhold.Tray")]
 
 
 def read_json(source, name):
@@ -24,53 +24,48 @@ def read_json(source, name):
     return json.loads(source.read(name))
 
 
-def validate_components(source, names, native=False):
-    components = [("", "Skillhold.Agent"), ("updater", "Skillhold.Updater"),
-                  ("tray", "Skillhold.Tray")] if native else COMPONENTS
+def validate_components(source, names):
     path = lambda directory, name: f"{directory}/{name}" if directory else name
-    required = (["Skillhold.Tray.exe", "updater/MsixDeployment.ps1", "native-package.json",
-                 "AppxManifest.xml", "AppxSignature.p7x"] if native else
-                ["bin/Skillhold.Tray.exe", "bin/updater/WindowsLifecycle.ps1", "bin/updater/UpdateLifecycle.ps1"])
-    required.extend(["version.json", "release-public-key.pem"])
-    for directory, assembly in components:
+    required = ["Skillhold.Tray.exe", "updater/MsixDeployment.ps1", "native-package.json",
+                "AppxManifest.xml", "AppxSignature.p7x", "version.json", "release-public-key.pem"]
+    for directory, assembly in COMPONENTS:
         required.extend(path(directory, f"{assembly}{extension}") for extension in
                         [".exe", ".dll", ".deps.json", ".runtimeconfig.json"])
         required.extend(path(directory, name) for name in RUNTIME_FILES)
     if any(name not in names or source.getinfo(name).file_size == 0 for name in required):
         raise ValueError("Windows native companion bundle is incomplete")
-    if native:
-        # Structural import checks complement Windows MakePri/process acceptance.
-        # XBF can be embedded in PRI; loose *.xbf files are not mandatory.
-        windows_names = {name.casefold(): name for name in names}
-        for name in ('Microsoft.UI.Xaml.dll', 'Microsoft.UI.Xaml.Controls.dll',
-                     'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.pri',
-                     'Microsoft.ui.xaml.resources.common.dll', 'Microsoft.ui.xaml.resources.19h1.dll',
-                     'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll'):
-            # The pinned SDK ships Microsoft.ui.xaml.dll with lowercase ui/xaml.
-            asset = windows_names.get(('tray/' + name).casefold())
-            if asset is None or not source.getinfo(asset).file_size:
-                raise ValueError('Windows WinUI native runtime payload is incomplete')
-        indexes = [name for name in names if name.startswith('tray/')
-                   and '/' not in name[5:] and name.lower().endswith('.pri')
-                   and source.getinfo(name).file_size]
-        if not any(name.casefold() in ('tray/resources.pri', 'tray/skillhold.tray.pri') for name in indexes):
-            raise ValueError('Windows WinUI compiled PRI payload is incomplete')
-        for index in indexes:
-            root_index = index[5:]
-            if root_index not in names or source.read(root_index) != source.read(index):
-                raise ValueError('Windows root apphost PRI payload is incomplete or differs from tray')
-        for asset in names:
-            if asset.startswith('tray/') and asset.lower().endswith('.xbf'):
-                if asset[5:] not in names or source.read(asset[5:]) != source.read(asset):
-                    raise ValueError('Windows root apphost XBF payload is incomplete')
-    for directory, assembly in components:
+    # Structural import checks complement Windows MakePri/process acceptance.
+    # XBF can be embedded in PRI; loose *.xbf files are not mandatory.
+    windows_names = {name.casefold(): name for name in names}
+    for name in ('Microsoft.UI.Xaml.dll', 'Microsoft.UI.Xaml.Controls.dll',
+                 'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.pri',
+                 'Microsoft.ui.xaml.resources.common.dll', 'Microsoft.ui.xaml.resources.19h1.dll',
+                 'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll'):
+        # The pinned SDK ships Microsoft.ui.xaml.dll with lowercase ui/xaml.
+        asset = windows_names.get(('tray/' + name).casefold())
+        if asset is None or not source.getinfo(asset).file_size:
+            raise ValueError('Windows WinUI native runtime payload is incomplete')
+    indexes = [name for name in names if name.startswith('tray/')
+               and '/' not in name[5:] and name.lower().endswith('.pri')
+               and source.getinfo(name).file_size]
+    if not any(name.casefold() in ('tray/resources.pri', 'tray/skillhold.tray.pri') for name in indexes):
+        raise ValueError('Windows WinUI compiled PRI payload is incomplete')
+    for index in indexes:
+        root_index = index[5:]
+        if root_index not in names or source.read(root_index) != source.read(index):
+            raise ValueError('Windows root apphost PRI payload is incomplete or differs from tray')
+    for asset in names:
+        if asset.startswith('tray/') and asset.lower().endswith('.xbf'):
+            if asset[5:] not in names or source.read(asset[5:]) != source.read(asset):
+                raise ValueError('Windows root apphost XBF payload is incomplete')
+    for directory, assembly in COMPONENTS:
         runtime = read_json(source, path(directory, f"{assembly}.runtimeconfig.json"))
         options = runtime.get("runtimeOptions", {})
         if options.get("framework") or options.get("frameworks") or not options.get("includedFrameworks"):
             raise ValueError("Windows component must include a self-contained runtime")
         dependencies = read_json(source, path(directory, f"{assembly}.deps.json"))
         target_name = dependencies.get("runtimeTarget", {}).get("name")
-        if native and (not isinstance(target_name, str) or not target_name.endswith("/win-x64")):
+        if not isinstance(target_name, str) or not target_name.endswith("/win-x64"):
             raise ValueError("Windows native component must target win-x64")
         target = dependencies.get("targets", {}).get(target_name)
         if not target:
@@ -173,8 +168,7 @@ def inspect_archive(archive, version, source_commit, input_fingerprint, public_k
                 raise ValueError("Windows archive contains a non-portable path")
             if original_name.startswith("/") or stat.S_ISLNK(entry.external_attr >> 16):
                 raise ValueError("Windows archive contains a link or absolute path")
-        native = Path(archive).suffix.lower() == ".msix" or "AppxSignature.p7x" in names or "AppxManifest.xml" in names
-        validate_components(source, names, native)
+        validate_components(source, names)
         if source.getinfo("version.json").file_size > 65536:
             raise ValueError("Windows version metadata is too large")
         metadata = json.loads(source.read("version.json"))
@@ -182,27 +176,18 @@ def inspect_archive(archive, version, source_commit, input_fingerprint, public_k
                     "inputFingerprint": input_fingerprint, "buildHost": "windows", "component": "client"}
         if any(metadata.get(name) != value for name, value in expected.items()):
             raise ValueError("Windows bundle source identity or native build host does not match")
-        if native:
-            validate_native(source, version)
-            if source.getinfo("release-public-key.pem").file_size > 65536:
-                raise ValueError("Windows native release public key is too large")
-            # Read all entries to check CRC even though signed bytes are never repacked.
-            for entry in entries:
-                with source.open(entry) as stream:
-                    while stream.read(1024 * 1024):
-                        pass
-            if public_key is not None:
-                normalize = lambda value: value.replace(b"\r\n", b"\n")
-                if normalize(source.read("release-public-key.pem")) != normalize(Path(public_key).read_bytes()):
-                    raise ValueError("Signed MSIX cannot be repinned. Rebuild the Windows package with the same release trust public key as this development server.")
-            return
+        validate_native(source, version)
+        if source.getinfo("release-public-key.pem").file_size > 65536:
+            raise ValueError("Windows native release public key is too large")
+        # Read all entries to check CRC even though signed bytes are never repacked.
+        for entry in entries:
+            with source.open(entry) as stream:
+                while stream.read(1024 * 1024):
+                    pass
         if public_key is not None:
-            contents = [(entry, source.read(entry.filename)) for entry in entries]
-    if public_key is not None:
-        key = Path(public_key).read_bytes()
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as destination:
-            for entry, content in contents:
-                destination.writestr(entry, key if entry.filename == "release-public-key.pem" else content)
+            normalize = lambda value: value.replace(b"\r\n", b"\n")
+            if normalize(source.read("release-public-key.pem")) != normalize(Path(public_key).read_bytes()):
+                raise ValueError("Signed MSIX cannot be repinned. Rebuild the Windows package with the same release trust public key as this development server.")
 
 
 def main():

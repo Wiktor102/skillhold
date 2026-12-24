@@ -23,7 +23,7 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 	public void Validate() => Validate(allowNativeHelperRepair: false);
 
 	private void Validate(bool allowNativeHelperRepair) {
-		if (Lifecycle is not ("systemd-user" or "systemd-system" or "task-scheduler" or "msix") && !(FixtureMode && Lifecycle == "process"))
+		if (Lifecycle is not ("systemd-user" or "systemd-system" or "msix") && !(FixtureMode && Lifecycle == "process"))
 			throw new InvalidDataException("Unsupported update lifecycle.");
 		if (FixturePauseState is not null && !FixtureMode) throw new InvalidDataException("Fixture hooks require fixture mode.");
 		if (HealthTimeoutSeconds is < 1 or > 300) throw new InvalidDataException("Invalid health deadline.");
