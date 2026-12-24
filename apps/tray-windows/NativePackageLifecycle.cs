@@ -56,10 +56,11 @@ internal sealed class NativePackageLifecycle {
 		await RefreshAsync();
 	}
 
-	public async Task StartEnrolledAgentAsync(TrayPaths paths, string? agentPath, bool pairedNow = false) {
-		if (!File.Exists(paths.ConfigPath) || (!IsPackaged && !pairedNow)) return;
+	/// <summary>Returns false when startup settings or a missing enrollment keep the agent from starting.</summary>
+	public async Task<bool> StartEnrolledAgentAsync(TrayPaths paths, string? agentPath, bool pairedNow = false) {
+		if (!File.Exists(paths.ConfigPath) || (!IsPackaged && !pairedNow)) return false;
 		if (!pairedNow) await RefreshAsync();
-		if (!pairedNow && _task?.State is not (StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy)) return;
+		if (!pairedNow && _task?.State is not (StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy)) return false;
 		var start = new ProcessStartInfo(agentPath ?? Path.Combine(AppContext.BaseDirectory, "Skillhold.Agent.exe")) {
 			UseShellExecute = false,
 			CreateNoWindow = true,
@@ -67,5 +68,6 @@ internal sealed class NativePackageLifecycle {
 		};
 		foreach (var argument in new[] { "run", "--config-root", paths.ConfigRoot, "--data-root", paths.DataRoot }) start.ArgumentList.Add(argument);
 		using var process = Process.Start(start) ?? throw new IOException("The background agent could not be started.");
+		return true;
 	}
 }

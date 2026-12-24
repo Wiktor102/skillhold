@@ -4,6 +4,7 @@
    <TextBlock Text="Skillhold" Style="{ThemeResource TitleTextBlockStyle}" />
    <TextBlock x:Name="StateLabel" Text="Checking background sync…" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
    <TextBlock x:Name="DetailsLabel" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+   <TextBlock x:Name="UpdateLabel" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
    <CheckBox x:Name="Notifications" Content="Shared change notifications" AccessKey="N" Click="Notifications_Click" />
    <TextBlock x:Name="NotificationLabel" TextWrapping="Wrap" />
    <TextBlock Text="Conflicts and failures still alert. Windows notification settings and quiet hours apply." TextWrapping="Wrap" />

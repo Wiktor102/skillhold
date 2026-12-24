@@ -1,0 +1,47 @@
+using System.Text.Json;
+
+namespace Skillhold.Tray;
+
+/// <summary>The last update of this computer, read from the checkpoints that the updater leaves behind.</summary>
+internal sealed record TrayUpdate(string OldVersion, string Version, string State, string? ErrorCode, DateTimeOffset ChangedAt) {
+	// Windows may take five minutes to replace the app, and the updater records nothing meanwhile.
+	private static readonly TimeSpan QuietAfter = TimeSpan.FromMinutes(6);
+
+	public bool IsUnfinished => State is not ("healthy" or "failed");
+
+	public bool IsProgressing(DateTimeOffset now) => IsUnfinished && now - ChangedAt < QuietAfter;
+
+	// Checkpoints are never rewritten, unlike the journal, so reading one cannot get in the way of the updater.
+	public static TrayUpdate? Read(string stateRoot) {
+		try {
+			var checkpoints = new DirectoryInfo(Path.Combine(stateRoot, "update-checkpoints"));
+			if (!checkpoints.Exists) return null;
+			var latest = checkpoints.EnumerateFiles("*.json", SearchOption.AllDirectories)
+				.Where(file => file.Name != "ack.json")
+				.OrderBy(file => file.LastWriteTimeUtc).ThenBy(file => file.Name, StringComparer.Ordinal).LastOrDefault();
+			if (latest is null) return null;
+			using var document = JsonDocument.Parse(File.ReadAllText(latest.FullName));
+			var root = document.RootElement;
+			return new(
+				root.GetProperty("oldVersion").GetString() ?? "",
+				root.GetProperty("version").GetString() ?? "",
+				root.GetProperty("state").GetString() ?? "",
+				root.GetProperty("errorCode").GetString(),
+				latest.LastWriteTimeUtc);
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException) {
+			return null;
+		}
+	}
+
+	public string? Describe(string? installedVersion, DateTimeOffset now) => State switch {
+		"healthy" => installedVersion == Version ? $"Updated to {Version} on {ChangedAt.ToLocalTime():d}." : null,
+		// A later reinstall can bring the version that this update did not.
+		"failed" => installedVersion == OldVersion
+			? $"The update to {Version} failed. Skillhold still runs {OldVersion}. Open Devices in the dashboard to try again."
+			: null,
+		"downloading" or "verifying" or "staged" => $"Downloading {Version}.",
+		_ => IsProgressing(now)
+			? $"Installing {Version}. Sync stops for a few minutes and starts again by itself."
+			: $"The update to {Version} was interrupted. Skillhold tries to finish it.",
+	};
+}

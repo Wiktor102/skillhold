@@ -14,6 +14,7 @@ internal sealed class NativeTray : IDisposable {
 	private nint _window;
 	private nint _icon;
 	private bool _disposed;
+	private string _tip = "Skillhold";
 	private readonly Guid _guid;
 	private readonly string _iconPath;
 
@@ -50,7 +51,7 @@ internal sealed class NativeTray : IDisposable {
 		Flags = 1 | 2 | 4 | 0x20 | 0x80,
 		CallbackMessage = Callback,
 		Icon = _icon,
-		Tip = "Skillhold",
+		Tip = _tip,
 		Info = "",
 		InfoTitle = "",
 		Guid = _guid
@@ -63,6 +64,12 @@ internal sealed class NativeTray : IDisposable {
 			Shell_NotifyIcon(2, ref data);
 			throw new Win32Exception();
 		}
+	}
+	public void SetTip(string tip) {
+		if (_disposed || tip == _tip) return;
+		_tip = tip;
+		var data = Data();
+		Shell_NotifyIcon(1, ref data);
 	}
 	private static uint TaskbarDpi() {
 		var taskbar = FindWindow("Shell_TrayWnd", null);

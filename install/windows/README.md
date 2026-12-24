@@ -17,7 +17,8 @@ Closing a window keeps the tray running; reopen it from the tray or Start.
 records build requirements, executable/resource layout and outstanding desktop gates.
 
 Sync and tray run separately as the signed-in user. Quitting the tray leaves the
-agent running. First-run pairing shows a Start at sign-in checkbox, checked by
+agent running. While the tray runs, it starts sync again if the agent stops
+unexpectedly. The status window also shows the progress and result of the last update. First-run pairing shows a Start at sign-in checkbox, checked by
 default for a fresh native installation. Clear it to sync only for this session.
 Pairing starts the agent for the current session even if startup is disabled or
 cannot be changed. The tray's Start at sign-in action remains available later.

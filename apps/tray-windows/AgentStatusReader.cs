@@ -22,6 +22,10 @@ internal sealed class AgentStatusReader {
 		_agentPath = ResolveAgentPath(agentPath);
 	}
 
+	public string? InstalledVersion => File.Exists(_agentPath)
+		? System.Diagnostics.FileVersionInfo.GetVersionInfo(_agentPath).ProductVersion?.Split('+')[0]
+		: null;
+
 	private static string ResolveAgentPath(string? explicitPath) {
 		var candidates = new[]
 		{

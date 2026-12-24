@@ -30,6 +30,8 @@
     <Compile Include="../../apps/tray-windows/TrayPaths.cs" Link="TrayPaths.cs" />
     <Compile Include="../../apps/tray-windows/TrayDeviceInfo.cs" Link="TrayDeviceInfo.cs" />
     <Compile Include="../../apps/tray-windows/AgentStatusReader.cs" Link="AgentStatusReader.cs" />
+    <Compile Include="../../apps/tray-windows/AgentRestart.cs" Link="AgentRestart.cs" />
+    <Compile Include="../../apps/tray-windows/TrayUpdate.cs" Link="TrayUpdate.cs" />
     <Compile Include="../../apps/tray-windows/TrayPreferences.cs" Link="TrayPreferences.cs" />
   </ItemGroup>
 </Project>
