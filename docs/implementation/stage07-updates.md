@@ -79,7 +79,7 @@ that owned root.
 | State          | Durable behavior                                                                                     |
 | -------------- | ---------------------------------------------------------------------------------------------------- |
 | `queued`       | Server stores target and exact signed envelope; cancellation is permitted                            |
-| `downloading`  | Device claims once; helper writes its journal and holds one updater lock                             |
+| `downloading`  | Device claims once; helper holds one updater lock and retries an interrupted download three times    |
 | `verifying`    | Exact archive bytes must match the signed size and hash                                              |
 | `staged`       | Complete validated files occupy a separate version directory                                         |
 | `quiescing`    | Client stops at a synchronization boundary; config, edits and outbox stay in their existing roots    |

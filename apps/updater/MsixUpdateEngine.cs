@@ -56,7 +56,7 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 			if (journal.State == "downloading") {
 				NativePackageInstallation.EnsureNoLinks(ArchivePath);
 				if (download is not null) await download(ArchivePath, artifact, token);
-				else await DownloadAsync(artifact, token);
+				else await ReleaseDownload.FetchAsync(installation, journal.Version, artifact, ArchivePath, token);
 				Save("verifying");
 			}
 			// Recheck signed bytes on every recovery before Windows sees a file path.
@@ -102,7 +102,7 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 					await platform.StartAsync(token);
 				} catch (Exception recoveryError) when (IsOperationalFailure(recoveryError)) { }
 			}
-			Save("failed", quiesced ? "msix-repair-required" : "native-release-verification-failed");
+			Save("failed", quiesced ? "msix-repair-required" : exception is ReleaseDownloadException ? "download-failed" : "native-release-verification-failed");
 		} finally {
 			if (journal.State is "healthy" or "failed") File.Delete(StopPath);
 		}
@@ -121,21 +121,6 @@ public sealed class MsixUpdateEngine(UpdateInstallation installation, IMsixDeplo
 		UpdateFiles.Write(Path.Combine(installation.StateRoot, "update-checkpoints", journal.JobId.ToString("N"),
 			journal.Checkpoint.ToString("D12", System.Globalization.CultureInfo.InvariantCulture) + ".json"), journal);
 		UpdateFiles.Write(JournalPath, journal);
-	}
-
-	private async Task DownloadAsync(ReleaseArtifact artifact, CancellationToken token) {
-		using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
-		using var response = await http.GetAsync(new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + journal.Version + "/" + artifact.FileName), HttpCompletionOption.ResponseHeadersRead, token);
-		response.EnsureSuccessStatusCode();
-		await using var input = await response.Content.ReadAsStreamAsync(token);
-		await using var output = new FileStream(ArchivePath, FileMode.Create, FileAccess.Write, FileShare.None);
-		var buffer = new byte[65536]; long total = 0; int count;
-		while ((count = await input.ReadAsync(buffer, token)) != 0) {
-			total += count;
-			if (total > artifact.SizeBytes) throw new InvalidDataException("Native artifact exceeds signed size.");
-			await output.WriteAsync(buffer.AsMemory(0, count), token);
-		}
-		output.Flush(true);
 	}
 
 	public static void ValidatePackage(string path, UpdateInstallation installation, string version) {

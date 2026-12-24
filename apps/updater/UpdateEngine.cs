@@ -59,19 +59,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 			if (journal.State is "downloading" or "verifying") {
 				var archive = Path.Combine(installation.StateRoot, "update-artifact");
 				if (journal.State == "downloading") {
-					using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
-					using var response = await http.GetAsync(new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + manifest.Version + "/" + artifact.FileName), HttpCompletionOption.ResponseHeadersRead, token);
-					response.EnsureSuccessStatusCode();
-					await using (var input = await response.Content.ReadAsStreamAsync(token))
-					await using (var output = new FileStream(archive, FileMode.Create, FileAccess.Write, FileShare.None)) {
-						var bytes = new byte[65536]; long total = 0; int count;
-						while ((count = await input.ReadAsync(bytes, token)) != 0) {
-							total += count;
-							if (total > artifact.SizeBytes) throw new InvalidDataException("Artifact exceeds signed byte count.");
-							await output.WriteAsync(bytes.AsMemory(0, count), token);
-						}
-						output.Flush(true);
-					}
+					await ReleaseDownload.FetchAsync(installation, manifest.Version, artifact, archive, token);
 					Save("verifying");
 				}
 				await ReleaseVerifier.VerifyArtifactAsync(archive, artifact, token);
@@ -127,7 +115,7 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 				journal = journal with { HealthNonce = Guid.NewGuid().ToString("N") };
 				Save("rolling-back", "local-health-failed");
 				await RollbackAsync(token);
-			} else Save("failed", "release-verification-or-staging-failed");
+			} else Save("failed", exception is ReleaseDownloadException ? "download-failed" : "release-verification-or-staging-failed");
 		} finally {
 			if (journal.State is "healthy" or "failed" or "rolled-back") File.Delete(stopPath);
 		}

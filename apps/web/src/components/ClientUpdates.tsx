@@ -8,10 +8,74 @@ import { devicesQuery, releasesQuery, updatesQuery } from "../api/queries";
 import { newer, terminalStates, updateEligibility } from "../api/updateEligibility";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { Dialog } from "./Dialog";
+import { lastSeenLabel } from "./lastSeenLabel";
 import styles from "../pages/DevicesPage.module.css";
+
+// An update stops the background service, and Windows may take five minutes to replace the app.
+const quietUpdateMs = 6 * 60 * 1000;
 
 function count(n: number) {
 	return n + " device" + (n === 1 ? "" : "s");
+}
+
+function isWindows(device: DeviceSummary) {
+	return /^win/i.test(device.platform);
+}
+
+function UnconfirmedUpdate({ device, version }: { device: DeviceSummary; version: string }) {
+	return (
+		<>
+			<p>
+				{device.name} stopped responding while updating to {version}. {lastSeenLabel(device.lastSeenAt)}. The update
+				may have finished or failed. This page will show the result when the device reconnects.
+			</p>
+			<p>Check that the device is on and connected to the internet.</p>
+			{isWindows(device) ? (
+				<p>Then open Skillhold from the Start menu. If it does not open, reinstall it.</p>
+			) : (
+				<p>
+					Then check Skillhold with <code>systemctl --user status skillhold-agent</code>, or without{" "}
+					<code>--user</code> if it was installed for root. If it is stopped, start it with <code>start</code> in
+					place of <code>status</code>.
+				</p>
+			)}
+			<p>Skills and unsent edits stay on the device, even if you reinstall.</p>
+		</>
+	);
+}
+
+function FailedUpdate({ job, device }: { job: UpdateJob; device: DeviceSummary }) {
+	const current = device.agentVersion;
+	if (job.state === "rolled-back")
+		return (
+			<p>
+				Version {job.version} did not start, so Skillhold went back to {job.observedVersion ?? current}.
+			</p>
+		);
+	if (job.errorCode === "rollback-health-failed")
+		return (
+			<>
+				<p>
+					Version {job.version} did not start. Skillhold tried to go back to the previous version, but could not
+					confirm that it works.
+				</p>
+				<p>If {device.name} stays offline, reinstall Skillhold on it. Its skills and unsent edits are safe.</p>
+			</>
+		);
+	return (
+		<>
+			<p>
+				{job.errorCode === "download-failed"
+					? "The download did not finish. Check the device's internet connection."
+					: job.errorCode === "msix-repair-required"
+						? "Windows did not install the new version. If trying again does not help, reinstall Skillhold."
+						: "The new version could not be verified or prepared, so it was not installed."}
+			</p>
+			<p>
+				{device.name} still runs {current}. Its skills and unsent edits are safe.
+			</p>
+		</>
+	);
 }
 
 type UpdateOption = {
@@ -129,7 +193,7 @@ export function ClientUpdates({
 	const updates = useQuery({ ...updatesQuery, refetchInterval: 5_000 });
 
 	const [picker, setPicker] = useState<UpdateOption | null>(null);
-	const [failure, setFailure] = useState<UpdateJob | null>(null);
+	const [detailsId, setDetailsId] = useState<string | null>(null);
 	const requests = useRef<CreateUpdates[]>([]);
 	const submitting = useRef(false);
 	const jobs = updates.data?.jobs ?? [];
@@ -163,7 +227,7 @@ export function ClientUpdates({
 		onSuccess: () => {
 			requests.current = [];
 			setPicker(null);
-			setFailure(null);
+			setDetailsId(null);
 			void client.invalidateQueries({ queryKey: devicesQuery.queryKey });
 		},
 		onSettled: () => {
@@ -179,7 +243,29 @@ export function ClientUpdates({
 			void client.invalidateQueries({ queryKey: updatesQuery.queryKey });
 		}
 	});
-	const retryTarget = failure && options.find(option => option.ids.includes(failure.deviceId));
+	const problem = (device: DeviceSummary) => {
+		const job = latestJob.get(device.deviceId);
+		if (!job || isRevoked(device)) return null;
+		// The device can reach the target version after a failed job, for example through a reinstall.
+		if (job.state === "failed" || job.state === "rolled-back")
+			return newer(job.version, device.agentVersion) ? { job, isUnconfirmed: false } : null;
+		if (job.state === "queued" || terminalStates.has(job.state) || isUnavailable) return null;
+		const lastSign = Math.max(Date.parse(device.lastSeenAt ?? "") || 0, Date.parse(job.updatedAt));
+		return updates.dataUpdatedAt - lastSign > quietUpdateMs ? { job, isUnconfirmed: true } : null;
+	};
+	const detailsDevice = devices.find(device => device.deviceId === detailsId);
+	const details = detailsDevice && problem(detailsDevice);
+	const retryTarget =
+		details && !details.isUnconfirmed ? options.find(option => option.ids.includes(details.job.deviceId)) : undefined;
+	const canReinstall =
+		detailsDevice &&
+		details &&
+		isWindows(detailsDevice) &&
+		(details.isUnconfirmed || details.job.errorCode === "msix-repair-required");
+	const closeDetails = () => {
+		setDetailsId(null);
+		mutation.reset();
+	};
 	const disabled = isUnavailable || !csrfToken || !releases.isSuccess || !updates.isSuccess || mutation.isPending;
 	function submit(release: ReleaseSummary, selection: string[]) {
 		if (submitting.current || disabled || !selection.length) return;
@@ -210,6 +296,13 @@ export function ClientUpdates({
 					Queued · Cancel
 				</button>
 			);
+		const issue = problem(device);
+		if (issue?.isUnconfirmed)
+			return (
+				<button className={styles.failed} onClick={() => setDetailsId(device.deviceId)}>
+					Update not confirmed · Details
+				</button>
+			);
 		if (job && !terminalStates.has(job.state))
 			return (
 				<div
@@ -230,9 +323,9 @@ export function ClientUpdates({
 					Reinstall to enable updates
 				</button>
 			);
-		if (job && (job.state === "failed" || job.state === "rolled-back") && !newer(device.agentVersion, job.version))
+		if (issue)
 			return (
-				<button className={styles.failed} onClick={() => setFailure(job)}>
+				<button className={styles.failed} onClick={() => setDetailsId(device.deviceId)}>
 					Update failed · Details
 				</button>
 			);
@@ -317,7 +410,7 @@ export function ClientUpdates({
 					</button>
 				</div>
 			)}
-			{!picker && !failure && error && (
+			{!picker && !details && error && (
 				<div>
 					{failedRow && <strong>{devices.find(d => d.deviceId === failedRow)?.name}</strong>}
 					{error}
@@ -340,50 +433,45 @@ export function ClientUpdates({
 					}}
 				/>
 			)}
-			{failure && (
+			{detailsDevice && details && (
 				<Dialog
-					title={"Update to " + failure.version + " failed"}
+					title={
+						details.isUnconfirmed
+							? "Update to " + details.job.version + " not confirmed"
+							: "Update to " + details.job.version + " failed"
+					}
 					busy={mutation.isPending}
-					onClose={() => {
-						setFailure(null);
-						mutation.reset();
-					}}
+					onClose={closeDetails}
 				>
-					{failure.state === "rolled-back" && (
-						<p>Rolled back{failure.observedVersion ? " · restored " + failure.observedVersion : ""}</p>
-					)}
-					{failure.errorCode === "msix-repair-required" ? (
-						<p>
-							Windows package repair is required on this device. Reinstall the trusted signed MSIX and reopen
-							Skillhold. Keep enrollment and pending edits. Automatic rollback is not guaranteed for Windows
-							packages.
-						</p>
+					{details.isUnconfirmed ? (
+						<UnconfirmedUpdate device={detailsDevice} version={details.job.version} />
 					) : (
-						<p>Check the device diagnostics before retrying.</p>
+						<FailedUpdate device={detailsDevice} job={details.job} />
 					)}
-					{failure.errorCode && <code>{failure.errorCode}</code>}
+					{details.job.errorCode && <code>{details.job.errorCode}</code>}
 					{error}
 					<footer>
-						{failure.errorCode === "msix-repair-required" ? (
+						{canReinstall && (
 							<button
-								className={styles.primaryButton}
+								className={retryTarget ? styles.secondaryButton : styles.primaryButton}
 								onClick={() => {
-									setFailure(null);
+									closeDetails();
 									onInstall();
 								}}
 							>
 								Reinstall Skillhold
 							</button>
-						) : (
-							retryTarget && (
-								<button
-									className={styles.primaryButton}
-									disabled={disabled}
-									onClick={() => submit(retryTarget.release, [failure.deviceId])}
-								>
-									Update to {retryTarget.release.version}
-								</button>
-							)
+						)}
+						{retryTarget && (
+							<button
+								className={styles.primaryButton}
+								disabled={disabled}
+								onClick={() => submit(retryTarget.release, [detailsDevice.deviceId])}
+							>
+								{retryTarget.release.version === details.job.version
+									? "Try again"
+									: "Update to " + retryTarget.release.version}
+							</button>
 						)}
 					</footer>
 				</Dialog>
