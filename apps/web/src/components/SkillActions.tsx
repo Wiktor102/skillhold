@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { usePopover } from "../hooks/usePopover";
 import styles from "./SkillActions.module.css";
 
 export function SkillActions({
@@ -47,29 +48,7 @@ export function SkillPopover({
 	hover?: boolean;
 	compact?: boolean;
 }) {
-	const [open, setOpen] = useState(false);
-	const root = useRef<HTMLDivElement>(null);
-	const trigger = useRef<HTMLButtonElement>(null);
-	const id = useId();
-	useEffect(() => {
-		if (!open) return;
-		function outside(event: PointerEvent) {
-			if (!root.current?.contains(event.target as Node)) setOpen(false);
-		}
-		function escape(event: KeyboardEvent) {
-			if (!event.defaultPrevented && event.key === "Escape") {
-				event.preventDefault();
-				setOpen(false);
-				trigger.current?.focus();
-			}
-		}
-		document.addEventListener("pointerdown", outside);
-		document.addEventListener("keydown", escape);
-		return () => {
-			document.removeEventListener("pointerdown", outside);
-			document.removeEventListener("keydown", escape);
-		};
-	}, [open]);
+	const { open, setOpen, root, trigger, id, closeToTrigger, onBlur } = usePopover({ ignoreHandledEscape: true });
 	return (
 		<div
 			ref={root}
@@ -85,9 +64,7 @@ export function SkillPopover({
 				if (hover && !event.currentTarget.contains(event.relatedTarget) && event.target.matches(":focus-visible"))
 					setOpen(true);
 			}}
-			onBlur={event => {
-				if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-			}}
+			onBlur={onBlur}
 		>
 			<button
 				ref={trigger}
@@ -106,10 +83,7 @@ export function SkillPopover({
 					id={id}
 					className={styles.dropdown}
 					onClick={event => {
-						if ((event.target as Element).closest("button, a")) {
-							setOpen(false);
-							trigger.current?.focus();
-						}
+						if ((event.target as Element).closest("button, a")) closeToTrigger();
 					}}
 				>
 					{children}

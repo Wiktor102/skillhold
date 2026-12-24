@@ -14,6 +14,104 @@ function count(n: number) {
 	return n + " device" + (n === 1 ? "" : "s");
 }
 
+type UpdateOption = {
+	release: ReleaseSummary;
+	/** Why each device can't take this release, in the order of the device list. */
+	reasons: (string | null)[];
+	/** The devices that can. */
+	ids: string[];
+};
+
+function UpdatePicker({
+	devices,
+	options,
+	initial,
+	disabled,
+	busy,
+	error,
+	onChange,
+	onUpdate,
+	onClose
+}: {
+	devices: DeviceSummary[];
+	options: UpdateOption[];
+	initial: UpdateOption;
+	disabled: boolean;
+	busy: boolean;
+	error: ReactNode;
+	onChange: () => void;
+	onUpdate: (release: ReleaseSummary, deviceIds: string[]) => void;
+	onClose: () => void;
+}) {
+	const [releaseId, setReleaseId] = useState(initial.release.releaseId);
+	const [checked, setChecked] = useState(initial.ids);
+	const selected = options.find(option => option.release.releaseId === releaseId);
+	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
+	return (
+		<Dialog title="Update devices" onClose={onClose} busy={busy}>
+			<p>Offline devices update the next time they connect.</p>
+			{options.map(({ release, reasons, ids }, i) => (
+				<label className={styles.option} key={release.releaseId}>
+					<input
+						type="radio"
+						name="release"
+						checked={releaseId === release.releaseId}
+						disabled={!ids.length || disabled}
+						onChange={() => {
+							setReleaseId(release.releaseId);
+							setChecked(ids);
+							onChange();
+						}}
+					/>
+					<b>{release.version}</b>
+					{i === 0 && <small>Latest</small>}
+					<span>
+						{ids.length
+							? count(ids.length)
+							: reasons.every(r => r === "Already on this version or newer")
+								? "Every device already has this or newer"
+								: new Set(reasons).size === 1
+									? reasons[0]
+									: "No eligible devices"}
+					</span>
+				</label>
+			))}
+			<h3>Devices</h3>
+			{devices.map((d, i) => (
+				<label key={d.deviceId} className={styles.choice}>
+					<input
+						type="checkbox"
+						checked={ids.includes(d.deviceId)}
+						disabled={disabled || !selected || !!selected.reasons[i]}
+						onChange={() => {
+							setChecked(current =>
+								current.includes(d.deviceId)
+									? current.filter(id => id !== d.deviceId)
+									: [...current, d.deviceId]
+							);
+							onChange();
+						}}
+					/>
+					{d.name} <span>{selected?.reasons[i] ?? d.agentVersion}</span>
+				</label>
+			))}
+			{error}
+			<footer>
+				<button className={styles.secondaryButton} disabled={busy} onClick={onClose}>
+					Cancel
+				</button>
+				<button
+					className={styles.primaryButton}
+					disabled={disabled || !ids.length}
+					onClick={() => selected && onUpdate(selected.release, ids)}
+				>
+					Update {count(ids.length)}
+				</button>
+			</footer>
+		</Dialog>
+	);
+}
+
 export function ClientUpdates({
 	devices,
 	csrfToken,
@@ -30,8 +128,7 @@ export function ClientUpdates({
 	const releases = useQuery(releasesQuery);
 	const updates = useQuery({ ...updatesQuery, refetchInterval: 5_000 });
 
-	const [picker, setPicker] = useState<string | null>(null);
-	const [checked, setChecked] = useState<string[]>([]);
+	const [picker, setPicker] = useState<UpdateOption | null>(null);
 	const [failure, setFailure] = useState<UpdateJob | null>(null);
 	const requests = useRef<CreateUpdates[]>([]);
 	const submitting = useRef(false);
@@ -39,7 +136,7 @@ export function ClientUpdates({
 	const latestJob = new Map(jobs.map(job => [job.deviceId, job]));
 	const catalog = releases.data?.releases ?? [];
 	// The signed catalog is ordered by descending semantic version.
-	const options = catalog.map(release => {
+	const options: UpdateOption[] = catalog.map(release => {
 		const reasons = devices.map(device => {
 			const job = latestJob.get(device.deviceId);
 			return updateEligibility(device, release, job ? [job] : []);
@@ -48,8 +145,6 @@ export function ClientUpdates({
 		return { release, reasons, ids };
 	});
 	const available = options.find(option => option.ids.length);
-	const selected = options.find(option => option.release.releaseId === picker);
-	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
 	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
 	const mutation = useMutation({
 		mutationFn: async (batches: CreateUpdates[]) => {
@@ -85,10 +180,6 @@ export function ClientUpdates({
 		}
 	});
 	const retryTarget = failure && options.find(option => option.ids.includes(failure.deviceId));
-	function closePicker() {
-		setPicker(null);
-		mutation.reset();
-	}
 	const disabled = isUnavailable || !csrfToken || !releases.isSuccess || !updates.isSuccess || mutation.isPending;
 	function submit(release: ReleaseSummary, selection: string[]) {
 		if (submitting.current || disabled || !selection.length) return;
@@ -211,8 +302,7 @@ export function ClientUpdates({
 						className={styles.link}
 						onClick={() => {
 							mutation.reset();
-							setPicker(available.release.releaseId);
-							setChecked(available.ids);
+							setPicker(available);
 						}}
 						disabled={disabled}
 					>
@@ -235,67 +325,20 @@ export function ClientUpdates({
 			)}
 			{children(version, catalog)}
 			{picker && (
-				<Dialog title="Update devices" onClose={closePicker} busy={mutation.isPending}>
-					<p>Offline devices update the next time they connect.</p>
-					{options.map(({ release, reasons, ids }, i) => (
-						<label className={styles.option} key={release.releaseId}>
-							<input
-								type="radio"
-								name="release"
-								checked={picker === release.releaseId}
-								disabled={!ids.length || disabled}
-								onChange={() => {
-									setPicker(release.releaseId);
-									setChecked(ids);
-									mutation.reset();
-								}}
-							/>
-							<b>{release.version}</b>
-							{i === 0 && <small>Latest</small>}
-							<span>
-								{ids.length
-									? count(ids.length)
-									: reasons.every(r => r === "Already on this version or newer")
-										? "Every device already has this or newer"
-										: new Set(reasons).size === 1
-											? reasons[0]
-											: "No eligible devices"}
-							</span>
-						</label>
-					))}
-					<h3>Devices</h3>
-					{devices.map((d, i) => (
-						<label key={d.deviceId} className={styles.choice}>
-							<input
-								type="checkbox"
-								checked={ids.includes(d.deviceId)}
-								disabled={disabled || !selected || !!selected.reasons[i]}
-								onChange={() => {
-									setChecked(current =>
-										current.includes(d.deviceId)
-											? current.filter(id => id !== d.deviceId)
-											: [...current, d.deviceId]
-									);
-									mutation.reset();
-								}}
-							/>
-							{d.name} <span>{selected?.reasons[i] ?? d.agentVersion}</span>
-						</label>
-					))}
-					{error}
-					<footer>
-						<button className={styles.secondaryButton} disabled={mutation.isPending} onClick={closePicker}>
-							Cancel
-						</button>
-						<button
-							className={styles.primaryButton}
-							disabled={disabled || !ids.length}
-							onClick={() => selected && submit(selected.release, ids)}
-						>
-							Update {count(ids.length)}
-						</button>
-					</footer>
-				</Dialog>
+				<UpdatePicker
+					devices={devices}
+					options={options}
+					initial={picker}
+					disabled={disabled}
+					busy={mutation.isPending}
+					error={error}
+					onChange={mutation.reset}
+					onUpdate={submit}
+					onClose={() => {
+						setPicker(null);
+						mutation.reset();
+					}}
+				/>
 			)}
 			{failure && (
 				<Dialog

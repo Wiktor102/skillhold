@@ -39,6 +39,17 @@ export function updateText(file: LibraryFileInput, text: string): LibraryFileInp
 	const preserved = original?.includes("\r\n") ? text.replace(/\r?\n/g, "\r\n") : text;
 	return { ...file, contentBase64: bytesToBase64(new TextEncoder().encode(preserved)) };
 }
+export function isSafeUploadPath(path: string) {
+	// Reject unsafe browser paths here; saving still applies the server's full portable-path policy.
+	return (
+		!/[\\:<>"|?*]/u.test(path) &&
+		!Array.from(path).some(character => {
+			const code = character.charCodeAt(0);
+			return code < 32 || (code >= 127 && code <= 159);
+		}) &&
+		path.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..")
+	);
+}
 export interface SharedDraft {
 	version: 1;
 	baseRevisionId: string;
