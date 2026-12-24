@@ -1,8 +1,8 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { localCommand, promotedSkillId } from "../api/deployments";
-import { refreshResources } from "../api/queries";
+import { conflictsQuery, refreshResources } from "../api/queries";
 import { describeApiError, isNetworkError } from "../api/request";
 import { CompactList } from "../components/CompactList";
 import { CreateSkillDialog } from "../components/CreateSkillDialog";
@@ -95,6 +95,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 	const missingComputer = !!computerId && inventory.devices.isSuccess && !selectedComputer;
 	const [creating, setCreating] = useState(false);
 	const { library: query, sharing, shareError, share } = useRowSharing(csrfToken);
+	const conflicts = useQuery(conflictsQuery);
 	// Devices links still use the earlier `group=computer&device=<id>` form; the device alone selects the filter now.
 	useEffect(() => {
 		if (!params.has("group")) return;
@@ -124,6 +125,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 	const searching = searchTerm !== "";
 	const rows = buildLibraryRows({
 		skills: query.data?.skills,
+		conflicts: conflicts.data?.conflicts,
 		computers: computers.map(({ device, inventory }) => ({ device, state: inventory.data })),
 		deviceId: computerId,
 		deleted,
@@ -142,6 +144,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 		!hasFilters &&
 		query.isSuccess &&
 		query.data.skills.every(skill => skill.isDeleted) &&
+		!rows.length &&
 		inventory.devices.isSuccess &&
 		!inventory.enrolledComputers.length;
 
@@ -280,6 +283,14 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 						</button>
 					</p>
 				))}
+			{conflicts.isError && !isNetworkError(conflicts.error) && (
+				<p role="alert">
+					Couldn't check for conflicting versions.{" "}
+					<button className={styles.quiet} onClick={() => void conflicts.refetch()}>
+						Retry conflicts
+					</button>
+				</p>
+			)}
 			{!deleted && !isUnavailable && inventoriesPending && <p role="status">Loading device skills…</p>}
 			{query.isPending && !isUnavailable && (
 				<p role="status" className={styles.statusLine}>
@@ -325,7 +336,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 							<Link to="/devices">Pair a device for local use</Link>
 						</div>
 					</div>
-				) : deleted || !inventoriesPending ? (
+				) : deleted || !(inventoriesPending || conflicts.isPending) ? (
 					<p className={styles.empty}>
 						{searching
 							? `No ${deleted ? "deleted " : ""}skills match your search${selectedComputer ? ` on ${selectedComputer.name}` : ""}.`

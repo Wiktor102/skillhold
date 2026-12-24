@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { refreshResources } from "../api/queries";
 import { UnsavedChangesProvider } from "../components/UnsavedChangesProvider";
 import { LibraryPage } from "./LibraryPage";
 
@@ -57,11 +58,14 @@ function stubServer({
 	devices = [laptop, workstation],
 	inventories,
 	skills,
+	conflicts = () => [],
 	onPost
 }: {
 	devices?: ReturnType<typeof computer>[];
 	inventories: Record<string, Inventory>;
 	skills: unknown[] | ((includeDeleted: boolean) => unknown[]);
+	/** The skills with an open conflict, or a failed response. */
+	conflicts?: () => string[] | Response;
 	onPost?: (url: string, body: unknown) => unknown;
 }) {
 	const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -80,6 +84,11 @@ function stubServer({
 				localSkills: inventory.localSkills ?? [],
 				lastReportedAt: inventory.lastReportedAt === undefined ? now() : inventory.lastReportedAt
 			});
+		}
+		if (url === "/api/library/conflicts") {
+			const open = conflicts();
+			if (open instanceof Response) return open;
+			return Response.json({ conflicts: open.map(skillId => ({ conflictId: `conflict-${skillId}`, skillId })) });
 		}
 		const includeDeleted = url.includes("includeDeleted=true");
 		return Response.json({ skills: typeof skills === "function" ? skills(includeDeleted) : skills });
@@ -102,12 +111,13 @@ function renderLibrary(entry = "/", csrfToken: string | null = "csrf") {
 		],
 		{ initialEntries: [entry] }
 	);
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
-		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+		<QueryClientProvider client={client}>
 			<RouterProvider router={router} />
 		</QueryClientProvider>
 	);
-	return router;
+	return Object.assign(router, { client });
 }
 
 // Finds the row by its title, which is only a link when it opens a single skill.
@@ -518,6 +528,119 @@ it("keeps a deleted skill apart from a new shared skill with its name", async ()
 		"/skills/gone",
 		"/skills/new"
 	]);
+});
+
+it("marks a skill with an open conflict that no device reports, until it is settled", async () => {
+	let open = ["draft", "both"];
+	stubServer({
+		devices: [laptop],
+		inventories: {
+			laptop: {
+				observed: [
+					delivered("draft"),
+					delivered("both", "conflict", { errorCode: "versions_differ", needsAttention: true }),
+					delivered("healthy")
+				]
+			}
+		},
+		skills: [shared("draft", "draft"), shared("both", "both"), shared("healthy", "healthy")],
+		conflicts: () => open
+	});
+	const { client } = renderLibrary();
+	expect(await within(await row("draft")).findByText("Needs attention")).toBeInTheDocument();
+	await waitFor(() =>
+		expect(statuses()).toEqual([
+			["both", "Needs attention"],
+			["draft", "Needs attention"],
+			["healthy", undefined]
+		])
+	);
+	// A conflict its device also reports counts once.
+	expect(chip("Needs attention")).toBe("2");
+	await userEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+	expect(rowNames()).toEqual(["both", "draft"]);
+
+	// What the skill page does after a choice, and what a live update does for a choice made elsewhere.
+	open = ["both"];
+	await refreshResources(client, "conflicts");
+	await waitFor(() => expect(rowNames()).toEqual(["both"]));
+	expect(chip("Needs attention")).toBe("1");
+});
+
+it("lists a deleted skill until the conflict from an outdated draft is settled", async () => {
+	let open = ["gone"];
+	stubServer({
+		devices: [],
+		inventories: {},
+		skills: [gone, shared("ordinary", "ordinary-deletion", { isDeleted: true })],
+		conflicts: () => open
+	});
+	const router = renderLibrary();
+	const item = await row("retired");
+	expect(statuses()).toEqual([["retired", "Deleted · Needs attention"]]);
+	expect(within(item).getByRole("link", { name: "retired" })).toHaveAttribute("href", "/skills/gone");
+	// No device is involved, so the row makes no claim about where the skill is.
+	expect(item.querySelector('[data-cell="secondary"]')).toBeNull();
+	expect(chip("Needs attention")).toBe("1");
+	expect(screen.getByRole("button", { name: "New skill" })).toBeInTheDocument();
+
+	open = [];
+	await refreshResources(router.client, "conflicts");
+	expect(await screen.findByText("No skills yet")).toBeInTheDocument();
+	await router.navigate("/?show=deleted");
+	await waitFor(() =>
+		expect(statuses()).toEqual([
+			["ordinary-deletion", undefined],
+			["retired", undefined]
+		])
+	);
+});
+
+it.each([
+	["edited", "Deleted · Unsynced changes on Laptop"],
+	// The device only has to finish, but the draft still needs a choice.
+	["requested", "Deleted · Needs attention"]
+] as const)("names what a deleted skill with a conflict needs first: device %s", async (state, status) => {
+	stubServer({
+		devices: [laptop],
+		inventories: { laptop: state === "edited" ? deletion.edited() : deletion.requested("keep-local") },
+		skills: [gone],
+		conflicts: () => ["gone"]
+	});
+	renderLibrary();
+	await waitFor(() => expect(statuses()).toEqual([["retired", status]]));
+	expect(chip("Needs attention")).toBe("1");
+});
+
+it("keeps a skill hidden after sharing stopped when only a draft conflict is left", async () => {
+	stubServer({
+		devices: [],
+		inventories: {},
+		skills: [shared("stopped", "stopped", { isShared: false }), shared("draft", "draft")],
+		conflicts: () => ["stopped", "draft"]
+	});
+	renderLibrary();
+	await waitFor(async () => expect(within(await row("draft")).getByText("Needs attention")).toBeInTheDocument());
+	expect(rowNames()).toEqual(["draft"]);
+	expect(chip("Needs attention")).toBe("1");
+});
+
+it("offers a retry when conflicts fail to load", async () => {
+	let failing = true;
+	stubServer({
+		devices: [],
+		inventories: {},
+		skills: [shared("draft", "draft")],
+		conflicts: () => (failing ? Response.json({}, { status: 500 }) : ["draft"])
+	});
+	renderLibrary();
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Couldn't check for conflicting versions.");
+	expect(await row("draft")).toBeInTheDocument();
+	failing = false;
+	await userEvent.click(within(alert).getByRole("button", { name: "Retry conflicts" }));
+	expect(await screen.findByText("Needs attention", { selector: "li *" })).toBeInTheDocument();
+	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("shares a one-device skill from its row with the local promote command", async () => {

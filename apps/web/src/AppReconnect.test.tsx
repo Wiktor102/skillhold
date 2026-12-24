@@ -310,6 +310,7 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 						}
 					]
 				});
+			if (input === "/api/library/conflicts") return Response.json({ conflicts: [] });
 			if (input === "/api/releases") return Response.json({ releases: [] });
 			if (input === "/api/updates") return Response.json({ jobs: [] });
 			throw new Error(`Unexpected synthetic endpoint: ${input}`);
