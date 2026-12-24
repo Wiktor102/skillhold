@@ -4,34 +4,6 @@
 	min-width: 0;
 }
 
-.backLink {
-	composes: crumb from "./SkillPage.module.css";
-}
-
-.header {
-	composes: header from "./SkillPage.module.css";
-}
-
-.titleBlock {
-	composes: titleBlock from "./SkillPage.module.css";
-}
-
-.statusPill {
-	composes: statusPill from "./SkillPage.module.css";
-}
-
-.statusSaved {
-	composes: statusSaved from "./SkillPage.module.css";
-}
-
-.statusDraft {
-	composes: statusDraft from "./SkillPage.module.css";
-}
-
-.actions {
-	composes: actions from "./SkillPage.module.css";
-}
-
 .primaryButton {
 	composes: save from "./SkillPage.module.css";
 }
@@ -40,12 +12,12 @@
 	composes: ghost from "./SkillPage.module.css";
 }
 
-.controls {
-	composes: controls from "./SkillPage.module.css";
+.draftState {
+	composes: draftState from "./SkillPage.module.css";
 }
 
-.footer {
-	composes: footer from "./SkillPage.module.css";
+.renameForm {
+	composes: renameForm from "./SkillPage.module.css";
 }
 
 .error {
@@ -64,62 +36,24 @@
 	composes: line from "./SkillPage.module.css";
 }
 
-.heading {
-	min-width: 0;
-	max-width: 100%;
-}
-
-.subline {
-	composes: subline from "../styles/Page.module.css";
-}
-
-.editorCard {
-	display: grid;
-	gap: 1rem;
-	min-width: 0;
-}
-
-.footer > div {
-	margin-inline-start: auto;
-}
-
-.footer > details {
-	min-width: 0;
-	max-width: 100%;
-}
-
-.footer code {
-	overflow-wrap: anywhere;
-}
-
-.metaGrid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 0.7rem;
-	margin: 0;
-	padding: 1rem 1.2rem;
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	background: var(--card);
-	box-shadow: var(--shadow);
-}
-
-.metaGrid dt {
-	color: var(--ink-faint);
-	font-size: 0.7rem;
-	font-weight: 700;
-}
-
-.metaGrid dd {
-	margin: 0.25rem 0 0;
-	overflow-wrap: anywhere;
+.where {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
 	color: var(--ink);
-	font-size: 0.92rem;
 	font-weight: 600;
 }
 
-@media (max-width: 600px) {
-	.metaGrid {
-		grid-template-columns: 1fr;
-	}
+.folder {
+	position: relative;
+	display: inline-flex;
+	--skill-info-start: 0;
+	--skill-info-end: auto;
+	--skill-info-gap: 0.375rem;
+	--skill-info-trigger-color: var(--ink-soft);
+}
+
+.attention {
+	color: var(--berry);
+	font-weight: 600;
 }

@@ -1,7 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
-import { fetchRecentChanges, fetchLocalActivity, fetchWatcher } from "./activity";
+import { fetchRecentChanges, fetchLocalActivity } from "./activity";
 import { fetchBootstrap } from "./bootstrap";
-import { listSkills } from "./library";
+import { fetchConflicts } from "./conflicts";
+import { getSnapshot, listSkills } from "./library";
 import { fetchDevices } from "./devices";
 import { fetchDeployments } from "./deployments";
 
@@ -23,6 +24,19 @@ export const libraryQuery = (includeDeleted = false) =>
 		queryFn: ({ signal }) => listSkills(includeDeleted, signal),
 		...mutableResource
 	});
+/** One exact version. Versions never change, so a loaded one stays current. */
+export const snapshotQuery = (skillId: string, revisionId: string) =>
+	queryOptions({
+		queryKey: ["library", skillId, "snapshot", revisionId],
+		queryFn: ({ signal }) => getSnapshot(skillId, revisionId, signal),
+		staleTime: Infinity,
+		retry: false
+	});
+export const conflictsQuery = queryOptions({
+	queryKey: ["conflicts"],
+	queryFn: ({ signal }) => fetchConflicts(signal),
+	...mutableResource
+});
 export const deploymentQuery = (deviceId: string) =>
 	queryOptions({
 		queryKey: ["deployment", deviceId],
@@ -30,11 +44,6 @@ export const deploymentQuery = (deviceId: string) =>
 		...mutableResource
 	});
 
-export const watcherQuery = queryOptions({
-	queryKey: ["library-watcher"],
-	queryFn: ({ signal }) => fetchWatcher(signal),
-	...mutableResource
-});
 export const recentChangesQuery = queryOptions({
 	queryKey: ["activity", "shared"],
 	queryFn: ({ signal }) => fetchRecentChanges(signal),

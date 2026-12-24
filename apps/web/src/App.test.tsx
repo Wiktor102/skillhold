@@ -193,16 +193,21 @@ describe("web shell authentication and device routes", () => {
 		const fetchMock = vi.fn(async (input: string) => {
 			if (input === "/api/setup/status") return response({ isConfigured: true });
 			if (input === "/api/auth/session") return response(sessionResponse);
+			if (input === "/api/devices") return response({ devices: [], pairings: [] });
 			if (input.startsWith("/api/library/skills")) return response({ skills: [] });
 			return response({});
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		renderRoute();
 		expect(await screen.findByText(/No skills/)).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Create or import" })).toBeInTheDocument();
-		expect(screen.getByRole("combobox", { name: "Location" })).toHaveValue("all");
+		expect(screen.getByRole("link", { name: "Pair a device for local use" })).toHaveAttribute("href", "/devices");
+		await userEvent.click(screen.getByRole("button", { name: "Create skill or import ZIP" }));
+		expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+		await userEvent.click(screen.getByRole("button", { name: "Import a ZIP" }));
+		expect(screen.getByLabelText("ZIP file")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "More Library options" })).toBeInTheDocument();
 		expect(getRequestOptions(fetchMock, "/api/auth/session").credentials).toBe("same-origin");
-		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=false").credentials).toBe("same-origin");
+		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=true").credentials).toBe("same-origin");
 	});
 
 	it("approves a pending pairing and sends the session CSRF token", async () => {
@@ -245,15 +250,44 @@ describe("web shell authentication and device routes", () => {
 		const user = userEvent.setup();
 		renderRoute("/devices");
 
-		expect(await screen.findByRole("heading", { name: "Pending pairings" })).toBeInTheDocument();
+		expect(await screen.findByText("ABCD-1234")).toBeInTheDocument();
 		expect(screen.getByText("Travel laptop")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Approve" }));
+		await user.click(screen.getByRole("button", { name: "Codes match" }));
 
-		await waitFor(() => expect(screen.getByRole("heading", { name: "Enrolled devices" })).toBeInTheDocument());
 		expect(await screen.findByText("Office desktop")).toBeInTheDocument();
 		const approveOptions = getRequestOptions(fetchMock, "/api/pairings/pairing-1/approve", "POST");
 		expect(approveOptions.credentials).toBe("same-origin");
 		expect((approveOptions.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-fixture-token");
+	});
+
+	it("shows credential expiry and identifies which computer a recovery request belongs to", async () => {
+		const expired = { ...device, credentialExpiresAt: "2020-01-01T00:00:00Z" };
+		const nearExpiry = {
+			...device,
+			deviceId: "fixture-travel",
+			name: "Travel laptop",
+			credentialExpiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(sessionResponse);
+				if (input === "/api/devices")
+					return response({
+						devices: [expired, nearExpiry],
+						pairings: [{ ...pairing, recoverDeviceId: device.deviceId }]
+					});
+				return response({});
+			})
+		);
+		renderRoute("/devices");
+
+		expect(await screen.findByText(/Reconnect Office desktop/)).toBeInTheDocument();
+		await userEvent.click(screen.getByText("Needs to reconnect"));
+		expect(screen.getByRole("dialog")).toHaveTextContent("ABCD-1234");
+		expect(screen.getByRole("dialog")).toHaveTextContent("Codes match");
+		expect(screen.getByText(/Expires soon/)).toBeInTheDocument();
 	});
 
 	it("rejects a pending pairing through the owner endpoint", async () => {
@@ -350,7 +384,10 @@ describe("web shell authentication and device routes", () => {
 		renderRoute("/devices");
 
 		expect(await screen.findByText("Office desktop")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Revoke credential" }));
+		await user.click(screen.getByRole("button", { name: /Actions for/ }));
+		await user.click(screen.getByText("Revoke"));
+		expect(fetchMock.mock.calls.some(c => c[0] === "/api/devices/device-1/revoke")).toBe(false);
+		await user.click(screen.getByText("Revoke access"));
 		expect(getRequestOptions(fetchMock, "/api/devices/device-1/revoke", "POST").credentials).toBe("same-origin");
 
 		await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -402,8 +439,8 @@ describe("web shell authentication and device routes", () => {
 		expect(alert).toHaveTextContent("Devices unavailable");
 		expect(alert).toHaveTextContent("HTTP 503");
 		await user.click(screen.getByRole("button", { name: "Try again" }));
-		expect(await screen.findByText("No pending pairings")).toBeInTheDocument();
-		expect(screen.getByText("No enrolled devices")).toBeInTheDocument();
+		expect(await screen.findByText(/Add your first device/)).toBeInTheDocument();
+		expect(screen.getByText("Add device")).toBeInTheDocument();
 	});
 	it("refetches retained domain queries when another tab restores the owner session", async () => {
 		let authenticated = true;
@@ -460,5 +497,65 @@ describe("web shell authentication and device routes", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
 		expect(devicesCalls).toBeGreaterThan(1);
 		expect(screen.queryByRole("heading", { name: "Devices unavailable" })).not.toBeInTheDocument();
+	});
+	it("stays signed in while a request from before the new session is still failing", async () => {
+		let session: object = { ...sessionResponse, csrfToken: "first" };
+		let expired = false;
+		let holdDevices = false;
+		let changed: (() => void) | null = null;
+		vi.stubGlobal(
+			"BroadcastChannel",
+			class {
+				set onmessage(handler: () => void) {
+					changed = handler;
+				}
+				close() {}
+				postMessage() {}
+			}
+		);
+		let skillsLoaded = 0;
+		const failed = new Set<string>();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(session);
+				if (expired) {
+					failed.add(input);
+					return response(null, 401);
+				}
+				if (input === "/api/devices") {
+					if (holdDevices) return new Promise(() => {});
+					return response({ devices: [], pairings: [] });
+				}
+				if (String(input).startsWith("/api/library/skills")) {
+					skillsLoaded++;
+					return response({ skills: [] });
+				}
+				return response({});
+			})
+		);
+		renderRoute("/");
+		await screen.findByRole("heading", { name: "Library" });
+		await waitFor(() => expect(skillsLoaded).toBeGreaterThan(0));
+		const switchTo = (next: object) =>
+			act(async () => {
+				session = next;
+				changed?.();
+			});
+
+		// Every request on the page fails, then the owner signs in and only some of them have recovered.
+		expired = true;
+		await switchTo({ ...sessionResponse, csrfToken: "second" });
+		await waitFor(() => expect(failed.size).toBeGreaterThan(2));
+		await switchTo({ isAuthenticated: false, expiresAt: null, csrfToken: null });
+		await screen.findByRole("dialog", { name: "Sign in again" });
+		expired = false;
+		holdDevices = true;
+		const before = skillsLoaded;
+		await switchTo({ ...sessionResponse, csrfToken: "third" });
+		await waitFor(() => expect(skillsLoaded).toBeGreaterThan(before));
+		await act(async () => new Promise(done => setTimeout(done, 50)));
+		expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
 	});
 });

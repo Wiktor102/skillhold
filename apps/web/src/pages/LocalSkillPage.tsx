@@ -9,9 +9,13 @@ import type { LibraryFileInput } from "../api/library";
 import { describeApiError, ApiRequestError, isNetworkError } from "../api/request";
 import { useServerConnection } from "../hooks/useServerConnection";
 import { lastSeenLabel } from "../components/lastSeenLabel";
+import { LibraryBackLink } from "../components/LibraryBackLink";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import styles from "./LocalSkillPage.module.css";
-import { LocalSkillMenu } from "./LocalSkillMenu";
+import { SkillActions, SkillPopover } from "../components/SkillActions";
+import { SkillHeader, SkillSummary } from "../components/SkillHeader";
+import { decodeText } from "../editor/files";
+import { frontmatterDescription } from "../editor/frontmatter";
 const SkillFilesEditor = lazy(() =>
 	import("../components/SkillFilesEditor").then(module => ({ default: module.SkillFilesEditor }))
 );
@@ -55,6 +59,16 @@ function LocalSkillSession({
 	const [pending, setPending] = useState<LocalCommand | null>(null);
 	const [message, setMessage] = useState("");
 	const [sharingSkillId, setSharingSkillId] = useState<string | null>(null);
+	const [renaming, setRenaming] = useState<string | null>(null);
+	const renameDialog = useRef<HTMLDialogElement>(null);
+	const renameOpen = renaming !== null;
+	useEffect(() => {
+		if (renameOpen) renameDialog.current?.showModal();
+	}, [renameOpen]);
+	function closeRename() {
+		renameDialog.current?.close();
+		setRenaming(null);
+	}
 	useUnsavedChanges(dirty);
 	const skill: LocalInventory | undefined = inventory.data?.localSkills.find(item => item.skillId === skillId);
 	const sharedLibrary = useQuery({
@@ -75,6 +89,7 @@ function LocalSkillSession({
 	const personal = skill?.kind === "personal" || skill?.kind === "managed";
 	const alias = skill?.relationship === "alias";
 	const editable = personal && !following && !alias && sharingSkillId === null;
+	const canStartSharing = editable && (!skill?.sharedSkillId || canReshare);
 	const owner = devices.data?.devices.find(device => device.deviceId === deviceId);
 	const revoked = owner?.revokedAt != null || owner?.state.toLowerCase() === "revoked";
 	const online = !isUnavailable && owner !== undefined && !revoked && deviceOnline(inventory.data);
@@ -107,7 +122,7 @@ function LocalSkillSession({
 					setRevision(result.revisionId);
 					setName(result.name);
 					setDirty(false);
-					setMessage(request.action === "edit" ? "Saved on this computer." : "Loaded from the owning device.");
+					if (request.action === "edit") setMessage("Saved on this device.");
 				} else if (request.action === "delete") {
 					setDirty(false);
 					navigate("/");
@@ -116,7 +131,7 @@ function LocalSkillSession({
 					setSharingSkillId(result.skillId);
 					setMessage("Sharing queued. Opening the shared skill when publication completes.");
 				} else {
-					setMessage("Sharing queued. This skill will follow shared changes on all paired computers.");
+					setMessage("Sharing queued. This skill will follow shared changes on all paired devices.");
 				}
 				setPending(null);
 				void client.invalidateQueries({ queryKey: ["deployment", deviceId] });
@@ -145,7 +160,7 @@ function LocalSkillSession({
 	}, [hasSkill, online, csrfToken, inventoryRevision, skillId, execute]);
 	function command(action: string) {
 		if (!csrfToken || !online || busy || pending !== null || (action === "edit" && (!dirty || !editable))) return;
-		if (action === "promote" && (!editable || dirty || (skill?.sharedSkillId && !canReshare))) return;
+		if (action === "promote" && (!canStartSharing || dirty)) return;
 		void execute({
 			operationId: newOperationId(),
 			skillId,
@@ -154,44 +169,137 @@ function LocalSkillSession({
 			...(action === "edit" ? { name, files } : {})
 		});
 	}
+	const canRename = editable && !!csrfToken && online && !busy && pending === null;
+	function rename(next: string) {
+		if (!canRename) return;
+		setName(next);
+		setDirty(true);
+		void execute({
+			operationId: newOperationId(),
+			skillId,
+			action: "edit",
+			expectedRevisionId: revision ?? skill?.revisionId ?? null,
+			name: next,
+			files
+		});
+	}
+	function discard() {
+		if (!window.confirm("Discard your unsaved changes and load the version on this device?")) return;
+		setFiles(null);
+		setRevision(null);
+		setDirty(false);
+		if (csrfToken && online)
+			void execute({
+				operationId: newOperationId(),
+				skillId,
+				action: "read",
+				expectedRevisionId: skill?.revisionId ?? null
+			});
+	}
+	const computer = owner?.name ?? "this device";
+	const skillFile = files?.find(file => file.relativePath === "SKILL.md");
+	const skillText = skillFile ? decodeText(skillFile) : null;
+	const shareBlocked =
+		!canStartSharing || !csrfToken || !online || busy || dirty || !skill?.revisionId || pending !== null;
 	return (
 		<div className={styles.page}>
-			<Link className={styles.backLink} to="/">
-				← Library
-			</Link>
-			<header className={styles.header}>
-				<div className={styles.heading}>
-					<div className={styles.titleBlock}>
-						<h1>{skill?.name ?? "Machine-local skill"}</h1>
-						{files && revision && (
-							<span className={`${styles.statusPill} ${dirty ? styles.statusDraft : styles.statusSaved}`}>
-								{dirty ? "Unsaved draft" : "Saved"}
-							</span>
-						)}
-					</div>
-					<p className={styles.subline}>
-						{following
-							? "Shared delivery on this computer"
-							: personal
-								? `Only on ${owner?.name ?? "this computer"}`
-								: skill
-									? builtinLabel(skill)
-									: "Built-in"}
-					</p>
-				</div>
+			<LibraryBackLink />
+			<SkillHeader
+				title={(files && name) || skill?.name || "Skill"}
+				description={skillText === null ? undefined : frontmatterDescription(skillText)}
+				menu={
+					skill && (
+						<SkillActions label="Skill actions">
+							{editable && files && (
+								<button type="button" disabled={!canRename} onClick={() => setRenaming(name)}>
+									<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+										<path d="m15 5 4 4M4 20l4-1 12-12a2.83 2.83 0 0 0-4-4L4 15l-1 5h1Z" />
+									</svg>
+									Rename
+								</button>
+							)}
+							<button
+								type="button"
+								disabled={!csrfToken || !online || busy || dirty || pending !== null}
+								onClick={() => command("read")}
+							>
+								<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+									<path d="M21 4v6h-6M3 20v-6h6M20.7 10a9 9 0 0 0-15-4.7L3.5 8m-.2 6a9 9 0 0 0 15 4.7l2.2-2.7" />
+								</svg>
+								{files ? `Reload from ${computer}` : `Read from ${computer}`}
+							</button>
+							{skill.sharedSkillId && !canReshare ? (
+								<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link>
+							) : null}
+							{editable && (
+								<button
+									type="button"
+									data-danger
+									disabled={
+										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
+									}
+									onClick={() => {
+										if (window.confirm(`Delete this skill from ${computer}?`)) command("delete");
+									}}
+								>
+									<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+										<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5" />
+									</svg>
+									Delete from {computer}
+								</button>
+							)}
+						</SkillActions>
+					)
+				}
+			>
 				{skill && (
-					<div className={styles.actions}>
-						<button
-							className={styles.secondaryButton}
-							type="button"
-							disabled={!csrfToken || !online || busy || dirty || pending !== null}
-							onClick={() => command("read")}
-						>
-							{files ? "Reload from computer" : "Read from computer"}
-						</button>
-					</div>
+					<SkillSummary>
+						<span className={styles.where}>
+							{following
+								? `Shared copy on ${computer}`
+								: personal
+									? `Only on ${computer}`
+									: `${builtinLabel(skill)} on ${computer}`}
+							{skill.location && (
+								<span className={styles.folder}>
+									<SkillPopover
+										hover
+										label={`Skill folder on ${computer}`}
+										triggerContent={
+											<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+												<path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+											</svg>
+										}
+									>
+										<code>{skill.location}</code>
+									</SkillPopover>
+								</span>
+							)}
+						</span>
+						{revoked ? (
+							<span>Device removed</span>
+						) : isUnavailable ? (
+							<span>{lastSeenLabel(owner?.lastSeenAt)}</span>
+						) : !online ? (
+							<span>Offline</span>
+						) : null}
+						{(skill.status === "conflict" || skill.status === "invalid") && (
+							<span className={styles.attention}>Needs attention</span>
+						)}
+						{(canStartSharing || sharingSkillId) && (
+							<button
+								type="button"
+								data-pill=""
+								disabled={shareBlocked}
+								title={sharingSkillId ? undefined : `Share ${skill.name} with all devices`}
+								onClick={() => command("promote")}
+							>
+								{sharingSkillId ? "Sharing…" : "Share"}
+							</button>
+						)}
+					</SkillSummary>
 				)}
-			</header>
+			</SkillHeader>
 			{!csrfToken && (
 				<p role="alert" className={styles.error}>
 					Sign in again to read or change this skill. Your draft remains here.
@@ -207,7 +315,7 @@ function LocalSkillSession({
 			)}
 			{inventory.isPending && !isUnavailable && (
 				<p role="status" className={styles.notice}>
-					Loading metadata…
+					Loading skill…
 				</p>
 			)}
 			{isUnavailable && !inventory.data && (
@@ -235,8 +343,8 @@ function LocalSkillSession({
 			)}
 			{skill?.relationship === "source" && sharedSkill?.isShared !== false && !sharedSkill?.isDeleted && (
 				<p className={styles.notice}>
-					The original in this location stays on this computer. Changes here do not synchronize.{" "}
-					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across computers.
+					The original in this location stays on this device. Changes here do not synchronize.{" "}
+					<Link to={`/skills/${skill.sharedSkillId}`}>Open the shared skill</Link> to edit it across devices.
 				</p>
 			)}
 			{skill && (
@@ -244,8 +352,8 @@ function LocalSkillSession({
 					{!online && (!isUnavailable || revoked) && (
 						<p className={styles.notice}>
 							{revoked
-								? "This device is revoked. Local actions are unavailable."
-								: "Reconnect this computer to read or change this skill."}
+								? `${computer} was removed from Skillhold, so this skill can't be read or changed.`
+								: `Reconnect ${computer} to read or change this skill.`}
 						</p>
 					)}
 					{skill.sharedSkillId && skill.relationship === "exception" && (
@@ -257,7 +365,7 @@ function LocalSkillSession({
 				</>
 			)}
 			{!inventory.isPending && inventory.data && !skill && (
-				<p className={styles.notice}>This skill is absent from the device inventory.</p>
+				<p className={styles.notice}>This skill is no longer on {computer}.</p>
 			)}
 			{error != null && (!isNetworkError(error) || !isUnavailable) && (
 				<p role="alert" className={styles.error}>
@@ -290,8 +398,8 @@ function LocalSkillSession({
 			)}
 			{revision && skill?.revisionId && revision !== skill.revisionId && (
 				<p role="status" className={styles.notice}>
-					The device reports a different revision. Your draft remains here. Save will check the loaded revision;
-					discard your changes and read again to load the device copy.
+					{computer} has a newer version. Your draft stays here. Saving checks the version you loaded; discard your
+					changes to load the newer one.
 				</p>
 			)}
 			{message && (
@@ -301,121 +409,89 @@ function LocalSkillSession({
 			)}
 			{busy && (
 				<p role="status" className={styles.line}>
-					Waiting for the owning device…
+					{pending?.action === "read" ? `Loading from ${computer}…` : `Waiting for ${computer}…`}
 				</p>
 			)}
-			{files && (
-				<section className={styles.editorCard}>
-					<div className={styles.controls}>
+			{renaming !== null && (
+				<dialog
+					ref={renameDialog}
+					className="draft-dialog"
+					aria-labelledby="rename-local-skill-title"
+					onCancel={event => {
+						event.preventDefault();
+						closeRename();
+					}}
+				>
+					<form
+						className={styles.renameForm}
+						onSubmit={event => {
+							event.preventDefault();
+							const next = renaming.trim();
+							if (!next || next === name) return;
+							closeRename();
+							rename(next);
+						}}
+					>
+						<h2 id="rename-local-skill-title">Rename skill</h2>
 						<label>
 							Skill name
-							<input
-								value={name}
-								disabled={!editable || busy || pending !== null}
-								onChange={event => {
-									setName(event.target.value);
-									setDirty(true);
-								}}
-							/>
+							<input value={renaming} onChange={event => setRenaming(event.target.value)} required />
 						</label>
-						{editable && (
+						<div className="dialog-actions">
+							<button className={styles.secondaryButton} type="button" onClick={closeRename}>
+								Cancel
+							</button>
 							<button
 								className={styles.primaryButton}
-								type="button"
-								disabled={!csrfToken || !online || busy || !dirty || pending !== null}
-								onClick={() => command("edit")}
+								disabled={!canRename || !renaming.trim() || renaming.trim() === name}
 							>
-								Save
+								{dirty ? "Save name and draft" : "Save name"}
 							</button>
-						)}
-						{dirty && (
-							<button
-								className={styles.secondaryButton}
-								type="button"
-								disabled={busy || pending !== null}
-								onClick={() => {
-									if (window.confirm("Discard this local draft?")) {
-										setFiles(null);
-										setRevision(null);
-										setDirty(false);
-									}
-								}}
-							>
-								Discard draft
-							</button>
-						)}
-					</div>
-					<Suspense fallback={<p>Loading editor…</p>}>
-						<SkillFilesEditor
-							editSessionKey={`${deviceId}:${skillId}:${revision}`}
-							files={files}
-							onChange={next => {
-								setFiles(next);
-								setDirty(true);
-							}}
-							readOnly={!editable || busy || pending !== null}
-							onSave={() => command("edit")}
-							saving={busy}
-						/>
-					</Suspense>
-				</section>
+						</div>
+					</form>
+				</dialog>
 			)}
-			{skill && (
-				<div className={styles.footer}>
-					<details>
-						<summary>Computer details</summary>
-						<dl className={styles.metaGrid}>
-							<div>
-								<dt>Status</dt>
-								<dd>{skill.status}</dd>
-							</div>
-							<div>
-								<dt>Computer</dt>
-								<dd>
-									{revoked
-										? "Revoked"
-										: isUnavailable
-											? lastSeenLabel(owner?.lastSeenAt)
-											: online
-												? "Online"
-												: "Offline"}
-								</dd>
-							</div>
-						</dl>
-						{skill.location && (
-							<details>
-								<summary>Location</summary>
-								<code>{skill.location}</code>
-							</details>
-						)}
-					</details>
-					{skill && editable && (
-						<LocalSkillMenu>
-							{skill.sharedSkillId && !canReshare ? (
-								<Link to={`/skills/${skill.sharedSkillId}`}>Manage sharing</Link>
-							) : (
-								<button
-									type="button"
-									disabled={
-										!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null
-									}
-									onClick={() => command("promote")}
-								>
-									Share across computers
-								</button>
-							)}
-							<button
-								type="button"
-								disabled={!csrfToken || !online || busy || dirty || !skill.revisionId || pending !== null}
-								onClick={() => {
-									if (window.confirm("Delete this skill from this computer?")) command("delete");
-								}}
-							>
-								Delete from this computer
-							</button>
-						</LocalSkillMenu>
-					)}
-				</div>
+			{files && (
+				<Suspense fallback={<p>Loading editor…</p>}>
+					<SkillFilesEditor
+						editSessionKey={`${deviceId}:${skillId}:${revision}`}
+						files={files}
+						onChange={next => {
+							setFiles(next);
+							setDirty(true);
+						}}
+						readOnly={!editable || busy || pending !== null}
+						onSave={() => command("edit")}
+						saving={busy}
+						actions={
+							(editable || dirty) && (
+								<>
+									<span className={styles.draftState} role="status" aria-hidden={!dirty}>
+										Unsaved draft
+									</span>
+									<button
+										className={styles.secondaryButton}
+										type="button"
+										disabled={!dirty || busy || pending !== null}
+										onClick={discard}
+									>
+										Discard
+									</button>
+									{editable && (
+										<button
+											className={styles.primaryButton}
+											type="button"
+											disabled={!csrfToken || !online || busy || !dirty || pending !== null}
+											onClick={() => command("edit")}
+										>
+											{dirty && busy ? "Saving…" : "Save"}
+										</button>
+									)}
+								</>
+							)
+						}
+					/>
+				</Suspense>
 			)}
 		</div>
 	);

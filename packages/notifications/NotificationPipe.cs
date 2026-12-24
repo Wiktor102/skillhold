@@ -108,7 +108,11 @@ public sealed class NotificationPipeServer : IAsyncDisposable {
 				using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 				requestTimeout.CancelAfter(TimeSpan.FromSeconds(30));
 				await HandleConnectionAsync(server, requestTimeout.Token);
-			} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+			} catch (Exception exception) when (
+				cancellationToken.IsCancellationRequested &&
+				exception is OperationCanceledException or IOException) {
+				// While stopping, a tray that disconnects mid-frame can surface
+				// as end-of-stream before the cancellation is observed.
 				break;
 			} catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
 				// A client that never completes a frame cannot hold the

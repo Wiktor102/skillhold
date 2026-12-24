@@ -21,7 +21,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 	private readonly HttpClient client;
-	private readonly string? credential;
+	private string? credential;
 
 	public BackgroundServiceApiClient(Uri serverUri, string? credential = null, HttpMessageHandler? handler = null) {
 		client = handler is null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler, disposeHandler: false);
@@ -55,13 +55,22 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 
 	public Task<ClaimPairingResponse> ClaimPairingAsync(
 		Guid pairingId,
-		CancellationToken cancellationToken) =>
-		SendAsync<ClaimPairingResponse>(HttpMethod.Post, $"api/pairings/{pairingId:D}/claim", new { }, cancellationToken);
+		CancellationToken cancellationToken,
+		string? recoveryCredential = null) =>
+		SendAsync<ClaimPairingResponse>(HttpMethod.Post, $"api/pairings/{pairingId:D}/claim", null, cancellationToken,
+			recoveryCredential: recoveryCredential);
 
 	public Task<HeartbeatResponse> HeartbeatAsync(
 		HeartbeatRequest request,
-		CancellationToken cancellationToken) =>
-		SendAsync<HeartbeatResponse>(HttpMethod.Post, "api/devices/me/heartbeat", request, cancellationToken);
+		CancellationToken cancellationToken,
+		string? credentialOverride = null) =>
+		SendAsync<HeartbeatResponse>(HttpMethod.Post, "api/devices/me/heartbeat", request, cancellationToken,
+			credentialOverride: credentialOverride);
+
+	public Task<DeviceSummaryResponse> GetCurrentDeviceAsync(CancellationToken cancellationToken, string? credentialOverride = null) =>
+		SendAsync<DeviceSummaryResponse>(HttpMethod.Get, "api/devices/me", null, cancellationToken, credentialOverride: credentialOverride);
+
+	internal void UseCredential(string value) => credential = value;
 
 	public Task<LibraryChangeListResponse> ListChangesAsync(
 		long after,
@@ -98,16 +107,6 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 			request,
 			cancellationToken);
 
-	public Task<LibraryMutationResponse> DeleteAsync(
-		Guid skillId,
-		DeleteSkillRequest request,
-		CancellationToken cancellationToken) =>
-		SendAsync<LibraryMutationResponse>(
-			HttpMethod.Post,
-			$"api/devices/me/library/skills/{skillId:D}/delete",
-			request,
-			cancellationToken);
-
 	public async Task AcknowledgeAsync(
 		DeviceLibraryAcknowledgementRequest request,
 		CancellationToken cancellationToken) =>
@@ -139,14 +138,20 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		object? body,
 		CancellationToken cancellationToken,
 		bool allowEmpty = false,
-		bool authenticate = true) {
-		if (authenticate && credential is not null && client.BaseAddress!.Scheme == Uri.UriSchemeHttp) {
+		bool authenticate = true,
+		string? credentialOverride = null,
+		string? recoveryCredential = null) {
+		var requestCredential = authenticate ? credentialOverride ?? credential : null;
+		if (requestCredential is not null && client.BaseAddress!.Scheme == Uri.UriSchemeHttp) {
 			var bootstrap = await GetBootstrapAsync(cancellationToken);
 			Program.EnsureDevelopmentTransport(client.BaseAddress, bootstrap);
 		}
 		using var request = new HttpRequestMessage(method, path);
-		if (authenticate && credential is not null) {
-			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+		if (requestCredential is not null) {
+			request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", requestCredential);
+		}
+		if (recoveryCredential is not null) {
+			request.Headers.Add(PairingHeaders.RecoveryCredential, recoveryCredential);
 		}
 		if (body is not null) {
 			request.Content = JsonContent.Create(body, options: JsonOptions);
@@ -170,8 +175,12 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 			return default!;
 		}
 
-		return await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken) ??
-			throw new InvalidDataException("The server returned an empty response.");
+		try {
+			return await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken) ??
+				throw new InvalidDataException("The server returned an empty response.");
+		} catch (JsonException) {
+			throw new InvalidDataException("The server returned an invalid JSON response.");
+		}
 	}
 
 	private static async Task<(string Code, string Message)> ReadProblemAsync(

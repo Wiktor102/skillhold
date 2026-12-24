@@ -39,9 +39,4 @@ internal static class AuthDatabaseValues {
 		parsed = default;
 		return false;
 	}
-
-	public static string? OptionalString(object value) => value is DBNull ? null : value as string;
-
-	public static DateTimeOffset? OptionalDateTimeOffset(object value) =>
-		TryParseDateTimeOffset(value, out var parsed) ? parsed : null;
 }

@@ -6,6 +6,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { python } from "@codemirror/lang-python";
 import { defaultHighlightStyle, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
+import { frontmatterSyntax, skillFrontmatter } from "./skillFrontmatter";
 
 const studioTheme = EditorView.theme(
 	{
@@ -38,10 +39,12 @@ const studioTheme = EditorView.theme(
 
 // Preserve CodeMirror's syntax emphasis while using the Studio palette in both
 // modes. The fallback highlight colors assume a light canvas.
+// Headings, the only bold and underlined style, stay bold without the line.
 const studioHighlighting = syntaxHighlighting(
 	HighlightStyle.define(
 		defaultHighlightStyle.specs.map(spec => ({
 			...spec,
+			...(spec.fontWeight ? { textDecoration: undefined } : {}),
 			...(spec.color
 				? { color: ["#164", "#a11", "#085", "#167"].includes(spec.color) ? "var(--pine)" : "var(--ink-soft)" }
 				: {})
@@ -54,18 +57,20 @@ export default function CodeEditor({
 	readOnly,
 	extension,
 	onChange,
-	label
+	label,
+	inlineFrontmatter = false
 }: {
 	value: string;
 	readOnly: boolean;
 	extension?: string;
 	onChange: (value: string) => void;
 	label: string;
+	inlineFrontmatter?: boolean;
 }) {
 	const extensions = useMemo(() => {
 		const language =
 			extension === "md"
-				? markdown()
+				? markdown({ extensions: inlineFrontmatter ? frontmatterSyntax : [] })
 				: extension === "json"
 					? json()
 					: ["js", "jsx", "ts", "tsx"].includes(extension ?? "")
@@ -80,9 +85,10 @@ export default function CodeEditor({
 			language,
 			studioHighlighting,
 			EditorView.lineWrapping,
-			EditorView.contentAttributes.of({ "aria-label": label })
+			EditorView.contentAttributes.of({ "aria-label": label }),
+			...(inlineFrontmatter ? [skillFrontmatter({ readOnly })] : [])
 		].flat();
-	}, [extension, label]);
+	}, [extension, label, inlineFrontmatter, readOnly]);
 	return (
 		<CodeMirror
 			value={value}

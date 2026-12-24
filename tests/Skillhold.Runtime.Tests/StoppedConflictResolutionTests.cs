@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
-using Skillhold.Agent;
-using Skillhold.AgentAdapters;
 using Skillhold.Contracts.Transport;
 using static Skillhold.Runtime.Tests.ImportDeploymentTestSupport;
 
 namespace Skillhold.Runtime.Tests;
+
+using Agent = ImportDeploymentTestSupport.DeploymentTestAgent;
 
 public sealed class StoppedConflictResolutionTests {
 	[Theory]
@@ -100,65 +100,5 @@ public sealed class StoppedConflictResolutionTests {
 		Assert.Equal(accepted, replay);
 		Assert.Equal(accepted.RevisionId, (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{initial.SkillId:D}"))!.Skill.RevisionId);
 		Assert.False((await fixture.Client.GetFromJsonAsync<SkillSharingState>($"/api/library/skills/{initial.SkillId:D}/sharing"))!.IsShared);
-	}
-
-	private static Task<LibraryMutationResponse> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture,
-		string name, string text, byte[]? binary = null) => fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-		"/api/library/skills", new(Guid.NewGuid(), name, Inputs(text, binary), null));
-
-	private static LibraryFileInput[] Inputs(string text, byte[]? binary) => binary is null
-		? [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text)))]
-		: [new("SKILL.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text))), new("assets/blob.bin", Convert.ToBase64String(binary))];
-
-	private static async Task WriteSkillAsync(Agent agent, string name, string text, byte[]? binary = null) {
-		Directory.CreateDirectory(agent.Directory(name));
-		await File.WriteAllTextAsync(agent.File(name), text);
-		if (binary is not null) {
-			Directory.CreateDirectory(Path.GetDirectoryName(agent.File(name, "assets/blob.bin"))!);
-			await File.WriteAllBytesAsync(agent.File(name, "assets/blob.bin"), binary);
-		}
-	}
-
-	private static async Task SetActionAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, Agent agent,
-		LibraryMutationResponse shared, string action, Skillhold.Contracts.Transport.LocalSkillInventoryItem? local = null) {
-		var state = await agent.Api.GetDeploymentsAsync(CancellationToken.None);
-		var desired = Assert.Single(state.Desired, item => item.SkillId == shared.SkillId);
-		await fixture.SendOwnerMutationAsync<DeviceSkillActionRequest, DeploymentSelection>(
-			$"/api/devices/{agent.DeviceId:D}/deployment/skills/{shared.SkillId:D}/action",
-			new(Guid.NewGuid(), desired.OperationId, action, shared.RevisionId!.Value, local?.RevisionId, local?.SkillId));
-	}
-
-	private sealed class Agent : IAsyncDisposable {
-		private readonly TargetDiscoveryOptions options;
-		private Agent(Guid deviceId, BackgroundServicePaths paths, TargetDiscoveryOptions options, string home,
-			BackgroundServiceApiClient api) {
-			DeviceId = deviceId; Paths = paths; this.options = options; Home = home; Api = api;
-			Sync = new(paths, api); Coordinator = new(paths, api, Sync, options);
-		}
-		public Guid DeviceId { get; }
-		public BackgroundServicePaths Paths { get; }
-		public string Home { get; }
-		public BackgroundServiceApiClient Api { get; }
-		public BackgroundServiceReconciler Sync { get; private set; }
-		public DeploymentCoordinator Coordinator { get; private set; }
-		public string Directory(string name) => Path.Combine(Home, ".agents", "skills", name);
-		public string File(string name, string relative = "SKILL.md") => Path.Combine(Directory(name), relative);
-		public static async Task<Agent> CreateAsync(DeviceSynchronizationIntegrationTests.Fixture fixture, string name) {
-			var enrolled = await fixture.EnrollAsync(name);
-			var (paths, options, home) = IsolatedAgent(fixture.Root);
-			System.IO.Directory.Delete(Path.Combine(home, ".codex"));
-			System.IO.Directory.Delete(Path.Combine(home, ".cursor"));
-			return new(enrolled.DeviceId, paths, options, home, fixture.CreateApi(enrolled.Credential));
-		}
-		public async Task CycleAsync() {
-			await Coordinator.CaptureAsync(CancellationToken.None);
-			_ = await Sync.ReconcileAsync(CancellationToken.None);
-			await Coordinator.ReconcileAsync(CancellationToken.None);
-		}
-		public async Task RestartAsync() {
-			await Sync.DisposeAsync();
-			Sync = new(Paths, Api); Coordinator = new(Paths, Api, Sync, options);
-		}
-		public async ValueTask DisposeAsync() { await Sync.DisposeAsync(); Api.Dispose(); }
 	}
 }

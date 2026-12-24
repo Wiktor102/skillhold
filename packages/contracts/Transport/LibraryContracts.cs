@@ -38,12 +38,6 @@ public sealed record ImportSkillArchiveRequest(
 	string ArchiveBase64,
 	string? Provenance = null);
 
-public sealed record ImportSkillPathRequest(
-	Guid OperationId,
-	string Name,
-	string ApprovedPath,
-	string? Provenance = null);
-
 public enum LibraryConflictResolution {
 	KeepCanonical,
 	UseIncoming,
@@ -69,7 +63,7 @@ public sealed record LibrarySkillSummary(
 	bool IsDeleted,
 	DateTimeOffset UpdatedAt,
 	string? Description,
-	string ValidationStatus, bool IsShared = true);
+	bool IsShared);
 
 public sealed record LibrarySkillDetail(
 	LibrarySkillSummary Skill,
@@ -120,22 +114,11 @@ public sealed record LibraryChange(
 	Guid OperationId,
 	DateTimeOffset CommittedAt,
 	Guid? ConflictId = null,
-	string? Source = null);
+	string? Source = null,
+	string? SkillName = null,
+	// Name of the revision this one was based on. Null when the revision is the skill's first.
+	string? PreviousSkillName = null);
 
 public sealed record LibraryChangeListResponse(
 	long NextCursor,
 	IReadOnlyList<LibraryChange> Changes);
-
-public sealed record LibraryWatcherIssue(
-	string Code,
-	string? RelativePath,
-	string Message,
-	bool IsTransient);
-
-public sealed record LibraryWatcherStatusResponse(
-	string State,
-	DateTimeOffset At,
-	DateTimeOffset? LastValidScanAt,
-	DateTimeOffset? LastPublishedChangeAt,
-	IReadOnlyList<LibraryWatcherIssue> Issues,
-	string? Message);

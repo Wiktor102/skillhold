@@ -1,7 +1,7 @@
 import type { components } from "@skillhold/api-client";
+import { newOperationId } from "./operationId";
 import { requestJson, postJson } from "./request";
 export type DeploymentState = components["schemas"]["DeploymentStateResponse"];
-export type DeploymentRequest = components["schemas"]["SetDeploymentRequest"];
 export type LocalCommand = components["schemas"]["LocalSkillCommandRequest"];
 export type LocalResult = components["schemas"]["LocalSkillCommandResponse"];
 export type LocalInventory = components["schemas"]["LocalSkillInventoryItem"];
@@ -19,15 +19,6 @@ export function fetchDeployments(id: string, signal?: AbortSignal): Promise<Depl
 	});
 }
 
-export function setDeployment(id: string, target: string, skill: string, request: DeploymentRequest, csrf: string) {
-	return postJson(
-		`${endpoint(id)}/targets/${encodeURIComponent(target)}/skills/${encodeURIComponent(skill)}`,
-		"updating device skills",
-		request,
-		csrf,
-		parse<components["schemas"]["DeploymentSelection"]>
-	);
-}
 export async function localCommand(id: string, request: LocalCommand, csrf: string): Promise<LocalResult> {
 	const result = await postJson(
 		`${endpoint(id)}/local-commands`,
@@ -46,14 +37,37 @@ export function deviceOnline(state: DeploymentState | undefined): boolean {
 	return state?.lastReportedAt != null && Date.now() - new Date(state.lastReportedAt).getTime() < 90_000;
 }
 
-export function skillDeviceAction(
-	id: string,
+export type SkillAction = {
+	deviceId: string;
+	skillId: string;
+	request: components["schemas"]["DeviceSkillActionRequest"];
+};
+
+/** An action checked against the versions this page last read, so the server refuses it once either has changed. */
+export function newSkillAction(
+	deviceId: string,
 	skillId: string,
-	request: components["schemas"]["DeviceSkillActionRequest"],
-	csrf: string
-) {
+	revisionId: string,
+	action: string,
+	observed: DeploymentState["observed"][number] | undefined
+): SkillAction {
+	return {
+		deviceId,
+		skillId,
+		request: {
+			operationId: newOperationId(),
+			expectedOperationId: observed?.operationId ?? null,
+			action,
+			expectedSharedRevisionId: revisionId,
+			expectedLocalRevisionId: observed?.localRevisionId ?? null,
+			localSkillId: observed?.localSkillId ?? null
+		}
+	};
+}
+
+export function skillDeviceAction({ deviceId, skillId, request }: SkillAction, csrf: string) {
 	return postJson(
-		`${endpoint(id)}/skills/${encodeURIComponent(skillId)}/action`,
+		`${endpoint(deviceId)}/skills/${encodeURIComponent(skillId)}/action`,
 		"changing computer skill",
 		request,
 		csrf,

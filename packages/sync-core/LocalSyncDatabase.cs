@@ -203,30 +203,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		return await ReadOutboxByOperationAsync(connection, null, operationId, cancellationToken);
 	}
 
-	public async Task<IReadOnlyList<LocalOutboxEntry>> GetPendingOutboxAsync(
-		int maximum = 64,
-		DateTimeOffset? now = null,
-		CancellationToken cancellationToken = default) {
-		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximum, 0);
-		await InitializeAsync(cancellationToken);
-		var current = now ?? DateTimeOffset.UtcNow;
-		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
-            SELECT operation_id, skill_id, expected_base_revision_id, operation_kind,
-                   snapshot_json, state, attempt_count, next_attempt_at,
-                   last_error_code, last_error_message, created_at, updated_at
-            FROM local_outbox
-            WHERE state IN ('Pending', 'Failed')
-              AND (next_attempt_at IS NULL OR next_attempt_at <= $now)
-            ORDER BY created_at, operation_id
-            LIMIT $maximum;
-            """;
-		AddText(command, "$now", current.ToString("O"));
-		command.Parameters.AddWithValue("$maximum", maximum);
-		return await ReadOutboxRowsAsync(command, cancellationToken);
-	}
-
 	public async Task<IReadOnlyList<LocalOutboxEntry>> ListOutstandingOutboxAsync(
 		CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
@@ -243,9 +219,11 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		return await ReadOutboxRowsAsync(command, cancellationToken);
 	}
 
+	/// <summary>Claims due entries for upload. Entries <paramref name="eligible"/> rejects stay pending.</summary>
 	public async Task<IReadOnlyList<LocalOutboxEntry>> ClaimPendingOutboxAsync(
 		int maximum = 64,
 		DateTimeOffset? now = null,
+		Func<LocalOutboxEntry, bool>? eligible = null,
 		CancellationToken cancellationToken = default) {
 		ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maximum, 0);
 		await InitializeAsync(cancellationToken);
@@ -264,14 +242,13 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
                 FROM local_outbox
                 WHERE state IN ('Pending', 'Failed')
                   AND (next_attempt_at IS NULL OR next_attempt_at <= $now)
-                ORDER BY created_at, operation_id
-                LIMIT $maximum;
+                ORDER BY created_at, operation_id;
                 """;
 			AddText(command, "$now", current.ToString("O"));
-			command.Parameters.AddWithValue("$maximum", maximum);
 			await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-			while (await reader.ReadAsync(cancellationToken)) {
-				entries.Add(ReadOutbox(reader));
+			while (entries.Count < maximum && await reader.ReadAsync(cancellationToken)) {
+				var entry = ReadOutbox(reader);
+				if (eligible?.Invoke(entry) != false) entries.Add(entry);
 			}
 		}
 
@@ -298,11 +275,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			})
 			.ToArray();
 	}
-
-	public Task MarkOutboxInFlightAsync(
-		OperationId operationId,
-		CancellationToken cancellationToken = default) =>
-		UpdateOutboxStateAsync(operationId, LocalOutboxState.InFlight, null, null, null, cancellationToken);
 
 	public Task MarkOutboxRetryAsync(
 		OperationId operationId,
@@ -331,53 +303,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			errorMessage,
 			cancellationToken);
 
-	public async Task RecordOutboxConflictAsync(
-		OperationId operationId,
-		string conflictId,
-		string errorCode,
-		string errorMessage,
-		CancellationToken cancellationToken = default) {
-		ArgumentException.ThrowIfNullOrWhiteSpace(conflictId);
-		await InitializeAsync(cancellationToken);
-		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-		var now = DateTimeOffset.UtcNow.ToString("O");
-		await using (var command = connection.CreateCommand()) {
-			command.Transaction = (SqliteTransaction)transaction;
-			command.CommandText = """
-                UPDATE local_skill_state
-                SET conflict_id = $conflictId, is_dirty = 1, updated_at = $updatedAt
-                WHERE skill_id = (SELECT skill_id FROM local_outbox WHERE operation_id = $operationId);
-                """;
-			AddText(command, "$conflictId", conflictId);
-			AddText(command, "$operationId", operationId.ToString());
-			AddText(command, "$updatedAt", now);
-			if (await command.ExecuteNonQueryAsync(cancellationToken) != 1) {
-				throw new InvalidOperationException("A conflicted outbox operation requires local skill state.");
-			}
-		}
-
-		await using (var command = connection.CreateCommand()) {
-			command.Transaction = (SqliteTransaction)transaction;
-			command.CommandText = """
-                UPDATE local_outbox
-                SET state = 'Conflict', next_attempt_at = NULL,
-                    last_error_code = $errorCode, last_error_message = $errorMessage,
-                    updated_at = $updatedAt
-                WHERE operation_id = $operationId;
-                """;
-			AddText(command, "$operationId", operationId.ToString());
-			AddText(command, "$errorCode", errorCode);
-			AddText(command, "$errorMessage", errorMessage);
-			AddText(command, "$updatedAt", now);
-			if (await command.ExecuteNonQueryAsync(cancellationToken) != 1) {
-				throw new KeyNotFoundException($"Outbox operation {operationId} does not exist.");
-			}
-		}
-
-		await transaction.CommitAsync(cancellationToken);
-	}
-
 	public Task MarkOutboxRejectedAsync(
 		OperationId operationId,
 		string errorCode,
@@ -390,6 +315,27 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			errorCode,
 			errorMessage,
 			cancellationToken);
+
+	/// <summary>
+	/// Removes a publication of <paramref name="skillId"/> that never reached the server: it was
+	/// never attempted, or every attempt failed to connect. Other operations stay for replay.
+	/// </summary>
+	public async Task<int> DeleteUnsentPublicationsAsync(
+		SkillId skillId,
+		OperationId? except,
+		CancellationToken cancellationToken = default) {
+		await InitializeAsync(cancellationToken);
+		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+		await using var command = connection.CreateCommand();
+		command.CommandText = """
+            DELETE FROM local_outbox
+            WHERE skill_id = $skillId AND operation_kind = 'Publish' AND operation_id <> $except
+              AND (state = 'Pending' OR (state = 'Failed' AND last_error_code = 'offline'));
+            """;
+		AddText(command, "$skillId", skillId.ToString());
+		AddText(command, "$except", except?.ToString() ?? "");
+		return await command.ExecuteNonQueryAsync(cancellationToken);
+	}
 
 	public async Task<LocalOperationResult> CompleteOutboxAsync(
 		OperationId operationId,
@@ -468,33 +414,19 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		await using var command = connection.CreateCommand();
 		command.CommandText = """
             INSERT INTO local_skill_state (
-                skill_id, local_revision_id, applied_revision_id, base_revision_id,
-                conflict_id, tombstone_revision_id, name, working_directory,
-                is_dirty, updated_at)
+                skill_id, applied_revision_id, tombstone_revision_id, name, updated_at)
             VALUES (
-                $skillId, $localRevisionId, $appliedRevisionId, $baseRevisionId,
-                $conflictId, $tombstoneRevisionId, $name, $workingDirectory,
-                $isDirty, $updatedAt)
+                $skillId, $appliedRevisionId, $tombstoneRevisionId, $name, $updatedAt)
             ON CONFLICT(skill_id) DO UPDATE SET
-                local_revision_id = excluded.local_revision_id,
                 applied_revision_id = excluded.applied_revision_id,
-                base_revision_id = excluded.base_revision_id,
-                conflict_id = excluded.conflict_id,
                 tombstone_revision_id = excluded.tombstone_revision_id,
                 name = excluded.name,
-                working_directory = excluded.working_directory,
-                is_dirty = excluded.is_dirty,
                 updated_at = excluded.updated_at;
             """;
 		AddText(command, "$skillId", state.SkillId.ToString());
-		AddNullableText(command, "$localRevisionId", state.LocalRevisionId?.ToString());
 		AddNullableText(command, "$appliedRevisionId", state.AppliedRevisionId?.ToString());
-		AddNullableText(command, "$baseRevisionId", state.BaseRevisionId?.ToString());
-		AddNullableText(command, "$conflictId", state.ConflictId);
 		AddNullableText(command, "$tombstoneRevisionId", state.TombstoneRevisionId?.ToString());
 		AddNullableText(command, "$name", state.Name);
-		AddNullableText(command, "$workingDirectory", state.WorkingDirectory);
-		command.Parameters.AddWithValue("$isDirty", state.IsDirty ? 1 : 0);
 		AddText(command, "$updatedAt", state.UpdatedAt.ToString("O"));
 		await command.ExecuteNonQueryAsync(cancellationToken);
 	}
@@ -736,13 +668,8 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			new SkillId(ParseGuid(reader.GetString(0), "skill_id")),
 			ReadNullableRevision(reader, 1),
 			ReadNullableRevision(reader, 2),
-			ReadNullableRevision(reader, 3),
-			reader.IsDBNull(4) ? null : reader.GetString(4),
-			ReadNullableRevision(reader, 5),
-			reader.IsDBNull(6) ? null : reader.GetString(6),
-			reader.IsDBNull(7) ? null : reader.GetString(7),
-			reader.GetInt64(8) != 0,
-			ParseDate(reader.GetString(9), "updated_at"));
+			reader.IsDBNull(3) ? null : reader.GetString(3),
+			ParseDate(reader.GetString(4), "updated_at"));
 
 	private static RevisionId? ReadNullableRevision(SqliteDataReader reader, int ordinal) =>
 		reader.IsDBNull(ordinal) ? null : new RevisionId(ParseGuid(reader.GetString(ordinal), reader.GetName(ordinal)));
@@ -888,14 +815,9 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			"""
             CREATE TABLE IF NOT EXISTS local_skill_state (
                 skill_id TEXT PRIMARY KEY,
-                local_revision_id TEXT NULL,
                 applied_revision_id TEXT NULL,
-                base_revision_id TEXT NULL,
-                conflict_id TEXT NULL,
                 tombstone_revision_id TEXT NULL,
                 name TEXT NULL,
-                working_directory TEXT NULL,
-                is_dirty INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL
             );
 

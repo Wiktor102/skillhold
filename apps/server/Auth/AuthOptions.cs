@@ -64,25 +64,12 @@ public static class AuthSecurityConstants {
 
 	public const string InsecureSessionCookieName = "skillhold_session";
 
-	// Stage 02 sessions remain readable during the identity transition. New
-	// responses only issue the Skillhold cookie, and this fallback can be
-	// removed once all Stage 02 sessions have expired.
-	internal const string LegacySessionCookieName = "__Host-skillsync_session";
-
-	internal const string LegacyInsecureSessionCookieName = "skillsync_session";
-
 	public const string CsrfHeaderName = "X-CSRF-Token";
 
 	public const string BootstrapHeaderName = "X-Skillhold-Bootstrap";
 
 	public static string GetSessionCookieName(bool allowInsecureCookies) =>
 		allowInsecureCookies ? InsecureSessionCookieName : SessionCookieName;
-
-	public static IReadOnlyList<string> GetSessionCookieNames(bool allowInsecureCookies) =>
-	[
-		GetSessionCookieName(allowInsecureCookies),
-		allowInsecureCookies ? LegacyInsecureSessionCookieName : LegacySessionCookieName,
-	];
 
 	public static CookieOptions CreateSessionCookie(DateTimeOffset expiresAt, bool allowInsecureCookies = false) => new() {
 		HttpOnly = true,

@@ -11,14 +11,17 @@ public sealed class OpenApiExportTests {
 				["OpenApi:ExportOnly"] = "true",
 				["Authority:DatabasePath"] = Path.Combine(root, "authority.sqlite3"),
 				["Library:StoreRoot"] = Path.Combine(root, "store"),
-				["Library:CanonicalRoot"] = Path.Combine(root, "canonical"),
 			});
 			using var client = factory.CreateClient();
 			using var response = await client.GetAsync("/openapi/v1.json");
 			response.EnsureSuccessStatusCode();
 			using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-			Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/api/bootstrap", out _));
-			Assert.True(document.RootElement.GetProperty("paths").TryGetProperty("/api/setup", out _));
+			var paths = document.RootElement.GetProperty("paths");
+			Assert.True(paths.TryGetProperty("/api/bootstrap", out _));
+			Assert.True(paths.TryGetProperty("/api/setup", out _));
+			Assert.True(paths.TryGetProperty("/api/library/imports/archive", out _));
+			Assert.False(paths.TryGetProperty("/api/library/imports/path", out _));
+			Assert.False(paths.TryGetProperty("/api/library/watcher", out _));
 			Assert.False(Directory.Exists(root));
 		} finally {
 			if (Directory.Exists(root)) Directory.Delete(root, recursive: true);

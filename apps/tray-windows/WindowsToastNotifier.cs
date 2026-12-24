@@ -57,7 +57,7 @@ internal sealed class WindowsToastNotifier : IDisposable {
 				.AddArgument("kind", item.Kind.ToString())
 				.AddArgument("sequence", item.LastSequence.ToString(System.Globalization.CultureInfo.InvariantCulture))
 				.AddText(item.Title)
-				.AddText(BuildBody(item));
+				.AddText(TrayNotificationText.BuildBody(item));
 			var notification = builder.BuildNotification();
 			notification.Group = "skillhold";
 			notification.Tag = $"{item.Kind}-{item.LastSequence}";
@@ -110,31 +110,5 @@ internal sealed class WindowsToastNotifier : IDisposable {
 				// A session ending or a runtime update can make unregister fail.
 			}
 		}
-	}
-
-	private static string BuildBody(NotificationItem item) {
-		var details = new List<string> { item.Detail };
-		var sources = item.Sources
-			.Select(source => source.SourceDeviceName)
-			.Where(source => !string.IsNullOrWhiteSpace(source))
-			.Distinct(StringComparer.Ordinal)
-			.Take(3)
-			.ToArray();
-		if (sources.Length != 0) {
-			details.Add($"Source: {string.Join(", ", sources)}");
-		}
-
-		var revisions = item.Sources
-			.Select(source => source.RevisionId)
-			.Where(revision => revision is not null)
-			.Select(revision => revision!.Value.ToString("D"))
-			.Distinct(StringComparer.Ordinal)
-			.Take(3)
-			.ToArray();
-		if (revisions.Length != 0) {
-			details.Add($"Revision: {string.Join(", ", revisions)}");
-		}
-
-		return string.Join(Environment.NewLine, details);
 	}
 }

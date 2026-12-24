@@ -1,15 +1,17 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Skillhold.Agent;
 using Skillhold.Contracts.Transport;
-using Skillhold.Server;
 using Skillhold.Server.Auth;
+using Skillhold.SyncCore;
 
 namespace Skillhold.Runtime.Tests;
 
@@ -117,6 +119,30 @@ public sealed class AuthorityIntegrationTests {
 		} finally {
 			DeleteTemporaryRoot(root);
 		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ApprovedRecoveryCannotReplaceAnActiveOrRevokedEnrollment(bool revoke) {
+		var clock = new AuthorityClock();
+		await using var fixture = await AuthorityFixture.CreateAsync(clock: clock);
+		var enrolled = await EnrollDeviceAsync(fixture, "Protected fixture computer");
+		if (revoke) clock.Advance(TimeSpan.FromMinutes(15));
+		var pending = await BeginPairingAsync(fixture.OwnerClient, "Recovery fixture", enrolled.DeviceId);
+		using var approve = CreatePost($"/api/pairings/{pending.PairingId:D}/approve", fixture.CsrfToken);
+		using var approved = await fixture.OwnerClient.SendAsync(approve);
+		Assert.Equal(HttpStatusCode.NoContent, approved.StatusCode);
+		if (revoke) {
+			using var request = CreatePost($"/api/devices/{enrolled.DeviceId:D}/revoke", fixture.CsrfToken);
+			using var revoked = await fixture.OwnerClient.SendAsync(request);
+			Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+		}
+
+		using var claim = CreatePendingRequest(HttpMethod.Post, $"/api/pairings/{pending.PairingId:D}/claim", pending.PendingSecret);
+		claim.Headers.Add(PairingHeaders.RecoveryCredential, new string('A', 43));
+		using var response = await fixture.OwnerClient.SendAsync(claim);
+		Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 	}
 
 	[Theory]
@@ -365,6 +391,103 @@ public sealed class AuthorityIntegrationTests {
 	}
 
 	[Fact]
+	public async Task ExpiredEnrollmentRecoversWithOwnerApprovalAndPublishesTheSameQueuedOperation() {
+		var clock = new AuthorityClock();
+		await using var fixture = await AuthorityFixture.CreateAsync(clock: clock, useKestrel: true);
+		var enrolled = await EnrollDeviceAsync(fixture, "Expired fixture computer");
+		var (paths, options, home) = ImportDeploymentTestSupport.IsolatedAgent(fixture.Root);
+		var original = new BackgroundServiceConfig(fixture.OwnerClient.BaseAddress!, enrolled.DeviceId, "Expired fixture computer",
+			enrolled.Credential, enrolled.CredentialExpiresAt, enrolled.NegotiatedProtocol, AllowInsecureHttp: true);
+		await BackgroundServiceConfigStore.SaveAsync(paths, original, CancellationToken.None);
+		await File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"), JsonSerializer.Serialize(options));
+		var args = new[] { "--config-root", paths.ConfigRoot, "--data-root", paths.DataRoot };
+
+		clock.Advance(TimeSpan.FromMinutes(15));
+		await ImportDeploymentTestSupport.QueueCreateAsync(paths, "queued-fixture", "# Synthetic pending edit\n");
+		Assert.Equal(4, await Skillhold.Agent.Program.Main(["run", "--once", .. args]));
+
+		await using var database = new LocalSyncDatabase(paths.StateDatabasePath);
+		var pending = Assert.Single(await database.ListOutstandingOutboxAsync(CancellationToken.None));
+		var recovery = Skillhold.Agent.Program.Main(["pair", "--recover", .. args]);
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+		PendingPairingSummaryResponse? pairing;
+		do {
+			Assert.False(recovery.IsCompleted, "Recovery ended before it requested approval.");
+			var list = (await fixture.OwnerClient.GetFromJsonAsync<DeviceListResponse>("/api/devices", timeout.Token))!;
+			Assert.Equal(enrolled.CredentialExpiresAt, Assert.Single(list.Devices).CredentialExpiresAt);
+			pairing = list.Pairings.SingleOrDefault();
+			if (pairing is null) await Task.Delay(25, timeout.Token);
+		} while (pairing is null);
+
+		Assert.Equal(enrolled.DeviceId, pairing.RecoverDeviceId);
+		using var approve = CreatePost($"/api/pairings/{pairing.PairingId:D}/approve", fixture.CsrfToken);
+		using var response = await fixture.OwnerClient.SendAsync(approve, timeout.Token);
+		Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+		Assert.Equal(0, await recovery.WaitAsync(timeout.Token));
+		var recovered = (await BackgroundServiceConfigStore.LoadAsync(paths, timeout.Token))!;
+		Assert.Equal(original.DeviceId, recovered.DeviceId);
+		Assert.NotEqual(original.Credential, recovered.Credential);
+		Assert.True(recovered.CredentialExpiresAt > original.CredentialExpiresAt);
+		Assert.Equal(pending.OperationId, Assert.Single(await database.ListOutstandingOutboxAsync(timeout.Token)).OperationId);
+
+		Assert.Equal(0, await Skillhold.Agent.Program.Main(["run", "--once", .. args]));
+		Assert.Empty(await database.ListOutstandingOutboxAsync(timeout.Token));
+		Assert.Equal("# Synthetic pending edit\n",
+			await File.ReadAllTextAsync(Path.Combine(home, ".agents", "skills", "queued-fixture", "SKILL.md"), timeout.Token));
+		var devices = (await fixture.OwnerClient.GetFromJsonAsync<DeviceListResponse>("/api/devices", timeout.Token))!;
+		Assert.Equal(original.DeviceId, Assert.Single(devices.Devices).DeviceId);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RestartCompletesAnInterruptedCredentialRenewal(bool serverCommitted) {
+		var clock = new AuthorityClock();
+		await using var fixture = await AuthorityFixture.CreateAsync(clock: clock);
+		var enrolled = await EnrollDeviceAsync(fixture, "Renewal fixture computer");
+		var paths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "config"), Path.Combine(fixture.Root, "data"));
+		var original = new BackgroundServiceConfig(fixture.OwnerClient.BaseAddress!, enrolled.DeviceId, "Renewal fixture computer",
+			enrolled.Credential, enrolled.CredentialExpiresAt, enrolled.NegotiatedProtocol, AllowInsecureHttp: true);
+		await BackgroundServiceConfigStore.SaveAsync(paths, original, CancellationToken.None);
+		clock.Advance(TimeSpan.FromMinutes(11));
+
+		using (var handler = new InterruptedRenewalHandler(fixture.Factory.Server.CreateHandler(), serverCommitted))
+		using (var api = new BackgroundServiceApiClient(original.ServerUri, original.Credential, handler))
+		await using (var runner = new BackgroundServiceRunner(paths, original, api)) {
+			await Assert.ThrowsAsync<HttpRequestException>(() => runner.SendHeartbeatIfDueAsync(CancellationToken.None));
+		}
+
+		var staged = (await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None))!;
+		Assert.NotNull(staged.PendingCredential);
+		if (serverCommitted) {
+			// The original credential reaches expiry before restart.
+			clock.Advance(TimeSpan.FromMinutes(4));
+		}
+
+		using var resumedHandler = fixture.Factory.Server.CreateHandler();
+		using var resumedApi = new BackgroundServiceApiClient(staged.ServerUri, staged.Credential, resumedHandler);
+		var home = Path.Combine(fixture.Root, "target-home");
+		Directory.CreateDirectory(Path.Combine(home, ".agents", "skills"));
+		await File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"),
+			JsonSerializer.Serialize(new Skillhold.AgentAdapters.TargetDiscoveryOptions(home)));
+		await using var resumed = new BackgroundServiceRunner(paths, staged, resumedApi);
+		// A whole cycle completes the renewal before any other authenticated request.
+		Assert.Equal(0, await resumed.RunAsync(once: true, CancellationToken.None));
+
+		var saved = (await BackgroundServiceConfigStore.LoadAsync(paths, CancellationToken.None))!;
+		Assert.Null(saved.PendingCredential);
+		Assert.Equal(staged.PendingCredential, saved.Credential);
+		Assert.Equal(enrolled.DeviceId, saved.DeviceId);
+		Assert.True(saved.CredentialExpiresAt > enrolled.CredentialExpiresAt);
+		Assert.Equal(saved.CredentialExpiresAt, (await resumedApi.GetCurrentDeviceAsync(CancellationToken.None)).CredentialExpiresAt);
+		var expired = await Assert.ThrowsAsync<BackgroundServiceApiException>(() =>
+			resumedApi.GetCurrentDeviceAsync(CancellationToken.None, original.Credential));
+		Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+		var audit = (await fixture.OwnerClient.GetFromJsonAsync<AuditEventListResponse>("/api/audit"))!;
+		Assert.Single(audit.Events, entry => entry.EventType == "credential-rotated");
+	}
+
+	[Fact]
 	public async Task RevocationInvalidatesAnActiveSignalRConnection() {
 		await using var fixture = await AuthorityFixture.CreateAsync();
 		var device = await EnrollDeviceAsync(fixture, "Connected device");
@@ -417,7 +540,7 @@ public sealed class AuthorityIntegrationTests {
 		}
 	}
 
-	private static async Task<BeginPairingResponse> BeginPairingAsync(HttpClient client, string name) {
+	private static async Task<BeginPairingResponse> BeginPairingAsync(HttpClient client, string name, Guid? recoverDeviceId = null) {
 		using var response = await client.PostAsJsonAsync(
 			"/api/pairings",
 			new BeginPairingRequest(
@@ -425,7 +548,8 @@ public sealed class AuthorityIntegrationTests {
 				"fixture-linux",
 				"0.1.0-test",
 				new ProtocolRange(1, 1, 1),
-				["heartbeat"]));
+				["heartbeat"],
+				recoverDeviceId));
 		response.EnsureSuccessStatusCode();
 		return (await response.Content.ReadFromJsonAsync<BeginPairingResponse>())!;
 	}
@@ -504,8 +628,31 @@ public sealed class AuthorityIntegrationTests {
 		}
 	}
 
+	private sealed class AuthorityClock : TimeProvider {
+		private long ticks = DateTimeOffset.UtcNow.Ticks;
+		public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
+		public void Advance(TimeSpan elapsed) => Interlocked.Add(ref ticks, elapsed.Ticks);
+	}
+
+	private sealed class InterruptedRenewalHandler(HttpMessageHandler inner, bool serverCommitted) : DelegatingHandler(inner) {
+		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (request.RequestUri!.AbsolutePath != "/api/devices/me/heartbeat" ||
+				(await request.Content!.ReadFromJsonAsync<HeartbeatRequest>(cancellationToken))!.ReplacementCredentialHash is null) {
+				return await base.SendAsync(request, cancellationToken);
+			}
+
+			if (serverCommitted) {
+				using var response = await base.SendAsync(request, cancellationToken);
+				response.EnsureSuccessStatusCode();
+			}
+
+			throw new HttpRequestException("Synthetic interruption during renewal.");
+		}
+	}
+
 	private sealed class AuthorityWebApplicationFactory : ServerTestFactory {
 		private readonly RecordingLoggerProvider loggerProvider = new();
+		public AuthorityClock? Clock { get; init; }
 
 		public AuthorityWebApplicationFactory(
 			string databasePath,
@@ -532,6 +679,7 @@ public sealed class AuthorityIntegrationTests {
 		protected override void ConfigureWebHost(IWebHostBuilder builder) {
 			base.ConfigureWebHost(builder);
 			builder.ConfigureLogging(logging => logging.AddProvider(loggerProvider));
+			if (Clock is not null) builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(Clock));
 		}
 
 	}
@@ -584,9 +732,13 @@ public sealed class AuthorityIntegrationTests {
 		public string CsrfToken { get; }
 
 		public static async Task<AuthorityFixture> CreateAsync(
-			IReadOnlyDictionary<string, string?>? overrides = null) {
+			IReadOnlyDictionary<string, string?>? overrides = null,
+			AuthorityClock? clock = null,
+			bool useKestrel = false) {
 			var root = CreateTemporaryRoot();
-			var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"), overrides);
+			var factory = new AuthorityWebApplicationFactory(Path.Combine(root, "authority.sqlite3"),
+				clock is null ? overrides : new Dictionary<string, string?> { ["Authority:DeviceCredentialDays"] = "0.01" }) { Clock = clock };
+			if (useKestrel) factory.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
 			var client = factory.CreateClient();
 			using var response = await SetupAsync(client, BootstrapSecret, OwnerPassword);
 			response.EnsureSuccessStatusCode();

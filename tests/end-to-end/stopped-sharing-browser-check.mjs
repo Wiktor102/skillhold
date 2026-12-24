@@ -49,9 +49,6 @@ async function status(device, id, expected) {
 		item => item.skillId === id && item.status === expected
 	);
 }
-async function openLocalActions() {
-	await page.getByLabel("Skill actions", { exact: true }).click();
-}
 try {
 	await page.goto(runtime.web);
 	await page.getByLabel("Owner password").fill(runtime.password);
@@ -63,9 +60,8 @@ try {
 	const localRoute = `/devices/${a.deviceId}/local/${original.skillId}`;
 	await page.locator(`a[href="${localRoute}"]`).click();
 	await page.locator(".cm-content").waitFor();
-	await openLocalActions();
-	await page.getByRole("button", { name: "Share across computers", exact: true }).click();
-	await page.getByText(/Sharing queued/).waitFor();
+	await page.getByRole("button", { name: "Share", exact: true }).click();
+	await page.waitForURL(`**/skills/${original.skillId}`, { timeout: 90_000 });
 	for (const device of [a, b]) await until(() => status(device, original.skillId, "applied"), "personal sharing delivery");
 	const current = (await request(`/api/library/skills/${original.skillId}`)).skill;
 	await request(`/api/library/skills/${original.skillId}/stop-sharing`, {
@@ -77,14 +73,17 @@ try {
 	await until(() => status(a, original.skillId, "disabled"), "nonkeeper removal");
 	await until(() => status(b, original.skillId, "retained"), "keeper retention");
 	await page.goto(runtime.web);
-	await page.locator(`a[href="${localRoute}"]`).waitFor({ timeout: 75_000 });
+	// Fixture B now has its original and the kept copy, so the row lists every copy instead of opening one.
+	await page.getByText("3 separate copies", { exact: true }).waitFor({ timeout: 75_000 });
+	await page.getByRole("button", { name: "Copies of local-fixture", exact: true }).click();
+	await page.locator(`a[href="${localRoute}"]`).waitFor();
 	await page.screenshot({ path: join(evidence, "surviving-original-library.png"), fullPage: true });
 	await page.locator(`a[href="${localRoute}"]`).click();
 	await page.locator(".cm-content").waitFor();
 	await page.getByRole("button", { name: "notes.txt", exact: true }).click();
 	await page.locator(".cm-content").fill("Private original after stop\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
-	await page.getByText("Saved on this computer.", { exact: true }).waitFor();
+	await page.getByText("Saved on this device.", { exact: true }).waitFor();
 	assert.equal(
 		await readFile(join(a.home, ".cursor/skills/local-fixture/notes.txt"), "utf8"),
 		"Private original after stop\r\n"
@@ -94,8 +93,12 @@ try {
 		"Private original after stop\r\n"
 	);
 	await page.goto(runtime.web + "/devices");
-	await page.locator(`a[href="${localRoute}"]`).waitFor();
-	console.log("PASS stopped-sharing original remains reachable and privately editable through Library and Computers");
+	await page.getByRole("button", { name: "Actions for Fixture A", exact: true }).click();
+	await page.getByRole("link", { name: "View skills", exact: true }).click();
+	await page.getByRole("button", { name: "Remove filter: On Fixture A", exact: true }).waitFor();
+	await page.getByRole("link", { name: "local-fixture", exact: true }).click();
+	await page.waitForURL(`**${localRoute}`);
+	console.log("PASS stopped-sharing original remains reachable and privately editable through Library and Devices");
 
 	const shared = await request("/api/library/skills", {
 		operationId: crypto.randomUUID(),
@@ -106,8 +109,9 @@ try {
 	});
 	for (const device of [a, b]) await until(() => status(device, shared.skillId, "applied"), "exception fixture delivery");
 	await page.goto(`${runtime.web}/skills/${shared.skillId}`);
+	await page.getByRole("button", { name: "Manage devices", exact: true }).click();
 	await page.getByLabel("Skill actions for Fixture B", { exact: true }).click();
-	await page.getByRole("button", { name: "Keep a local version on this computer", exact: true }).click();
+	await page.getByRole("button", { name: "Keep a separate version here", exact: true }).click();
 	await until(() => status(b, shared.skillId, "local"), "local exception");
 	await request(`/api/library/skills/${shared.skillId}/stop-sharing`, {
 		operationId: crypto.randomUUID(),
@@ -119,18 +123,19 @@ try {
 		item => item.sharedSkillId === shared.skillId && item.relationship === "exception"
 	);
 	assert.ok(local);
-	await page.goto(`${runtime.web}/devices/${b.deviceId}/local/${local.skillId}`);
+	await page.reload();
+	await page.getByRole("button", { name: "Start sharing", exact: true }).click();
+	await page.locator(`a[href="/devices/${b.deviceId}/local/${local.skillId}"]:visible`).click();
 	await page.locator(".cm-content").fill("Explicitly reshared private version\n");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
-	await page.getByText("Saved on this computer.", { exact: true }).waitFor();
-	await openLocalActions();
-	await page.getByRole("button", { name: "Share across computers", exact: true }).waitFor();
+	await page.getByText("Saved on this device.", { exact: true }).waitFor();
+	await page.getByRole("button", { name: "Share", exact: true }).waitFor();
 	await page.screenshot({ path: join(evidence, "stopped-exception-reshare.png"), fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
 	await page.screenshot({ path: join(evidence, "stopped-exception-reshare-narrow.png"), fullPage: true });
-	await page.getByRole("button", { name: "Share across computers", exact: true }).click();
-	await page.getByText(/Sharing queued/).waitFor();
+	await page.getByRole("button", { name: "Share", exact: true }).click();
+	await page.waitForURL(`**/skills/${local.skillId}`, { timeout: 90_000 });
 	await until(() => status(b, local.skillId, "applied"), "explicit re-share rejoins chosen folder");
 	assert.equal((await request(`/api/library/skills/${shared.skillId}/sharing`)).isShared, false);
 	assert.equal((await request(`/api/library/skills/${local.skillId}/sharing`)).isShared, true);

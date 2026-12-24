@@ -2,11 +2,12 @@ import { useServerConnection } from "./hooks/useServerConnection";
 import { ServerConnectionProvider } from "./components/ServerConnectionProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useParams } from "react-router-dom";
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useParams } from "react-router-dom";
 import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
 import { fetchSession, fetchSetupStatus, logout, type SessionResponse } from "./api/auth";
 import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
+import { ConflictsRedirect } from "./pages/ConflictsRedirect";
 import { DevicesPage } from "./pages/DevicesPage";
 import { AuthStatusPage } from "./pages/AuthStatusPage";
 import { LibraryPage } from "./pages/LibraryPage";
@@ -20,8 +21,6 @@ import { notifySessionChanged, sessionChangedEvent } from "./api/sessionEvents";
 const SkillPage = lazy(() => import("./pages/SkillPage").then(m => ({ default: m.SkillPage })));
 const LocalSkillPage = lazy(() => import("./pages/LocalSkillPage").then(m => ({ default: m.LocalSkillPage })));
 const ActivityPage = lazy(() => import("./pages/ActivityPage").then(m => ({ default: m.ActivityPage })));
-const ConflictPage = lazy(() => import("./pages/ConflictPage").then(m => ({ default: m.ConflictPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then(m => ({ default: m.SettingsPage })));
 
 const setupStatusQueryKey = ["setup-status"] as const;
 const sessionQueryKey = ["auth-session"] as const;
@@ -38,6 +37,11 @@ function isUnauthenticatedSessionError(error: unknown): boolean {
 function LocalSkillRoute(props: { csrfToken: string | null; onSessionExpired?: () => void }) {
 	const { deviceId, skillId } = useParams();
 	return <LocalSkillPage key={`${deviceId}:${skillId}`} {...props} />;
+}
+
+function LibraryRedirect() {
+	const { search } = useLocation();
+	return <Navigate replace to={{ pathname: "/", search }} />;
 }
 
 function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; onSignedOut: () => void }) {
@@ -62,8 +66,9 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 		onSuccess: onSignedOut
 	});
 
+	// A page can still hold a 401 from before the owner signed in again, so the server decides.
 	const handleSessionExpired = useCallback(() => {
-		queryClient.setQueryData(sessionQueryKey, signedOutSession);
+		void queryClient.invalidateQueries({ queryKey: sessionQueryKey });
 	}, [queryClient]);
 
 	return (
@@ -93,11 +98,9 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 					path="devices/:deviceId/local/:skillId"
 					element={<LocalSkillRoute csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
 				/>
-				<Route
-					path="conflicts"
-					element={<ConflictPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route path="library" element={<Navigate replace to="/" />} />
+				<Route path="conflicts" element={<ConflictsRedirect onSessionExpired={handleSessionExpired} />} />
+				<Route path="library" element={<LibraryRedirect />} />
+				<Route path="settings" element={<LibraryRedirect />} />
 				<Route
 					path="devices"
 					element={<DevicesPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
@@ -105,20 +108,6 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 				<Route
 					path="activity"
 					element={<ActivityPage csrfToken={csrfToken} onSessionExpired={handleSessionExpired} />}
-				/>
-				<Route
-					path="settings"
-					element={
-						<SettingsPage
-							csrfToken={csrfToken}
-							sessionExpiresAt={session.expiresAt}
-							onLogout={() => {
-								if (!isUnavailable && confirmDiscard()) logoutMutation.mutate();
-							}}
-							isLoggingOut={logoutMutation.isPending}
-							onSessionExpired={handleSessionExpired}
-						/>
-					}
 				/>
 				<Route path="*" element={<NotFoundPage />} />
 			</Route>

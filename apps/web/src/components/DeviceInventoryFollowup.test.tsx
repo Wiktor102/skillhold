@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { DeviceStatus } from "./DeviceStatus";
-import { DeviceDeployments } from "./DeviceDeployments";
 import type { DeviceSummary } from "../api/devices";
 const now = Date.parse("2026-10-25T12:00:00Z");
 const device: DeviceSummary = {
@@ -38,29 +37,6 @@ function mount(children: React.ReactNode) {
 		</QueryClientProvider>
 	);
 }
-it("counts displayed rows, collapses both lists, and shares the inventory request", async () => {
-	const fetch = vi.fn(async (url: string) =>
-		Response.json(
-			url.includes("library")
-				? { skills: [{ skillId: "shared", name: "Shared", isShared: true, isDeleted: false }] }
-				: inventory
-		)
-	);
-	vi.stubGlobal("fetch", fetch);
-	mount(
-		<>
-			<DeviceStatus device={device} observedAt={now} />
-			<DeviceDeployments deviceId="test" revoked={false} csrfToken={null} />
-		</>
-	);
-	const shared = await screen.findByText("Shared skills (1)");
-	expect(shared.closest("details")).not.toHaveAttribute("open");
-	const local = screen.getByText("On this computer (0)");
-	expect(local.closest("details")).not.toHaveAttribute("open");
-	fireEvent.click(local);
-	expect(screen.getByText("No computer-specific or built-in skills to display.")).toBeVisible();
-	expect(fetch.mock.calls.filter(([url]) => url.includes("deployment"))).toHaveLength(1);
-});
 it("opens on hover and focus, dismisses with Escape, toggles by touch and dismisses outside", async () => {
 	vi.stubGlobal(
 		"fetch",
@@ -115,15 +91,4 @@ it("keeps attention details in the popover and deduplicates shared/local reports
 	expect(await screen.findByText("1 skill needs attention.")).toBeVisible();
 	expect(screen.getByRole("link", { name: "Review skills in Library" })).toHaveAttribute("href", "/");
 	expect(screen.queryByText(/No pending delivery/)).not.toBeInTheDocument();
-});
-
-it("labels successful local scans without claiming a live connection or delivery", async () => {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) => Response.json(url.includes("library") ? { skills: [] } : inventory))
-	);
-	mount(<DeviceDeployments deviceId="test" revoked={false} csrfToken={null} />);
-	fireEvent.click(await screen.findByText("On this computer (1)"));
-	expect(screen.getByText(/Present in last inventory/)).toBeVisible();
-	expect(screen.queryByText(/available|Ready|Online/)).not.toBeInTheDocument();
 });

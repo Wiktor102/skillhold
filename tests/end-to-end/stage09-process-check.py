@@ -66,7 +66,6 @@ def main():
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', DOTNET_ENVIRONMENT='Development',
                    Authority__BootstrapSecret=secret, Authority__AllowInsecureCookies='true',
                    Authority__DatabasePath=str(root / 'authority.db'), Library__StoreRoot=str(root / 'store'),
-                   Library__CanonicalRoot=str(root / 'canonical'),
                    DevelopmentPackages__Root=str(args.packages.resolve()),
                    DevelopmentPackages__PublicKeyPath=str(args.public_key.resolve()),
                    DevelopmentPackages__CurrentBuildPath=str(args.current_build.resolve()))
@@ -173,9 +172,10 @@ def main():
                 for name, value in {'SKILL.md': content, 'asset.bin': binary_bytes, 'empty.txt': b''}.items()]))
             skill_id = created['skillId']
 
+            # The installed folder is the only editable copy of a shared skill.
             def shared(device):
-                matches = list((device['data'] / 'shared').glob('*--' + skill_id.replace('-', '')))
-                return matches[0] if len(matches) == 1 else None
+                path = device['home'] / '.agents/skills/development-fixture'
+                return path if path.is_dir() else None
 
             def matches(device, expected):
                 path = shared(device)

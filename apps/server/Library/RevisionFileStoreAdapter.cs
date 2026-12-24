@@ -5,15 +5,8 @@ namespace Skillhold.Server.Library;
 
 internal sealed class RevisionFileStoreAdapter(
 	RevisionFileStore store,
-	LibraryOptions options) : ILibraryRevisionStorage {
-	private readonly PortableLibraryLimits limits = new() {
-		MaxFileCount = options.MaximumFileCount,
-		MaxFileBytes = options.MaximumFileBytes,
-		MaxTotalBytes = options.MaximumTotalBytes,
-		MaxArchiveBytes = options.MaximumTotalBytes,
-	};
-
-	public async Task<string> PrepareAsync(
+	PortableLibraryLimits limits) {
+	public async Task PrepareAsync(
 		PortableSkillSnapshot snapshot,
 		Guid operationId,
 		CancellationToken cancellationToken) {
@@ -31,18 +24,13 @@ internal sealed class RevisionFileStoreAdapter(
 			snapshot.Manifest.Files);
 		await store.StageAsync(request, cancellationToken);
 		await store.PublishAsync(new OperationId(operationId), cancellationToken);
-		return snapshot.RevisionId.ToString();
 	}
 
-	public async Task MarkDatabaseCommittedAsync(
-		Guid operationId,
-		CancellationToken cancellationToken) =>
-		_ = await store.MarkDatabaseReadyAsync(new OperationId(operationId), cancellationToken);
-
-	public async Task AcknowledgeAsync(
-		Guid operationId,
-		CancellationToken cancellationToken) =>
-		_ = await store.AcknowledgeAsync(new OperationId(operationId), cancellationToken);
+	public async Task CompleteAsync(Guid operationId, CancellationToken cancellationToken) {
+		var id = new OperationId(operationId);
+		await store.MarkDatabaseReadyAsync(id, cancellationToken);
+		await store.AcknowledgeAsync(id, cancellationToken);
+	}
 
 	public async Task<PortableSkillSnapshot> ReadAsync(
 		Guid skillId,

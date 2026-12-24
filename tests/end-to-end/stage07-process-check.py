@@ -138,7 +138,7 @@ def main():
         secret, password = uuid.uuid4().hex * 2, 'Fixture-' + uuid.uuid4().hex
         env = dict(os.environ, ASPNETCORE_ENVIRONMENT='Development', Authority__BootstrapSecret=secret,
                    Authority__AllowInsecureCookies='true', Authority__DatabasePath=str(root / 'authority.sqlite3'),
-                   Library__StoreRoot=str(root / 'store'), Library__CanonicalRoot=str(root / 'canonical'),
+                   Library__StoreRoot=str(root / 'store'),
                    Skillhold__Updates__CatalogRoot=str(catalog), Skillhold__Updates__PublicKeyPath=str(public_key),
                    Skillhold__Updates__ReleaseOrigin=origin, Skillhold__Updates__AllowDevelopment='true',
                    SSL_CERT_FILE=str(cert), SKILLHOLD_TARGET_HOME=str(root / 'target-home'),
@@ -190,7 +190,7 @@ def main():
         background = launch([str(agent)] + agent_args, 'agent')
         wait(lambda: 'remote-updates-v1' in request('/api/devices')['devices'][0]['capabilities'], 'remote update heartbeat')
         skill = request('/api/library/skills', {'operationId': str(uuid.uuid4()), 'name': 'Synthetic pending edit', 'files': [{'relativePath': 'SKILL.md', 'contentBase64': base64.b64encode(b'Original synthetic fixture\n').decode()}]})
-        shared = wait(lambda: list((data / 'shared').rglob('SKILL.md')), 'shared skill download')[0]
+        shared = wait(lambda: list((root / 'target-home' / '.agents' / 'skills').rglob('SKILL.md')), 'installed skill download')[0]
         edited = b'Outstanding synthetic offline edit survives process replacement.\n'
 
         def publish(version, broken=False, tampered=False, state_schema=1):

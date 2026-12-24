@@ -26,7 +26,9 @@ describe("conflict resolution", () => {
 			"fetch",
 			vi.fn().mockResolvedValue(new Response(JSON.stringify({ outcome: "conflict" }), { status: 200 }))
 		);
-		await expect(resolveConflict("synthetic-conflict", request, "synthetic-csrf")).rejects.toThrow("Refresh variants");
+		await expect(resolveConflict("synthetic-conflict", request, "synthetic-csrf")).rejects.toThrow(
+			"Compare the versions again"
+		);
 	});
 	it("preserves expired-session status for the page handler", async () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 401 })));

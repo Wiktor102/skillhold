@@ -460,3 +460,315 @@ All 185 web tests, the web build, lint, formatting and the Stage 08 browser
 suite passed. The stopped-sharing, skill-library and sharing-conversion
 scripts reached their editor checks and later timed out waiting for a Devices
 link, a Ready status and a shared Library row, respectively.
+
+## Sidebar icons
+
+The `t3/sidebar-option-icons` branch targets `main` directly from
+`5a837a337020fac3604c1f8628019677a01f3987`. Inline SVGs add icons to the four
+navigation links and Sign out. The icons inherit the control text color.
+At 480 CSS pixels and below, the navigation icons sit above their labels.
+
+All 186 web tests, the production web build, lint and changed-file formatting
+passed. Chromium verified the active link, keyboard navigation and Sign out at
+1280, 390 and 320 CSS pixels using synthetic API responses. The
+[dark sidebar screenshot](../evidence/sidebar-icons/sidebar-dark.png) shows
+the production web build with those fixtures. This presentation change leaves
+the implementation stage status unchanged.
+
+## Inline SKILL.md frontmatter editor, 2026-11-21
+
+Branch `t3/inline-skill-frontmatter-editor` targets `main` directly with no
+pending parent or stack in [PR #38](https://github.com/Wiktor102/skills-sync/pull/38).
+No implementation stage changes state; native and production acceptance gates
+remain open.
+
+An earlier revision on this branch rendered the details as a separate React
+panel above a body-only code pane. Review feedback rejected that presentation
+as a separate form, so the branch now edits frontmatter inline in the single
+shared Markdown document: the same left edge, typography, baseline spacing,
+scrolling and editing canvas as the body. A one-short-description skill is
+exactly four editor line heights (`---`, `name`, `description`, `---`).
+
+`SKILL.md` files gain a CodeMirror extension
+(`apps/web/src/editor/skillFrontmatter.ts`) with no extra panel, duplicate
+editor, toolbar or permanent help: subtle key/delimiter tinting, a small `+`
+affordance on the closing delimiter that opens a blank line with key
+completion, Tab through value starts into the body (Shift-Tab back), click at
+character, and type-to-complete keys (`key: ` applied so values start after
+colon and space, harness-specific notes on `allowed-tools`/`compatibility`,
+nested `author`/`version` inside a metadata map). Only the caret and the open
+completion take emphasis. Because the document is never rewritten, comments,
+order, unknown keys, nested blocks, invalid in-progress drafts and the body
+survive every edit; `apps/web/src/editor/frontmatter.ts` keeps only the
+split, suggestions and key validation behind it. The preview pane again shows
+the full file, and the earlier `skill-library`/`stage08` script adjustments
+were reverted: single-document editing preserves the existing workflows, and
+both scripts are byte-identical to `main`.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: all 214 web tests
+across 32 files (19 new extension tests lock mapping, Tab stops, completion
+targets, option building, decoration order and the `+` insertion against the
+mockup offsets), the production web build, workspace lint, full
+`format:check`, `api:check` and `git diff --check` pass. No contracts,
+generated files, migrations, server or companion code changed, so no .NET
+suite was run.
+
+Standalone Chromium drove the real Vite build with synthetic fixtures only
+and no page errors: the four-line block matches the body line height and
+computed `line-height`, click-to-character edits, Tab through values into the
+body and back, `+` plus typed-prefix insertion, nested metadata completion,
+save/reload round-trip and zero horizontal overflow at 390 CSS pixels.
+Evidence under `docs/implementation/evidence/skill-frontmatter`: the full
+editor at rest (`frontmatter-editor.png`), the open completion
+(`frontmatter-complete.png`) and the narrow page (`frontmatter-narrow.png`).
+
+## Review follow-ups on PR #38, 2026-11-21
+
+The owner reviewed the inline revision (read-only comment plus two
+unresolved threads, both confined to `frontmatter.ts`) and both are
+addressed on the same branch.
+
+Block-scalar truncation: `findFrontmatterClose` now tracks literal/folded
+block scalars (`|`, `>`, chomping and indent variants, trailing comments)
+and skips delimiters until indentation returns to the header level, so an
+inner `---` stays content. Blank lines never end the scalar. The shared
+finder backs `splitFrontmatter`, the extension map and completion targeting
+alike; quoted multiline scalars remain out of scope by design. New tests pin
+the reviewer's exact truncation example plus chomping, `...`, dedent
+resume, blanks-in-scalar and the unindented close.
+
+Skill-name validation: `validateSkillName` enforces the Agent Skills slug
+rules (lowercase/digits/hyphens, 1-64 chars, no edge or double hyphens,
+quote-aware) and the extension surfaces failures as a soft inline warning
+on the name value — amber tint with dotted underline and the rule as a
+tooltip — without blocking edits. Other keys keep the charset check. The
+parent-directory match is deliberately out of scope: the editor owns file
+content, not the directory the skill was discovered in; that check belongs
+where name and directory meet (creation/sharing), noted as a follow-up.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite
+(57 editor tests), production build, workspace lint, full `format:check`,
+`api:check` and `git diff --check` pass; no .NET changes, so no .NET suite.
+Standalone Chromium re-verified the full flow plus the warning state
+(deliberate invalid slug flags with its message, editing otherwise
+unaffected) with no page errors, and the PR keeps resting, focus,
+completion, warning and narrow captures.
+The temporary harness page and its check script were removed; only the
+screenshots remain. The full server/companion harness was not executed
+here.
+
+## Discoverability pass, same branch and PR
+
+Review feedback liked the integrated revision but found the affordances
+invisible at rest: the bare `+` read as typed text and values only looked
+interactive on hover. The same CodeMirror extension now carries resting cues
+with no change to the document text, editing model or line rhythm. A real
+`+ field` pill button with outline, readable label and keyboard focus sits on
+the closing delimiter; editable values get a low-contrast rounded tint that
+hugs the text and deepens on hover and on caret focus (with a fine
+underline); keys stay plain YAML and the delimiters stay quiet, with a short
+inset accent spanning exactly the managed lines so the Skillhold-owned block
+reads apart from the Markdown body. The `+` button joins the Tab order
+(values, affordance, body, and back), keeping caret placement and raw source
+untouched; read-only files keep cues but no button.
+
+Two implementation defects surfaced while verifying and are now locked by
+tests: decoration ranges must be added in ascending order (a sorted-span
+helper plus a unit test), and the global 2.5rem button height plus
+CodeMirror's line-end break had to be neutralized so the closing line keeps
+its 19px line height (the four-line measurement guards it).
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite,
+production build, workspace lint, full `format:check`, `api:check` and
+`git diff --check` pass. Standalone Chromium against the real Vite build,
+synthetic fixtures only, verified resting discoverability from a plain
+screenshot first, then hover strengthening by computed tint, keyboard focus
+of the affordance, Tab traversal values-button-body in both directions,
+click-at-character edits, prefix and nested completion, save/reload and the
+390px narrow layout with no page errors. Evidence under
+`docs/implementation/evidence/skill-frontmatter`: the full editor at rest
+(`frontmatter-editor.png`), keyboard focus on the affordance
+(`frontmatter-focus.png`), the open completion (`frontmatter-complete.png`)
+and the narrow page (`frontmatter-narrow.png`).
+
+## Review follow-ups on PR #38, 2026-11-21
+
+The owner reviewed the inline revision (read-only comment plus two
+unresolved threads, both confined to `frontmatter.ts`) and both are
+addressed on the same branch.
+
+Block-scalar truncation: `findFrontmatterClose` now tracks literal/folded
+block scalars (`|`, `>`, chomping and indent variants, trailing comments)
+and skips delimiters until indentation returns to the header level, so an
+inner `---` stays content. Blank lines never end the scalar. The shared
+finder backs `splitFrontmatter`, the extension map and completion targeting
+alike; quoted multiline scalars remain out of scope by design. New tests pin
+the reviewer's exact truncation example plus chomping, `...`, dedent
+resume, blanks-in-scalar and the unindented close.
+
+Skill-name validation: `validateSkillName` enforces the Agent Skills slug
+rules (lowercase/digits/hyphens, 1-64 chars, no edge or double hyphens,
+quote-aware) and the extension surfaces failures as a soft inline warning
+on the name value — amber tint with dotted underline and the rule as a
+tooltip — without blocking edits. Other keys keep the charset check. The
+parent-directory match is deliberately out of scope: the editor owns file
+content, not the directory the skill was discovered in; that check belongs
+where name and directory meet (creation/sharing), noted as a follow-up.
+
+Coordinator validation used Node 26.12.1 and pnpm 11.9.0: full web suite
+(57 editor tests), production build, workspace lint, full `format:check`,
+`api:check` and `git diff --check` pass; no .NET changes, so no .NET suite.
+Standalone Chromium re-verified the full flow plus the warning state
+(deliberate invalid slug flags with its message, editing otherwise
+unaffected) with no page errors, and the PR keeps resting, focus,
+completion, warning and narrow captures.
+
+## SKILL.md preview follow-up on PR #38
+
+The follow-up starts at `b0d71b0c1a44ecaefe72019ee6409157ed8accc0` on the
+existing PR branch. The PR targets `t3/redesign-skill-details` at
+`b21d749ff15ddfbdc1844aeff446ebd2d39098f6`, which is also the merge base.
+
+Preview now renders the body of a skill with closed front matter, using the
+same block boundaries as the editor. An unclosed block shows a prompt to close
+it in the editor. Preview uses the unsaved draft, and supporting Markdown
+continues to render as before.
+
+All 232 web tests, the web build and workspace lint passed. A focused Chromium
+check at 390 px with synthetic files verified the body-only preview, the
+unclosed-block message, switching back to the unsaved draft, and rendering a
+supporting Markdown file. No implementation stage changed state.
+
+## PR #38 rebase, 2026-11-27
+
+Rebased the eight editor PR commits from the previous redesign branch onto
+`t3/redesign-skill-details` at `b06b7947c8fd7de94245e9616f06e1072170ecc0`.
+The previous PR head was `4f31a7885eb9c0e5ed13857819c052b2f12bb194`, based on
+the old redesign tip `37db560722ed0869e58fb9dd4ce324ef40c8f78f`.
+
+The handoff was the only conflict. It keeps the base branch's sidebar icons
+entry and the PR's editor notes. The PR patch outside this handoff is identical
+before and after the rebase.
+
+With Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.404, `pnpm restore`,
+`pnpm build` and `git diff --check` passed. The build covered API generation,
+the production web bundle and the portable .NET solution. Generated files
+matched the committed versions.
+
+Lint and all 232 web tests passed. The web suite used
+`pnpm test:web --maxWorkers=1` after parallel runs timed out on UI queries.
+Validation covered the Linux workspace build and web tests.
+
+## Compact skill file controls, 2026-11-22
+
+The Files row puts a small add menu above the file tree. Text-file creation
+and rename share a file path dialog. Rename is in File options for supporting
+files. The upload actions use the existing file and folder pickers.
+
+Branch `t3/compact-skill-file-controls` starts at PR #38 head
+`70026b76dde0d363404cb9c190b3004232379669`. Its GitHub base is
+`t3/inline-skill-frontmatter-editor`. No implementation stage changed state.
+
+Chromium against an isolated server verified keyboard focus and dismissal,
+nested creation and rename, duplicate path errors, multiple file uploads,
+nested folder uploads, read-only controls, and the 320-pixel layout. The
+saved server revision preserved the uploaded paths, binary bytes, and
+executable flag. Preview, download, and removal also passed. Local web build,
+lint, typecheck, and 38 focused tests passed. GitHub Actions was skipped.
+
+The same synthetic skill appears in the [before screenshot](../evidence/skill-file-controls/before.png),
+[after screenshot](../evidence/skill-file-controls/after.png), and
+[open add menu screenshot](../evidence/skill-file-controls/add-menu.png).
+
+PR [#44](https://github.com/Wiktor102/skills-sync/pull/44) was rebased from
+`79b7be6accdacdfd6bb194290e83025ecbe76154` onto PR #38 head
+`b0d71b0c1a44ecaefe72019ee6409157ed8accc0`. Only the compact file-controls
+commit was replayed. The shared popover keeps hover and keyboard behavior
+for computer details and passes compact styling to the Add files button.
+The full web and portable .NET build, lint, generated API check, and all 232
+web tests passed. Browser and native acceptance were outside this
+rebase check. The commit retains its original `[skip ci]` marker.
+
+PR #44 was rebased again from `9b233807978538eed8d548bb12492b6e33b934c8`
+onto PR #38 head `188fb6536598a3e36b5321ac6004c7fe87b259e3`. The editor
+retains the base branch's body-only SKILL.md preview and this branch's file
+menu and dialogs. The local web and portable .NET build and all 13
+SkillFilesEditor tests passed. GitHub Actions was skipped.
+
+## PR #44 rebase, 2026-11-27
+
+Rebased the two file-control commits onto PR #38 head
+`d3f1891d61911d394c4e02736fa34ef83f0346d6` on
+`t3/inline-skill-frontmatter-editor`. The previous published PR head was
+`f340e439108c3fd87bc42c68e583cb492dea5cc4`. The local commits matched the
+published patches. The handoff was the only conflict, and both PRs' entries
+were kept. The file-control code and screenshots match the published patches.
+
+`pnpm restore`, `pnpm build`, `pnpm api:check`, `pnpm lint`,
+`pnpm test:web --maxWorkers=1` and `git diff --check` passed with Node 26.12.1,
+pnpm 11.9.0 and .NET SDK 10.0.404. The build covered API generation, the web
+bundle and the portable .NET solution. All 233 web tests passed. Browser and
+native Windows checks were outside this rebase. No implementation stage
+changed state.
+
+## Skill details stack rebase, 2026-11-28
+
+Rebased the three published branches in order. Their GitHub base branches
+remain the same.
+
+| PR  | Previous published head                    | New base                                   |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #41 | `1a2c3cdec4958768d3fcf56977b94e476ff62e3d` | `9b9d5310ef8794db6c4ff61ee85e070656994088` |
+| #38 | `f026482378c0919f575954513d221e8f9f529073` | `021104202b1c2fd3bac5360c9c0194db9ec09801` |
+| #44 | `504eff6f7c2674f113c6a3098a9c14cd2826b677` | `643df6b8be3b4f9e0f9b494406f8ca7ddf2d2298` |
+
+The sole conflict was in `tests/end-to-end/stage08-process-check.py`.
+Main's PR #48 already uses the same fixed path and waits for deployment
+acknowledgement before reading the target. Kept main's version and dropped
+the superseded `8493616` commit from PR #38. Range diffs matched all 21 other
+patches. No implementation stage changed state.
+
+The Linux workspace passed restore, the web and portable .NET build, API
+drift checks, lint and the Prettier check. All 233 web tests passed with one
+worker after two timeouts in the initial run alongside the build. The Stage 08
+process check passed on Linux with two current-build clients. Browser and native
+Windows checks were outside this rebase.
+
+## Stack 43 follow-up rebase, 2026-11-29
+
+Rebased the three layers in order without conflicts. Each PR keeps its
+existing base branch.
+
+| PR  | Previous published head                    | Rebased onto                               |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #41 | `18a811f54f1e3b7098f8044aabf9b2232d11e2fb` | `35639319da4f6b999cdb4264781b435c9394de11` |
+| #38 | `ccda849ea6207acbb547e86171a6b90b5c57b93e` | `2d9a266384adef04413ac6803452e217b29d7adc` |
+| #44 | `68d41546566929fc4236d25a9975bf935aef733b` | `ab46a607facec0d4d4054d1f21e846fdfed37049` |
+
+Range diffs matched all 27 published patches. PR #41 also updates the
+existing library browser check to open Actions before stopping sharing
+and wait for both computer inventories on Devices.
+
+All 234 web tests passed on the serial rerun after the initial Preview
+loading timeout. The web build, portable .NET build, lint, Prettier and
+generated API checks passed. The library browser check passed with Chromium
+against a disposable server and two current-build companions. It covered editing,
+delivery, conflict handling, stop-sharing retention and both computer
+inventories. Native Windows acceptance was outside this rebase.
+
+## Stack 43 rebase after the phone title card correction
+
+PR #41 kept its published head `44db4ff76857b559534f139e849e59499b8094c5`
+on `main` at `35639319da4f6b999cdb4264781b435c9394de11`.
+
+| PR  | Previous published head                    | Rebased onto                               |
+| --- | ------------------------------------------ | ------------------------------------------ |
+| #38 | `ab46a607facec0d4d4054d1f21e846fdfed37049` | `44db4ff76857b559534f139e849e59499b8094c5` |
+| #44 | `4c15e934e3a1f8097df514eba5344ee617b605d5` | `e04319c4894c96c5dc1e976d82c26f647f4d1aee` |
+
+Both layers rebased without conflicts. Range diffs matched all 16
+published patches. The correction changes only the phone title card and
+restores the earlier Computers styles. The first web run passed 233 of
+234 tests. The setup screen timed out in that run and all nine App tests
+passed on an isolated rerun. The viewport evidence is in the
+[Skill Details handoff](05-skill-details-redesign.md#phone-title-card-correction).

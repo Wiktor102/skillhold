@@ -14,6 +14,8 @@ public sealed class UpdateSettings {
 public sealed class UpdateCatalog(UpdateSettings settings, IHostEnvironment environment) {
 	private string Resolve(string path) => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(environment.ContentRootPath, path));
 	public bool AllowDevelopment => settings.AllowDevelopment && environment.IsDevelopment();
+	// A partly configured server is a mistake to report, not a server without updates.
+	private bool IsConfigured => !(string.IsNullOrWhiteSpace(settings.CatalogRoot) && string.IsNullOrWhiteSpace(settings.PublicKeyPath) && string.IsNullOrWhiteSpace(settings.ReleaseOrigin));
 	public string PublicKey => File.ReadAllText(Resolve(settings.PublicKeyPath!));
 
 	public IReadOnlyList<TrustedRelease> Load() {
@@ -28,7 +30,15 @@ public sealed class UpdateCatalog(UpdateSettings settings, IHostEnvironment envi
 	}
 
 	public ReleaseCatalogResponse Read() {
-		try { return new(Load().Select(r => new ReleaseSummaryResponse(r.ReleaseId, r.Manifest.Version, r.TrustKeyId, r.Manifest.Protocol.Minimum, r.Manifest.Protocol.Maximum, r.Manifest.Artifacts)).ToArray(), null); } catch (LibraryException exception) { return new([], exception.Message); }
+		try {
+			var releases = Load();
+			var summaries = releases.Select(r => new ReleaseSummaryResponse(
+				r.ReleaseId, r.Manifest.Version, r.TrustKeyId, r.Manifest.Protocol.Minimum,
+				r.Manifest.Protocol.Maximum, r.Manifest.Artifacts)).ToArray();
+			return new(summaries, null, releases.Count == 0 ? settings.ReleaseOrigin : releases[0].ReleaseOrigin, true);
+		} catch (LibraryException exception) {
+			return new([], exception.Message, null, IsConfigured);
+		}
 	}
 
 	public void Verify(UpdateCommandResponse envelope) {

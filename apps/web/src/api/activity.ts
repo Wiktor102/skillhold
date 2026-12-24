@@ -15,12 +15,3 @@ export function fetchRecentChanges(signal?: AbortSignal) {
 export function fetchLocalActivity(signal?: AbortSignal) {
 	return readList<Schema["LocalActivityListResponse"]>("/api/activity/local?limit=200", "activities", signal);
 }
-export function fetchWatcher(signal?: AbortSignal) {
-	return requestJson("/api/library/watcher", "loading library watcher status", { signal }, value => {
-		if (!value || typeof value !== "object") throw new ApiResponseError("The library watcher status was invalid.");
-		const status = value as Schema["LibraryWatcherStatusResponse"];
-		if (typeof status.state !== "string" || !Array.isArray(status.issues))
-			throw new ApiResponseError("The library watcher status was invalid.");
-		return status;
-	});
-}

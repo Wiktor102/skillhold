@@ -37,7 +37,8 @@ function isDeviceSummary(value: unknown): value is DeviceSummaryResponse {
 		isStringArray(value.capabilities) &&
 		isString(value.createdAt) &&
 		isNullableString(value.lastSeenAt) &&
-		isNullableString(value.revokedAt)
+		isNullableString(value.revokedAt) &&
+		(value.credentialExpiresAt === undefined || isNullableString(value.credentialExpiresAt))
 	);
 }
 
@@ -53,7 +54,8 @@ function isPendingPairingSummary(value: unknown): value is PendingPairingSummary
 		isStringArray(value.capabilities) &&
 		isString(value.createdAt) &&
 		isString(value.expiresAt) &&
-		isString(value.state)
+		isString(value.state) &&
+		(value.recoverDeviceId === undefined || isNullableString(value.recoverDeviceId))
 	);
 }
 

@@ -132,22 +132,6 @@ public static class FrontmatterMetadataExtractor {
 		}
 	}
 
-	public static bool TryExtract(
-		ReadOnlySpan<byte> content,
-		out FrontmatterMetadata? metadata,
-		PortableLibraryLimits? limits = null) {
-		metadata = Extract(content, limits);
-		return metadata is not null;
-	}
-
-	public static bool TryExtract(
-		string content,
-		out FrontmatterMetadata? metadata,
-		PortableLibraryLimits? limits = null) {
-		metadata = Extract(content, limits);
-		return metadata is not null;
-	}
-
 	private static bool IsSafeKey(string key) {
 		foreach (var character in key) {
 			if (char.IsLetterOrDigit(character) || character is '_' or '-' or '.') {
@@ -164,7 +148,7 @@ public static class FrontmatterMetadataExtractor {
 		value = string.Empty;
 		if (rawValue.StartsWith('!') || rawValue.StartsWith('&') || rawValue.StartsWith('*') ||
 			rawValue.StartsWith('[') || rawValue.StartsWith('{') ||
-			rawValue is "|" or ">") {
+			rawValue.StartsWith('|') || rawValue.StartsWith('>')) {
 			return false;
 		}
 

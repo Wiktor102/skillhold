@@ -1,6 +1,6 @@
 .page {
-	max-width: 70rem;
-	margin: 0 auto;
+	composes: page from "../components/CompactList.module.css";
+	composes: titleScope from "../styles/Page.module.css";
 }
 
 .header {
@@ -17,53 +17,9 @@
 	gap: 0.35rem;
 }
 
-.header h1 {
-	margin: 0;
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(2.2rem, 4vw, 3rem);
-	letter-spacing: -0.02em;
-	line-height: 1.05;
-	color: var(--ink);
-}
-
-.subline {
-	margin: 0;
-	color: var(--ink-soft);
-	font-size: 0.95rem;
-}
-
 .primary {
-	min-height: 2.75rem;
-	font: inherit;
-	font-weight: 700;
-	color: var(--brand-ink);
-	background: var(--brand);
-	border: 1px solid var(--ink);
-	border-radius: var(--radius-sm);
-	padding: 0.65rem 1.1rem;
-	cursor: pointer;
-	box-shadow: var(--shadow-pop);
-	transition:
-		transform 120ms ease,
-		box-shadow 120ms ease,
-		background 120ms ease;
-}
-
-.primary:hover {
-	background: var(--brand-strong);
-	transform: translate(-1px, -1px);
-	box-shadow: 5px 5px 0 rgba(34, 26, 16, 0.9);
-}
-
-.primary:active {
-	transform: translate(2px, 2px);
-	box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
-}
-
-.primary:disabled {
-	opacity: 0.6;
-	cursor: not-allowed;
-	transform: none;
+	composes: button from "../styles/Page.module.css";
+	composes: primary from "../styles/Page.module.css";
 }
 
 .quiet {
@@ -76,50 +32,16 @@
 	cursor: pointer;
 }
 
-.scope {
-	display: flex;
-	gap: 0.6rem;
-	flex-wrap: wrap;
-	padding-bottom: 1rem;
-	border-bottom: 2px solid var(--line);
-	margin-bottom: 1rem;
-}
-
-.pill,
-.activePill {
-	display: inline-block;
-	border: 1px solid var(--ink);
-	border-radius: 999px;
-	padding: 0.35rem 0.95rem;
-	font-size: 0.9rem;
-	font-weight: 600;
-	text-decoration: none;
-	line-height: 1.4;
-}
-
-.pill {
-	color: var(--ink);
-	background: var(--card);
-}
-
-.pill:hover {
-	background: var(--paper-deep);
-}
-
-.activePill {
-	color: var(--pine-ink);
-	background: var(--pine);
-}
-
 .filters {
 	display: flex;
-	gap: 1rem;
-	margin: 1rem 0 1.25rem;
-	align-items: flex-end;
-	flex-wrap: wrap;
+	gap: 0.65rem;
+	margin: 1rem 0 0.85rem;
+	align-items: center;
 }
 
 .search {
+	display: flex;
+	gap: 0.65rem;
 	flex: 1;
 	min-width: min(100%, 16rem);
 }
@@ -137,70 +59,241 @@
 	width: 100%;
 }
 
-.segmented {
-	display: flex;
-	align-items: center;
-}
-
-.segmented label {
-	display: flex;
-	align-items: center;
-	width: 100%;
-}
-
-.segmented select {
+.clearFilters {
+	display: grid;
+	place-items: center;
+	flex: 0 0 3rem;
 	min-height: 3rem;
-	width: 100%;
-	font: inherit;
-	font-size: 0.9rem;
-	font-weight: 600;
+	padding: 0;
 	color: var(--ink);
 	background: var(--card);
 	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 0.7rem 1rem;
+	border-radius: 50%;
 	cursor: pointer;
 }
 
-.form {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 1rem;
-	padding: 1.25rem;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	margin-bottom: 1.25rem;
+.clearFilters:hover {
+	background: var(--paper-deep);
 }
 
-.form label {
-	display: grid;
+.clearFilters svg {
+	width: 1.25rem;
+	height: 1.25rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.more {
+	flex: none;
+	--skill-actions-max-width: calc(100vw - 2rem);
+}
+
+.more [aria-expanded] {
+	min-width: 3rem;
+	min-height: 3rem;
+	border-radius: 50%;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
 	gap: 0.45rem;
+	margin-bottom: 1rem;
+}
+
+.chipGroup {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem;
+}
+
+.filterChip,
+.optionChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: 2.25rem;
+	padding: 0.3rem 0.85rem;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	background: var(--card);
 	color: var(--ink-soft);
 	font-size: 0.85rem;
+	font-weight: 650;
 }
 
-.form input {
-	font: inherit;
-	font-size: 0.95rem;
+/* Centre the letters, not the line box: the font's spare ascent and descent otherwise push the text up. */
+.pillLabel {
+	display: block;
+	text-box: trim-both cap alphabetic;
+}
+
+.filterChip:hover,
+.optionChip:hover {
 	color: var(--ink);
-	background: var(--paper);
-	border: 1px solid var(--line-strong);
-	border-radius: var(--radius-sm);
-	padding: 0.6rem 0.75rem;
-	min-width: 0;
-	width: 100%;
+	background: var(--paper-deep);
 }
 
-.form input[type="file"] {
-	padding: 0.5rem;
+.filterChip[aria-pressed="true"] {
+	border-color: var(--ink);
+	background: var(--ink);
+	color: var(--paper);
+}
+
+.count {
+	font-weight: 500;
+	opacity: 0.7;
+	font-variant-numeric: tabular-nums;
+}
+
+.filterChip[data-alert] .count {
+	color: var(--berry);
+	font-weight: 700;
+	opacity: 1;
+}
+
+.filterChip[data-alert][aria-pressed="true"] .count {
+	color: inherit;
+}
+
+.optionChip {
+	border-style: dashed;
+	color: var(--ink);
+}
+
+.removeIcon {
+	font-size: 1.05rem;
+	line-height: 1;
+	color: var(--ink-soft);
+}
+
+/*
+ * Every row uses the same fixed tracks: name, where it lives, status, action. "Where" is one summary cell, so
+ * the row reads the same with two computers or twenty.
+ */
+.listFrame {
+	container: skill-list / inline-size;
+}
+
+.skillList {
+	border-block: 1px solid var(--line-strong);
+	--compact-columns: minmax(10rem, 1fr) 11.5rem 12rem 4.75rem;
+}
+
+.skillList > li:first-child {
+	border-top: 0;
+}
+
+.where {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-width: 0;
+	color: var(--ink);
 	font-size: 0.85rem;
 }
 
-.form .primary {
-	grid-column: 1 / -1;
-	justify-self: start;
+.where[data-kind="local"] {
+	color: var(--ink-soft);
+}
+
+.whereIcon {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.where[data-kind="shared"] .whereIcon {
+	color: var(--pine);
+}
+
+.whereLabel {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.whereLabel a {
+	color: inherit;
+	text-underline-offset: 0.15em;
+}
+
+.whereLabel a:hover {
+	color: var(--ink);
+}
+
+.statusCell {
+	display: flex;
+	min-width: 0;
+}
+
+/* A deleted skill is only listed for what its status says, so that text wraps instead of being cut off. */
+.skillList .statusCell[data-wrap] span {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.share {
+	min-height: 2rem;
+	padding: 0.2rem 0.85rem;
+	border-radius: 999px;
+	font-size: 0.82rem;
+	font-weight: 700;
+}
+
+.copies [aria-expanded] {
+	min-height: 2rem;
+	padding: 0.2rem 0.7rem;
+	border-radius: 999px;
+	font-size: 0.82rem;
+	font-weight: 700;
+}
+
+.location {
+	display: block;
+	color: var(--ink-soft);
+	font-size: 0.78rem;
+}
+
+.share:not(:disabled):hover {
+	border-color: var(--brand);
+	background: color-mix(in srgb, var(--brand) 12%, var(--card));
+}
+
+/* Narrow lists stack each row the same way: name with its action, then where it lives, then the status. */
+@container skill-list (max-width: 42rem) {
+	.listFrame .skillList {
+		--compact-columns: minmax(0, 1fr) 4.75rem;
+	}
+	.listFrame .skillList [data-cell="primary"] {
+		grid-column: 1 / -1;
+	}
+	.listFrame .skillList li:has([data-cell="action"]) [data-cell="primary"] {
+		grid-column: 1 / -2;
+	}
+	.listFrame .skillList [data-cell="action"] {
+		grid-column: -2 / -1;
+	}
+	.listFrame .skillList [data-cell="secondary"] > * {
+		grid-row: 2;
+		grid-column: 1 / -1;
+		margin-top: 0.3rem;
+	}
+	.listFrame .skillList [data-cell="end"] {
+		grid-row: 3;
+		grid-column: 1 / -1;
+		margin-top: 0.3rem;
+	}
 }
 
 .alert {
@@ -216,6 +309,20 @@
 	color: var(--ink-soft);
 }
 
+.actions {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-wrap: wrap;
+	gap: 1rem;
+	margin-top: 1rem;
+}
+
+.actions a {
+	color: var(--brand-strong);
+	font-weight: 700;
+}
+
 .empty {
 	background: var(--card);
 	border: 2px dashed var(--line-strong);
@@ -224,151 +331,21 @@
 	text-align: center;
 }
 
-.rows {
-	padding: 0;
-	margin: 0;
-	list-style: none;
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 1rem;
-}
-
-.card {
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	transition:
-		transform 120ms ease,
-		box-shadow 120ms ease;
-	overflow: hidden;
-}
-
-.card:hover {
-	transform: translate(-1px, -2px);
-	box-shadow: var(--shadow-pop);
-}
-
-.card a {
-	display: grid;
-	gap: 0.45rem;
-	padding: 1.1rem 1.15rem;
-	text-decoration: none;
-	color: inherit;
-	height: 100%;
-	min-width: 0;
-}
-
-.card strong {
-	display: block;
-	min-width: 0;
-	font-family: Fraunces, Georgia, serif;
-	font-size: 1.2rem;
-	letter-spacing: -0.01em;
-	color: var(--ink);
-	overflow-wrap: anywhere;
-}
-
-.metadata {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.2rem 0.55rem;
-	min-width: 0;
-	color: var(--ink-soft);
-	font-family: var(--font-body);
-	font-size: 0.8rem;
-	line-height: 1.4;
-}
-
-.metadata > span {
-	max-width: 100%;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-.desc {
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-	line-height: 1.45;
-	overflow-wrap: anywhere;
-	display: -webkit-box;
-	-webkit-line-clamp: 3;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-}
-
-.status {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.45rem;
-	color: var(--ink-faint);
-	font-size: 0.8rem;
-	font-weight: 600;
-}
-
-.dot {
-	width: 0.6rem;
-	height: 0.6rem;
-	border-radius: 50%;
-	background: var(--pine);
-	border: 1.5px solid var(--ink);
-	flex: none;
-}
-
-.dotDeleted {
-	background: var(--berry);
-}
-
 .page a:focus-visible,
 .page button:focus-visible,
-.page input:focus-visible,
-.page select:focus-visible {
+.page input:focus-visible {
 	outline: 3px solid var(--brand);
 	outline-offset: 2px;
 }
 
-@media (max-width: 900px) {
-	.rows {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-}
-
 @media (max-width: 600px) {
-	.form {
-		grid-template-columns: 1fr;
-	}
-	.filters {
-		flex-direction: column;
-		align-items: stretch;
-	}
-	.header {
-		align-items: stretch;
-		flex-direction: column;
-	}
-	.rows {
-		grid-template-columns: 1fr;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.primary,
-	.card {
-		transition: none;
-	}
-	.primary:hover,
-	.card:hover {
-		transform: none;
+	.search {
+		min-width: 0;
 	}
 }
 
 @media (prefers-color-scheme: dark) {
-	.header h1,
-	.card strong {
-		color: var(--ink);
-	}
-	.search input,
-	.form input {
+	.search input {
 		background: var(--card);
 	}
 }

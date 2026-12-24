@@ -19,7 +19,7 @@ function Get-PairingServerSettings($Root, $SecretPath, $Environment, [double]$Pa
         Authority__BootstrapSecret = [IO.File]::ReadAllText($SecretPath)
         Authority__PairingMinutes = $PairingMinutes.ToString('R', [Globalization.CultureInfo]::InvariantCulture)
         Authority__AllowInsecureCookies = ($Environment -eq 'Development').ToString().ToLowerInvariant()
-        Library__StoreRoot = (Join-Path $Root 'store'); Library__CanonicalRoot = (Join-Path $Root 'canonical')
+        Library__StoreRoot = (Join-Path $Root 'store')
         DevelopmentPackages__Root = (Join-Path $Root 'no-packages')
         DevelopmentPackages__PublicKeyPath = (Join-Path $Root 'no-release-key.pem')
         DevelopmentPackages__CurrentBuildPath = (Join-Path $Root 'no-current-build.json')
@@ -61,7 +61,7 @@ if ($ManifestPath) { $ManifestPath = Resolve-PairingManifestPath $repository $Ma
 $assembly = Join-Path $repository 'apps/server/bin/Release/net10.0/Skillhold.Server.dll'
 if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) { throw 'Build the server separately on the host first. No build runs in this script.' }
 $DotnetPath = (Resolve-Path -LiteralPath $DotnetPath).Path
-if ((& $DotnetPath --version) -ne '10.0.112') { throw 'Use the repository-pinned host .NET SDK 10.0.112.' }
+if ((& $DotnetPath --version) -ne '10.0.404') { throw 'Use the repository-pinned host .NET SDK 10.0.404.' }
 if ($ListenAddress -ne '127.0.0.1') {
     $address = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -eq $ListenAddress -and $_.InterfaceAlias -like 'vEthernet*' })
     if ($address.Count -ne 1) { throw 'Only loopback or a local Hyper-V virtual adapter IPv4 address is allowed.' }

@@ -25,6 +25,6 @@ export function fetchUpdates(signal?: AbortSignal): Promise<UpdateJobs> {
 }
 
 export const createUpdates = (body: CreateUpdates, csrf: string) =>
-	postJson("/api/updates", "updating clients", body, csrf, parse<UpdateJobs>);
+	postJson("/api/updates", "updating devices", body, csrf, parse<UpdateJobs>);
 export const cancelUpdate = (id: string, csrf: string) =>
-	postJson(`/api/updates/${encodeURIComponent(id)}/cancel`, "updating clients", {}, csrf, parse<UpdateJob>);
+	postJson(`/api/updates/${encodeURIComponent(id)}/cancel`, "updating devices", {}, csrf, parse<UpdateJob>);

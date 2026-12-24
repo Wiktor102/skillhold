@@ -31,8 +31,6 @@ public class ServerTestFactory : WebApplicationFactory<Program> {
 			["Authority:BootstrapSecret"] = "synthetic-bootstrap-secret-value-32-bytes",
 			["Authority:AllowInsecureCookies"] = "true",
 			["Library:StoreRoot"] = Path.Combine(root, "store"),
-			["Library:CanonicalRoot"] = Path.Combine(root, "canonical"),
-			["Library:ReconcileSeconds"] = "3600",
 		});
 		if (configuration is not null) SetConfiguration(configuration);
 	}

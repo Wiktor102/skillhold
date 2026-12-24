@@ -1,13 +1,7 @@
 namespace Skillhold.Server.Library;
 
 public sealed class LibraryOptions {
-	public required string ConnectionString { get; init; }
-
-	public required string StoreRoot { get; init; }
-
-	public required string CanonicalRoot { get; init; }
-
-	public IReadOnlyList<string> ApprovedImportRoots { get; init; } = [];
+	public string StoreRoot { get; init; } = "data/library-store";
 
 	public int MaximumFileCount { get; init; } = 2_000;
 
@@ -15,15 +9,9 @@ public sealed class LibraryOptions {
 
 	public long MaximumTotalBytes { get; init; } = 64 * 1024 * 1024;
 
-	public TimeSpan ReconciliationInterval { get; init; } = TimeSpan.FromSeconds(30);
-
 	public void Validate() {
-		if (string.IsNullOrWhiteSpace(ConnectionString)) {
-			throw new InvalidOperationException("The library database connection string is required.");
-		}
-
-		if (string.IsNullOrWhiteSpace(StoreRoot) || string.IsNullOrWhiteSpace(CanonicalRoot)) {
-			throw new InvalidOperationException("Library store and canonical roots are required.");
+		if (string.IsNullOrWhiteSpace(StoreRoot)) {
+			throw new InvalidOperationException("The library store root is required.");
 		}
 
 		if (MaximumFileCount is < 1 or > 100_000 ||
@@ -31,10 +19,6 @@ public sealed class LibraryOptions {
 			MaximumTotalBytes < MaximumFileBytes ||
 			MaximumTotalBytes > 4L * 1024 * 1024 * 1024) {
 			throw new InvalidOperationException("Library content limits are invalid.");
-		}
-
-		if (ReconciliationInterval < TimeSpan.FromSeconds(1)) {
-			throw new InvalidOperationException("The library reconciliation interval must be at least one second.");
 		}
 	}
 }

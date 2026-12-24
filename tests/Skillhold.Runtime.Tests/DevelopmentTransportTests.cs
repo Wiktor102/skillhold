@@ -68,7 +68,7 @@ public sealed class DevelopmentTransportTests {
 	}
 
 	[Fact]
-	public async Task OfflineRestartCapturesPendingEditsAndRetriesAfterReconnect() {
+	public async Task OfflineRestartKeepsQueuedEditsAndRetriesAfterReconnect() {
 		var root = Path.Combine(Path.GetTempPath(), $"skillhold-offline-{Guid.NewGuid():N}");
 		var paths = BackgroundServicePaths.Resolve(Path.Combine(root, "config"), Path.Combine(root, "data"));
 		using var stopped = new CancellationTokenSource();
@@ -78,8 +78,7 @@ public sealed class DevelopmentTransportTests {
 		try {
 			Directory.CreateDirectory(paths.ConfigRoot);
 			await File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"), System.Text.Json.JsonSerializer.Serialize(new { homeDirectory = Path.Combine(root, "home") }));
-			Directory.CreateDirectory(Path.Combine(paths.SharedRoot, "synthetic"));
-			await File.WriteAllTextAsync(Path.Combine(paths.SharedRoot, "synthetic", "SKILL.md"), "# Synthetic offline skill\nPending local edit.");
+			await ImportDeploymentTestSupport.QueueCreateAsync(paths, "synthetic", "# Synthetic offline skill\nPending local edit.");
 			await using (var runner = new BackgroundServiceRunner(paths, config, api)) {
 				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(false, stopped.Token));
 			}

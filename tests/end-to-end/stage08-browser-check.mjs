@@ -37,8 +37,7 @@ const server = spawn(
 			Authority__BootstrapSecret: secret,
 			Authority__AllowInsecureCookies: "true",
 			Authority__DatabasePath: join(root, "authority.sqlite3"),
-			Library__StoreRoot: join(root, "store"),
-			Library__CanonicalRoot: join(root, "canonical")
+			Library__StoreRoot: join(root, "store")
 		},
 		stdio: ["ignore", log.fd, log.fd]
 	}
@@ -196,13 +195,24 @@ try {
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
+	const actions = page.getByRole("button", { name: "Skill actions", exact: true });
+	await actions.click();
 	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
-	await page.waitForFunction(button => button.disabled, await refresh.elementHandle());
-	assert.equal(await refresh.isDisabled(), true);
+	await refresh.and(page.locator(":disabled")).waitFor();
 	assert.equal(await editor.innerText(), draft);
+	await page.keyboard.press("Escape");
+	await refresh.waitFor({ state: "hidden" });
+	assert.equal(await actions.evaluate(node => node === document.activeElement), true);
 	await context.setOffline(false);
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await actions.click();
+	await refresh.and(page.locator(":enabled")).waitFor();
+	const refreshed = page.waitForResponse(
+		response =>
+			response.url() === `${url}/api/library/skills/${created.skillId}` && response.request().method() === "GET"
+	);
 	await refresh.click();
+	assert.ok((await refreshed).ok());
 	await page.getByText("Newer version on the server.", { exact: true }).waitFor();
 	await editor.focus();
 	const logout = await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } });
@@ -239,15 +249,16 @@ try {
 	const responseData = await response.json();
 	assert.equal(response.status(), 200);
 	assert.equal(responseData.outcome, "conflict");
-	await page
-		.getByRole("alert")
-		.filter({ hasText: "Your version was preserved as a conflict. Resolve it in Conflicts." })
-		.waitFor();
+	await page.getByRole("region", { name: "The shared version changed while you were editing" }).waitFor();
+	await page.getByRole("group", { name: "Yours", exact: true }).waitFor();
+	// The editor folds away while there are two versions to choose from.
+	await page.getByRole("button", { name: "Open editor", exact: true }).click();
 	assert.equal(await editor.innerText(), draft);
 	const snapshot = await (await context.request.get(`${url}/api/library/skills/${created.skillId}/snapshot`)).json();
 	assert.equal(Buffer.from(snapshot.files[0].contentBase64, "base64").toString(), content + "remote bytes\n");
 	page.once("dialog", dialog => void dialog.accept());
 	await page.reload();
+	await page.getByRole("button", { name: "Open editor", exact: true }).click();
 	await editor.waitFor();
 	assert.equal(await editor.innerText(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-narrow.png"), fullPage: true });

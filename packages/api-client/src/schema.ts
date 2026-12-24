@@ -548,22 +548,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	"/api/library/watcher": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get: operations["GetLibraryWatcherStatus"];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	"/api/library/skills/{skillId}/revisions": {
 		parameters: {
 			query?: never;
@@ -638,22 +622,6 @@ export interface paths {
 		get?: never;
 		put?: never;
 		post: operations["ImportLibraryArchive"];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	"/api/library/imports/path": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["ImportLibraryApprovedPath"];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -798,22 +766,6 @@ export interface paths {
 		get: operations["GetDeviceDeployments"];
 		put?: never;
 		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	"/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post: operations["SetDeviceDeployment"];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1036,6 +988,8 @@ export interface components {
 			agentVersion: string;
 			protocol: components["schemas"]["ProtocolRange"];
 			capabilities: string[];
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		BeginPairingResponse: {
 			/** Format: uuid */
@@ -1046,6 +1000,8 @@ export interface components {
 			expiresAt: string;
 			/** Format: int32 */
 			negotiatedProtocol: number | string;
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		BootstrapResponse: {
 			serverVersion: string;
@@ -1100,6 +1056,8 @@ export interface components {
 			errorCode?: null | string;
 			/** Format: uuid */
 			localSkillId?: null | string;
+			needsAttention?: null | boolean;
+			allowedActions?: null | string[];
 		};
 		DeploymentObservationsRequest: {
 			observations: components["schemas"]["DeploymentObservation"][];
@@ -1110,9 +1068,7 @@ export interface components {
 			targetId: string;
 			/** Format: uuid */
 			skillId: string;
-			scope: string;
 			enabled: boolean;
-			mode: string;
 			/** Format: uuid */
 			operationId: string;
 			/** @default follow */
@@ -1232,12 +1188,16 @@ export interface components {
 			lastSeenAt: null | string;
 			/** Format: date-time */
 			revokedAt: null | string;
+			/** Format: date-time */
+			credentialExpiresAt?: null | string;
 		};
 		HeartbeatRequest: {
 			agentVersion: string;
 			protocol: components["schemas"]["ProtocolRange"];
 			capabilities: string[];
 			status: string;
+			/** Format: byte */
+			replacementCredentialHash?: null | string;
 		};
 		HeartbeatResponse: {
 			/** Format: uuid */
@@ -1246,19 +1206,16 @@ export interface components {
 			negotiatedProtocol: number | string;
 			/** Format: date-time */
 			serverTime: string;
+			/** Format: date-time */
+			credentialExpiresAt?: null | string;
+			/** Format: date-time */
+			credentialRenewAfter?: null | string;
 		};
 		ImportSkillArchiveRequest: {
 			/** Format: uuid */
 			operationId: string;
 			name: string;
 			archiveBase64: string;
-			provenance?: null | string;
-		};
-		ImportSkillPathRequest: {
-			/** Format: uuid */
-			operationId: string;
-			name: string;
-			approvedPath: string;
 			provenance?: null | string;
 		};
 		LibraryChange: {
@@ -1278,6 +1235,8 @@ export interface components {
 			/** Format: uuid */
 			conflictId?: null | string;
 			source?: null | string;
+			skillName?: null | string;
+			previousSkillName?: null | string;
 		};
 		LibraryChangeListResponse: {
 			/** Format: int64 */
@@ -1363,26 +1322,7 @@ export interface components {
 			/** Format: date-time */
 			updatedAt: string;
 			description: null | string;
-			validationStatus: string;
-			/** @default true */
 			isShared: boolean;
-		};
-		LibraryWatcherIssue: {
-			code: string;
-			relativePath: null | string;
-			message: string;
-			isTransient: boolean;
-		};
-		LibraryWatcherStatusResponse: {
-			state: string;
-			/** Format: date-time */
-			at: string;
-			/** Format: date-time */
-			lastValidScanAt: null | string;
-			/** Format: date-time */
-			lastPublishedChangeAt: null | string;
-			issues: components["schemas"]["LibraryWatcherIssue"][];
-			message: null | string;
 		};
 		LocalActivityItem: {
 			/** Format: uuid */
@@ -1446,6 +1386,7 @@ export interface components {
 			/** Format: uuid */
 			sharedSkillId?: null | string;
 			relationship?: null | string;
+			description?: null | string;
 		};
 		LoginRequest: {
 			password: string;
@@ -1474,6 +1415,8 @@ export interface components {
 			/** Format: date-time */
 			expiresAt: string;
 			state: string;
+			/** Format: uuid */
+			recoverDeviceId?: null | string;
 		};
 		ProtocolRange: {
 			/** Format: int32 */
@@ -1504,6 +1447,8 @@ export interface components {
 		ReleaseCatalogResponse: {
 			releases: components["schemas"]["ReleaseSummaryResponse"][];
 			unavailableReason: null | string;
+			releaseOrigin: null | string;
+			isConfigured: boolean;
 		};
 		ReleaseSummaryResponse: {
 			releaseId: string;
@@ -1558,16 +1503,6 @@ export interface components {
 			/** Format: date-time */
 			expiresAt: null | string;
 			csrfToken: null | string;
-		};
-		SetDeploymentRequest: {
-			/** Format: uuid */
-			operationId: string;
-			/** Format: uuid */
-			expectedOperationId: null | string;
-			scope: string;
-			enabled: boolean;
-			/** @default auto */
-			mode: string;
 		};
 		SetupRequest: {
 			bootstrapSecret: string;
@@ -2017,7 +1952,9 @@ export interface operations {
 	ClaimPairing: {
 		parameters: {
 			query?: never;
-			header?: never;
+			header?: {
+				"X-Skillhold-Recovery-Credential"?: string;
+			};
 			path: {
 				pairingId: string;
 			};
@@ -2431,26 +2368,6 @@ export interface operations {
 			};
 		};
 	};
-	GetLibraryWatcherStatus: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LibraryWatcherStatusResponse"];
-				};
-			};
-		};
-	};
 	PublishLibrarySkillRevision: {
 		parameters: {
 			query?: never;
@@ -2565,30 +2482,6 @@ export interface operations {
 		requestBody: {
 			content: {
 				"application/json": components["schemas"]["ImportSkillArchiveRequest"];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["LibraryMutationResponse"];
-				};
-			};
-		};
-	};
-	ImportLibraryApprovedPath: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["ImportSkillPathRequest"];
 			};
 		};
 		responses: {
@@ -2815,30 +2708,6 @@ export interface operations {
 				};
 				content: {
 					"application/json": components["schemas"]["DeploymentStateResponse"];
-				};
-			};
-		};
-	};
-	SetDeviceDeployment: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				"application/json": components["schemas"]["SetDeploymentRequest"];
-			};
-		};
-		responses: {
-			/** @description OK */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					"application/json": components["schemas"]["DeploymentSelection"];
 				};
 			};
 		};

@@ -17,9 +17,6 @@ public static class DeploymentEndpoints {
 		owner.MapGet("/", static (Guid deviceId, DeploymentStore store, CancellationToken ct) =>
 			InvokeAsync(async () => Results.Ok(await store.ReadAsync(deviceId, ct))))
 			.WithName("GetDeviceDeployments").Produces<DeploymentStateResponse>();
-		owner.MapPost("/targets/{targetId}/skills/{skillId:guid}", static (SetDeploymentRequest request) =>
-			Results.Problem(statusCode: 410, title: "automatic_sync", detail: "Shared skills synchronize to every paired computer. Use the skill's computer-specific action instead."))
-			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute()).WithName("SetDeviceDeployment").Produces<DeploymentSelection>();
 		owner.MapPost("/skills/{skillId:guid}/action", static (Guid deviceId, Guid skillId, DeviceSkillActionRequest request,
 			DeploymentStore store, DeviceAuthorityService authority, IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub, CancellationToken ct) => InvokeAsync(async () => {
 				await RequireActiveAsync(authority, deviceId, ct);

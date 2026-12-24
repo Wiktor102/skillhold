@@ -204,6 +204,55 @@ public sealed class LocalSkillInventoryTests {
 	}
 
 	[UnixFact]
+	public void LinkedSkillRootCanBeReadAndPromotedWithoutChangingTheLink() {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("physical", "original\r\n");
+		var alias = Path.Combine(Path.GetDirectoryName(source)!, "alias");
+		Directory.CreateSymbolicLink(alias, source);
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(alias + Path.DirectorySeparatorChar, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		Assert.Equal(LocalSkillInventoryStatus.Available, item.Status);
+		Assert.Equal("alias", item.Name);
+		Assert.Null(item.Error);
+		var snapshot = inventory.Read(item.SkillId);
+		Assert.Equal("original\r\n"u8.ToArray(), snapshot.GetFile("SKILL.md").Content.ToArray());
+		var promoted = inventory.Promote(item.SkillId, snapshot.RevisionId, OperationId.New());
+		Assert.Equal("original\r\n"u8.ToArray(), promoted.Snapshot.GetFile("SKILL.md").Content.ToArray());
+		Assert.Throws<PortableLibraryValidationException>(() => inventory.Edit(item.SkillId, snapshot.RevisionId, OperationId.New(), snapshot));
+		Assert.Throws<PortableLibraryValidationException>(() => inventory.Delete(item.SkillId, snapshot.RevisionId, OperationId.New()));
+		Assert.Equal(snapshot.RevisionId, fixture.Open().Read(item.SkillId).RevisionId);
+		Assert.Equal(source, new DirectoryInfo(alias).LinkTarget);
+		Assert.Equal("original\r\n", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
+	[UnixFact]
+	public void LinkedInventoryStatePathsAreRejected() {
+		using var fixture = new Fixture();
+		var external = fixture.Skill("external", "external bytes");
+		Directory.CreateSymbolicLink(fixture.LocalRoot, external);
+		AssertLinkedStateRejected(fixture.Open);
+		Directory.Delete(fixture.LocalRoot);
+		Directory.CreateDirectory(fixture.LocalRoot);
+		foreach (var name in new[] { "content", "promotions" }) {
+			var path = Path.Combine(fixture.LocalRoot, name);
+			if (Directory.Exists(path)) Directory.Delete(path);
+			Directory.CreateSymbolicLink(path, external);
+			AssertLinkedStateRejected(fixture.Open);
+			Directory.Delete(path);
+		}
+
+		File.CreateSymbolicLink(Path.Combine(fixture.LocalRoot, "inventory.json"), Path.Combine(external, "SKILL.md"));
+		AssertLinkedStateRejected(fixture.Open);
+	}
+
+	private static void AssertLinkedStateRejected(Func<LocalSkillInventory> open) {
+		var error = Assert.Throws<PortableLibraryValidationException>(() => open());
+		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);
+	}
+
+	[UnixFact]
 	public void LinkedManagedSourceCannotBeReadEditedOrPromoted() {
 
 		using var fixture = new Fixture();
@@ -499,42 +548,6 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal(LocalSkillInventoryStatus.Missing, restarted.Refresh(item.SkillId).Status);
 		Assert.Equal(result.RevisionId, restarted.Delete(item.SkillId, item.RevisionId.Value, operation).RevisionId);
 		Assert.Equal("original", File.ReadAllText(Path.Combine(fixture.LocalRoot, "deletions", operation.ToString(), "SKILL.md")));
-	}
-
-	[Fact]
-	public void LegacyPromotionProvenanceReadsOnlyStrictRecordedDifferentIdentities() {
-		using var fixture = new Fixture();
-		var source = fixture.Skill("personal", "original");
-		var inventory = fixture.Open();
-		var item = Assert.Single(inventory.List([
-			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
-		]));
-		inventory.PreparePromotion(item.SkillId, item.RevisionId!.Value, OperationId.New());
-		Assert.Empty(inventory.ListLegacyPromotions());
-		var sharedId = SkillId.New();
-		var indexPath = Path.Combine(fixture.LocalRoot, "inventory.json");
-		var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexPath))!;
-		var operations = index["operations"]!.AsObject();
-		operations[OperationId.New().ToString()] = System.Text.Json.JsonSerializer.SerializeToNode(new {
-			signature = $"promote:{item.SkillId}:{item.RevisionId.Value}",
-			resultSkillId = sharedId.ToString(),
-			resultRevisionId = RevisionId.New().ToString(),
-			resultName = item.Name
-		});
-		operations[OperationId.New().ToString()] = System.Text.Json.JsonSerializer.SerializeToNode(new {
-			signature = $"promote:{item.SkillId}:invalid-revision",
-			resultSkillId = SkillId.New().ToString(),
-			resultRevisionId = RevisionId.New().ToString(),
-			resultName = item.Name
-		});
-		File.WriteAllText(indexPath, index.ToJsonString());
-		// The metadata query does not need access to the personal or frozen content.
-		Directory.Move(source, source + "-unavailable");
-		Directory.Delete(Path.Combine(fixture.LocalRoot, "promotions"), recursive: true);
-		var provenance = Assert.Single(fixture.Open().ListLegacyPromotions());
-		Assert.Equal(item.SkillId, provenance.LocalSkillId);
-		Assert.Equal(sharedId, provenance.SharedSkillId);
-		Assert.Equal("original", File.ReadAllText(Path.Combine(source + "-unavailable", "SKILL.md")));
 	}
 
 	[Theory]

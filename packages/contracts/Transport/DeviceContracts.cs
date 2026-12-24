@@ -5,14 +5,16 @@ public sealed record BeginPairingRequest(
 	string Platform,
 	string AgentVersion,
 	ProtocolRange Protocol,
-	IReadOnlyList<string> Capabilities);
+	IReadOnlyList<string> Capabilities,
+	Guid? RecoverDeviceId = null);
 
 public sealed record BeginPairingResponse(
 	Guid PairingId,
 	string PendingSecret,
 	string DisplayCode,
 	DateTimeOffset ExpiresAt,
-	int NegotiatedProtocol);
+	int NegotiatedProtocol,
+	Guid? RecoverDeviceId = null);
 
 public sealed record PairingStatusResponse(
 	Guid PairingId,
@@ -26,6 +28,10 @@ public sealed record ClaimPairingResponse(
 	DateTimeOffset CredentialExpiresAt,
 	int NegotiatedProtocol);
 
+public static class PairingHeaders {
+	public const string RecoveryCredential = "X-Skillhold-Recovery-Credential";
+}
+
 public sealed record DeviceSummaryResponse(
 	Guid DeviceId,
 	string Name,
@@ -36,7 +42,8 @@ public sealed record DeviceSummaryResponse(
 	IReadOnlyList<string> Capabilities,
 	DateTimeOffset CreatedAt,
 	DateTimeOffset? LastSeenAt,
-	DateTimeOffset? RevokedAt);
+	DateTimeOffset? RevokedAt,
+	DateTimeOffset? CredentialExpiresAt = null);
 
 public sealed record PendingPairingSummaryResponse(
 	Guid PairingId,
@@ -48,7 +55,8 @@ public sealed record PendingPairingSummaryResponse(
 	IReadOnlyList<string> Capabilities,
 	DateTimeOffset CreatedAt,
 	DateTimeOffset ExpiresAt,
-	string State);
+	string State,
+	Guid? RecoverDeviceId = null);
 
 public sealed record DeviceListResponse(
 	IReadOnlyList<DeviceSummaryResponse> Devices,
@@ -58,12 +66,15 @@ public sealed record HeartbeatRequest(
 	string AgentVersion,
 	ProtocolRange Protocol,
 	IReadOnlyList<string> Capabilities,
-	string Status);
+	string Status,
+	byte[]? ReplacementCredentialHash = null);
 
 public sealed record HeartbeatResponse(
 	Guid DeviceId,
 	int NegotiatedProtocol,
-	DateTimeOffset ServerTime);
+	DateTimeOffset ServerTime,
+	DateTimeOffset? CredentialExpiresAt = null,
+	DateTimeOffset? CredentialRenewAfter = null);
 
 public sealed record RotateCredentialResponse(
 	Guid DeviceId,

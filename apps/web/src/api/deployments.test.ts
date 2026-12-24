@@ -1,24 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceOnline, localCommand, setDeployment, type DeploymentState } from "./deployments";
+import { deviceOnline, localCommand, skillDeviceAction, type DeploymentState } from "./deployments";
 afterEach(() => vi.unstubAllGlobals());
 describe("device deployment commands", () => {
 	it("keeps the operation identity and expected selection for retry", async () => {
-		const fetchMock = vi
-			.fn()
-			.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ enabled: false }), { status: 200 })));
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
 		vi.stubGlobal("fetch", fetchMock);
 		const request = {
 			operationId: "operation",
 			expectedOperationId: "previous",
-			enabled: false,
-			scope: "shared",
-			mode: "auto"
+			action: "keep-local",
+			expectedSharedRevisionId: "revision"
 		};
-		await setDeployment("device", "codex", "skill", request, "csrf");
-		await setDeployment("device", "codex", "skill", request, "csrf");
-		expect(fetchMock.mock.calls[0]?.[1].body).toBe(JSON.stringify(request));
-		expect(fetchMock.mock.calls[1]?.[1].body).toBe(JSON.stringify(request));
-		expect(fetchMock.mock.calls[0]?.[1].headers["X-CSRF-Token"]).toBe("csrf");
+		const action = { deviceId: "device", skillId: "skill", request };
+		await skillDeviceAction(action, "csrf");
+		await skillDeviceAction(action, "csrf");
+		expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify(request));
+		expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(JSON.stringify(request));
+		expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("X-CSRF-Token")).toBe("csrf");
 	});
 	it.each(["failed", "conflict"])("does not treat a relay %s response as success", async status => {
 		vi.stubGlobal(

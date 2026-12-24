@@ -491,6 +491,13 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Skillhold-Recovery-Credential",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1071,26 +1078,6 @@
         }
       }
     },
-    "/api/library/watcher": {
-      "get": {
-        "tags": [
-          "Skillhold.Server"
-        ],
-        "operationId": "GetLibraryWatcherStatus",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryWatcherStatusResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/library/skills/{skillId}/revisions": {
       "post": {
         "tags": [
@@ -1266,36 +1253,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ImportSkillArchiveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LibraryMutationResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/library/imports/path": {
-      "post": {
-        "tags": [
-          "LibraryEndpointRouteBuilderExtensions"
-        ],
-        "operationId": "ImportLibraryApprovedPath",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportSkillPathRequest"
               }
             }
           },
@@ -1615,36 +1572,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeploymentStateResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/devices/{deviceId}/deployment/targets/{targetId}/skills/{skillId}": {
-      "post": {
-        "tags": [
-          "Skillhold.Server"
-        ],
-        "operationId": "SetDeviceDeployment",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetDeploymentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeploymentSelection"
                 }
               }
             }
@@ -2119,6 +2046,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2153,6 +2087,13 @@
               "string"
             ],
             "format": "int32"
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -2354,6 +2295,21 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "needsAttention": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "allowedActions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2384,9 +2340,7 @@
         "required": [
           "targetId",
           "skillId",
-          "scope",
           "enabled",
-          "mode",
           "operationId"
         ],
         "type": "object",
@@ -2398,14 +2352,8 @@
             "type": "string",
             "format": "uuid"
           },
-          "scope": {
-            "type": "string"
-          },
           "enabled": {
             "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
           },
           "operationId": {
             "type": "string",
@@ -2857,6 +2805,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "credentialExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -2883,6 +2838,13 @@
           },
           "status": {
             "type": "string"
+          },
+          "replacementCredentialHash": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "byte"
           }
         }
       },
@@ -2909,6 +2871,20 @@
           "serverTime": {
             "type": "string",
             "format": "date-time"
+          },
+          "credentialExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "credentialRenewAfter": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -2928,32 +2904,6 @@
             "type": "string"
           },
           "archiveBase64": {
-            "type": "string"
-          },
-          "provenance": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "ImportSkillPathRequest": {
-        "required": [
-          "operationId",
-          "name",
-          "approvedPath"
-        ],
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "approvedPath": {
             "type": "string"
           },
           "provenance": {
@@ -3015,6 +2965,18 @@
             "format": "uuid"
           },
           "source": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "skillName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousSkillName": {
             "type": [
               "null",
               "string"
@@ -3294,7 +3256,7 @@
           "isDeleted",
           "updatedAt",
           "description",
-          "validationStatus"
+          "isShared"
         ],
         "type": "object",
         "properties": {
@@ -3322,84 +3284,8 @@
               "string"
             ]
           },
-          "validationStatus": {
-            "type": "string"
-          },
           "isShared": {
-            "type": "boolean",
-            "default": true
-          }
-        }
-      },
-      "LibraryWatcherIssue": {
-        "required": [
-          "code",
-          "relativePath",
-          "message",
-          "isTransient"
-        ],
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "relativePath": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "isTransient": {
             "type": "boolean"
-          }
-        }
-      },
-      "LibraryWatcherStatusResponse": {
-        "required": [
-          "state",
-          "at",
-          "lastValidScanAt",
-          "lastPublishedChangeAt",
-          "issues",
-          "message"
-        ],
-        "type": "object",
-        "properties": {
-          "state": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastValidScanAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "lastPublishedChangeAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryWatcherIssue"
-            }
-          },
-          "message": {
-            "type": [
-              "null",
-              "string"
-            ]
           }
         }
       },
@@ -3643,6 +3529,12 @@
               "null",
               "string"
             ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3741,6 +3633,13 @@
           },
           "state": {
             "type": "string"
+          },
+          "recoverDeviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -3851,7 +3750,9 @@
       "ReleaseCatalogResponse": {
         "required": [
           "releases",
-          "unavailableReason"
+          "unavailableReason",
+          "releaseOrigin",
+          "isConfigured"
         ],
         "type": "object",
         "properties": {
@@ -3866,6 +3767,15 @@
               "null",
               "string"
             ]
+          },
+          "releaseOrigin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isConfigured": {
+            "type": "boolean"
           }
         }
       },
@@ -4065,38 +3975,6 @@
               "null",
               "string"
             ]
-          }
-        }
-      },
-      "SetDeploymentRequest": {
-        "required": [
-          "operationId",
-          "expectedOperationId",
-          "scope",
-          "enabled"
-        ],
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "expectedOperationId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string",
-            "default": "auto"
           }
         }
       },

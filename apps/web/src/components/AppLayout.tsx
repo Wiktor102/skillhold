@@ -1,5 +1,7 @@
 import { useServerConnection } from "../hooks/useServerConnection";
-import { NavLink, Outlet } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { matchPath, NavLink, Outlet, useLocation } from "react-router-dom";
+import { bootstrapQuery } from "../api/queries";
 import styles from "./AppLayout.module.css";
 import { developmentIdentity, useDevelopment } from "../hooks/useDevelopment";
 
@@ -11,15 +13,31 @@ type AppLayoutProps = {
 };
 
 const navigation = [
-	{ label: "Library", to: "/" },
-	{ label: "Devices", to: "/devices" },
-	{ label: "Activity", to: "/activity" },
-	{ label: "Settings", to: "/settings" }
+	{
+		label: "Library",
+		to: "/",
+		icon: <path d="M3.5 4.5h4v15h-4zM7.5 4.5h4v15h-4zM12 6l4-1.3 4.5 13.5-4 1.3z" />
+	},
+	{
+		label: "Devices",
+		to: "/devices",
+		icon: (
+			<>
+				<rect x="3" y="4.5" width="18" height="12" rx="2" />
+				<path d="M12 16.5v3.5m-4 0h8" />
+			</>
+		)
+	},
+	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> }
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {
 	const { isUnavailable, isRetrying, isRestored, retry } = useServerConnection();
 	const { isDevelopment, packages } = useDevelopment();
+	const serverVersion = useQuery(bootstrapQuery).data?.serverVersion;
+	const { pathname } = useLocation();
+	// Every skill page, shared or on one computer, belongs to the Library.
+	const onSkillPage = ["/skills/:skillId", "/devices/:deviceId/local/:skillId"].some(path => matchPath(path, pathname));
 	const isLive = !isUnavailable && connectionState !== "disconnected" && connectionState !== "connecting";
 	return (
 		<div className={styles.appShell}>
@@ -37,12 +55,17 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 					{navigation.map(item => (
 						<NavLink
 							className={({ isActive }) =>
-								isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+								isActive || (onSkillPage && item.to === "/")
+									? `${styles.navLink} ${styles.navLinkActive}`
+									: styles.navLink
 							}
-							end={item.to === "/"}
+							end={item.to === "/" || item.to === "/devices"}
 							key={item.to}
 							to={item.to}
 						>
+							<svg className={styles.sidebarIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								{item.icon}
+							</svg>
 							{item.label}
 						</NavLink>
 					))}
@@ -71,9 +94,13 @@ export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState
 							type="button"
 							onClick={onLogout}
 						>
-							{isLoggingOut ? "Signing out…" : "Sign out"}
+							<svg className={styles.sidebarIcon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+								<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m3-12 4 4-4 4m-5-4h9" />
+							</svg>
+							<span className={styles.logoutLabel}>{isLoggingOut ? "Signing out…" : "Sign out"}</span>
 						</button>
 					</div>
+					{serverVersion ? <p className={styles.serverVersion}>Version {serverVersion}</p> : null}
 				</div>
 			</header>
 

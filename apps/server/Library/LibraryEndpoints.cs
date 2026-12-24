@@ -41,9 +41,6 @@ public static class LibraryEndpointRouteBuilderExtensions {
 		owner.MapGet("/changes", ChangesAsync)
 			.WithName("ListOwnerLibraryChanges")
 			.Produces<LibraryChangeListResponse>();
-		owner.MapGet("/watcher", static (CanonicalWatcherStatusStore status) => Results.Ok(status.Get()))
-			.WithName("GetLibraryWatcherStatus")
-			.Produces<LibraryWatcherStatusResponse>();
 
 		owner.MapPost("/skills", CreateAsync)
 			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
@@ -74,11 +71,6 @@ public static class LibraryEndpointRouteBuilderExtensions {
 			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
 			.WithName("ImportLibraryArchive")
 			.Accepts<ImportSkillArchiveRequest>("application/json")
-			.Produces<LibraryMutationResponse>();
-		owner.MapPost("/imports/path", ImportPathAsync)
-			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
-			.WithName("ImportLibraryApprovedPath")
-			.Accepts<ImportSkillPathRequest>("application/json")
 			.Produces<LibraryMutationResponse>();
 		owner.MapPost("/conflicts/{conflictId:guid}/resolve", ResolveAsync)
 			.WithMetadata(new RequiresBrowserCsrfMetadataAttribute())
@@ -260,18 +252,6 @@ public static class LibraryEndpointRouteBuilderExtensions {
 		CancellationToken cancellationToken) =>
 		await InvokeMutationAsync(
 			() => service.ImportArchiveAsync(request, cancellationToken),
-			"revision-published",
-			hub,
-			timeProvider);
-
-	private static async Task<IResult> ImportPathAsync(
-		ImportSkillPathRequest request,
-		LibraryService service,
-		IHubContext<DeviceAuthorityHub, IDeviceAuthorityClient> hub,
-		TimeProvider timeProvider,
-		CancellationToken cancellationToken) =>
-		await InvokeMutationAsync(
-			() => service.ImportPathAsync(request, cancellationToken),
 			"revision-published",
 			hub,
 			timeProvider);

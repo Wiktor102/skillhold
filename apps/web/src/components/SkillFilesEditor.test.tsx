@@ -24,6 +24,19 @@ function upload(file: File) {
 	fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: [file] } });
 }
 
+it("opens file creation and upload actions from the compact Add files button", async () => {
+	render(<SkillFilesEditor files={[textFile("SKILL.md", "entry")]} onChange={vi.fn()} />);
+	await screen.findByRole("textbox", { name: "Code" });
+	const addFiles = screen.getByRole("button", { name: "Add files" });
+	expect(addFiles).toHaveAttribute("title", "Add files");
+	expect(addFiles).toHaveAttribute("aria-expanded", "false");
+	fireEvent.click(addFiles);
+	expect(addFiles).toHaveAttribute("aria-expanded", "true");
+	expect(screen.getByRole("button", { name: "New text file…" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Upload files…" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Upload folder…" })).toBeVisible();
+});
+
 it("opens on SKILL.md and lets users browse nested files through collapsed folders", async () => {
 	render(
 		<SkillFilesEditor
@@ -50,6 +63,51 @@ it("opens on SKILL.md and lets users browse nested files through collapsed folde
 	expect(screen.getByRole("textbox", { name: "Code" })).toHaveValue("example");
 });
 
+it("edits SKILL.md as one document with frontmatter and body together", async () => {
+	const onChange = vi.fn();
+	let latest: LibraryFileInput[] = [
+		textFile("SKILL.md", "---\nname: demo\n# kept\ndescription: does things\n---\n\n# Body\n")
+	];
+	function Harness() {
+		const [files, setFiles] = useState(latest);
+		latest = files;
+		return (
+			<SkillFilesEditor
+				files={files}
+				onChange={files => {
+					onChange(files);
+					setFiles(files);
+				}}
+			/>
+		);
+	}
+	render(<Harness />);
+	// No separate details panel: the shared Markdown editor owns the text.
+	expect(screen.queryByLabelText("Frontmatter name")).not.toBeInTheDocument();
+	const editor = await screen.findByRole("textbox", { name: "Code" });
+	expect(editor).toHaveValue("---\nname: demo\n# kept\ndescription: does things\n---\n\n# Body\n");
+	const draft = "---\nname: demo\n# kept\ndescription: |\n  edited\n  ---\n---\n\n# Draft body\n";
+	fireEvent.change(editor, { target: { value: draft } });
+	expect(decodeText(latest[0])).toBe(draft);
+	const preview = screen.getByRole("button", { name: "Preview" });
+	fireEvent.click(preview);
+	expect(await screen.findByRole("heading", { name: "Draft body", level: 1 })).toBeInTheDocument();
+	expect(screen.getByRole("article", { name: "Markdown preview" })).not.toHaveTextContent("name: demo");
+	fireEvent.click(preview);
+	expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue(draft);
+	expect(onChange).toHaveBeenCalledTimes(1);
+});
+
+it("explains unclosed SKILL.md frontmatter while still rendering supporting Markdown", async () => {
+	const draft = "---\nname: demo\n\n# Draft body\n";
+	render(<SkillFilesEditor files={[textFile("SKILL.md", draft), textFile("notes.md", draft)]} onChange={vi.fn()} />);
+	fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+	expect(screen.getByRole("status")).toHaveTextContent("Close the front matter in the editor to see the preview.");
+	fireEvent.click(screen.getByRole("button", { name: "notes.md" }));
+	expect(await screen.findByRole("heading", { name: "Draft body", level: 1 })).toBeInTheDocument();
+	expect(screen.getByRole("article", { name: "Markdown preview" })).toHaveTextContent("name: demo");
+});
+
 it("merges overlapping uploads with current text, renamed paths, removals and executable flags", async () => {
 	const first = deferredFile("first.bin");
 	const second = deferredFile("second.bin");
@@ -69,8 +127,34 @@ it("merges overlapping uploads with current text, renamed paths, removals and ex
 	upload(second.file);
 	fireEvent.change(editor, { target: { value: "edited" } });
 	fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
-	fireEvent.change(screen.getByLabelText("File path"), { target: { value: "renamed.txt" } });
-	fireEvent.click(screen.getByRole("button", { name: "Rename file" }));
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
+	const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+	const close = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");
+	Object.defineProperties(HTMLDialogElement.prototype, {
+		showModal: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.setAttribute("open", "");
+			}
+		},
+		close: {
+			configurable: true,
+			value(this: HTMLDialogElement) {
+				this.removeAttribute("open");
+				fireEvent(this, new Event("close"));
+			}
+		}
+	});
+	try {
+		fireEvent.click(screen.getByRole("button", { name: "Rename file…" }));
+		fireEvent.change(screen.getByLabelText("File path"), { target: { value: "renamed.txt" } });
+		fireEvent.click(screen.getByRole("button", { name: "Rename file" }));
+	} finally {
+		if (showModal) Object.defineProperty(HTMLDialogElement.prototype, "showModal", showModal);
+		else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+		if (close) Object.defineProperty(HTMLDialogElement.prototype, "close", close);
+		else Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+	}
 	fireEvent.click(screen.getByRole("button", { name: "File options" }));
 	fireEvent.click(screen.getByLabelText("Executable"));
 	fireEvent.click(screen.getByRole("button", { name: "File options" }));
@@ -184,4 +268,19 @@ it("preserves a batched text edit and name change when an upload finishes before
 	expect(latest.name).toBe("Renamed");
 	expect(decodeText(latest.files[0])).toBe("edited before commit");
 	expect(latest.files.map(file => file.relativePath)).toEqual(["SKILL.md", "asset.bin"]);
+});
+
+it("puts the skill's own actions in the toolbar after the open file's options", async () => {
+	render(
+		<SkillFilesEditor
+			files={[textFile("SKILL.md", "entry")]}
+			onChange={vi.fn()}
+			actions={<button type="button">Save</button>}
+		/>
+	);
+	await screen.findByRole("textbox", { name: "Code" });
+	const save = screen.getByRole("button", { name: "Save" });
+	const fileOptions = screen.getByRole("button", { name: "File options" });
+	expect(save.parentElement?.parentElement).toBe(fileOptions.closest("div")?.parentElement);
+	expect(fileOptions.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

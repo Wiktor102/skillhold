@@ -79,7 +79,6 @@ const server = spawn(
 			Authority__AllowInsecureCookies: "true",
 			Authority__DatabasePath: join(root, "authority.sqlite3"),
 			Library__StoreRoot: join(root, "store"),
-			Library__CanonicalRoot: join(root, "canonical"),
 			Skillhold__Updates__CatalogRoot: join(root, "catalog"),
 			Skillhold__Updates__PublicKeyPath: join(root, "public.pem"),
 			Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
@@ -136,14 +135,12 @@ try {
 		).ok()
 	);
 	await page.goto(url + "/devices");
-	const section = page
-		.locator("section")
-		.filter({ has: page.getByRole("heading", { name: "Client updates", exact: true }) });
-	const release = (await (await context.request.get(url + "/api/releases")).json()).releases[0];
-	await section.locator("select").selectOption(release.releaseId);
-	await section.getByRole("checkbox", { name: /Linux fixture/ }).check();
-	await section.getByRole("button", { name: "Update selected devices", exact: true }).click();
-	await section.getByText("Queued. Starts when the client connects.").waitFor();
+	const section = page.getByRole("listitem").filter({ hasText: "Linux fixture" });
+	await page.getByRole("button", { name: "Choose version…" }).click();
+	const picker = page.getByRole("dialog");
+	assert.ok(await picker.getByRole("checkbox", { name: /Linux fixture/ }).isChecked());
+	await picker.getByRole("button", { name: "Update 1 device" }).click();
+	await section.getByText("Queued · Cancel").waitFor();
 	const jobs = (await (await context.request.get(url + "/api/updates")).json()).jobs;
 	assert.equal(jobs.length, 1);
 	assert.equal(jobs[0].state, "queued");
@@ -159,8 +156,8 @@ try {
 			.slice(0, 15)
 	}));
 	assert.ok(overflow.width <= 390, JSON.stringify(overflow));
-	await section.getByRole("button", { name: "Cancel queued update" }).click();
-	await section.getByText("cancelled", { exact: true }).waitFor();
+	await section.getByRole("button", { name: "Queued · Cancel" }).click();
+	await section.getByText("Update to 0.7.1", { exact: true }).waitFor();
 	const cancelled = (await (await context.request.get(url + "/api/updates")).json()).jobs[0];
 	assert.equal(cancelled.state, "cancelled");
 	assert.deepEqual(errors, []);

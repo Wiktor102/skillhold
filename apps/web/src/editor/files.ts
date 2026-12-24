@@ -92,9 +92,7 @@ async function storedDraft<T>(mode: IDBTransactionMode, action: (store: IDBObjec
 export function readDraft(id: string): Promise<SharedDraft | null> {
 	return draftOperation(id, async () => {
 		const key = await draftKey(id);
-		let value: unknown = await storedDraft("readonly", store => store.get(key));
-		const legacy = value === undefined ? sessionStorage.getItem(`skillhold-draft:${id}`) : null;
-		if (legacy !== null) value = JSON.parse(legacy);
+		const value: unknown = await storedDraft("readonly", store => store.get(key));
 		if (value === undefined) return null;
 		const draft = value as SharedDraft;
 		if (
@@ -112,10 +110,6 @@ export function readDraft(id: string): Promise<SharedDraft | null> {
 		) {
 			throw new Error("The stored draft is invalid. It has not been deleted.");
 		}
-		if (legacy !== null) {
-			await storedDraft("readwrite", store => store.put(draft, key));
-			sessionStorage.removeItem(`skillhold-draft:${id}`);
-		}
 		return draft;
 	});
 }
@@ -123,9 +117,6 @@ export function writeDraft(id: string, draft: SharedDraft | null): Promise<void>
 	return draftOperation(id, async () => {
 		const key = await draftKey(id);
 		if (draft) await storedDraft("readwrite", store => store.put(draft, key));
-		else {
-			await storedDraft("readwrite", store => store.delete(key));
-			sessionStorage.removeItem(`skillhold-draft:${id}`);
-		}
+		else await storedDraft("readwrite", store => store.delete(key));
 	});
 }

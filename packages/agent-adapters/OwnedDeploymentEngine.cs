@@ -6,8 +6,6 @@ using Skillhold.SyncCore;
 
 namespace Skillhold.AgentAdapters;
 
-public enum DeploymentMode { Link, Copy }
-
 public sealed record DeploymentRequest(
 	TargetId TargetId,
 	SkillId SkillId,
@@ -15,9 +13,7 @@ public sealed record DeploymentRequest(
 	string TargetRoot,
 	string EntryName,
 	bool Enabled,
-	string? SourceDirectory = null,
 	PortableSkillSnapshot? Snapshot = null,
-	bool PreferLink = false,
 	string? ResolvedDirtyManifestSha256 = null,
 	string? ExpectedExistingManifestSha256 = null);
 
@@ -28,9 +24,7 @@ public sealed record DeploymentRecord(
 	OperationId OperationId,
 	SkillScope Scope,
 	string Path,
-	string SourceDirectory,
 	string Name,
-	DeploymentMode Mode,
 	string ManifestSha256);
 
 public sealed record DeploymentEdit(
@@ -55,21 +49,21 @@ public sealed class DeploymentCrashException(DeploymentCrashPoint point) : IOExc
 }
 
 /// <summary>
-/// Owns exact personal-skill discovery entries. The caller serializes access to this state root
-/// with the foreground agent lock and scans edits before synchronizing or deploying.
+/// Installs complete immutable snapshots as plain copies at exact personal-skill discovery entries
+/// and owns only the entries it recorded. The caller serializes access to this state root with the
+/// agent instance lock and scans edits before synchronizing or deploying.
 /// </summary>
 public sealed class OwnedDeploymentEngine {
-	private const string MarkerDirectory = ".skillhold";
-	private const string MarkerFile = "deployment.json";
+	private static readonly LocalSkillScanner Scanner = new(new LocalSkillScannerOptions {
+		AllowLinkedRoot = false,
+	});
 	private readonly string stateRoot;
 	private readonly string registryPath;
 	private readonly string journalPath;
-	private readonly LocalSkillScanner scanner;
 	private readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
 	private readonly DeploymentCrashPoint? crashPoint;
 
-	public OwnedDeploymentEngine(string stateRoot, LocalSkillScanner? scanner = null,
-		DeploymentCrashPoint? crashPoint = null) {
+	public OwnedDeploymentEngine(string stateRoot, DeploymentCrashPoint? crashPoint = null) {
 		ArgumentException.ThrowIfNullOrWhiteSpace(stateRoot);
 		this.stateRoot = Path.GetFullPath(stateRoot);
 		AssertNoReparseAncestors(this.stateRoot);
@@ -78,7 +72,6 @@ public sealed class OwnedDeploymentEngine {
 			File.SetUnixFileMode(this.stateRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		registryPath = Path.Combine(this.stateRoot, "deployments.json");
 		journalPath = Path.Combine(this.stateRoot, "deployment-journal.json");
-		this.scanner = scanner ?? new LocalSkillScanner();
 		this.crashPoint = crashPoint;
 	}
 
@@ -100,7 +93,7 @@ public sealed class OwnedDeploymentEngine {
 			try {
 				AssertExclusivePath(entries, entry.Path, entry.Key);
 				VerifyOwned(entry);
-				var current = Scan(entry);
+				var current = Scan(entry.Path, entry);
 				if (!string.Equals(FilesFingerprint(current), entry.FilesSha256, StringComparison.Ordinal))
 					edits.Add(new DeploymentEdit(ToPublic(entry), current));
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PortableLibraryValidationException) { issues.Add(new DeploymentScanIssue(ToPublic(entry), "deployment_unavailable")); }
@@ -116,7 +109,9 @@ public sealed class OwnedDeploymentEngine {
 		var entries = ReadRegistry();
 		var key = Key(request.TargetId, request.SkillId);
 		var previous = entries.SingleOrDefault(entry => entry.Key == key);
-		if (previous is not null && IsSafelyAbsent(previous.Path)) {
+		// A folder moved away and replaced by another directory is no longer this deployment; the
+		// newcomer is treated like any unowned folder at the destination.
+		if (previous is not null && (IsSafelyAbsent(previous.Path) || IsReplaced(previous))) {
 			entries.Remove(previous);
 			WriteRegistry(entries);
 			previous = null;
@@ -128,16 +123,18 @@ public sealed class OwnedDeploymentEngine {
 			}
 			AssertExclusivePath(entries, previous.Path, previous.Key);
 			VerifyOwned(previous);
-			var disabledRetained = previous.Mode == DeploymentMode.Copy ? RetainedPath(previous.Path) : null;
-			var journal = new DeploymentJournal(previous, null, previous.Path, null, disabledRetained, "disable");
-			WriteJournal(journal);
+			Scan(previous.Path, previous);
+			var disabledRetained = RetainedPath(previous.Path);
+			WriteJournal(new DeploymentJournal(previous, null, previous.Path, null, disabledRetained));
 			CrashAt(DeploymentCrashPoint.AfterJournal);
-			if (previous.Mode == DeploymentMode.Copy) {
-				Directory.Move(previous.Path, disabledRetained!);
-			} else {
-				DeleteOwnedLink(previous.Path);
-			}
+			Directory.Move(previous.Path, disabledRetained);
 			CrashAt(DeploymentCrashPoint.AfterDisplacement);
+			// Checking the moved copy leaves no gap in which an edit could be retired with it.
+			if (FilesFingerprint(Scan(disabledRetained, previous)) != previous.FilesSha256) {
+				Directory.Move(disabledRetained, previous.Path);
+				File.Delete(journalPath);
+				throw new DeploymentDirtyException($"The deployed copy of '{previous.Name}' has edits that must be synchronized first.");
+			}
 			entries.Remove(previous);
 			WriteRegistry(entries);
 			CrashAt(DeploymentCrashPoint.AfterRegistrySave);
@@ -146,17 +143,11 @@ public sealed class OwnedDeploymentEngine {
 		}
 
 		var snapshot = request.Snapshot!;
-		var source = Path.GetFullPath(request.SourceDirectory!);
 		var targetRoot = Path.GetFullPath(request.TargetRoot);
 		if (SamePath(targetRoot, Path.GetPathRoot(targetRoot)!))
 			throw new DeploymentOwnershipException("A filesystem root cannot be a personal-skill discovery directory.");
-		AssertNoReparseAncestors(source);
 		AssertNoReparseAncestors(targetRoot);
 		Directory.CreateDirectory(targetRoot);
-		if (!Directory.Exists(source)) {
-			throw new DirectoryNotFoundException(source);
-		}
-		VerifySource(source, snapshot);
 		var destination = Path.Combine(targetRoot, request.EntryName);
 		var collisions = Directory.EnumerateFileSystemEntries(targetRoot).Where(path =>
 			PortablePath.GetCollisionKey(Path.GetFileName(path)) == PortablePath.GetCollisionKey(request.EntryName)).ToArray();
@@ -165,15 +156,13 @@ public sealed class OwnedDeploymentEngine {
 		// it joins. Recognition never needs an otherwise unnecessary rename.
 		if (collisions.Length == 1 && (previous is null || SamePath(collisions[0], previous.Path))) destination = collisions[0];
 
-		if (IsWithin(source, destination) || IsWithin(destination, source))
-			throw new DeploymentOwnershipException("The source and discovery entry cannot contain one another.");
 		AssertExclusivePath(entries, destination, key);
 		if (previous is not null) AssertExclusivePath(entries, previous.Path, key);
 		var samePath = previous is not null && SamePath(previous.Path, destination);
 		string? currentFilesFingerprint = null;
 		if (previous is not null) {
 			VerifyOwned(previous);
-			var current = Scan(previous);
+			var current = Scan(previous.Path, previous);
 			currentFilesFingerprint = FilesFingerprint(current);
 			if (currentFilesFingerprint != previous.FilesSha256 &&
 				currentFilesFingerprint != FilesFingerprint(snapshot) &&
@@ -184,11 +173,10 @@ public sealed class OwnedDeploymentEngine {
 		StoredDeployment? displacedUnowned = null;
 		if (previous is null && PathExists(destination)) {
 			AssertNoReparseAncestors(destination);
-			var existing = ScanComplete(destination, snapshot);
-			var adopted = new StoredDeployment(key, Guid.NewGuid().ToString("N"), request.TargetId.Value,
-				request.SkillId.Value, snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope,
-				destination, source, request.EntryName, snapshot.Name, DeploymentMode.Copy,
-				existing.ManifestSha256, FilesFingerprint(existing), true);
+			var existing = Scan(destination, snapshot.SkillId, snapshot.Name, snapshot.RevisionId, snapshot.Scope);
+			var adopted = new StoredDeployment(key, request.TargetId.Value, request.SkillId.Value,
+				snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
+				request.EntryName, snapshot.Name, existing.ManifestSha256, FilesFingerprint(existing), DirectoryIdentity.Read(destination));
 			PreflightDestination(destination, adopted);
 			if (FilesFingerprint(existing) == FilesFingerprint(snapshot)) {
 				entries.Add(adopted with { ManifestSha256 = snapshot.ManifestSha256 });
@@ -204,15 +192,12 @@ public sealed class OwnedDeploymentEngine {
 		PreflightDestination(destination, samePath ? previous : null);
 		if (previous is not null && previous.OperationId == request.OperationId.Value) {
 			if (samePath && previous.AppliedRevision == snapshot.RevisionId.Value &&
-				previous.ManifestSha256 == snapshot.ManifestSha256 && SamePath(previous.SourceDirectory, source) &&
-				(request.PreferLink || previous.Mode == DeploymentMode.Copy))
+				previous.ManifestSha256 == snapshot.ManifestSha256)
 				return new DeploymentResult(true, ToPublic(previous));
 			throw new DeploymentOwnershipException("The deployment operation ID was reused with different inputs.");
 		}
 
-		if (previous is not null && samePath && SamePath(previous.SourceDirectory, source) &&
-			currentFilesFingerprint == FilesFingerprint(snapshot) &&
-			(request.PreferLink || previous.Mode == DeploymentMode.Copy)) {
+		if (previous is not null && samePath && currentFilesFingerprint == FilesFingerprint(snapshot)) {
 			var updated = previous with {
 				AppliedRevision = snapshot.RevisionId.Value,
 				OperationId = request.OperationId.Value,
@@ -226,43 +211,21 @@ public sealed class OwnedDeploymentEngine {
 			return new DeploymentResult(true, ToPublic(updated));
 		}
 
-		// A replacement must not be mistaken for the old copy during journal recovery.
-		var token = Guid.NewGuid().ToString("N");
 		var stage = StagePath(targetRoot);
 		if (PathExists(stage))
 			throw new DeploymentOwnershipException("The deployment stage path is already occupied.");
-		var mode = DeploymentMode.Copy;
-		if (request.PreferLink) {
-			var linkCreated = false;
-			try {
-				Directory.CreateSymbolicLink(stage, source);
-				linkCreated = true;
-				if (!LinkPointsTo(stage, source)) throw new DeploymentOwnershipException("The new link target changed during deployment.");
-				mode = DeploymentMode.Link;
-			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException) {
-				if (linkCreated && LinkPointsTo(stage, source)) DeleteOwnedLink(stage);
-				else if (PathExists(stage))
-					throw new DeploymentOwnershipException("The deployment stage path changed ownership.");
-			}
-		}
-		if (mode == DeploymentMode.Copy) {
-			MaterializeCopy(stage, snapshot, token, request.TargetId.Value, markerless: true);
-		}
-		var next = new StoredDeployment(key, token, request.TargetId.Value, request.SkillId.Value,
-			snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination, source,
-			request.EntryName, snapshot.Name, mode, snapshot.ManifestSha256, FilesFingerprint(snapshot), mode == DeploymentMode.Copy);
+		MaterializeCopy(stage, snapshot);
+		var next = new StoredDeployment(key, request.TargetId.Value, request.SkillId.Value,
+			snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
+			request.EntryName, snapshot.Name, snapshot.ManifestSha256, FilesFingerprint(snapshot), DirectoryIdentity.Read(stage));
 		var retained = previous is null ? null : RetainedPath(previous.Path);
-		var pending = new DeploymentJournal(previous, next, destination, stage, retained, "enable");
-		WriteJournal(pending);
+		WriteJournal(new DeploymentJournal(previous, next, destination, stage, retained));
 		CrashAt(DeploymentCrashPoint.AfterJournal);
-		if (previous is not null) {
-			if (previous.Mode == DeploymentMode.Link) DeleteOwnedLink(previous.Path);
-			else Directory.Move(previous.Path, retained!);
-		}
+		if (previous is not null) Directory.Move(previous.Path, retained!);
 		CrashAt(DeploymentCrashPoint.AfterDisplacement);
 		string? displacedManifestSha256 = null;
-		if (previous?.Mode == DeploymentMode.Copy) {
-			var displaced = Scan(previous with { Path = retained! });
+		if (previous is not null) {
+			var displaced = Scan(retained!, previous);
 			displacedManifestSha256 = displaced.ManifestSha256;
 			var displacedFiles = FilesFingerprint(displaced);
 			if ((displacedUnowned is not null && displaced.ManifestSha256 != request.ExpectedExistingManifestSha256) ||
@@ -276,8 +239,7 @@ public sealed class OwnedDeploymentEngine {
 		}
 		Directory.Move(stage, destination);
 		CrashAt(DeploymentCrashPoint.AfterInstallation);
-		if (previous?.Mode == DeploymentMode.Copy &&
-			Scan(previous with { Path = retained! }).ManifestSha256 != displacedManifestSha256) {
+		if (previous is not null && Scan(retained!, previous).ManifestSha256 != displacedManifestSha256) {
 			await RecoverAsync(cancellationToken);
 			throw new DeploymentDirtyException("The deployed copy changed during installation; its edits were kept.");
 		}
@@ -287,48 +249,6 @@ public sealed class OwnedDeploymentEngine {
 		CrashAt(DeploymentCrashPoint.AfterRegistrySave);
 		File.Delete(journalPath);
 		return new DeploymentResult(true, ToPublic(next), retained);
-	}
-
-	/// <summary>Changes the target registry key while preserving the installation and its applied baseline.</summary>
-	public async Task<DeploymentRecord?> ReassignTargetAsync(TargetId oldTarget, TargetId newTarget, SkillId skillId,
-		CancellationToken cancellationToken = default) {
-		ArgumentException.ThrowIfNullOrWhiteSpace(oldTarget.Value);
-		ArgumentException.ThrowIfNullOrWhiteSpace(newTarget.Value);
-		if (skillId.Value == Guid.Empty) throw new ArgumentException("A skill ID is required.", nameof(skillId));
-		await RecoverAsync(cancellationToken);
-		var entries = ReadRegistry();
-		var previous = entries.SingleOrDefault(entry => entry.Key == Key(oldTarget, skillId));
-		var existing = entries.SingleOrDefault(entry => entry.Key == Key(newTarget, skillId));
-		if (previous is null) {
-			if (existing is null) return null;
-			AssertExclusivePath(entries, existing.Path, existing.Key);
-			VerifyOwned(existing);
-			return ToPublic(existing);
-		}
-		if (IsSafelyAbsent(previous.Path)) {
-			entries.Remove(previous);
-			WriteRegistry(entries);
-			return null;
-		}
-		AssertNoReparseAncestors(Path.GetDirectoryName(previous.Path)!);
-		VerifyOwned(previous);
-		if (oldTarget == newTarget) return ToPublic(previous);
-		if (existing is not null && (!SamePath(existing.Path, previous.Path) || existing.Token != previous.Token ||
-			existing.AppliedRevision != previous.AppliedRevision || existing.FilesSha256 != previous.FilesSha256 ||
-			existing.Mode != previous.Mode))
-			throw new DeploymentOwnershipException("The new target already owns a different installation or baseline.");
-		if (entries.Any(entry => entry.SkillId != previous.SkillId && SamePath(entry.Path, previous.Path)))
-			throw new DeploymentOwnershipException("The deployment path is claimed by another shared skill.");
-		var reassigned = previous with {
-			Key = Key(newTarget, skillId),
-			TargetId = newTarget.Value,
-			MarkerTargetId = previous.MarkerTargetId ?? previous.TargetId
-		};
-		entries.Remove(previous);
-		if (existing is not null) entries.Remove(existing);
-		entries.Add(reassigned);
-		WriteRegistry(entries);
-		return ToPublic(reassigned);
 	}
 
 	/// <summary>
@@ -342,52 +262,15 @@ public sealed class OwnedDeploymentEngine {
 		var previous = entries.FirstOrDefault(entry => entry.Key == Key(targetId, skillId));
 		if (previous is null) return new DeploymentResult(false, null);
 		AssertNoReparseAncestors(Path.GetDirectoryName(previous.Path)!);
-		if (IsSafelyAbsent(previous.Path)) {
-			entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
-			WriteRegistry(entries);
-			return new DeploymentResult(false, null);
+		var present = !IsSafelyAbsent(previous.Path);
+		if (present && !IsReplaced(previous)) {
+			VerifyOwned(previous);
+			Scan(previous.Path, previous);
 		}
-		VerifyOwned(previous);
-		if (previous.Mode == DeploymentMode.Copy && previous.Markerless) {
-			Scan(previous);
-			entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
-			WriteRegistry(entries);
-			return new DeploymentResult(false, null, previous.Path);
-		}
-		var snapshot = Scan(previous);
-		var stage = StagePath(Path.GetDirectoryName(previous.Path)!);
-		var next = previous with {
-			Token = Guid.NewGuid().ToString("N"),
-			Mode = DeploymentMode.Copy,
-			Markerless = true,
-			FilesSha256 = FilesFingerprint(snapshot),
-			ManifestSha256 = snapshot.ManifestSha256
-		};
-		MaterializeCopy(stage, snapshot, next.Token, previous.TargetId, markerless: true);
-		var retained = previous.Mode == DeploymentMode.Copy ? RetainedPath(previous.Path) : null;
-		WriteJournal(new DeploymentJournal(previous, next, previous.Path, stage, retained, "relinquish"));
-		CrashAt(DeploymentCrashPoint.AfterJournal);
-		if (previous.Mode == DeploymentMode.Link) DeleteOwnedLink(previous.Path);
-		else Directory.Move(previous.Path, retained!);
-		CrashAt(DeploymentCrashPoint.AfterDisplacement);
-		// A writer may still hold the displaced copy or source open. Never discard those bytes.
-		var current = previous.Mode == DeploymentMode.Copy ? Scan(previous with { Path = retained! }) : Scan(previous);
-		if (FilesFingerprint(current) != FilesFingerprint(snapshot)) {
-			await RecoverAsync(cancellationToken);
-			throw new DeploymentDirtyException("The skill changed while detaching; retry with its current bytes.");
-		}
-		Directory.Move(stage, previous.Path);
-		CrashAt(DeploymentCrashPoint.AfterInstallation);
-		var finalSource = previous.Mode == DeploymentMode.Copy ? Scan(previous with { Path = retained! }) : Scan(previous);
-		if (FilesFingerprint(finalSource) != FilesFingerprint(snapshot)) {
-			await RecoverAsync(cancellationToken);
-			throw new DeploymentDirtyException("The skill changed during detachment; its edits were kept.");
-		}
+		// Every claim on this exact path ends together, so no stale claim can later publish it.
 		entries.RemoveAll(entry => SamePath(entry.Path, previous.Path));
 		WriteRegistry(entries);
-		CrashAt(DeploymentCrashPoint.AfterRegistrySave);
-		File.Delete(journalPath);
-		return new DeploymentResult(false, null, previous.Path);
+		return new DeploymentResult(false, null, present ? previous.Path : null);
 	}
 
 	public Task RecoverAsync(CancellationToken cancellationToken = default) {
@@ -396,9 +279,7 @@ public sealed class OwnedDeploymentEngine {
 		var journal = JsonSerializer.Deserialize<DeploymentJournal>(File.ReadAllText(journalPath), json)
 			?? throw new IOException("The deployment recovery journal is invalid.");
 		var entries = ReadRegistry();
-		var committed = journal.Action == "relinquish"
-			? entries.All(entry => entry.Key != journal.Previous!.Key)
-			: journal.Next is null
+		var committed = journal.Next is null
 			? journal.Previous is not null && entries.All(entry => entry.Key != journal.Previous.Key)
 			: entries.Any(entry => entry.Key == journal.Next.Key && entry.OperationId == journal.Next.OperationId);
 		if (committed) {
@@ -408,21 +289,16 @@ public sealed class OwnedDeploymentEngine {
 		}
 		// Roll back an interrupted operation. Every displaced copy remains on disk.
 		if (journal.Next is not null && PathExists(journal.Destination)) {
-			if ((journal.Stage is null || !PathExists(journal.Stage)) && IsOwned(journal.Next)) {
-				if (journal.Next.Mode == DeploymentMode.Copy)
-					Directory.Move(journal.Destination, RetainedPath(journal.Destination));
-				else DeleteOwnedLink(journal.Destination);
-			} else if (journal.Previous is null || !SamePath(journal.Previous.Path, journal.Destination) ||
-					   !IsOwned(journal.Previous))
+			if ((journal.Stage is null || !PathExists(journal.Stage)) && IsOwned(journal.Next))
+				Directory.Move(journal.Destination, RetainedPath(journal.Destination));
+			else if (!IsPlainDirectory(journal.Destination))
 				throw new DeploymentOwnershipException("An unrelated path appeared during deployment recovery.");
 		}
 		if (journal.Previous is not null && journal.Retained is not null && PathExists(journal.Retained)) {
-			if (PathExists(journal.Previous.Path))
+			if (!PathExists(journal.Previous.Path))
+				Directory.Move(journal.Retained, journal.Previous.Path);
+			else if (!IsReplaced(journal.Previous))
 				throw new DeploymentOwnershipException("The original deployment path is occupied during recovery.");
-			Directory.Move(journal.Retained, journal.Previous.Path);
-		} else if (journal.Previous is not null && journal.Previous.Mode == DeploymentMode.Link &&
-			  !PathExists(journal.Previous.Path)) {
-			Directory.CreateSymbolicLink(journal.Previous.Path, journal.Previous.SourceDirectory);
 		}
 		if (journal.Stage is not null && PathExists(journal.Stage)) DeleteOwnedStage(journal.Stage, journal.Next);
 		File.Delete(journalPath);
@@ -436,43 +312,21 @@ public sealed class OwnedDeploymentEngine {
 		var name = PortablePath.NormalizeAndValidate(request.EntryName);
 		if (name.Contains('/')) throw new ArgumentException("A deployment entry name must be one path segment.");
 		if (request.Enabled) {
-			ArgumentException.ThrowIfNullOrWhiteSpace(request.SourceDirectory);
 			if (request.Snapshot is null || request.Snapshot.SkillId != request.SkillId ||
 				request.Snapshot.RevisionId.Value == Guid.Empty)
 				throw new ArgumentException("An enabled deployment requires the matching complete snapshot.");
-			if (request.Snapshot.Files.Any(file => file.RelativePath.Split('/').Any(segment =>
-				segment.Equals(MarkerDirectory, StringComparison.OrdinalIgnoreCase))))
-				throw new ArgumentException("The deployment marker directory is reserved.");
 		}
 	}
 
-	private void VerifySource(string source, PortableSkillSnapshot snapshot) {
-		var scanned = scanner.Scan(source, snapshot.SkillId, snapshot.Name, snapshot.RevisionId);
-		if (FilesFingerprint(scanned) != FilesFingerprint(snapshot))
-			throw new DeploymentDirtyException("The source directory no longer matches the requested revision.");
+	private static PortableSkillSnapshot Scan(string path, StoredDeployment entry) =>
+		Scan(path, new SkillId(entry.SkillId), entry.SnapshotName, new RevisionId(entry.AppliedRevision), entry.Scope);
+
+	private static PortableSkillSnapshot Scan(string path, SkillId skillId, string name, RevisionId revisionId, SkillScope scope) {
+		var scanned = Scanner.Scan(path, skillId, name, revisionId);
+		return PortableSkillSnapshot.Create(skillId, revisionId, name, scanned.Files, scope);
 	}
 
-	private PortableSkillSnapshot Scan(StoredDeployment entry) {
-		if (entry.Markerless) {
-			var current = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false })
-				.Scan(entry.Path, new SkillId(entry.SkillId), entry.SnapshotName, new RevisionId(entry.AppliedRevision));
-			return PortableSkillSnapshot.Create(current.SkillId, current.RevisionId, current.Name, current.Files, entry.Scope);
-		}
-		var scanned = scanner.Scan(entry.Mode == DeploymentMode.Link ? entry.SourceDirectory : entry.Path,
-			new SkillId(entry.SkillId), entry.SnapshotName,
-			new RevisionId(entry.AppliedRevision));
-		return PortableSkillSnapshot.Create(scanned.SkillId, scanned.RevisionId, scanned.Name,
-			scanned.Files, entry.Scope);
-	}
-
-	private static PortableSkillSnapshot ScanComplete(string path, PortableSkillSnapshot basis) {
-		AssertNoReparseAncestors(path);
-		var scanned = new LocalSkillScanner(new LocalSkillScannerOptions { ExcludeSkillholdMetadata = false })
-			.Scan(path, basis.SkillId, basis.Name, basis.RevisionId);
-		return PortableSkillSnapshot.Create(basis.SkillId, basis.RevisionId, basis.Name, scanned.Files, basis.Scope);
-	}
-
-	private void PreflightDestination(string destination, StoredDeployment? owned) {
+	private static void PreflightDestination(string destination, StoredDeployment? owned) {
 		var parent = Path.GetDirectoryName(destination)!;
 		foreach (var path in Directory.EnumerateFileSystemEntries(parent)) {
 			var name = Path.GetFileName(path);
@@ -488,29 +342,26 @@ public sealed class OwnedDeploymentEngine {
 			throw new DeploymentOwnershipException("The deployment path is already claimed by another deployment.");
 	}
 
-	private void VerifyOwned(StoredDeployment entry) {
+	private static void VerifyOwned(StoredDeployment entry) {
 		if (!IsOwned(entry)) throw new DeploymentOwnershipException($"The deployment path '{entry.Path}' is no longer owned by Skillhold.");
 	}
 
-	private bool IsOwned(StoredDeployment entry) {
-		if (!PathExists(entry.Path)) return false;
-		if (entry.Mode == DeploymentMode.Link) return LinkPointsTo(entry.Path, entry.SourceDirectory);
-		if (!entry.Markerless) return HasCopyMarker(entry.Path, entry);
+	/// <summary>An owned copy is the recorded plain directory, never a link or a path through one.</summary>
+	private static bool IsOwned(StoredDeployment entry) => IsPlainDirectory(entry.Path) && !IsReplaced(entry);
+
+	// Only another plain directory can replace an installation; files and links stay unsafe.
+	private static bool IsReplaced(StoredDeployment entry) => entry.DirectoryId is { } recorded && IsPlainDirectory(entry.Path) &&
+		DirectoryIdentity.Read(entry.Path) is { } current && current != recorded;
+
+	private static bool IsPlainDirectory(string path) {
+		if (!Directory.Exists(path)) return false;
 		try {
-			AssertNoReparseAncestors(entry.Path);
-			return Directory.Exists(entry.Path);
+			AssertNoReparseAncestors(path);
+			return true;
 		} catch (DeploymentOwnershipException) { return false; }
 	}
 
-	private static bool LinkPointsTo(string path, string source) {
-		if (!PathExists(path)) return false;
-		var info = new DirectoryInfo(path);
-		if ((info.Attributes & FileAttributes.ReparsePoint) == 0) return false;
-		var target = info.LinkTarget;
-		return target is not null && SamePath(Path.GetFullPath(target, Path.GetDirectoryName(path)!), source);
-	}
-
-	private void MaterializeCopy(string path, PortableSkillSnapshot snapshot, string token, string targetId, bool markerless = false) {
+	private static void MaterializeCopy(string path, PortableSkillSnapshot snapshot) {
 		Directory.CreateDirectory(path);
 		foreach (var file in snapshot.Files) {
 			var destination = Path.Combine(path, file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
@@ -519,37 +370,16 @@ public sealed class OwnedDeploymentEngine {
 			if (!OperatingSystem.IsWindows() && file.IsExecutable)
 				File.SetUnixFileMode(destination, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 		}
-		if (markerless) return;
-		var markerDirectory = Path.Combine(path, MarkerDirectory);
-		Directory.CreateDirectory(markerDirectory);
-		// Written after all content so an incomplete stage can never pass ownership checks.
-		File.WriteAllText(Path.Combine(markerDirectory, MarkerFile), JsonSerializer.Serialize(
-			new CopyMarker(token, snapshot.SkillId.Value, targetId), json));
 	}
 
-	private void DeleteOwnedStage(string path, StoredDeployment? next) {
+	private static void DeleteOwnedStage(string path, StoredDeployment? next) {
 		if (next is null || !Path.GetFileName(path).StartsWith(".skillhold-stage-", StringComparison.Ordinal))
 			throw new DeploymentOwnershipException("The recovery stage is not recognized.");
-		if (next.Mode == DeploymentMode.Link && LinkPointsTo(path, next.SourceDirectory)) DeleteOwnedLink(path);
-		else if (next.Mode == DeploymentMode.Copy && IsOwned(next with { Path = path })) {
-			if (FilesFingerprint(Scan(next with { Path = path })) == next.FilesSha256)
-				Directory.Delete(path, recursive: true);
-			else
-				Directory.Move(path, RetainedPath(next.Path));
-		} else throw new DeploymentOwnershipException("The recovery stage changed ownership.");
-	}
-
-	private bool HasCopyMarker(string path, StoredDeployment entry) {
-		if (!Directory.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
-		var markerDirectory = Path.Combine(path, MarkerDirectory);
-		if (!Directory.Exists(markerDirectory) ||
-			(File.GetAttributes(markerDirectory) & FileAttributes.ReparsePoint) != 0) return false;
-		var markerPath = Path.Combine(path, MarkerDirectory, MarkerFile);
-		if (!File.Exists(markerPath) || (File.GetAttributes(markerPath) & FileAttributes.ReparsePoint) != 0) return false;
-		try {
-			var marker = JsonSerializer.Deserialize<CopyMarker>(File.ReadAllText(markerPath), json);
-			return marker?.Token == entry.Token && marker.SkillId == entry.SkillId && marker.TargetId == (entry.MarkerTargetId ?? entry.TargetId);
-		} catch (JsonException) { return false; }
+		if (!IsPlainDirectory(path)) throw new DeploymentOwnershipException("The recovery stage changed ownership.");
+		if (FilesFingerprint(Scan(path, next)) == next.FilesSha256)
+			Directory.Delete(path, recursive: true);
+		else
+			Directory.Move(path, RetainedPath(next.Path));
 	}
 
 	private List<StoredDeployment> ReadRegistry() => File.Exists(registryPath)
@@ -577,8 +407,7 @@ public sealed class OwnedDeploymentEngine {
 
 	private static DeploymentRecord ToPublic(StoredDeployment entry) => new(
 		new TargetId(entry.TargetId), new SkillId(entry.SkillId), new RevisionId(entry.AppliedRevision),
-		new OperationId(entry.OperationId), entry.Scope, entry.Path, entry.SourceDirectory, entry.Name,
-		entry.Mode, entry.ManifestSha256);
+		new OperationId(entry.OperationId), entry.Scope, entry.Path, entry.Name, entry.ManifestSha256);
 
 	private static string FilesFingerprint(PortableSkillSnapshot snapshot) {
 		var files = OperatingSystem.IsWindows()
@@ -591,12 +420,6 @@ public sealed class OwnedDeploymentEngine {
 	private static string Key(TargetId targetId, SkillId skillId) => targetId.Value + ":" + skillId;
 	private static bool SamePath(string left, string right) => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
 		OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-	private static bool IsWithin(string ancestor, string path) {
-		var relative = Path.GetRelativePath(ancestor, path);
-		return relative == "." || (relative != ".." &&
-			!relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
-			!Path.IsPathRooted(relative));
-	}
 	private static bool IsSafelyAbsent(string path) {
 		AssertNoReparseAncestors(Path.GetDirectoryName(Path.GetFullPath(path))!);
 		if (new DirectoryInfo(path).LinkTarget is not null) return false;
@@ -605,11 +428,6 @@ public sealed class OwnedDeploymentEngine {
 
 	private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path) ||
 		new DirectoryInfo(path).LinkTarget is not null;
-	private static void DeleteOwnedLink(string path) {
-		// Unix treats a dangling directory symlink as a file system entry, not a directory.
-		if (OperatingSystem.IsWindows()) Directory.Delete(path);
-		else File.Delete(path);
-	}
 
 	private static string StagePath(string discoveryRoot) {
 		var parent = Path.GetDirectoryName(discoveryRoot)
@@ -637,10 +455,9 @@ public sealed class OwnedDeploymentEngine {
 		}
 	}
 
-	private sealed record CopyMarker(string Token, Guid SkillId, string TargetId);
-	private sealed record StoredDeployment(string Key, string Token, string TargetId, Guid SkillId,
-		Guid AppliedRevision, Guid OperationId, SkillScope Scope, string Path, string SourceDirectory,
-		string Name, string SnapshotName, DeploymentMode Mode, string ManifestSha256, string FilesSha256, bool Markerless = false, string? MarkerTargetId = null);
+	private sealed record StoredDeployment(string Key, string TargetId, Guid SkillId,
+		Guid AppliedRevision, Guid OperationId, SkillScope Scope, string Path,
+		string Name, string SnapshotName, string ManifestSha256, string FilesSha256, string? DirectoryId);
 	private sealed record DeploymentJournal(StoredDeployment? Previous, StoredDeployment? Next,
-		string Destination, string? Stage, string? Retained, string Action);
+		string Destination, string? Stage, string? Retained);
 }

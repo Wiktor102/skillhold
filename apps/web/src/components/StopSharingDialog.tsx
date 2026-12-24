@@ -33,6 +33,10 @@ export function StopSharingDialog({
 	useEffect(() => {
 		dialog.current?.showModal();
 	}, []);
+	function close() {
+		dialog.current?.close();
+		onClose();
+	}
 	async function submit() {
 		if (isUnavailable || busy || (retention === "keep-one" && !deviceId)) return;
 		const key = JSON.stringify([retention, deviceId, revisionId]);
@@ -55,7 +59,7 @@ export function StopSharingDialog({
 				client.invalidateQueries({ queryKey: ["deployment"] })
 			]);
 			onStopped();
-			onClose();
+			close();
 		} catch (error) {
 			setError(error);
 			if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
@@ -69,8 +73,8 @@ export function StopSharingDialog({
 			ref={dialog}
 			aria-labelledby="stop-sharing-title"
 			onCancel={event => {
-				if (busy) event.preventDefault();
-				else onClose();
+				event.preventDefault();
+				if (!busy) close();
 			}}
 		>
 			<form
@@ -83,20 +87,20 @@ export function StopSharingDialog({
 				<label>
 					Keep copies
 					<select value={retention} disabled={busy} onChange={event => setRetention(event.target.value)}>
-						<option value="keep-all">Existing copies on all computers</option>
-						<option value="keep-one">Only on one computer</option>
+						<option value="keep-all">Existing copies on all devices</option>
+						<option value="keep-one">Only on one device</option>
 					</select>
 				</label>
 				{retention === "keep-one" && (
 					<label>
-						Computer
+						Device
 						<select
 							required
 							value={deviceId}
 							disabled={busy}
 							onChange={event => setDeviceId(event.target.value)}
 						>
-							<option value="">Choose a computer</option>
+							<option value="">Choose a device</option>
 							{devices.data?.devices
 								.filter(device => device.revokedAt === null)
 								.map(device => (
@@ -111,13 +115,15 @@ export function StopSharingDialog({
 					<p role="alert">
 						{describeApiError(devices.error)}{" "}
 						<button type="button" onClick={() => void devices.refetch()}>
-							Retry computers
+							Retry devices
 						</button>
 					</p>
 				)}
 				<p>
-					Computer-specific versions stay separate. Offline computers apply the change when they reconnect. Unsent
-					edits need attention before any copy is removed.
+					{retention === "keep-all"
+						? "Existing shared copies become independent and stop receiving updates."
+						: "The selected device keeps an independent copy. Other devices remove their shared copies once any unsent edits are resolved."}{" "}
+					Device-specific versions stay separate. Offline devices apply the change when they reconnect.
 				</p>
 				{!!error && (!isNetworkError(error) || !isUnavailable) && (
 					<p role="alert">
@@ -127,7 +133,7 @@ export function StopSharingDialog({
 					</p>
 				)}
 				<div className="dialog-actions">
-					<button type="button" disabled={busy} onClick={onClose}>
+					<button type="button" disabled={busy} onClick={close}>
 						Cancel
 					</button>
 					<button disabled={isUnavailable || busy || (retention === "keep-one" && !deviceId)}>

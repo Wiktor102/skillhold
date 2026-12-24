@@ -1177,6 +1177,10 @@ if grep -F '01234567890123456789012345678901' "$ROOT/server-install.out" "$ROOT/
     fail "bootstrap secret was printed"
 fi
 assert_dir "$SERVER_DATA/data/backups"
+grep -F 'Library__StoreRoot=' "$SERVER_CONFIG/server.env" >/dev/null || fail "revision store missing"
+if grep -F 'Library__CanonicalRoot=' "$SERVER_CONFIG/server.env" >/dev/null; then
+    fail "unexpected editable server library"
+fi
 
 # A rejected server version change must not rewrite its private TLS or
 # bootstrap settings before Stage 07 takes over version switching.

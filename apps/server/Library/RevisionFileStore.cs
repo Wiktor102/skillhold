@@ -25,13 +25,11 @@ namespace Skillhold.Server.Library;
 public sealed class RevisionFileStore : IAsyncDisposable {
 	private const int CurrentFormatVersion = 1;
 	private const string ManifestFileName = ".skillhold-manifest.json";
-	private const string LegacyManifestFileName = ".skillsync-manifest.json";
 	private const string JournalDirectoryName = "journal";
 	private const string StagingDirectoryName = "staging";
 	private const string RevisionDirectoryName = "revisions";
 	private const string StateFileName = "state.json";
 	private const string TemporaryFilePrefix = ".skillhold-tmp-";
-	private const string LegacyTemporaryFilePrefix = ".skillsync-tmp-";
 
 	private static readonly JsonSerializerOptions JsonOptions = new() {
 		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -360,7 +358,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		RevisionId revisionId,
 		string relativePath,
 		CancellationToken cancellationToken = default) {
-		var normalizedPath = NormalizeLegacyRelativePath(relativePath, options);
+		var normalizedPath = NormalizeRelativePath(relativePath, options);
 		var revision = await GetRevisionAsync(skillId, revisionId, cancellationToken).ConfigureAwait(false);
 		if (revision is null) {
 			return null;
@@ -434,7 +432,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 				// that private stage and let the same operation retry. Once the
 				// manifest exists, every mismatch is treated as corruption rather
 				// than guessed around.
-				if (!HasSnapshotManifest(stagePath)) {
+				if (!File.Exists(Path.Combine(stagePath, ManifestFileName))) {
 					DeleteStageIfOwned(journal.OperationId);
 					journal.State = RevisionStoreOperationState.Aborted;
 					return;
@@ -584,7 +582,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 	private async Task<IReadOnlyList<JournalDocument>> ReadAllJournalsAsync(CancellationToken cancellationToken) {
 		var journals = new List<JournalDocument>();
 		foreach (var path in Directory.EnumerateFiles(journalDirectory, "*.json", SearchOption.TopDirectoryOnly)
-					 .Where(static path => !IsTemporaryFileName(Path.GetFileName(path)))
+					 .Where(static path => !Path.GetFileName(path).StartsWith(TemporaryFilePrefix, StringComparison.Ordinal))
 					 .OrderBy(static path => path, StringComparer.Ordinal)) {
 			cancellationToken.ThrowIfCancellationRequested();
 			var journal = await ReadJsonFileAsync<JournalDocument>(path, "journal", cancellationToken)
@@ -757,7 +755,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 				throw new RevisionFileStoreValidationException("The complete file list contains a null entry.");
 			}
 
-			var relativePath = NormalizeNewRelativePath(input.RelativePath, options);
+			var relativePath = NormalizeRelativePath(input.RelativePath, options);
 			if (IsReservedStorePath(relativePath)) {
 				throw new RevisionFileStoreValidationException(
 					$"File path {relativePath} is reserved for revision-store metadata.");
@@ -861,7 +859,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 
 		var expectedByPath = new Dictionary<string, SkillFileManifestEntry>(StringComparer.Ordinal);
 		foreach (var entry in expected) {
-			var path = NormalizeNewRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
+			var path = NormalizeRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
 			if (!expectedByPath.TryAdd(path, entry with { RelativePath = path })) {
 				throw new RevisionFileStoreValidationException("The supplied manifest contains duplicate paths.");
 			}
@@ -924,12 +922,12 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 
 		foreach (var path in EnumerateFilesSafely(directory)) {
 			var relative = Path.GetRelativePath(directory, path).Replace('\\', '/');
-			if (IsManifestFileName(relative)) {
+			if (string.Equals(relative, ManifestFileName, StringComparison.Ordinal)) {
 				continue;
 			}
 
-			var normalized = NormalizeLegacyRelativePath(relative, new RevisionFileStoreOptions());
-			if (!expectedFiles.TryGetValue(normalized, out var entry) || !discovered.Add(normalized)) {
+			var normalized = NormalizeRelativePath(relative, new RevisionFileStoreOptions());
+			if (relative != normalized || !expectedFiles.TryGetValue(normalized, out var entry) || !discovered.Add(normalized)) {
 				throw new RevisionFileStoreCorruptionException(
 					$"The {description} snapshot contains an unexpected or duplicate file: {relative}.");
 			}
@@ -966,7 +964,10 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		string directory,
 		JournalDocument? expectedJournal,
 		string description) {
-		var manifestPath = ResolveManifestPath(directory, description);
+		var manifestPath = Path.Combine(directory, ManifestFileName);
+		if (!File.Exists(manifestPath)) {
+			throw new RevisionFileStoreCorruptionException($"The {description} snapshot has no manifest.");
+		}
 
 		if (IsReparsePoint(manifestPath)) {
 			throw new RevisionFileStoreCorruptionException(
@@ -993,40 +994,6 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 
 		return document;
 	}
-
-	private static bool HasSnapshotManifest(string directory) =>
-		File.Exists(Path.Combine(directory, ManifestFileName))
-		|| File.Exists(Path.Combine(directory, LegacyManifestFileName));
-
-	private static string ResolveManifestPath(string directory, string description) {
-		var manifestPath = Path.Combine(directory, ManifestFileName);
-		var legacyManifestPath = Path.Combine(directory, LegacyManifestFileName);
-		var hasManifest = File.Exists(manifestPath);
-		var hasLegacyManifest = File.Exists(legacyManifestPath);
-		if (hasManifest && hasLegacyManifest) {
-			throw new RevisionFileStoreCorruptionException(
-				$"The {description} snapshot has both current and legacy manifests.");
-		}
-
-		if (hasManifest) {
-			return manifestPath;
-		}
-
-		if (hasLegacyManifest) {
-			return legacyManifestPath;
-		}
-
-		throw new RevisionFileStoreCorruptionException(
-			$"The {description} snapshot has no manifest.");
-	}
-
-	private static bool IsManifestFileName(string relativePath) =>
-		string.Equals(relativePath, ManifestFileName, StringComparison.Ordinal)
-		|| string.Equals(relativePath, LegacyManifestFileName, StringComparison.Ordinal);
-
-	private static bool IsTemporaryFileName(string fileName) =>
-		fileName.StartsWith(TemporaryFilePrefix, StringComparison.Ordinal)
-		|| fileName.StartsWith(LegacyTemporaryFilePrefix, StringComparison.Ordinal);
 
 	private static bool IsReservedStorePath(string relativePath) =>
 		relativePath.StartsWith(".skillhold-", StringComparison.Ordinal)
@@ -1198,7 +1165,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 	}
 
 	// New revisions share the ingestion policy. Store metadata names remain a separate restriction.
-	private static string NormalizeNewRelativePath(string path, RevisionFileStoreOptions options) {
+	private static string NormalizeRelativePath(string path, RevisionFileStoreOptions options) {
 		if (path is null) {
 			throw new RevisionFileStoreValidationException("A file path is required.");
 		}
@@ -1211,69 +1178,6 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 		} catch (PortablePathException exception) {
 			throw new RevisionFileStoreValidationException(exception.Message);
 		}
-	}
-
-	// Historical snapshots used UTF-16 character limits and preserved Unicode spelling.
-	// Preserve those rules with a larger path ceiling so both historical and new revisions remain readable.
-	private static string NormalizeLegacyRelativePath(string path, RevisionFileStoreOptions options) {
-		if (string.IsNullOrWhiteSpace(path)) {
-			throw new RevisionFileStoreValidationException("A file path is required.");
-		}
-
-		if (path.Length > options.MaxPathLength
-			|| path.Contains('\0')
-			|| path.Any(static character => char.IsControl(character))) {
-			throw new RevisionFileStoreValidationException(
-				$"File path {path} is too long or contains a control character.");
-		}
-
-		var normalized = path.Replace('\\', '/');
-		if (Path.IsPathRooted(path)
-			|| normalized.StartsWith('/')
-			|| normalized.Contains(':')
-			|| normalized.Contains("//", StringComparison.Ordinal)) {
-			throw new RevisionFileStoreValidationException(
-				$"File path {path} must be a portable relative path.");
-		}
-
-		var segments = normalized.Split('/', StringSplitOptions.None);
-		if (segments.Length == 0) {
-			throw new RevisionFileStoreValidationException($"File path {path} is invalid.");
-		}
-
-		foreach (var segment in segments) {
-			if (segment.Length == 0 || segment is "." or "..") {
-				throw new RevisionFileStoreValidationException(
-					$"File path {path} contains an unsafe segment.");
-			}
-
-			if (segment.Length > options.MaxPathSegmentLength
-				|| segment.EndsWith('.')
-				|| segment.EndsWith(' ')
-				|| segment.Any(static character => character is '<' or '>' or '"' or '|' or '?' or '*')) {
-				throw new RevisionFileStoreValidationException(
-					$"File path {path} contains a non-portable segment.");
-			}
-
-			var stem = segment.Split('.', 2)[0];
-			if (IsReservedWindowsName(stem)) {
-				throw new RevisionFileStoreValidationException(
-					$"File path {path} uses a reserved Windows name.");
-			}
-		}
-
-		return normalized;
-	}
-
-	private static bool IsReservedWindowsName(string segment) {
-		if (segment is "CON" or "PRN" or "AUX" or "NUL") {
-			return true;
-		}
-
-		return segment.Length == 4
-			&& (segment.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
-				|| segment.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
-			&& segment[3] is >= '1' and <= '9';
 	}
 
 	private static void ValidateHash(string hash, string description) {
@@ -1475,7 +1379,7 @@ public sealed class RevisionFileStore : IAsyncDisposable {
 			throw new RevisionFileStoreCorruptionException("A manifest contains a null file entry.");
 		}
 
-		var path = NormalizeLegacyRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
+		var path = NormalizeRelativePath(entry.RelativePath, new RevisionFileStoreOptions());
 		return new SkillFileManifestEntry(path, entry.Sha256.ToLowerInvariant(), entry.SizeBytes, entry.IsExecutable);
 	}
 

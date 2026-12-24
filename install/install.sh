@@ -71,7 +71,7 @@ Client install options:
   --release-version VERSION    Fetch VERSION from ORIGIN/VERSION (pinned install)
   --install-root DIR           Versioned application root
   --config-root DIR            Agent configuration root
-  --data-root DIR              Agent data root (shared skills and outbox)
+  --data-root DIR              Agent data root (sync state and outbox)
   --systemd-user-dir DIR       User unit directory
   --systemd-system-dir DIR     System unit directory (root companion only)
   --allow-root                Explicitly authorize a root-owned companion
@@ -88,7 +88,7 @@ Server bootstrap options (with --mode server):
   --bootstrap-secret-file FILE Owner-only file containing the initial secret
   --bootstrap-secret-stdin     Read the initial secret without echoing it
   --server-config-root DIR     Server environment/configuration root
-  --server-data-root DIR       Server database, revisions and canonical root
+  --server-data-root DIR       Server database and revision store
 
 The installer never invokes sudo.  Linger may require an administrator-approved
 loginctl command on the host.  Uninstall removes only the installer release,
@@ -2037,7 +2037,6 @@ configure_server_environment() {
     SERVER_DATA_PATH=$SERVER_DATA_ROOT/data
     SERVER_DATABASE_PATH=$SERVER_DATA_PATH/authority.sqlite3
     SERVER_LIBRARY_STORE=$SERVER_DATA_PATH/library-store
-    SERVER_CANONICAL_ROOT=$SERVER_DATA_PATH/library
     ensure_private_dir "$SERVER_CONFIG_ROOT"
     ensure_private_dir "$SERVER_DATA_ROOT"
     ensure_private_dir "$SERVER_DATA_PATH"
@@ -2129,7 +2128,6 @@ PY
             printf 'Authority__BootstrapSecret=%s\n' "$(env_quote "$BOOTSTRAP_SECRET")"
         fi
         printf 'Library__StoreRoot=%s\n' "$(env_quote "$SERVER_LIBRARY_STORE")"
-        printf 'Library__CanonicalRoot=%s\n' "$(env_quote "$SERVER_CANONICAL_ROOT")"
         printf 'Kestrel__Certificates__Default__Path=%s\n' "$(env_quote "$TLS_DEST")"
         printf 'Kestrel__Certificates__Default__Password=%s\n' "$(env_quote "$TLS_PASSWORD")"
     } > "$server_env_tmp"

@@ -146,15 +146,8 @@ public static class AuthEndpointRouteBuilderExtensions {
 		return Results.NoContent();
 	}
 
-	private static string? ReadSessionCookie(HttpContext httpContext, AuthOptions options) {
-		foreach (var cookieName in AuthSecurityConstants.GetSessionCookieNames(options.AllowInsecureCookies)) {
-			if (httpContext.Request.Cookies.TryGetValue(cookieName, out var value)) {
-				return value;
-			}
-		}
-
-		return null;
-	}
+	private static string? ReadSessionCookie(HttpContext httpContext, AuthOptions options) =>
+		httpContext.Request.Cookies[AuthSecurityConstants.GetSessionCookieName(options.AllowInsecureCookies)];
 
 	private static void AppendSessionCookie(HttpContext httpContext, SessionTicket session, AuthOptions options) =>
 		httpContext.Response.Cookies.Append(
@@ -162,14 +155,11 @@ public static class AuthEndpointRouteBuilderExtensions {
 			session.Token,
 			AuthSecurityConstants.CreateSessionCookie(session.ExpiresAt, options.AllowInsecureCookies));
 
-	private static void DeleteSessionCookie(HttpContext httpContext, AuthOptions options) {
-		foreach (var cookieName in AuthSecurityConstants.GetSessionCookieNames(options.AllowInsecureCookies)) {
-			httpContext.Response.Cookies.Append(
-				cookieName,
-				string.Empty,
-				AuthSecurityConstants.CreateExpiredSessionCookie(options.AllowInsecureCookies));
-		}
-	}
+	private static void DeleteSessionCookie(HttpContext httpContext, AuthOptions options) =>
+		httpContext.Response.Cookies.Append(
+			AuthSecurityConstants.GetSessionCookieName(options.AllowInsecureCookies),
+			string.Empty,
+			AuthSecurityConstants.CreateExpiredSessionCookie(options.AllowInsecureCookies));
 
 	private static async Task<T?> ReadJsonAsync<T>(HttpContext httpContext, CancellationToken cancellationToken)
 		where T : class {

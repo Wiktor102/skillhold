@@ -2,83 +2,8 @@
 	max-width: 90rem;
 	margin: 0 auto;
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 1rem;
-}
-
-.crumb {
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-	font-weight: 600;
-	text-decoration: none;
-	justify-self: start;
-}
-
-.crumb:hover {
-	color: var(--brand-strong);
-	text-decoration: underline;
-}
-
-.header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 1rem;
-	flex-wrap: wrap;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.25rem 1.4rem;
-}
-
-.titleBlock {
-	display: flex;
-	align-items: center;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	min-width: 0;
-}
-
-.header h1 {
-	margin: 0;
-	font-family: Fraunces, Georgia, serif;
-	font-size: clamp(1.8rem, 3vw, 2.4rem);
-	letter-spacing: -0.02em;
-	line-height: 1.1;
-	color: var(--ink);
-	overflow-wrap: anywhere;
-}
-
-.statusPill {
-	display: inline-block;
-	border: 2px solid var(--ink);
-	border-radius: 999px;
-	padding: 0.2rem 0.8rem;
-	font-size: 0.8rem;
-	font-weight: 700;
-}
-
-.statusSaved {
-	background: var(--pine-ink);
-	color: var(--pine);
-}
-
-.statusDraft {
-	background: var(--sun);
-	color: var(--sun-ink);
-}
-
-.statusDeleted {
-	background: var(--berry);
-	border-color: var(--ink);
-	color: var(--berry-ink);
-}
-
-.actions {
-	display: flex;
-	align-items: center;
-	gap: 0.6rem;
-	flex-wrap: wrap;
 }
 
 .ghost {
@@ -110,19 +35,7 @@ a.ghost {
 	cursor: not-allowed;
 }
 
-.controls {
-	display: flex;
-	align-items: flex-end;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.1rem 1.25rem;
-}
-
-.controls label {
+.renameForm label {
 	display: grid;
 	gap: 0.4rem;
 	flex: 1;
@@ -131,7 +44,7 @@ a.ghost {
 	font-size: 0.85rem;
 }
 
-.controls input {
+.renameForm input {
 	min-height: 2.75rem;
 	font: inherit;
 	font-size: 1rem;
@@ -153,7 +66,7 @@ a.ghost {
 	border-radius: var(--radius-sm);
 	padding: 0.6rem 1.2rem;
 	cursor: pointer;
-	box-shadow: var(--shadow-pop);
+	box-shadow: 2px 2px 0 rgba(34, 26, 16, 0.9);
 	transition:
 		transform 120ms ease,
 		box-shadow 120ms ease,
@@ -163,11 +76,11 @@ a.ghost {
 .save:hover:not(:disabled) {
 	background: var(--brand-strong);
 	transform: translate(-1px, -1px);
-	box-shadow: 5px 5px 0 rgba(34, 26, 16, 0.9);
+	box-shadow: 3px 3px 0 rgba(34, 26, 16, 0.9);
 }
 
 .save:active:not(:disabled) {
-	transform: translate(2px, 2px);
+	transform: translate(1px, 1px);
 	box-shadow: 1px 1px 0 rgba(34, 26, 16, 0.9);
 }
 
@@ -176,21 +89,70 @@ a.ghost {
 	cursor: not-allowed;
 }
 
-:global(.skill-action-menu) > .danger {
-	font: inherit;
-	font-weight: 700;
+.fold {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 0.6rem;
+	padding: 0.35rem 1.15rem;
+	border: 2px solid var(--line-strong);
+	border-radius: var(--radius);
+	background: var(--card);
+	box-shadow: var(--shadow);
 	font-size: 0.9rem;
-	color: var(--berry-ink);
-	background: var(--berry);
-	border: 1px solid var(--ink);
-	border-radius: var(--radius-sm);
-	padding: 0.55rem 0.95rem;
-	cursor: pointer;
 }
 
-.danger:disabled {
-	opacity: 0.55;
-	cursor: not-allowed;
+.fold span {
+	color: var(--ink-soft);
+}
+
+.fold button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	margin-inline-start: auto;
+	padding-inline: 0;
+	border: 0;
+	background: transparent;
+	color: var(--brand-strong);
+	font-weight: 700;
+}
+
+.fold svg {
+	width: 1rem;
+	height: 1rem;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.fold [aria-expanded="true"] svg {
+	transform: rotate(180deg);
+}
+
+/* "Unsaved draft" keeps its place in the editor toolbar so Discard and Save never shift. */
+.draftState {
+	color: var(--ink-soft);
+	font-size: 0.9rem;
+}
+
+.draftState[aria-hidden="true"] {
+	visibility: hidden;
+}
+
+.save,
+.ghost {
+	min-height: 2.25rem;
+	padding-block: 0.35rem;
+	font-size: 0.9rem;
+}
+
+.renameForm h2 {
+	margin: 0;
+	font-family: var(--font-display);
+	font-size: 1.5rem;
 }
 
 .notice {
@@ -238,56 +200,6 @@ a.ghost {
 	margin: 0;
 }
 
-.footer {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	margin: 0.25rem 0;
-}
-
-.history {
-	background: var(--card);
-	border: 2px solid var(--line-strong);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 1.1rem 1.25rem;
-}
-
-.history h2 {
-	margin: 0 0 0.5rem;
-	font-family: Fraunces, Georgia, serif;
-	font-size: 1.25rem;
-	color: var(--ink);
-}
-
-.history ul {
-	padding: 0;
-	margin: 0;
-	list-style: none;
-}
-
-.history li {
-	display: flex;
-	align-items: center;
-	gap: 0.8rem;
-	flex-wrap: wrap;
-	padding: 0.8rem 0;
-	border-top: 2px solid var(--line);
-}
-
-.history li:first-of-type {
-	border-top: 0;
-}
-
-.history li span {
-	flex: 1;
-	min-width: 12rem;
-	color: var(--ink-soft);
-	font-size: 0.9rem;
-}
-
 .page button:focus-visible,
 .page input:focus-visible,
 .page a:focus-visible {
@@ -295,18 +207,17 @@ a.ghost {
 	outline-offset: 2px;
 }
 
-@media (max-width: 600px) {
-	.controls label {
-		flex-basis: 100%;
-	}
-	.header {
-		align-items: flex-start;
-		flex-direction: column;
-	}
-}
-
 @media (prefers-reduced-motion: reduce) {
 	.save {
 		transition: none;
+	}
+}
+
+@media (max-width: 600px) {
+	.fold {
+		padding-inline: 0.85rem;
+	}
+	.fold strong {
+		display: none;
 	}
 }

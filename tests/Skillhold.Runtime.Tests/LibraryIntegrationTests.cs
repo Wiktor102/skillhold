@@ -70,6 +70,21 @@ public sealed class LibraryIntegrationTests {
 	}
 
 	[Fact]
+	public async Task ChangesNameTheRevisionTheyReplaced() {
+		await using var fixture = await LibraryFixture.CreateAsync();
+		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			"/api/library/skills", new(Guid.NewGuid(), "before", [File("SKILL.md", "# Synthetic\n")]));
+		var renamed = await SendMutationAsync<RenameSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			$"/api/library/skills/{created.SkillId}/rename", new(Guid.NewGuid(), created.RevisionId!.Value, "after"));
+		await SendMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(fixture, HttpMethod.Post,
+			$"/api/library/skills/{created.SkillId}/delete", new(Guid.NewGuid(), renamed.RevisionId!.Value));
+		var changes = await fixture.Client.GetFromJsonAsync<LibraryChangeListResponse>("/api/library/changes");
+		Assert.Equal(
+			[("before", null), ("after", "before"), ("after", "after")],
+			changes!.Changes.Select(change => (change.SkillName, change.PreviousSkillName)));
+	}
+
+	[Fact]
 	public async Task CompleteFolderRoundTripsAndHistoryIsImmutable() {
 		await using var fixture = await LibraryFixture.CreateAsync();
 		var script = Encoding.UTF8.GetBytes("#!/bin/sh\nprintf 'fixture'\n");
@@ -135,6 +150,13 @@ public sealed class LibraryIntegrationTests {
 			var mode = (uint)archive.GetEntry("scripts/run.sh")!.ExternalAttributes >> 16;
 			Assert.NotEqual(0u, mode & 0x49u);
 		}
+
+		var imported = await SendMutationAsync<ImportSkillArchiveRequest, LibraryMutationResponse>(
+			fixture, HttpMethod.Post, "/api/library/imports/archive",
+			new(Guid.NewGuid(), "Imported skill", Convert.ToBase64String(archiveBytes)));
+		Assert.NotEqual(created.SkillId, imported.SkillId);
+		Assert.Equal(binary, await fixture.Client.GetByteArrayAsync(
+			$"/api/library/skills/{imported.SkillId:D}/files/assets/blob.bin"));
 
 		var renamed = await SendMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
 			fixture,
@@ -267,7 +289,22 @@ public sealed class LibraryIntegrationTests {
 	}
 
 	[Fact]
-	public async Task RetryAfterFilesystemPublicationBeforeDatabaseCommitUsesTheSameRevision() {
+	public async Task MissingJournalForCommittedRevisionStopsStartup() {
+		await using var fixture = await LibraryFixture.CreateAsync();
+		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
+			fixture, HttpMethod.Post, "/api/library/skills",
+			new(Guid.NewGuid(), "Missing journal", [File("SKILL.md", "synthetic")]));
+		System.IO.File.Delete(Path.Combine(fixture.Root, "store", "journal", $"{created.OperationId:D}.json"));
+
+		await using var restarted = new LibraryFactory(fixture.Root);
+		Assert.Throws<InvalidDataException>(() => restarted.CreateClient());
+	}
+
+	[Theory]
+	[InlineData(RevisionStoreCrashPoint.AfterPublishedJournal)]
+	[InlineData(RevisionStoreCrashPoint.AfterDatabaseReady)]
+	[InlineData(RevisionStoreCrashPoint.AfterAcknowledgement)]
+	public async Task RetryAcrossCommitBoundariesUsesTheSameRevision(RevisionStoreCrashPoint crashPoint) {
 		var root = Path.Combine(Path.GetTempPath(), $"skillhold-library-crash-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(root);
 		var request = new CreateSkillRequest(
@@ -276,9 +313,7 @@ public sealed class LibraryIntegrationTests {
 			[File("SKILL.md", "retry-safe")],
 			null);
 		try {
-			await using (var crashingFactory = new LibraryFactory(
-							 root,
-							 RevisionStoreCrashPoint.AfterPublishedJournal)) {
+			await using (var crashingFactory = new LibraryFactory(root, crashPoint)) {
 				using var client = crashingFactory.CreateClient();
 				var session = await SetupOwnerAsync(client);
 				using var failed = await SendMutationRawAsync(
@@ -295,6 +330,10 @@ public sealed class LibraryIntegrationTests {
 				using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
 				login.EnsureSuccessStatusCode();
 				var session = await login.Content.ReadFromJsonAsync<SessionResponse>();
+				var store = recoveredFactory.Services.GetRequiredService<RevisionFileStore>();
+				var operation = Assert.Single(await store.ListOperationsAsync());
+				Assert.Equal(crashPoint == RevisionStoreCrashPoint.AfterPublishedJournal
+					? RevisionStoreOperationState.Published : RevisionStoreOperationState.Acknowledged, operation.State);
 				using var retried = await SendMutationRawAsync(
 					client,
 					session!.CsrfToken!,
@@ -304,46 +343,15 @@ public sealed class LibraryIntegrationTests {
 				retried.EnsureSuccessStatusCode();
 				var result = await retried.Content.ReadFromJsonAsync<LibraryMutationResponse>();
 				Assert.Equal("published", result!.Outcome);
+				Assert.Equal(operation.RevisionId.Value, result.RevisionId);
+				var history = await client.GetFromJsonAsync<LibraryHistoryResponse>($"/api/library/skills/{result.SkillId:D}/history");
+				Assert.Equal(result.RevisionId, Assert.Single(history!.Revisions).RevisionId);
 			}
 		} finally {
 			if (Directory.Exists(root)) {
 				Directory.Delete(root, recursive: true);
 			}
 		}
-	}
-
-	[Fact]
-	public async Task OwnerPublicationDoesNotOverwriteAnUnobservedCanonicalFolderEdit() {
-		await using var fixture = await LibraryFixture.CreateAsync();
-		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			fixture,
-			HttpMethod.Post,
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Projection race", [File("SKILL.md", "base")], null));
-		var canonicalRoot = Path.Combine(fixture.Root, "canonical");
-		var skillFolder = Assert.Single(Directory.GetDirectories(canonicalRoot));
-		var projectedFile = Path.Combine(skillFolder, "SKILL.md");
-		await fixture.Factory.Services
-			.GetRequiredService<CanonicalLibraryWatcher>()
-			.StopAsync(CancellationToken.None);
-		await System.IO.File.WriteAllTextAsync(projectedFile, "external-edit");
-
-		var published = await SendMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
-			fixture,
-			HttpMethod.Post,
-			$"/api/library/skills/{created.SkillId:D}/revisions",
-			new(
-				Guid.NewGuid(),
-				created.RevisionId!.Value,
-				"Projection race",
-				[File("SKILL.md", "owner-update")],
-				null));
-
-		Assert.Equal("published", published.Outcome);
-		Assert.Equal("external-edit", await System.IO.File.ReadAllTextAsync(projectedFile));
-		Assert.Equal(
-			"owner-update",
-			await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
 	}
 
 	private static LibraryFileInput File(string path, string content, bool executable = false) =>

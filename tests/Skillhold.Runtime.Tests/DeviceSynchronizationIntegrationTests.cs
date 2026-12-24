@@ -19,196 +19,6 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	private const string BootstrapSecret = "fixture-device-sync-bootstrap-secret";
 	private const string OwnerPassword = "fixture-device-sync-owner-password";
 
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task CrashAfterRenameCommitComparesRetainedTreeWithPreviousName(bool laterEdit) {
-		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Rename crash device");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "rename-crash-config"), Path.Combine(fixture.Root, "rename-crash-data"));
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Original name", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(device.Credential);
-		await using (var service = new BackgroundServiceReconciler(paths, api)) {
-			_ = await service.ReconcileAsync(CancellationToken.None);
-		}
-
-		var skillId = new Skillhold.Contracts.SkillId(created.SkillId);
-		await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
-		var state = (await database.GetSkillStateAsync(skillId))!;
-		var renamed = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
-			$"/api/library/skills/{created.SkillId:D}/rename",
-			new(Guid.NewGuid(), created.RevisionId!.Value, "Renamed skill"));
-		var revisionId = new Skillhold.Contracts.RevisionId(renamed.RevisionId!.Value);
-		var snapshot = Skillhold.SyncCore.PortableSkillSnapshot.Create(skillId, revisionId,
-			"Renamed skill", [new Skillhold.SyncCore.PortableSkillFile("SKILL.md", "base"u8.ToArray())],
-			Skillhold.Contracts.SkillScope.Shared);
-		var snapshots = new Skillhold.SyncCore.LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
-		await snapshots.PublishAsync(snapshot, CancellationToken.None);
-		var materializer = new WorkingTreeMaterializer(paths.StateRoot);
-		var retained = await materializer.ApplyAsync(snapshot, state.WorkingDirectory!, CancellationToken.None,
-			state.AppliedRevisionId);
-		Assert.NotNull(retained);
-		await database.UpsertSkillStateAsync(state with {
-			LocalRevisionId = revisionId,
-			AppliedRevisionId = revisionId,
-			BaseRevisionId = revisionId,
-			Name = "Renamed skill",
-		});
-		if (laterEdit) {
-			await File.WriteAllTextAsync(Path.Combine(retained!, "SKILL.md"), "late edit");
-		}
-
-		await using var restarted = new BackgroundServiceReconciler(paths, api);
-		await restarted.InitializeAsync(CancellationToken.None);
-		var pending = await restarted.ListPendingAsync(CancellationToken.None);
-		if (laterEdit) {
-			var queued = Assert.Single(pending);
-			Assert.Equal(created.RevisionId.Value, queued.ExpectedBaseRevisionId?.Value);
-			Assert.Equal("Original name", queued.Snapshot.Name);
-			Assert.Equal("late edit", System.Text.Encoding.UTF8.GetString(queued.Snapshot.Files.Single().Content.Span));
-		} else {
-			Assert.Empty(pending);
-			Assert.Equal("base", await File.ReadAllTextAsync(Path.Combine(state.WorkingDirectory!, "SKILL.md")));
-		}
-	}
-
-	[Theory]
-	[InlineData(LibraryConflictResolution.KeepCanonical, false)]
-	[InlineData(LibraryConflictResolution.UseIncoming, false)]
-	[InlineData(LibraryConflictResolution.KeepBoth, false)]
-	[InlineData(LibraryConflictResolution.KeepCanonical, true)]
-	[InlineData(LibraryConflictResolution.UseIncoming, true)]
-	[InlineData(LibraryConflictResolution.KeepBoth, true)]
-	public async Task CrashDuringConflictResolutionUsesIncomingTreeAsRetainedBaseline(
-		LibraryConflictResolution resolution, bool laterEdit) {
-		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Crash recovery device");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "crash-config"), Path.Combine(fixture.Root, "crash-data"));
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Crash fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(device.Credential);
-		await using (var service = new BackgroundServiceReconciler(paths, api)) {
-			_ = await service.ReconcileAsync(CancellationToken.None);
-			var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-			await File.WriteAllTextAsync(file, "incoming");
-			var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
-				$"/api/library/skills/{created.SkillId:D}/revisions",
-				new(Guid.NewGuid(), created.RevisionId!.Value, "Crash fixture",
-					[new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
-			Assert.Equal(1, (await service.ReconcileAsync(CancellationToken.None)).Conflicts);
-			var conflict = Assert.Single((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>(
-				"/api/library/conflicts"))!.Conflicts);
-			_ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
-				$"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
-				new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
-					resolution == LibraryConflictResolution.KeepBoth ? "Kept incoming" : null));
-		}
-
-		var skillId = new Skillhold.Contracts.SkillId(created.SkillId);
-		await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
-		var state = (await database.GetSkillStateAsync(skillId))!;
-		var conflictRow = Assert.Single(await database.ListOutstandingOutboxAsync(),
-			row => row.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
-		var current = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
-			$"/api/library/skills/{created.SkillId:D}"))!.Skill;
-		var resolvedRevision = new Skillhold.Contracts.RevisionId(current.RevisionId);
-		var resolvedBytes = resolution == LibraryConflictResolution.UseIncoming ? "incoming" : "winner";
-		var snapshot = Skillhold.SyncCore.PortableSkillSnapshot.Create(skillId, resolvedRevision,
-			"Crash fixture", [new Skillhold.SyncCore.PortableSkillFile("SKILL.md", System.Text.Encoding.UTF8.GetBytes(resolvedBytes))],
-			Skillhold.Contracts.SkillScope.Shared);
-		var snapshots = new Skillhold.SyncCore.LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
-		await snapshots.PublishAsync(snapshot, CancellationToken.None);
-		var materializer = new WorkingTreeMaterializer(paths.StateRoot);
-		var retained = await materializer.ApplyAsync(snapshot, state.WorkingDirectory!, CancellationToken.None,
-			state.AppliedRevisionId, conflictRow.Snapshot.RevisionId);
-		Assert.NotNull(retained);
-		var journalPath = Directory.GetFiles(Path.Combine(paths.StateRoot, "apply-journals"), "*.json").Single();
-		using (var journal = JsonDocument.Parse(await File.ReadAllTextAsync(journalPath))) {
-			Assert.Equal(conflictRow.Snapshot.RevisionId.Value,
-				journal.RootElement.GetProperty("expectedRetainedRevisionId").GetGuid());
-		}
-		if (laterEdit) {
-			await File.WriteAllTextAsync(Path.Combine(retained!, "SKILL.md"), "later edit");
-		}
-
-		await using var restarted = new BackgroundServiceReconciler(paths, api);
-		await restarted.InitializeAsync(CancellationToken.None);
-		var fileAfter = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		Assert.Equal(laterEdit ? "later edit" : resolvedBytes, await File.ReadAllTextAsync(fileAfter));
-		var pending = await restarted.ListPendingAsync(CancellationToken.None);
-		if (laterEdit) {
-			Assert.Contains(pending, row => row.State == Skillhold.SyncCore.LocalOutboxState.Pending &&
-				row.ExpectedBaseRevisionId == resolvedRevision &&
-				System.Text.Encoding.UTF8.GetString(row.Snapshot.Files.Single().Content.Span) == "later edit");
-		} else {
-			Assert.DoesNotContain(pending, row => row.State == Skillhold.SyncCore.LocalOutboxState.Pending);
-			var reconciled = await restarted.ReconcileAsync(CancellationToken.None);
-			Assert.Equal(0, reconciled.UploadedOperations);
-			Assert.Equal(0, reconciled.Conflicts);
-			Assert.DoesNotContain(await restarted.ListPendingAsync(CancellationToken.None),
-				row => row.OperationId == conflictRow.OperationId);
-			Assert.Equal(resolvedBytes, await File.ReadAllTextAsync(fileAfter));
-		}
-	}
-
-	[Fact]
-	public async Task IdleReconciliationDoesNotWakeTheWorkingTreeWatcher() {
-		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Idle device");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "idle-config"),
-			Path.Combine(fixture.Root, "idle-data"));
-		var directory = Path.Combine(paths.SharedRoot, "Idle fixture");
-		Directory.CreateDirectory(directory);
-		var skillPath = Path.Combine(directory, "SKILL.md");
-		await File.WriteAllTextAsync(skillPath, "# idle fixture\n");
-
-		using var api = fixture.CreateApi(device.Credential);
-		await using var service = new BackgroundServiceReconciler(paths, api);
-		_ = await service.ReconcileAsync(CancellationToken.None);
-		var identityPath = Path.Combine(directory, ".skillhold", "identity");
-		var identityWriteTime = File.GetLastWriteTimeUtc(identityPath);
-		var identityBytes = await File.ReadAllBytesAsync(identityPath);
-		var hints = new ConcurrentQueue<string>();
-		using var watcher = new FileSystemWatcher(paths.SharedRoot) {
-			IncludeSubdirectories = true,
-			NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
-				NotifyFilters.LastWrite | NotifyFilters.Size,
-		};
-		void RecordHint(object sender, FileSystemEventArgs args) {
-			if (BackgroundServiceRunner.ShouldSignalFileSystemHint(paths.SharedRoot, args)) {
-				hints.Enqueue(args.FullPath);
-			}
-		}
-		watcher.Changed += RecordHint;
-		watcher.Created += RecordHint;
-		watcher.Deleted += RecordHint;
-		watcher.Renamed += RecordHint;
-		watcher.EnableRaisingEvents = true;
-
-		var idle = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(0, idle.UploadedOperations);
-		Assert.Equal(0, idle.AppliedChanges);
-		await Task.Delay(500);
-		Assert.Equal(identityWriteTime, File.GetLastWriteTimeUtc(identityPath));
-		Assert.Equal(identityBytes, await File.ReadAllBytesAsync(identityPath));
-		Assert.DoesNotContain(hints, path => path == identityPath);
-
-		await File.AppendAllTextAsync(identityPath, "\n");
-		await Task.Delay(500);
-		Assert.DoesNotContain(hints, path => path == identityPath);
-		await File.AppendAllTextAsync(skillPath, "external edit\n");
-		Assert.True(SpinWait.SpinUntil(() => hints.Contains(skillPath), TimeSpan.FromSeconds(5)));
-		Assert.True(BackgroundServiceRunner.ShouldSignalFileSystemHint(
-			paths.SharedRoot,
-			new RenamedEventArgs(WatcherChangeTypes.Renamed, paths.SharedRoot, "Renamed fixture", "Idle fixture")));
-	}
-
 	[Fact]
 	public async Task DeviceMutationReplaysDownloadsByteIdenticallyAndAcknowledges() {
 		await using var fixture = await Fixture.CreateAsync();
@@ -289,131 +99,208 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	}
 
 	[Fact]
-	public async Task TwoIsolatedBackgroundServicesConvergeAndPreserveSimultaneousEdits() {
+	public async Task TwoIsolatedComputersConvergeAndPreserveSimultaneousEdits() {
 		await using var fixture = await Fixture.CreateAsync();
-		var first = await fixture.EnrollAsync("Device A");
-		var second = await fixture.EnrollAsync("Device B");
-		var firstPaths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "a-config"),
-			Path.Combine(fixture.Root, "a-data"));
-		var secondPaths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "b-config"),
-			Path.Combine(fixture.Root, "b-data"));
-		Directory.CreateDirectory(Path.Combine(firstPaths.SharedRoot, "Portable fixture"));
-		var firstFile = Path.Combine(firstPaths.SharedRoot, "Portable fixture", "SKILL.md");
-		await File.WriteAllBytesAsync(firstFile, "base\r\n"u8.ToArray());
-
-		using var firstApi = fixture.CreateApi(first.Credential);
-		using var secondApi = fixture.CreateApi(second.Credential);
-		await using (var firstService = new BackgroundServiceReconciler(firstPaths, firstApi))
-		await using (var secondService = new BackgroundServiceReconciler(secondPaths, secondApi)) {
-			var firstResult = await firstService.ReconcileAsync(CancellationToken.None);
-			var secondResult = await secondService.ReconcileAsync(CancellationToken.None);
-			Assert.Equal(1, firstResult.UploadedOperations);
-			Assert.Equal(1, secondResult.AppliedChanges);
-		}
-
-		firstFile = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		var secondFile = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+		_ = await ImportDeploymentTestSupport.CreateAsync(fixture, "Portable fixture", "base\r\n");
+		await using var first = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Device A");
+		await using var second = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Device B");
+		await first.CycleAsync();
+		await second.CycleAsync();
+		var firstFile = first.File("Portable fixture");
+		var secondFile = second.File("Portable fixture");
+		Assert.Equal("base\r\n"u8.ToArray(), await File.ReadAllBytesAsync(firstFile));
 		Assert.Equal(await File.ReadAllBytesAsync(firstFile), await File.ReadAllBytesAsync(secondFile));
 
-		// Restart both services from their durable SQLite roots, then edit from
-		// the same base on each side.  One revision wins and the other remains
-		// byte-for-byte in a server conflict and in the local working tree.
+		// Restart both computers, then edit the installed copies from the same base.
+		// One revision wins and the other stays byte-for-byte in its folder and a server conflict.
+		await first.RestartAsync();
+		await second.RestartAsync();
 		await File.WriteAllTextAsync(firstFile, "winner\n");
 		await File.WriteAllTextAsync(secondFile, "preserved conflict\n");
-		await using (var restartedFirst = new BackgroundServiceReconciler(firstPaths, firstApi)) {
-			var result = await restartedFirst.ReconcileAsync(CancellationToken.None);
-			Assert.Equal(1, result.UploadedOperations);
-		}
-
-		await using (var restartedSecond = new BackgroundServiceReconciler(secondPaths, secondApi)) {
-			var result = await restartedSecond.ReconcileAsync(CancellationToken.None);
-			Assert.True(result.Conflicts >= 1);
-		}
+		await first.CycleAsync();
+		await second.CycleAsync();
+		await second.RestartAsync();
+		await second.CycleAsync();
 
 		Assert.Equal("preserved conflict\n", await File.ReadAllTextAsync(secondFile));
+		Assert.Single(await second.Sync.ListPendingAsync(CancellationToken.None),
+			entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
 		var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
 		Assert.Single(conflicts!.Conflicts);
+		await first.CycleAsync();
+		Assert.Equal("winner\n", await File.ReadAllTextAsync(firstFile));
 	}
 
 	[Fact]
-	public async Task InterruptedConflictRecordDoesNotRetireUnresolvedOutbox() {
+	public async Task RunnerStartedOfflineQueuesAnInstalledEditOnceAndPublishesOnReconnect() {
 		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Interrupted conflict device");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "interrupted-config"),
-			Path.Combine(fixture.Root, "interrupted-data"));
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Interrupted conflict", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(device.Credential);
-		await using var service = new BackgroundServiceReconciler(paths, api);
-		_ = await service.ReconcileAsync(CancellationToken.None);
-		var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		await File.WriteAllTextAsync(file, "incoming");
-		_ = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
-			$"/api/library/skills/{created.SkillId:D}/revisions",
-			new(Guid.NewGuid(), created.RevisionId!.Value, "Interrupted conflict",
-				[new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
-		Assert.Equal(1, (await service.ReconcileAsync(CancellationToken.None)).Conflicts);
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Offline capture", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Offline runner");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		var file = runner.File("Offline capture");
+		Assert.Equal("base\n", await File.ReadAllTextAsync(file));
 
-		// Reproduce a database created by the old two-write path after its first commit.
-		await using var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
-		var state = Assert.Single(await database.ListSkillStatesAsync());
-		await database.UpsertSkillStateAsync(state with { ConflictId = null });
-		var result = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, result.Conflicts);
-		Assert.Equal(Skillhold.SyncCore.LocalOutboxState.Conflict,
-			Assert.Single(await service.ListPendingAsync(CancellationToken.None)).State);
-		Assert.Equal("incoming", await File.ReadAllTextAsync(file));
+		// The server and its heartbeat are unreachable from the first request of each start.
+		runner.Network.Offline = true;
+		await File.WriteAllTextAsync(file, "offline edit\n");
+		for (var start = 0; start < 2; start++) {
+			await runner.RunUntilOfflineRetriesAsync(3);
+			await using var database = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+			var queued = Assert.Single(await database.ListOutstandingOutboxAsync(CancellationToken.None));
+			Assert.Equal(Skillhold.SyncCore.LocalOperationKind.Publish, queued.Kind);
+		}
+		Assert.Equal("base\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+
+		runner.Network.Offline = false;
+		Assert.Equal(0, await runner.RunOnceAsync());
+		Assert.Equal("offline edit\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+		await using var reconnected = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+		Assert.Empty(await reconnected.ListOutstandingOutboxAsync(CancellationToken.None));
+	}
+
+	[Fact]
+	public async Task RunOnceReportsADeliveryConflictInItsExitStatusAndCountsItOnce() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Deleted while edited", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Exit status");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		await File.WriteAllTextAsync(runner.File("Deleted while edited"), "unsent edit\n");
+		_ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{created.SkillId:D}/delete", new(Guid.NewGuid(), created.RevisionId!.Value));
+
+		Assert.Equal(5, await runner.RunOnceAsync());
+		Assert.Equal("unsent edit\n", await File.ReadAllTextAsync(runner.File("Deleted while edited")));
+		var status = BackgroundServiceStatusStore.Read(runner.Paths, runner.DeviceId, DateTimeOffset.UtcNow)!;
+		Assert.Equal("conflict", status.State);
+		Assert.Equal(1, status.Conflicts);
+	}
+
+	[Fact]
+	public async Task OfflineEditsQueueOnlyTheFoldersLatestStateAndARevertSendsNothing() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Superseded", "base\n");
+		await using var runner = await RunnerFixture.CreateAsync(fixture, "Superseding runner");
+		Assert.Equal(0, await runner.RunOnceAsync());
+		var file = runner.File("Superseded");
+		async Task<string[]> QueuedAsync() {
+			await using var database = new Skillhold.SyncCore.LocalSyncDatabase(runner.Paths.StateDatabasePath);
+			return (await database.ListOutstandingOutboxAsync(CancellationToken.None))
+				.Select(entry => System.Text.Encoding.UTF8.GetString(entry.Snapshot.Files.Single().Content.Span)).ToArray();
+		}
+
+		runner.Network.Offline = true;
+		await File.WriteAllTextAsync(file, "first\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["first\n"], await QueuedAsync());
+		await File.WriteAllTextAsync(file, "base\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Empty(await QueuedAsync());
+		await File.WriteAllTextAsync(file, "first\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["first\n"], await QueuedAsync());
+		await File.WriteAllTextAsync(file, "second\n");
+		await runner.RunUntilOfflineRetriesAsync(2);
+		Assert.Equal(["second\n"], await QueuedAsync());
+
+		runner.Network.Offline = false;
+		Assert.Equal(0, await runner.RunOnceAsync());
+		Assert.Equal("second\n", await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
+		Assert.Empty((await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts);
+		Assert.Empty(await QueuedAsync());
+	}
+
+	[Fact]
+	public async Task OneCycleCatchesUpOnMoreThanOnePageOfChanges() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Paged", "0");
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Catching up");
+		await agent.CycleAsync();
+		var revision = created.RevisionId!.Value;
+		for (var version = 1; version <= 120; version++) {
+			revision = (await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+				$"/api/library/skills/{created.SkillId:D}/revisions",
+				new(Guid.NewGuid(), revision, "Paged", ImportDeploymentTestSupport.Inputs(version.ToString(System.Globalization.CultureInfo.InvariantCulture)), null))).RevisionId!.Value;
+		}
+		await agent.CycleAsync();
+		Assert.Equal("120", await File.ReadAllTextAsync(agent.File("Paged")));
+	}
+
+	[Fact]
+	public async Task InstalledEditKeepsExecutableFilesExecutable() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>("/api/library/skills",
+			new(Guid.NewGuid(), "Executable", [.. ImportDeploymentTestSupport.Inputs("base"),
+				new LibraryFileInput("scripts/run.sh", Convert.ToBase64String("#!/bin/sh\n"u8.ToArray()), true)], null));
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Script editor");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("Executable"), "edited");
+		await agent.CycleAsync();
+		var detail = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}"))!;
+		Assert.NotEqual(created.RevisionId, detail.Skill.RevisionId);
+		Assert.True(Assert.Single(detail.Files, file => file.RelativePath == "scripts/run.sh").IsExecutable);
+	}
+
+	[Fact]
+	public async Task RemovedFileSyncsButAMissingFolderIsRestoredInsteadOfDeleted() {
+		await using var fixture = await Fixture.CreateAsync();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Restore fixture", "kept\n", [0, 1, 255]);
+		await using var first = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Editing computer");
+		await using var second = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Receiving computer");
+		await first.CycleAsync();
+		await second.CycleAsync();
+		Assert.True(File.Exists(second.File("Restore fixture", "assets/blob.bin")));
+
+		File.Delete(first.File("Restore fixture", "assets/blob.bin"));
+		await first.CycleAsync();
+		await second.CycleAsync();
+		Assert.False(File.Exists(second.File("Restore fixture", "assets/blob.bin")));
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(second.File("Restore fixture")));
+
+		Directory.Delete(second.Directory("Restore fixture"), recursive: true);
+		await second.RestartAsync();
+		await second.CycleAsync();
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(second.File("Restore fixture")));
+		Assert.Empty(await second.Sync.ListPendingAsync(CancellationToken.None));
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
+		Assert.False(detail!.Skill.IsDeleted);
+		await first.CycleAsync();
+		Assert.Equal("kept\n", await File.ReadAllTextAsync(first.File("Restore fixture")));
 	}
 
 	[Theory]
 	[InlineData(LibraryConflictResolution.KeepCanonical)]
 	[InlineData(LibraryConflictResolution.UseIncoming)]
 	[InlineData(LibraryConflictResolution.KeepBoth)]
-	public async Task ServerResolutionReleasesConflictedDeviceForLaterChanges(LibraryConflictResolution resolution) {
+	public async Task ServerResolutionReleasesConflictedComputerForLaterChanges(LibraryConflictResolution resolution) {
 		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Conflicted device");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "conflict-config"),
-			Path.Combine(fixture.Root, "conflict-data"));
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Resolution fixture", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(device.Credential);
-		await using var service = new BackgroundServiceReconciler(paths, api);
-		_ = await service.ReconcileAsync(CancellationToken.None);
-		var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Resolution fixture", "base");
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Conflicted computer");
+		await agent.CycleAsync();
+		var file = agent.File("Resolution fixture");
 		await File.WriteAllTextAsync(file, "incoming");
 		var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/revisions",
 			new(Guid.NewGuid(), created.RevisionId!.Value, "Resolution fixture",
 				[new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))], null));
-		var conflicted = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, conflicted.Conflicts);
-		var conflictedOutbox = Assert.Single(
-			await service.ListPendingAsync(CancellationToken.None),
+		await agent.CycleAsync();
+		Assert.Equal("incoming", await File.ReadAllTextAsync(file));
+		var conflictedOutbox = Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None),
 			entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
 		var conflicts = await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts");
 		var conflict = Assert.Single(conflicts!.Conflicts);
+		Assert.Equal(conflict.ConflictId.ToString("D"), conflictedOutbox.LastErrorMessage);
 
 		_ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
 			$"/api/library/conflicts/{conflict.ConflictId:D}/resolve",
 			new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
 				resolution == LibraryConflictResolution.KeepBoth ? "Preserved incoming" : null));
-		var reconciled = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(0, reconciled.Conflicts);
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
 		Assert.Equal(resolution == LibraryConflictResolution.UseIncoming ? "incoming" : "winner",
 			await File.ReadAllTextAsync(file));
-
-		// Simulate a stop after persisting the resolved skill state but before
-		// retiring its old conflict row.
-		var database = new Skillhold.SyncCore.LocalSyncDatabase(paths.StateDatabasePath);
-		await database.MarkOutboxConflictAsync(conflictedOutbox.OperationId);
-		var recovered = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(0, recovered.Conflicts);
+		if (resolution == LibraryConflictResolution.KeepBoth)
+			Assert.Equal("incoming", await File.ReadAllTextAsync(agent.File("Preserved incoming")));
 
 		var current = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
 			$"/api/library/skills/{created.SkillId:D}");
@@ -421,15 +308,13 @@ public sealed class DeviceSynchronizationIntegrationTests {
 			$"/api/library/skills/{created.SkillId:D}/revisions",
 			new(Guid.NewGuid(), current!.Skill.RevisionId, "Resolution fixture",
 				[new("SKILL.md", Convert.ToBase64String("later"u8.ToArray()))], null));
-		var later = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(0, later.Conflicts);
+		await agent.CycleAsync();
 		Assert.Equal("later", await File.ReadAllTextAsync(file));
 
-		await File.WriteAllTextAsync(file, "device resumes");
-		var uploaded = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, uploaded.UploadedOperations);
-		Assert.Equal(0, uploaded.Conflicts);
-		Assert.Equal("device resumes", await fixture.Client.GetStringAsync(
+		await File.WriteAllTextAsync(file, "computer resumes");
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.Equal("computer resumes", await fixture.Client.GetStringAsync(
 			$"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
 	}
 
@@ -437,55 +322,44 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	[InlineData(LibraryConflictResolution.KeepCanonical)]
 	[InlineData(LibraryConflictResolution.UseIncoming)]
 	[InlineData(LibraryConflictResolution.KeepBoth)]
-	public async Task ResolutionOfAnotherDevicesConflictDoesNotReleaseLocalConflict(LibraryConflictResolution resolution) {
+	public async Task ResolutionOfAnotherComputersConflictDoesNotReleaseLocalConflict(LibraryConflictResolution resolution) {
 		await using var fixture = await Fixture.CreateAsync();
-		var first = await fixture.EnrollAsync("First conflicted device");
-		var second = await fixture.EnrollAsync("Second conflicted device");
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Shared conflict", [new("SKILL.md", Convert.ToBase64String("base"u8.ToArray()))]));
-		var firstPaths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "first-config"), Path.Combine(fixture.Root, "first-data"));
-		var secondPaths = BackgroundServicePaths.Resolve(Path.Combine(fixture.Root, "second-config"), Path.Combine(fixture.Root, "second-data"));
-		using var firstApi = fixture.CreateApi(first.Credential);
-		using var secondApi = fixture.CreateApi(second.Credential);
-		await using var firstService = new BackgroundServiceReconciler(firstPaths, firstApi);
-		await using var secondService = new BackgroundServiceReconciler(secondPaths, secondApi);
-		_ = await firstService.ReconcileAsync(CancellationToken.None);
-		_ = await secondService.ReconcileAsync(CancellationToken.None);
-		var firstFile = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		var secondFile = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		await File.WriteAllTextAsync(firstFile, "first incoming");
-		await File.WriteAllTextAsync(secondFile, "second incoming");
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Shared conflict", "base");
+		await using var first = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "First conflicted computer");
+		await using var second = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Second conflicted computer");
+		await first.CycleAsync();
+		await second.CycleAsync();
+		await File.WriteAllTextAsync(first.File("Shared conflict"), "first incoming");
+		await File.WriteAllTextAsync(second.File("Shared conflict"), "second incoming");
 		var winner = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/revisions",
 			new(Guid.NewGuid(), created.RevisionId!.Value, "Shared conflict",
 				[new("SKILL.md", Convert.ToBase64String("winner"u8.ToArray()))]));
-		Assert.Equal(1, (await firstService.ReconcileAsync(CancellationToken.None)).Conflicts);
-		Assert.Equal(1, (await secondService.ReconcileAsync(CancellationToken.None)).Conflicts);
+		await first.CycleAsync();
+		await second.CycleAsync();
 		var conflicts = (await fixture.Client.GetFromJsonAsync<LibraryConflictListResponse>("/api/library/conflicts"))!.Conflicts;
 		Assert.Equal(2, conflicts.Count);
-		var firstConflict = Assert.Single(await firstService.ListPendingAsync(CancellationToken.None),
+		var firstConflict = Assert.Single(await first.Sync.ListPendingAsync(CancellationToken.None),
 			entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
-		await using var firstDatabase = new Skillhold.SyncCore.LocalSyncDatabase(firstPaths.StateDatabasePath);
-		var firstState = await firstDatabase.GetSkillStateAsync(new Skillhold.Contracts.SkillId(created.SkillId));
-		var ownConflict = Guid.Parse(firstState!.ConflictId!);
+		var ownConflict = Guid.Parse(firstConflict.LastErrorMessage!);
 		var otherConflict = Assert.Single(conflicts, conflict => conflict.ConflictId != ownConflict);
 		_ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
 			$"/api/library/conflicts/{otherConflict.ConflictId:D}/resolve",
 			new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
 				resolution == LibraryConflictResolution.KeepBoth ? "Other incoming" : null));
-		var stillConflicted = await firstService.ReconcileAsync(CancellationToken.None);
-		Assert.True(stillConflicted.Conflicts >= 1);
-		Assert.Equal("first incoming", await File.ReadAllTextAsync(firstFile));
-		Assert.Contains(await firstService.ListPendingAsync(CancellationToken.None),
+		await first.CycleAsync();
+		Assert.Equal("first incoming", await File.ReadAllTextAsync(first.File("Shared conflict")));
+		Assert.Contains(await first.Sync.ListPendingAsync(CancellationToken.None),
 			entry => entry.OperationId == firstConflict.OperationId && entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
 		var current = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
 		_ = await fixture.SendOwnerMutationAsync<ResolveLibraryConflictRequest, LibraryMutationResponse>(
 			$"/api/library/conflicts/{ownConflict:D}/resolve",
 			new(Guid.NewGuid(), current!.Skill.RevisionId, LibraryConflictResolution.KeepCanonical));
-		Assert.Equal(0, (await firstService.ReconcileAsync(CancellationToken.None)).Conflicts);
-		Assert.DoesNotContain(await firstService.ListPendingAsync(CancellationToken.None),
-			entry => entry.OperationId == firstConflict.OperationId && entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+		await first.CycleAsync();
+		Assert.DoesNotContain(await first.Sync.ListPendingAsync(CancellationToken.None),
+			entry => entry.OperationId == firstConflict.OperationId);
+		Assert.Equal(await fixture.Client.GetStringAsync($"/api/library/skills/{created.SkillId:D}/files/SKILL.md"),
+			await File.ReadAllTextAsync(first.File("Shared conflict")));
 	}
 
 	[Fact]
@@ -555,8 +429,9 @@ public sealed class DeviceSynchronizationIntegrationTests {
 			string[] downloaded;
 			do {
 				Assert.False(service.HasExited, service.HasExited ? await serviceError : "Service exited after restart.");
-				downloaded = Directory.Exists(paths.SharedRoot)
-					? Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
+				var installed = Path.Combine(paths.DataRoot, "target-home", ".agents", "skills");
+				downloaded = Directory.Exists(installed)
+					? Directory.GetFiles(installed, "SKILL.md", SearchOption.AllDirectories)
 					: [];
 				if (downloaded.Length > 0) break;
 				await Task.Delay(100);
@@ -620,22 +495,24 @@ public sealed class DeviceSynchronizationIntegrationTests {
 				secondPaths,
 				new(serverUri, second.DeviceId, "Process B", second.Credential, second.CredentialExpiresAt, second.NegotiatedProtocol, AllowInsecureHttp: true),
 				CancellationToken.None);
-			var sourceDirectory = Path.Combine(firstPaths.SharedRoot, "Process fixture");
-			Directory.CreateDirectory(sourceDirectory);
-			await File.WriteAllBytesAsync(
-				Path.Combine(sourceDirectory, "SKILL.md"),
-				new byte[] { 0, 1, 2, 13, 10, 128, 254, 255 });
+			using var create = new HttpRequestMessage(HttpMethod.Post, "/api/library/skills") {
+				Content = JsonContent.Create(new CreateSkillRequest(Guid.NewGuid(), "Process fixture",
+					[new LibraryFileInput("SKILL.md", Convert.ToBase64String(new byte[] { 0, 1, 2, 13, 10, 128, 254, 255 }))], null)),
+			};
+			create.Headers.Add("X-CSRF-Token", session.CsrfToken!);
+			using (var created = await client.SendAsync(create)) created.EnsureSuccessStatusCode();
+			static string Installed(BackgroundServicePaths paths) =>
+				Path.Combine(paths.DataRoot, "target-home", ".agents", "skills", "Process fixture", "SKILL.md");
 
 			var firstRun = await RunBackgroundServiceProcessAsync(firstPaths);
 			Assert.True(firstRun.ExitCode == 0, firstRun.Output + firstRun.Error);
+			await File.WriteAllBytesAsync(Installed(firstPaths), new byte[] { 3, 13, 10, 0, 255 });
 			var restart = await RunBackgroundServiceProcessAsync(firstPaths);
 			Assert.True(restart.ExitCode == 0, restart.Output + restart.Error);
 			var secondRun = await RunBackgroundServiceProcessAsync(secondPaths);
 			Assert.True(secondRun.ExitCode == 0, secondRun.Output + secondRun.Error);
 
-			var source = Directory.GetFiles(firstPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-			var target = Directory.GetFiles(secondPaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-			Assert.Equal(await File.ReadAllBytesAsync(source), await File.ReadAllBytesAsync(target));
+			Assert.Equal(new byte[] { 3, 13, 10, 0, 255 }, await File.ReadAllBytesAsync(Installed(secondPaths)));
 		} finally {
 			if (!server.HasExited) {
 				server.Kill(entireProcessTree: true);
@@ -658,112 +535,135 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	}
 
 	[Fact]
-	public async Task RenameAndDeleteAgainstOfflineEditsPreserveBothLocalVersionsAsConflicts() {
+	public async Task RenameAndDeleteAgainstOfflineEditsKeepTheEditedFolders() {
 		await using var fixture = await Fixture.CreateAsync();
-		var source = await fixture.EnrollAsync("Source");
-		var renameTarget = await fixture.EnrollAsync("Rename target");
-		var deleteTarget = await fixture.EnrollAsync("Delete target");
-		using var sourceApi = fixture.CreateApi(source.Credential);
-		var renamedSkill = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
-			Guid.NewGuid(),
-			Guid.NewGuid(),
-			"Rename fixture",
-			[new("SKILL.md", Convert.ToBase64String("base rename\n"u8.ToArray()))]), CancellationToken.None);
-		var deletedSkill = await sourceApi.CreateAsync(new DeviceCreateSkillRequest(
-			Guid.NewGuid(),
-			Guid.NewGuid(),
-			"Delete fixture",
-			[new("SKILL.md", Convert.ToBase64String("base delete\n"u8.ToArray()))]), CancellationToken.None);
-
-		var renamePaths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "rename-config"),
-			Path.Combine(fixture.Root, "rename-data"));
-		using var renameApi = fixture.CreateApi(renameTarget.Credential);
-		await using var renameService = new BackgroundServiceReconciler(renamePaths, renameApi);
-		_ = await renameService.ReconcileAsync(CancellationToken.None);
-		var renameFile = Directory.GetFiles(renamePaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
-			.Single(path => File.ReadAllText(path) == "base rename\n");
-		await File.WriteAllTextAsync(renameFile, "offline rename edit\n");
+		var renamedSkill = await ImportDeploymentTestSupport.CreateAsync(fixture, "Rename fixture", "base rename\n");
+		var deletedSkill = await ImportDeploymentTestSupport.CreateAsync(fixture, "Delete fixture", "base delete\n");
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Offline editor");
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("Rename fixture"), "offline rename edit\n");
+		await File.WriteAllTextAsync(agent.File("Delete fixture"), "offline delete edit\n");
 		_ = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{renamedSkill.SkillId:D}/rename",
 			new(Guid.NewGuid(), renamedSkill.RevisionId!.Value, "Renamed on server"));
-		var renameResult = await renameService.ReconcileAsync(CancellationToken.None);
-		Assert.True(renameResult.Conflicts >= 1);
-		Assert.Equal("offline rename edit\n", await File.ReadAllTextAsync(renameFile));
-
-		var deletePaths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "delete-config"),
-			Path.Combine(fixture.Root, "delete-data"));
-		using var deleteApi = fixture.CreateApi(deleteTarget.Credential);
-		await using var deleteService = new BackgroundServiceReconciler(deletePaths, deleteApi);
-		_ = await deleteService.ReconcileAsync(CancellationToken.None);
-		var deleteFile = Directory.GetFiles(deletePaths.SharedRoot, "SKILL.md", SearchOption.AllDirectories)
-			.Single(path => File.ReadAllText(path) == "base delete\n");
-		await File.WriteAllTextAsync(deleteFile, "offline delete edit\n");
 		_ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{deletedSkill.SkillId:D}/delete",
 			new(Guid.NewGuid(), deletedSkill.RevisionId!.Value));
-		var deleteResult = await deleteService.ReconcileAsync(CancellationToken.None);
-		Assert.True(deleteResult.Conflicts >= 1);
-		Assert.Equal("offline delete edit\n", await File.ReadAllTextAsync(deleteFile));
+		await agent.CycleAsync();
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+
+		Assert.Equal("offline rename edit\n", await File.ReadAllTextAsync(agent.File("Rename fixture")));
+		Assert.Equal("offline delete edit\n", await File.ReadAllTextAsync(agent.File("Delete fixture")));
+		Assert.False(Directory.Exists(agent.Directory("Renamed on server")));
+		var conflict = Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None),
+			entry => entry.State == Skillhold.SyncCore.LocalOutboxState.Conflict);
+		Assert.Equal(renamedSkill.SkillId, conflict.SkillId.Value);
+		// A deletion cannot accept the edit, so the computer offers keep or discard instead.
+		var observed = (await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed;
+		Assert.Equal("conflict", Assert.Single(observed, item => item.SkillId == deletedSkill.SkillId).Status);
 	}
 
 	[Fact]
-	public async Task RemoteRenameKeepsTrackedDirectoryCleanThroughLaterChanges() {
+	public async Task RemoteRenameMovesTheCleanFolderThroughLaterChanges() {
 		await using var fixture = await Fixture.CreateAsync();
-		var device = await fixture.EnrollAsync("Rename observer");
-		var paths = BackgroundServicePaths.Resolve(
-			Path.Combine(fixture.Root, "remote-rename-config"),
-			Path.Combine(fixture.Root, "remote-rename-data"));
-		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
-			"/api/library/skills",
-			new(Guid.NewGuid(), "Original name",
-				[new("SKILL.md", Convert.ToBase64String("base\n"u8.ToArray()))], null));
-		using var api = fixture.CreateApi(device.Credential);
-		await using var service = new BackgroundServiceReconciler(paths, api);
-		_ = await service.ReconcileAsync(CancellationToken.None);
-		var file = Directory.GetFiles(paths.SharedRoot, "SKILL.md", SearchOption.AllDirectories).Single();
-		var workingDirectory = Path.GetDirectoryName(file)!;
+		var created = await ImportDeploymentTestSupport.CreateAsync(fixture, "Original name", "base\n");
+		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Rename observer");
+		await agent.CycleAsync();
+		Assert.Equal("base\n", await File.ReadAllTextAsync(agent.File("Original name")));
 
 		var renamed = await fixture.SendOwnerMutationAsync<RenameSkillRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/rename",
 			new(Guid.NewGuid(), created.RevisionId!.Value, "Synchronized name"));
-		var renameResult = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, renameResult.AppliedChanges);
-		Assert.Equal(0, renameResult.Conflicts);
-		Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
-		Assert.True(Directory.Exists(workingDirectory));
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.False(Directory.Exists(agent.Directory("Original name")));
+		var file = agent.File("Synchronized name");
+		Assert.Equal("base\n", await File.ReadAllTextAsync(file));
 
-		var published = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+		_ = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/revisions",
 			new(Guid.NewGuid(), renamed.RevisionId!.Value, "Synchronized name",
 				[new("SKILL.md", Convert.ToBase64String("remote update\n"u8.ToArray()))], null));
-		var publishResult = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, publishResult.AppliedChanges);
-		Assert.Equal(0, publishResult.Conflicts);
-		Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
 		Assert.Equal("remote update\n", await File.ReadAllTextAsync(file));
 
 		await File.WriteAllTextAsync(file, "local edit\n");
-		var uploadResult = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, uploadResult.UploadedOperations);
-		Assert.Equal(0, uploadResult.Conflicts);
-		Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
-		Assert.Equal("Synchronized name", (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>(
-			$"/api/library/skills/{created.SkillId:D}"))!.Skill.Name);
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}");
+		Assert.Equal("Synchronized name", detail!.Skill.Name);
 		Assert.Equal("local edit\n", await fixture.Client.GetStringAsync(
 			$"/api/library/skills/{created.SkillId:D}/files/SKILL.md"));
 
-		var deleted = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+		_ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
 			$"/api/library/skills/{created.SkillId:D}/delete",
-			new(Guid.NewGuid(), (await service.ListSkillStatesAsync(CancellationToken.None)).Single().BaseRevisionId!.Value.Value));
-		var deleteResult = await service.ReconcileAsync(CancellationToken.None);
-		Assert.Equal(1, deleteResult.AppliedChanges);
-		Assert.Equal(0, deleteResult.Conflicts);
-		Assert.Empty(await service.ListPendingAsync(CancellationToken.None));
-		Assert.False(Directory.Exists(workingDirectory));
-		Assert.NotNull(deleted.RevisionId);
-		Assert.NotNull(published.RevisionId);
+			new(Guid.NewGuid(), detail.Skill.RevisionId));
+		await agent.CycleAsync();
+		Assert.Empty(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.False(Directory.Exists(agent.Directory("Synchronized name")));
+	}
+
+	/// <summary>Drives the real background runner against the in-process server with a switchable network.</summary>
+	private sealed class RunnerFixture : IAsyncDisposable {
+		private readonly BackgroundServiceConfig config;
+		private readonly BackgroundServiceApiClient api;
+		private readonly string home;
+		private RunnerFixture(BackgroundServicePaths paths, BackgroundServiceConfig config, BackgroundServiceApiClient api,
+			string home, SwitchableNetwork network) {
+			Paths = paths;
+			this.config = config;
+			this.api = api;
+			this.home = home;
+			Network = network;
+		}
+		public BackgroundServicePaths Paths { get; }
+		public SwitchableNetwork Network { get; }
+		public Guid DeviceId => config.DeviceId;
+		public string File(string name) => Path.Combine(home, ".agents", "skills", name, "SKILL.md");
+
+		public static async Task<RunnerFixture> CreateAsync(Fixture fixture, string name) {
+			var enrolled = await fixture.EnrollAsync(name);
+			var (paths, options, home) = ImportDeploymentTestSupport.IsolatedAgent(fixture.Root);
+			Directory.CreateDirectory(paths.ConfigRoot);
+			await System.IO.File.WriteAllTextAsync(Path.Combine(paths.ConfigRoot, "targets.json"), JsonSerializer.Serialize(options));
+			var network = new SwitchableNetwork();
+			return new(paths, new(fixture.Client.BaseAddress!, enrolled.DeviceId, name, enrolled.Credential,
+				enrolled.CredentialExpiresAt, enrolled.NegotiatedProtocol, AllowInsecureHttp: true),
+				fixture.CreateApi(enrolled.Credential, network), home, network);
+		}
+
+		public async Task<int> RunOnceAsync() {
+			await using var runner = new BackgroundServiceRunner(Paths, config, api);
+			return await runner.RunAsync(true, CancellationToken.None);
+		}
+
+		/// <summary>Starts the runner offline and stops it once it has retried the given number of times.</summary>
+		public async Task RunUntilOfflineRetriesAsync(int failures) {
+			using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+			Network.Failures = 0;
+			Network.OnFailure = count => { if (count >= failures) stop.Cancel(); };
+			await using var runner = new BackgroundServiceRunner(Paths, config, api);
+			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(true, stop.Token));
+			Assert.True(Network.Failures >= failures);
+		}
+
+		public ValueTask DisposeAsync() {
+			api.Dispose();
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private sealed class SwitchableNetwork : DelegatingHandler {
+		public volatile bool Offline;
+		public int Failures;
+		public Action<int>? OnFailure;
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+			if (!Offline) return base.SendAsync(request, cancellationToken);
+			OnFailure?.Invoke(Interlocked.Increment(ref Failures));
+			throw new HttpRequestException("Synthetic network outage.");
+		}
 	}
 
 	private static async Task<SessionResponse> SetupOwnerAsync(HttpClient client) {
@@ -812,8 +712,6 @@ public sealed class DeviceSynchronizationIntegrationTests {
 		start.Environment["Authority__BootstrapSecret"] = BootstrapSecret;
 		start.Environment["Authority__AllowInsecureCookies"] = "true";
 		start.Environment["Library__StoreRoot"] = Path.Combine(root, "store");
-		start.Environment["Library__CanonicalRoot"] = Path.Combine(root, "canonical");
-		start.Environment["Library__ReconcileSeconds"] = "3600";
 		return Process.Start(start) ?? throw new InvalidOperationException("The server process did not start.");
 	}
 

@@ -6,7 +6,7 @@ import { AppLayout } from "./AppLayout";
 
 afterEach(() => vi.unstubAllGlobals());
 
-function renderLayout(isDevelopment: boolean) {
+function renderLayout(isDevelopment: boolean, path = "/") {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(
@@ -38,7 +38,7 @@ function renderLayout(isDevelopment: boolean) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	render(
 		<QueryClientProvider client={client}>
-			<MemoryRouter>
+			<MemoryRouter initialEntries={[path]}>
 				<AppLayout isLoggingOut={false} logoutError={null} onLogout={() => {}} />
 			</MemoryRouter>
 		</QueryClientProvider>
@@ -58,6 +58,18 @@ it("omits DEV for a production server independently of the frontend runtime", as
 	const client = renderLayout(false);
 	await waitFor(() => expect(client.getQueryData(["bootstrap"])).toBeDefined());
 	expect(screen.queryByRole("link", { name: "DEV" })).toBeNull();
+	expect(screen.getByText("Version 0.1.0")).toBeInTheDocument();
 	expect(fetch).toHaveBeenCalledTimes(1);
+	client.clear();
+});
+
+it.each(["/skills/shared-id", "/devices/laptop/local/local-id"])("highlights Library, not Devices, on %s", async path => {
+	const client = renderLayout(false, path);
+	await waitFor(() => expect(client.getQueryData(["bootstrap"])).toBeDefined());
+	const library = screen.getByRole("link", { name: "Library" });
+	const devices = screen.getByRole("link", { name: "Devices" });
+	expect(library.classList).toHaveLength(2);
+	expect(devices.classList).toHaveLength(1);
+	expect(devices).not.toHaveAttribute("aria-current");
 	client.clear();
 });

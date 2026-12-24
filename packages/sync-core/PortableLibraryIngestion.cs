@@ -5,7 +5,7 @@ using Skillhold.Contracts;
 namespace Skillhold.SyncCore;
 
 /// <summary>
-/// Complete, non-executing ingestion of directories and ZIP archives.
+/// Complete, non-executing ingestion of ZIP archives.
 /// </summary>
 public static class PortableLibraryIngestor {
 	private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -14,101 +14,6 @@ public static class PortableLibraryIngestor {
 	private const uint UnixRegularFile = 0x8000;
 	private const uint UnixDirectory = 0x4000;
 	private const uint UnixSymlink = 0xA000;
-
-	public static PortableSkillSnapshot IngestDirectory(
-		string directoryPath,
-		string? name = null,
-		SkillId? skillId = null,
-		RevisionId? revisionId = null,
-		SkillScope scope = SkillScope.Shared,
-		PortableLibraryLimits? limits = null) {
-		ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
-		limits ??= PortableLibraryLimits.Default;
-		limits.Validate();
-
-		var root = Path.GetFullPath(directoryPath);
-		if (!Directory.Exists(root)) {
-			throw new DirectoryNotFoundException($"The skill directory '{directoryPath}' does not exist.");
-		}
-
-		RejectReparsePoint(root, root);
-		var rootName = name ?? new DirectoryInfo(root).Name;
-		var files = new List<PortableSkillFile>();
-		var pendingDirectories = new Stack<string>();
-		pendingDirectories.Push(root);
-		long totalBytes = 0;
-
-		while (pendingDirectories.Count > 0) {
-			var currentDirectory = pendingDirectories.Pop();
-			var entries = Directory
-				.EnumerateFileSystemEntries(currentDirectory)
-				.OrderBy(path => path, StringComparer.Ordinal)
-				.ToArray();
-
-			foreach (var entry in entries) {
-				var fullEntryPath = Path.GetFullPath(entry);
-				EnsureWithinRoot(root, fullEntryPath);
-				var relativePath = ToPortableRelativePath(root, fullEntryPath, limits);
-				var attributes = File.GetAttributes(fullEntryPath);
-				if ((attributes & FileAttributes.ReparsePoint) != 0) {
-					throw new PortableLibraryValidationException(
-						PortableLibraryErrorCode.Symlink,
-						$"Reparse points and symbolic links are not permitted: '{relativePath}'.",
-						relativePath);
-				}
-
-				if ((attributes & FileAttributes.Directory) != 0) {
-					pendingDirectories.Push(fullEntryPath);
-					continue;
-				}
-
-				if (files.Count >= limits.MaxFileCount) {
-					throw new PortableLibraryLimitException(
-						$"The directory contains more than the {limits.MaxFileCount}-file limit.");
-				}
-
-				var fileInfo = new FileInfo(fullEntryPath);
-				if (fileInfo.Length < 0 || fileInfo.Length > limits.MaxFileBytes) {
-					throw new PortableLibraryLimitException(
-						$"The file '{relativePath}' exceeds the {limits.MaxFileBytes}-byte limit.",
-						relativePath);
-				}
-
-				if (fileInfo.Length > limits.MaxTotalBytes - totalBytes) {
-					throw new PortableLibraryLimitException(
-						$"The directory exceeds the {limits.MaxTotalBytes}-byte total limit.",
-						relativePath);
-				}
-
-				var content = ReadFileStable(fullEntryPath, fileInfo.Length, limits, relativePath);
-				totalBytes = checked(totalBytes + content.LongLength);
-				var executable = ReadExecutableBit(fullEntryPath, relativePath, limits.ExecutableBitPolicy);
-				files.Add(new PortableSkillFile(relativePath, content, executable, limits));
-			}
-		}
-
-		return PortableSkillSnapshot.FromFiles(
-			rootName,
-			files,
-			skillId,
-			revisionId,
-			scope,
-			limits);
-	}
-
-	public static Task<PortableSkillSnapshot> IngestDirectoryAsync(
-		string directoryPath,
-		string? name = null,
-		SkillId? skillId = null,
-		RevisionId? revisionId = null,
-		SkillScope scope = SkillScope.Shared,
-		PortableLibraryLimits? limits = null,
-		CancellationToken cancellationToken = default) {
-		cancellationToken.ThrowIfCancellationRequested();
-		return Task.Run(
-			() => IngestDirectory(directoryPath, name, skillId, revisionId, scope, limits),
-			cancellationToken);
-	}
 
 	public static PortableSkillSnapshot ImportZip(
 		Stream archive,
@@ -265,43 +170,6 @@ public static class PortableLibraryIngestor {
 		return ImportZip(memory, name, skillId, revisionId, scope, limits);
 	}
 
-	private static byte[] ReadFileStable(
-		string path,
-		long expectedLength,
-		PortableLibraryLimits limits,
-		string relativePath) {
-		using var stream = new FileStream(
-			path,
-			FileMode.Open,
-			FileAccess.Read,
-			FileShare.Read,
-			bufferSize: 64 * 1024,
-			options: FileOptions.SequentialScan);
-		using var content = new MemoryStream(expectedLength > 0 && expectedLength <= int.MaxValue
-			? (int)expectedLength
-			: 0);
-		var buffer = new byte[64 * 1024];
-		int read;
-		while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) {
-			if (content.Length > limits.MaxFileBytes - read) {
-				throw new PortableLibraryLimitException(
-					$"The file '{relativePath}' exceeds the {limits.MaxFileBytes}-byte limit.",
-					relativePath);
-			}
-
-			content.Write(buffer, 0, read);
-		}
-
-		if (stream.Length != expectedLength) {
-			throw new PortableLibraryValidationException(
-				PortableLibraryErrorCode.InvalidPath,
-				$"The file '{relativePath}' changed while it was being ingested.",
-				relativePath);
-		}
-
-		return content.ToArray();
-	}
-
 	private static byte[] ReadArchiveEntry(
 		ZipArchiveEntry entry,
 		PortableLibraryLimits limits,
@@ -399,32 +267,6 @@ public static class PortableLibraryIngestor {
 		}
 	}
 
-	private static bool ReadExecutableBit(
-		string path,
-		string relativePath,
-		ExecutableBitPolicy policy) {
-		if (OperatingSystem.IsWindows()) {
-			return ApplyExecutablePolicy(false, false, relativePath, policy);
-		}
-
-		try {
-			var mode = File.GetUnixFileMode(path);
-			return ApplyExecutablePolicy(
-				available: true,
-				(mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0,
-				relativePath,
-				policy);
-		} catch (PlatformNotSupportedException) {
-			return ApplyExecutablePolicy(false, false, relativePath, policy);
-		} catch (NotSupportedException) {
-			return ApplyExecutablePolicy(false, false, relativePath, policy);
-		} catch (UnauthorizedAccessException) {
-			return ApplyExecutablePolicy(false, false, relativePath, policy);
-		} catch (IOException) {
-			return ApplyExecutablePolicy(false, false, relativePath, policy);
-		}
-	}
-
 	private static bool ApplyExecutablePolicy(
 		bool available,
 		bool executable,
@@ -437,35 +279,6 @@ public static class PortableLibraryIngestor {
 			ExecutableBitPolicy.Require => throw new ExecutableMetadataUnavailableException(relativePath),
 			_ => throw new ArgumentOutOfRangeException(nameof(policy)),
 		};
-	}
-
-	private static string ToPortableRelativePath(
-		string root,
-		string path,
-		PortableLibraryLimits limits) {
-		var relative = Path.GetRelativePath(root, path);
-		return PortablePath.NormalizeAndValidate(relative, limits);
-	}
-
-	private static void EnsureWithinRoot(string root, string path) {
-		var relative = Path.GetRelativePath(root, path);
-		if (relative == ".." ||
-			relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
-			relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)) {
-			throw new PortableLibraryValidationException(
-				PortableLibraryErrorCode.Symlink,
-				"A source entry escapes the approved directory root.",
-				path);
-		}
-	}
-
-	private static void RejectReparsePoint(string path, string root) {
-		if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) {
-			throw new PortableLibraryValidationException(
-				PortableLibraryErrorCode.Symlink,
-				"The approved directory root cannot be a symbolic link or reparse point.",
-				root);
-		}
 	}
 }
 
@@ -484,23 +297,6 @@ public static class PortableLibraryExporter {
 		ArgumentNullException.ThrowIfNull(snapshot);
 		limits ??= PortableLibraryLimits.Default;
 		limits.Validate();
-		var buffer = new MemoryStream();
-		ExportZip(snapshot, buffer, limits);
-		return buffer.ToArray();
-	}
-
-	public static void ExportZip(
-		PortableSkillSnapshot snapshot,
-		Stream destination,
-		PortableLibraryLimits? limits = null) {
-		ArgumentNullException.ThrowIfNull(snapshot);
-		ArgumentNullException.ThrowIfNull(destination);
-		if (!destination.CanWrite) {
-			throw new ArgumentException("The destination stream must be writable.", nameof(destination));
-		}
-
-		limits ??= PortableLibraryLimits.Default;
-		limits.Validate();
 		var validatedSnapshot = PortableSkillSnapshot.Create(
 			snapshot.SkillId,
 			snapshot.RevisionId,
@@ -508,8 +304,6 @@ public static class PortableLibraryExporter {
 			snapshot.Files,
 			snapshot.Scope,
 			limits);
-		// Construct the complete archive in memory first.  This ensures an invalid
-		// snapshot never leaves a partially published ZIP in the destination.
 		using var staged = new MemoryStream();
 		using (var zip = new ZipArchive(staged, ZipArchiveMode.Create, leaveOpen: true, StrictUtf8)) {
 			foreach (var file in validatedSnapshot.Files.OrderBy(file => file.RelativePath, StringComparer.Ordinal)) {
@@ -527,24 +321,6 @@ public static class PortableLibraryExporter {
 				$"The exported archive exceeds the {limits.MaxArchiveBytes}-byte limit.");
 		}
 
-		staged.Position = 0;
-		staged.CopyTo(destination);
-	}
-
-	public static async Task ExportZipAsync(
-		PortableSkillSnapshot snapshot,
-		Stream destination,
-		PortableLibraryLimits? limits = null,
-		CancellationToken cancellationToken = default) {
-		ArgumentNullException.ThrowIfNull(snapshot);
-		ArgumentNullException.ThrowIfNull(destination);
-		if (!destination.CanWrite) {
-			throw new ArgumentException("The destination stream must be writable.", nameof(destination));
-		}
-
-		limits ??= PortableLibraryLimits.Default;
-		limits.Validate();
-		var bytes = ExportZipToBytes(snapshot, limits);
-		await destination.WriteAsync(bytes.AsMemory(), cancellationToken);
+		return staged.ToArray();
 	}
 }

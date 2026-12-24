@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DeviceSummary } from "../api/devices";
 import { ApiRequestError, describeApiError, isNetworkError } from "../api/request";
 import { newOperationId } from "../api/operationId";
@@ -9,27 +9,31 @@ import {
 	fetchReleases,
 	fetchUpdates,
 	type CreateUpdates,
+	type ReleaseSummary,
 	type UpdateJob,
 	type UpdateJobs
 } from "../api/updates";
-import { terminalStates, updateEligibility } from "../api/updateEligibility";
+import { newer, terminalStates, updateEligibility } from "../api/updateEligibility";
 import { useServerConnection } from "../hooks/useServerConnection";
+import { Dialog } from "./Dialog";
 import styles from "../pages/DevicesPage.module.css";
 
-function jobDetail(job: UpdateJob): string {
-	if (job.state === "queued") return "Queued. Starts when the client connects.";
-	if (job.state === "healthy") return `Healthy${job.observedVersion ? ` · reported ${job.observedVersion}` : ""}`;
-	if (job.state === "rolled-back") return `Rolled back${job.observedVersion ? ` · restored ${job.observedVersion}` : ""}`;
-	return job.state.replaceAll("-", " ");
+function count(n: number) {
+	return n + " device" + (n === 1 ? "" : "s");
 }
+
 export function ClientUpdates({
 	devices,
 	csrfToken,
-	onSessionExpired
+	onSessionExpired,
+	onInstall,
+	children
 }: {
 	devices: DeviceSummary[];
 	csrfToken: string | null;
 	onSessionExpired?: () => void;
+	onInstall: () => void;
+	children: (version: (device: DeviceSummary) => ReactNode, releases: ReleaseSummary[]) => ReactNode;
 }) {
 	const client = useQueryClient();
 	const { isUnavailable } = useServerConnection();
@@ -45,35 +49,50 @@ export function ClientUpdates({
 		refetchInterval: 5_000,
 		retry: false
 	});
-	const [releaseId, setReleaseId] = useState("");
-	const [selected, setSelected] = useState<string[]>([]);
-	const request = useRef<CreateUpdates | null>(null);
+
+	const [picker, setPicker] = useState<string | null>(null);
+	const [checked, setChecked] = useState<string[]>([]);
+	const [failure, setFailure] = useState<UpdateJob | null>(null);
+	const requests = useRef<CreateUpdates[]>([]);
 	const submitting = useRef(false);
-	const release = releases.data?.releases.find(item => item.releaseId === releaseId);
 	const jobs = updates.data?.jobs ?? [];
-	const ready = !isUnavailable && releases.isSuccess && updates.isSuccess;
-	const loadError = [releases.error, updates.error].find(error => error && !isNetworkError(error));
-	const eligibleIds = selected.filter(id =>
-		devices.some(device => device.deviceId === id && updateEligibility(device, release, jobs) === null)
-	);
+	const latestJob = new Map(jobs.map(job => [job.deviceId, job]));
+	const catalog = releases.data?.releases ?? [];
+	// The signed catalog is ordered by descending semantic version.
+	const options = catalog.map(release => {
+		const reasons = devices.map(device => {
+			const job = latestJob.get(device.deviceId);
+			return updateEligibility(device, release, job ? [job] : []);
+		});
+		const ids = devices.filter((_, i) => !reasons[i]).map(d => d.deviceId);
+		return { release, reasons, ids };
+	});
+	const available = options.find(option => option.ids.length);
+	const selected = options.find(option => option.release.releaseId === picker);
+	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
+	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
 	const expire = (error: unknown) => {
 		if (error instanceof ApiRequestError && error.status === 401) onSessionExpired?.();
 	};
 	const mutation = useMutation({
-		mutationFn: (body: CreateUpdates) => {
-			if (!csrfToken) throw new Error("Refresh the page and sign in again before updating clients.");
-			return createUpdates(body, csrfToken);
+		mutationFn: async (batches: CreateUpdates[]) => {
+			if (!csrfToken) throw new Error("Refresh the page and sign in again before updating devices.");
+			for (const batch of batches) {
+				const result = await createUpdates(batch, csrfToken);
+				await client.cancelQueries({ queryKey: ["updates"] });
+				client.setQueryData(["updates"], (previous: UpdateJobs | undefined) => ({
+					jobs: [
+						...(previous?.jobs ?? []).filter(job => !result.jobs.some(next => next.jobId === job.jobId)),
+						...result.jobs
+					]
+				}));
+			}
 		},
 		onError: expire,
-		onSuccess: result => {
-			client.setQueryData(["updates"], (previous: UpdateJobs | undefined) => ({
-				jobs: [
-					...(previous?.jobs ?? []).filter(job => !result.jobs.some(next => next.jobId === job.jobId)),
-					...result.jobs
-				]
-			}));
-			request.current = null;
-			setSelected([]);
+		onSuccess: () => {
+			requests.current = [];
+			setPicker(null);
+			setFailure(null);
 			void client.invalidateQueries({ queryKey: ["devices"] });
 		},
 		onSettled: () => {
@@ -97,164 +116,267 @@ export function ClientUpdates({
 		)
 			onSessionExpired?.();
 	}, [releases.error, updates.error, onSessionExpired]);
-	const changeSelection = (id: string) => {
-		request.current = null;
+	const retryTarget = failure && options.find(option => option.ids.includes(failure.deviceId));
+	function closePicker() {
+		setPicker(null);
 		mutation.reset();
-		setSelected(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]));
-	};
-	function submit() {
-		if (submitting.current || !ready || !release || eligibleIds.length === 0) return;
-		submitting.current = true;
-		request.current ??= {
-			operationId: newOperationId(),
-			releaseId: release.releaseId,
-			deviceIds: [...eligibleIds].sort()
-		};
-		mutation.mutate(request.current);
 	}
+	const disabled = isUnavailable || !csrfToken || !releases.isSuccess || !updates.isSuccess || mutation.isPending;
+	function submit(release: ReleaseSummary, selection: string[]) {
+		if (submitting.current || disabled || !selection.length) return;
+		submitting.current = true;
+		const deviceIds = [...selection].sort();
+		// The server accepts at most 100 devices per operation. Retry identical batches with their original IDs.
+		const batches: CreateUpdates[] = [];
+		for (let i = 0; i < deviceIds.length; i += 100) {
+			const ids = deviceIds.slice(i, i + 100);
+			const previous = requests.current.find(
+				batch => batch.releaseId === release.releaseId && batch.deviceIds.join() === ids.join()
+			);
+			batches.push(previous ?? { operationId: newOperationId(), releaseId: release.releaseId, deviceIds: ids });
+		}
+		requests.current = batches;
+		mutation.mutate(batches);
+	}
+	function version(device: DeviceSummary) {
+		if (device.revokedAt || device.state.toLowerCase() === "revoked") return device.agentVersion;
+		const job = latestJob.get(device.deviceId);
+		if (job?.state === "queued")
+			return (
+				<button
+					className={styles.queued}
+					disabled={isUnavailable || cancel.isPending || !csrfToken}
+					onClick={() => cancel.mutate(job.jobId)}
+				>
+					Queued · Cancel
+				</button>
+			);
+		if (job && !terminalStates.has(job.state))
+			return (
+				<div
+					role="status"
+					className={styles.progress}
+					title={job.localHealthy ? "Waiting for server acknowledgement" : job.state.replaceAll("-", " ")}
+				>
+					Updating to {job.version}
+					<progress
+						aria-label={job.localHealthy ? "Waiting for server acknowledgement" : job.state.replaceAll("-", " ")}
+					/>
+				</div>
+			);
+		// Reinstalling only helps when the server has working updates to offer.
+		if (releases.data && !releases.data.unavailableReason && !device.capabilities.includes("remote-updates-v1"))
+			return (
+				<button className={styles.link} onClick={onInstall}>
+					Reinstall to enable updates
+				</button>
+			);
+		if (job && (job.state === "failed" || job.state === "rolled-back") && !newer(device.agentVersion, job.version))
+			return (
+				<button className={styles.failed} onClick={() => setFailure(job)}>
+					Update failed · Details
+				</button>
+			);
+		const target = options.find(o => o.ids.includes(device.deviceId));
+		if (target)
+			return (
+				<button
+					className={styles.update}
+					disabled={disabled}
+					onClick={() => submit(target.release, [device.deviceId])}
+				>
+					Update to {target.release.version}
+				</button>
+			);
+		return (
+			<span>
+				{device.agentVersion}
+				{options[0]?.reasons[devices.indexOf(device)] === "Already on this version or newer" ? " · up to date" : ""}
+			</span>
+		);
+	}
+	const failedRow =
+		mutation.variables?.length === 1 && mutation.variables[0].deviceIds.length === 1
+			? mutation.variables[0].deviceIds[0]
+			: null;
+	const error = mutation.isError && (!isNetworkError(mutation.error) || !isUnavailable) && (
+		<p role="alert">
+			{isNetworkError(mutation.error) ? "The connection interrupted this action." : describeApiError(mutation.error)}{" "}
+			{failedRow
+				? "Check the update status before retrying."
+				: "Retry the same selection to check or reuse the original job."}
+		</p>
+	);
 	return (
-		<section className={styles.section} aria-labelledby="client-updates-heading">
-			<div className={styles.sectionHeading}>
-				<h2 id="client-updates-heading">Client updates</h2>
-			</div>
-			<div className={styles.card}>
-				<p>Offline computers keep their queued update.</p>
-				{!isUnavailable && (releases.isPending || updates.isPending) ? (
-					<p role="status">Loading releases and update jobs…</p>
-				) : null}
-				{loadError ? (
-					<div role="alert">
-						<p>{describeApiError(loadError)}</p>
-						<button
-							className={styles.secondaryButton}
-							onClick={() => {
-								void releases.refetch();
-								void updates.refetch();
-							}}
-						>
-							Reload updates
-						</button>
-					</div>
-				) : null}
-				{releases.data?.unavailableReason ? <p role="status">{releases.data.unavailableReason}</p> : null}
-				{releases.isSuccess && releases.data.releases.length === 0 && !releases.data.unavailableReason ? (
-					<p>No trusted releases available. Configure the signed release catalog on the server.</p>
-				) : null}
-				<label className={styles.updateRelease}>
-					Trusted release
-					<select
-						value={releaseId}
-						disabled={!ready || mutation.isPending}
-						onChange={event => {
-							setReleaseId(event.target.value);
-							setSelected([]);
-							request.current = null;
-							mutation.reset();
+		<>
+			{loadFailed && (
+				<p role="alert" className={styles.notice}>
+					Could not check for device updates.{" "}
+					<button
+						className={styles.link}
+						onClick={() => {
+							void releases.refetch();
+							void updates.refetch();
 						}}
 					>
-						<option value="">Choose a release</option>
-						{releases.data?.releases.map(item => (
-							<option key={item.releaseId} value={item.releaseId}>
-								{item.version} · key {item.trustKeyId.slice(0, 12)}
-							</option>
-						))}
-					</select>
-				</label>
-				{release ? (
-					<details className={styles.updateReleaseDetails}>
-						<summary>Release details</summary>
-						<p>
-							Compatible protocol {release.protocolMinimum}–{release.protocolMaximum}
-						</p>
-						<p>
-							Signing key <code>{release.trustKeyId}</code>
-						</p>
-					</details>
-				) : null}
-				<ul className={styles.updateDevices}>
-					{devices.map(device => {
-						const reason = updateEligibility(device, release, jobs);
-						return (
-							<li key={device.deviceId}>
-								<label>
-									<input
-										type="checkbox"
-										checked={eligibleIds.includes(device.deviceId)}
-										disabled={!ready || reason !== null || mutation.isPending}
-										onChange={() => changeSelection(device.deviceId)}
-									/>{" "}
-									<span>
-										{device.name} · current {device.agentVersion}
-										<small>{reason ?? `Ready for ${release?.version}`}</small>
-									</span>
-								</label>
-							</li>
-						);
-					})}
-				</ul>
-				{mutation.isError && (!isNetworkError(mutation.error) || !isUnavailable) ? (
-					<p className={styles.actionError} role="alert">
-						{isNetworkError(mutation.error)
-							? "The connection interrupted this action."
-							: describeApiError(mutation.error)}{" "}
-						Retry the same selection to check or reuse the original job.
-					</p>
-				) : null}
-				{cancel.isError && (!isNetworkError(cancel.error) || !isUnavailable) ? (
-					<p className={styles.actionError} role="alert">
-						{isNetworkError(cancel.error)
-							? "Cancellation is unconfirmed. Retry to check its result."
-							: describeApiError(cancel.error)}
-					</p>
-				) : null}
-				<div className={styles.cardActions}>
+						Try again
+					</button>
+				</p>
+			)}
+			{cancel.isError && (!isNetworkError(cancel.error) || !isUnavailable) && (
+				<p role="alert">
+					{isNetworkError(cancel.error)
+						? "Cancellation is unconfirmed. Retry to check its result."
+						: describeApiError(cancel.error)}
+				</p>
+			)}
+			{releases.data?.isConfigured && releases.data.unavailableReason && devices.length > 0 && (
+				<p className={styles.notice}>
+					Devices can’t be updated right now. The server’s update settings or files have a problem.
+				</p>
+			)}
+			{available && updates.data && (
+				<div className={styles.offer}>
+					<strong>Skillhold {available.release.version} is available</strong>
+					<span>{count(available.ids.length)} can update</span>
 					<button
-						type="button"
-						className={styles.primaryButton}
-						disabled={!ready || eligibleIds.length === 0 || mutation.isPending || !csrfToken}
-						onClick={submit}
+						className={styles.link}
+						onClick={() => {
+							mutation.reset();
+							setPicker(available.release.releaseId);
+							setChecked(available.ids);
+						}}
+						disabled={disabled}
 					>
-						{mutation.isPending ? "Queueing updates…" : "Update selected devices"}
+						Choose version…
+					</button>
+					<button
+						className={styles.primaryButton}
+						disabled={disabled}
+						onClick={() => submit(available.release, available.ids)}
+					>
+						Update {count(available.ids.length)}
 					</button>
 				</div>
-			</div>
-			{jobs.length > 0 ? (
-				<div className={styles.cards} aria-label="Update jobs">
-					{jobs.map(job => (
-						<article className={styles.card} key={job.jobId}>
-							<h3>
-								{devices.find(device => device.deviceId === job.deviceId)?.name ?? "Removed device"} · target{" "}
-								{job.version}
-							</h3>
-							<p role="status">{jobDetail(job)}</p>
-							{job.localHealthy && !terminalStates.has(job.state) ? (
-								<p>Client is locally healthy. Waiting for server acknowledgement.</p>
-							) : null}
-							{job.errorCode === "msix-repair-required" ? (
-								<p className={styles.actionError}>
-									Windows package repair is required on this computer. Reinstall the trusted signed MSIX
-									and reopen Skillhold. Keep enrollment and pending edits. Automatic rollback is not
-									guaranteed for Windows packages.
-								</p>
-							) : null}
-							{job.errorCode ? (
-								<p className={styles.actionError}>
-									Update error: {job.errorCode}. Check the client diagnostics before retrying.
-								</p>
-							) : null}
-							{job.state === "queued" ? (
-								<button
-									className={styles.secondaryButton}
-									disabled={isUnavailable || cancel.isPending || !csrfToken}
-									onClick={() => cancel.mutate(job.jobId)}
-								>
-									Cancel queued update
-								</button>
-							) : null}
-						</article>
-					))}
+			)}
+			{!picker && !failure && error && (
+				<div>
+					{failedRow && <strong>{devices.find(d => d.deviceId === failedRow)?.name}</strong>}
+					{error}
 				</div>
-			) : null}
-		</section>
+			)}
+			{children(version, catalog)}
+			{picker && (
+				<Dialog title="Update devices" onClose={closePicker} busy={mutation.isPending}>
+					<p>Offline devices update the next time they connect.</p>
+					{options.map(({ release, reasons, ids }, i) => (
+						<label className={styles.option} key={release.releaseId}>
+							<input
+								type="radio"
+								name="release"
+								checked={picker === release.releaseId}
+								disabled={!ids.length || disabled}
+								onChange={() => {
+									setPicker(release.releaseId);
+									setChecked(ids);
+									mutation.reset();
+								}}
+							/>
+							<b>{release.version}</b>
+							{i === 0 && <small>Latest</small>}
+							<span>
+								{ids.length
+									? count(ids.length)
+									: reasons.every(r => r === "Already on this version or newer")
+										? "Every device already has this or newer"
+										: new Set(reasons).size === 1
+											? reasons[0]
+											: "No eligible devices"}
+							</span>
+						</label>
+					))}
+					<h3>Devices</h3>
+					{devices.map((d, i) => (
+						<label key={d.deviceId} className={styles.choice}>
+							<input
+								type="checkbox"
+								checked={ids.includes(d.deviceId)}
+								disabled={disabled || !selected || !!selected.reasons[i]}
+								onChange={() => {
+									setChecked(current =>
+										current.includes(d.deviceId)
+											? current.filter(id => id !== d.deviceId)
+											: [...current, d.deviceId]
+									);
+									mutation.reset();
+								}}
+							/>
+							{d.name} <span>{selected?.reasons[i] ?? d.agentVersion}</span>
+						</label>
+					))}
+					{error}
+					<footer>
+						<button className={styles.secondaryButton} disabled={mutation.isPending} onClick={closePicker}>
+							Cancel
+						</button>
+						<button
+							className={styles.primaryButton}
+							disabled={disabled || !ids.length}
+							onClick={() => selected && submit(selected.release, ids)}
+						>
+							Update {count(ids.length)}
+						</button>
+					</footer>
+				</Dialog>
+			)}
+			{failure && (
+				<Dialog
+					title={"Update to " + failure.version + " failed"}
+					busy={mutation.isPending}
+					onClose={() => {
+						setFailure(null);
+						mutation.reset();
+					}}
+				>
+					{failure.state === "rolled-back" && (
+						<p>Rolled back{failure.observedVersion ? " · restored " + failure.observedVersion : ""}</p>
+					)}
+					{failure.errorCode === "msix-repair-required" ? (
+						<p>
+							Windows package repair is required on this device. Reinstall the trusted signed MSIX and reopen
+							Skillhold. Keep enrollment and pending edits. Automatic rollback is not guaranteed for Windows
+							packages.
+						</p>
+					) : (
+						<p>Check the device diagnostics before retrying.</p>
+					)}
+					{failure.errorCode && <code>{failure.errorCode}</code>}
+					{error}
+					<footer>
+						{failure.errorCode === "msix-repair-required" ? (
+							<button
+								className={styles.primaryButton}
+								onClick={() => {
+									setFailure(null);
+									onInstall();
+								}}
+							>
+								Reinstall Skillhold
+							</button>
+						) : (
+							retryTarget && (
+								<button
+									className={styles.primaryButton}
+									disabled={disabled}
+									onClick={() => submit(retryTarget.release, [failure.deviceId])}
+								>
+									Update to {retryTarget.release.version}
+								</button>
+							)
+						)}
+					</footer>
+				</Dialog>
+			)}
+		</>
 	);
 }

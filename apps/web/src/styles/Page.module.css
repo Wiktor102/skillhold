@@ -4,15 +4,6 @@
 	font-size: 1rem;
 }
 
-.card {
-	border: 2px solid var(--line);
-	border-radius: var(--radius);
-	padding: 1.2rem 1.35rem;
-	background: var(--card);
-	box-shadow: var(--shadow);
-	min-width: 0;
-}
-
 .notice {
 	border: 2px dashed var(--line-strong);
 	border-radius: var(--radius-sm);
@@ -53,6 +44,10 @@
 	color: var(--brand-ink);
 	background: var(--brand);
 	box-shadow: var(--shadow);
+}
+
+.primary:hover {
+	background: var(--brand-strong);
 }
 
 .titleScope h1 {

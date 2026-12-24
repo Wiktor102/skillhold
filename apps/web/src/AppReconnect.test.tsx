@@ -43,17 +43,22 @@ vi.mock("@microsoft/signalr", () => ({
 // Exercise AppRoutes, the real dashboard hook and SkillPage. Only replace the
 // transport and CodeMirror so the test can edit a draft without browser layout.
 vi.mock("./components/SkillFilesEditor", () => ({
-	SkillFilesEditor: ({ files, onChange, readOnly }: SkillFilesEditorProps) => (
-		<textarea
-			aria-label="Draft file"
-			readOnly={readOnly}
-			value={atob(files[0]?.contentBase64 ?? "")}
-			onChange={event =>
-				onChange(
-					files.map((file, index) => (index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file))
-				)
-			}
-		/>
+	SkillFilesEditor: ({ files, onChange, readOnly, actions }: SkillFilesEditorProps) => (
+		<section aria-label="Skill files">
+			{actions}
+			<textarea
+				aria-label="Draft file"
+				readOnly={readOnly}
+				value={atob(files[0]?.contentBase64 ?? "")}
+				onChange={event =>
+					onChange(
+						files.map((file, index) =>
+							index === 0 ? { ...file, contentBase64: btoa(event.target.value) } : file
+						)
+					)
+				}
+			/>
+		</section>
 	)
 }));
 
@@ -105,8 +110,7 @@ async function openDirtyEditor() {
 					revisionId: "synthetic-revision",
 					isDeleted: false,
 					updatedAt: "2026-10-03T00:00:00Z",
-					description: "",
-					validationStatus: "valid"
+					description: ""
 				},
 				files: [],
 				provenance: null
@@ -302,8 +306,7 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 							skillId: "synthetic-shared",
 							name: "Synthetic shared skill",
 							isDeleted: false,
-							isShared: true,
-							validationStatus: "valid"
+							isShared: true
 						}
 					]
 				});
@@ -353,7 +356,9 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	expect(screen.getByRole("heading", { name: "Synthetic local skill" })).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeDisabled();
+	await user.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: /^Reload from / })).toBeDisabled();
+	await user.keyboard("{Escape}");
 	expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
 	expect(screen.getByText(/Last seen/)).toBeInTheDocument();
 	expect(editor).not.toHaveAttribute("readonly");
@@ -373,20 +378,20 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 
 it("retains shared and local Library rows after every backing query loses its connection", async () => {
 	const fixture = await openLocalSkillPage("/");
-	await screen.findByRole("link", { name: /Synthetic shared skill/ });
-	await screen.findByRole("link", { name: /Synthetic local skill/ });
+	await screen.findByRole("link", { name: "Synthetic shared skill" });
+	await screen.findByRole("link", { name: "Synthetic local skill" });
 	fixture.setOffline(true);
 	await act(async () => {
 		await fixture.client.invalidateQueries();
 	});
 	await screen.findByRole("button", { name: "Retry now" });
-	expect(screen.getByRole("link", { name: /Synthetic shared skill/ })).toBeInTheDocument();
-	expect(screen.getByRole("link", { name: /Synthetic local skill/ })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: "Synthetic shared skill" })).toBeInTheDocument();
+	expect(screen.getByRole("link", { name: "Synthetic local skill" })).toBeInTheDocument();
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);
 	expect(screen.getAllByText(/Connection lost/)).toHaveLength(1);
 });
 
-it("keeps cached Devices and inventory visible while disabling revocation", async () => {
+it("keeps cached device status visible while disabling revocation", async () => {
 	const fixture = await openLocalSkillPage("/devices");
 	await screen.findByRole("heading", { name: "Synthetic computer" });
 	fixture.setOffline(true);
@@ -395,8 +400,9 @@ it("keeps cached Devices and inventory visible while disabling revocation", asyn
 	});
 	await screen.findByRole("button", { name: "Retry now" });
 	expect(screen.getByRole("heading", { name: "Synthetic computer" })).toBeInTheDocument();
-	expect(screen.getByText("On this computer (1)")).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Revoke credential" })).toBeDisabled();
+	expect(screen.queryByText(/On this computer/)).not.toBeInTheDocument();
+	await userEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+	expect(screen.getByRole("button", { name: "Revoke" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: /Last seen/ })).toBeInTheDocument();
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);
 });
@@ -411,7 +417,8 @@ it("keeps HTTP failures visible and actions enabled during a socket-only interru
 	});
 	await screen.findByText("Live updates interrupted. Reconnecting…");
 	expect(screen.getByRole("alert")).toHaveTextContent("HTTP 503");
-	expect(screen.getByRole("button", { name: "Reload from computer" })).toBeEnabled();
+	await userEvent.click(screen.getByRole("button", { name: "Skill actions" }));
+	expect(screen.getByRole("button", { name: /^Reload from / })).toBeEnabled();
 	expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
 	expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
 });
