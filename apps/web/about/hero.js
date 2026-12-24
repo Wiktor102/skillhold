@@ -1,5 +1,7 @@
 // Two racks joined by a hose, with the headline standing on it. Whatever drops into one rack is
 // swallowed, piped along under the letters and dropped into the other.
+import { clack, puff, rumble, runSound, setSound, setVolume, spill } from "./hero-sound.js";
+
 const { document, requestAnimationFrame, matchMedia, IntersectionObserver, ResizeObserver, Path2D } = globalThis;
 
 const MARGIN = 48;
@@ -91,8 +93,8 @@ function dropRack(root, headline) {
 	let trip = 1.9;
 	let drop = 0;
 	const racks = [
-		{ name: "Laptop", x: 12 },
-		{ name: "Desktop", x: 868 }
+		{ name: "Laptop", x: 12, pan: -0.5 },
+		{ name: "Desktop", x: 868, pan: 0.5 }
 	].map(rack => ({ ...rack, discs: [], heights: Array(SIZE).fill(0), jolt: 0, nozzle: 2, sway: 0, swayV: 0, puff: 0 }));
 
 	const holes = new Path2D();
@@ -145,6 +147,7 @@ function dropRack(root, headline) {
 	}
 	function release(rack, { column, skill }) {
 		rack.puff = 1;
+		puff(rack.pan);
 		rack.discs.push({
 			column,
 			skill,
@@ -197,7 +200,10 @@ function dropRack(root, headline) {
 			if (racks[0].heights.every(height => height === ROWS) || racks[0].discs.length >= 17) {
 				if (time > nextAuto) {
 					emptying = time;
-					for (const rack of racks) for (const disc of rack.discs) Object.assign(disc, { still: false, speed: 0 });
+					for (const rack of racks) {
+						spill(rack.pan);
+						for (const disc of rack.discs) Object.assign(disc, { still: false, speed: 0 });
+					}
 				}
 			} else {
 				if (!jobs.length && time > nextAuto) jobs.push(choose());
@@ -210,6 +216,7 @@ function dropRack(root, headline) {
 			if (job.sent === undefined && settled) {
 				job.sent = time;
 				release(racks[job.from], job);
+				rumble(racks[job.from].pan, racks[1 - job.from].pan, trip);
 			}
 			if (job.sent !== undefined && time > job.sent + trip) {
 				release(racks[1 - job.from], job);
@@ -235,6 +242,7 @@ function dropRack(root, headline) {
 				if (disc.y >= floor) {
 					disc.y = floor;
 					if (disc.speed > 260) rack.jolt = 1;
+					if (disc.speed > 60 && !emptying) clack(rack.pan, disc.row, disc.speed / 950);
 					disc.speed *= -0.3;
 					disc.spin *= 0.4;
 					if (Math.abs(disc.speed) < 55) disc.still = true;
@@ -614,16 +622,25 @@ function splitLetters(heading) {
 	return letters;
 }
 
+function setButton(button, label, shape) {
+	button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+		stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shape}"/></svg>`;
+	button.ariaLabel = label;
+}
+
 /** Runs `draw` with a clock that only advances while the art is on screen and nobody paused it. */
-function run(element, draw, toggle) {
+function run(element, draw, motion, sound) {
 	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 	let frame = 0;
 	let visible = false;
 	let paused = false;
+	let audible = false;
 	let last;
 	let time = 0;
 	function request() {
-		if (!frame && visible && !paused && !document.hidden && !reduced.matches) frame = requestAnimationFrame(tick);
+		const running = visible && !paused && !document.hidden && !reduced.matches;
+		runSound(running);
+		if (!frame && running) frame = requestAnimationFrame(tick);
 		else if (!frame) last = undefined;
 	}
 	function tick(now) {
@@ -635,28 +652,46 @@ function run(element, draw, toggle) {
 		request();
 	}
 	function refresh() {
-		const shape = paused ? "M8 5l11 7-11 7Z" : "M8.5 5.5v13m7-13v13";
-		toggle.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-			stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shape}"/></svg>`;
-		toggle.ariaLabel = paused ? "Play animation" : "Pause animation";
-		// Without motion there is nothing to pause, and a click on a rack would have no effect.
-		toggle.hidden = reduced.matches;
+		setButton(motion, ...(paused ? ["Play animation", "M8 5l11 7-11 7Z"] : ["Pause animation", "M8.5 5.5v13m7-13v13"]));
+		const speaker = "M3.5 9.5v5H7l5 4v-13l-5 4Z";
+		setButton(
+			sound,
+			...(audible
+				? ["Turn sound off", `${speaker}M15.8 9a4.4 4.4 0 0 1 0 6m2.9-8.8a8.4 8.4 0 0 1 0 11.6`]
+				: ["Turn sound on", `${speaker}M16.5 9.7l4.6 4.6m0-4.6-4.6 4.6`])
+		);
+		// Without motion there is nothing to pause or hear, and a click on a rack would have no effect.
+		motion.hidden = sound.hidden = reduced.matches;
 		element.inert = paused || reduced.matches;
 		request();
 	}
 	draw(0, 0);
 	refresh();
-	toggle.addEventListener("click", () => {
+	motion.addEventListener("click", () => {
 		paused = !paused;
 		refresh();
 	});
+	sound.addEventListener("click", () => {
+		audible = !audible;
+		setSound(audible);
+		refresh();
+	});
+	// The sound fades as the art scrolls away.
+	const steps = { threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] };
 	new IntersectionObserver(entries => {
-		visible = entries.at(-1).isIntersecting;
+		const { isIntersecting, intersectionRatio } = entries.at(-1);
+		visible = isIntersecting;
+		setVolume(intersectionRatio);
 		request();
-	}).observe(element);
+	}, steps).observe(element);
 	reduced.addEventListener("change", refresh);
 	document.addEventListener("visibilitychange", request);
 }
 
 const art = document.querySelector(".hero-art");
-run(art, dropRack(art, document.querySelector("#headline")), document.querySelector(".motion"));
+run(
+	art,
+	dropRack(art, document.querySelector("#headline")),
+	document.querySelector(".motion"),
+	document.querySelector(".sound")
+);

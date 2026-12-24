@@ -69,11 +69,15 @@
 	height: 100%;
 }
 /* Sits just below the right rack, clear of the text. */
-.motion {
+.hero-controls {
 	place-self: end;
+	display: flex;
+	gap: 8px;
+	margin-bottom: -40px;
+}
+.hero-controls .button {
 	inline-size: 36px;
 	block-size: 36px;
-	margin-bottom: -40px;
 	padding: 0;
 }
 /* Smaller windows leave less room between the machines. */
@@ -107,15 +111,14 @@
 		width: calc(100% * 716 / 620);
 	}
 	.pitch {
-		grid-area: 3 / 1;
+		grid-area: 4 / 1;
 		height: auto;
 		margin: 22px 0 0;
 		justify-self: center;
 	}
-	/* Fits between the two nozzles, wherever they slide. */
-	.motion {
-		grid-area: 2 / 1;
-		place-self: start center;
-		margin: 9cqw 0 0;
+	.hero-controls {
+		grid-area: 3 / 1;
+		place-self: center;
+		margin: 14px 0 0;
 	}
 }
