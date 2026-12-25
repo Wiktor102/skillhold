@@ -9,7 +9,6 @@ export default defineConfig({
 		execArgv: ["--no-experimental-webstorage"],
 		globals: true,
 		setupFiles: "./src/test/setup.ts",
-		css: true,
 		restoreMocks: true
 	}
 });

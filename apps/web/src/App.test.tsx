@@ -121,8 +121,9 @@ describe("web shell authentication and device routes", () => {
 		renderRoute();
 
 		expect(await screen.findByRole("heading", { name: "Set up Skillhold" })).toBeInTheDocument();
-		await user.type(screen.getByLabelText("Bootstrap secret"), "fixture-bootstrap-secret");
-		await user.type(screen.getByLabelText("Owner password"), "correct fixture password");
+		await user.click(screen.getByLabelText("Bootstrap secret"));
+		await user.paste("fixture-bootstrap-secret");
+		await user.type(screen.getByLabelText("Owner password"), "fixture pass");
 		await user.click(screen.getByRole("button", { name: "Create account" }));
 
 		expect(await screen.findByRole("heading", { name: "Sign in to Skillhold" })).toBeInTheDocument();
@@ -130,7 +131,7 @@ describe("web shell authentication and device routes", () => {
 		expect(setupOptions.credentials).toBe("same-origin");
 		expect(JSON.parse(String(setupOptions.body))).toEqual({
 			bootstrapSecret: "fixture-bootstrap-secret",
-			password: "correct fixture password"
+			password: "fixture pass"
 		});
 		expect((setupOptions.headers as Record<string, string>)["X-Skillhold-Bootstrap"]).toBe("fixture-bootstrap-secret");
 	});

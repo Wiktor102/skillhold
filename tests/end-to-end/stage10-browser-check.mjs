@@ -1,18 +1,13 @@
 // Real isolated Development and Production servers with the built dashboard.
-// PLAYWRIGHT_MODULE points to an independently installed Playwright module.
+// See browser-fixture.mjs for what they need.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm, open, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, join } from "node:path";
-import { randomUUID, generateKeyPairSync, sign, constants, createHash } from "node:crypto";
-import { createServer } from "node:net";
-const { chromium } = await import(
-	process.env.PLAYWRIGHT_MODULE ?? "/tmp/skillhold-stage07-browser-tools/node_modules/playwright/index.mjs"
-);
+import { join } from "node:path";
+import { generateKeyPairSync, sign, constants, createHash } from "node:crypto";
+import { evidenceDirectory, launchBrowser, localhostCertificate, startServer } from "./browser-fixture.mjs";
 const root = await mkdtemp(join(tmpdir(), "skillhold-stage10-browser-"));
-const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/stage10");
-await mkdir(evidence, { recursive: true });
+const evidence = await evidenceDirectory("stage10");
 // Bytes test signed-catalog delivery only. This is not an installable MSIX.
 const fixtureBytes = Buffer.from("SYNTHETIC STAGE10 DOWNLOAD FIXTURE. NOT A WINDOWS PACKAGE.\n");
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -85,121 +80,30 @@ const results = {
 	fixture: "Synthetic signed .msix download bytes only; no native Windows installation tested.",
 	checks: []
 };
-const certificatePassword = randomUUID();
-execFileSync(
-	"openssl",
-	[
-		"req",
-		"-x509",
-		"-newkey",
-		"rsa:2048",
-		"-nodes",
-		"-days",
-		"1",
-		"-subj",
-		"/CN=localhost",
-		"-addext",
-		"subjectAltName=DNS:localhost,IP:127.0.0.1",
-		"-keyout",
-		join(root, "tls.key"),
-		"-out",
-		join(root, "tls.crt")
-	],
-	{ stdio: "ignore" }
-);
-execFileSync(
-	"openssl",
-	[
-		"pkcs12",
-		"-export",
-		"-inkey",
-		join(root, "tls.key"),
-		"-in",
-		join(root, "tls.crt"),
-		"-out",
-		join(root, "tls.pfx"),
-		"-passout",
-		`pass:${certificatePassword}`
-	],
-	{ stdio: "ignore" }
-);
-const browser = await chromium
-	.launch({
-		headless: true,
-		executablePath: process.env.CHROMIUM_PATH ?? "/root/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome"
-	})
-	.catch(async error => {
-		await rm(root, { recursive: true, force: true });
-		throw error;
-	});
+const env = {
+	...localhostCertificate(root),
+	DevelopmentPackages__Root: devRoot,
+	DevelopmentPackages__PublicKeyPath: keyPath,
+	DevelopmentPackages__CurrentBuildPath: currentBuild,
+	Skillhold__Updates__CatalogRoot: productionCatalog,
+	Skillhold__Updates__PublicKeyPath: keyPath,
+	Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
+};
+const browser = await launchBrowser().catch(async error => {
+	await rm(root, { recursive: true, force: true });
+	throw error;
+});
 try {
 	for (const environment of ["Development", "Production"]) {
-		const listener = createServer();
-		await new Promise(done => listener.listen(0, "127.0.0.1", done));
-		const port = listener.address().port;
-		await new Promise(done => listener.close(done));
-		const url = `${environment === "Production" ? "https" : "http"}://127.0.0.1:${port}`;
-		const secret = randomUUID() + randomUUID();
-		const password = "Fixture-only-" + randomUUID();
-		const dataRoot = join(root, environment);
-		await mkdir(dataRoot);
-		const log = await open(join(dataRoot, "server.log"), "w");
-		const server = spawn(
-			"dotnet",
-			[
-				resolve("apps/server/bin/Release/net10.0/Skillhold.Server.dll"),
-				"--urls",
-				url,
-				"--contentRoot",
-				resolve("apps/server/bin/Release/net10.0"),
-				"--webroot",
-				resolve("apps/web/dist")
-			],
-			{
-				env: {
-					...process.env,
-					ASPNETCORE_ENVIRONMENT: environment,
-					Kestrel__Certificates__Default__Path: join(root, "tls.pfx"),
-					Kestrel__Certificates__Default__Password: certificatePassword,
-					Authority__BootstrapSecret: secret,
-					Authority__AllowInsecureCookies: environment === "Development" ? "true" : "false",
-					Authority__DatabasePath: join(dataRoot, "authority.sqlite3"),
-					Library__StoreRoot: join(dataRoot, "store"),
-					DevelopmentPackages__Root: devRoot,
-					DevelopmentPackages__PublicKeyPath: keyPath,
-					DevelopmentPackages__CurrentBuildPath: currentBuild,
-					Skillhold__Updates__CatalogRoot: productionCatalog,
-					Skillhold__Updates__PublicKeyPath: keyPath,
-					Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
-				},
-				stdio: ["ignore", log.fd, log.fd]
-			}
-		);
+		const server = await startServer(join(root, environment), { environment, env });
+		const { url } = server;
 		const context = await browser.newContext({
 			viewport: { width: 1280, height: 900 },
 			colorScheme: "dark",
 			ignoreHTTPSErrors: true
 		});
 		try {
-			let ready = false;
-			for (let attempt = 0; attempt < 200; attempt++) {
-				try {
-					if ((await context.request.get(url + "/api/setup/status", { timeout: 1000 })).ok()) {
-						ready = true;
-						break;
-					}
-				} catch {}
-				if (server.exitCode !== null)
-					throw new Error(`${environment} fixture server exited; inspect ${dataRoot}/server.log.`);
-				await new Promise(done => setTimeout(done, 100));
-			}
-			assert.ok(ready, "Fixture startup timed out.");
-			const setup = await context.request.post(url + "/api/setup", {
-				timeout: 10_000,
-				headers: { "X-Skillhold-Bootstrap": secret },
-				data: { bootstrapSecret: secret, password }
-			});
-			assert.ok(setup.ok(), `Fixture setup failed ${setup.status()}`);
+			await server.setUp(context);
 			const page = await context.newPage();
 			const errors = [];
 			page.on("pageerror", error => errors.push(error.message));
@@ -325,17 +229,7 @@ try {
 			results.checks.push(`${environment}: zero browser page errors`);
 		} finally {
 			await context.close();
-			server.kill("SIGTERM");
-			await Promise.race([
-				new Promise(done => (server.exitCode !== null ? done() : server.once("exit", done))),
-				new Promise(done =>
-					setTimeout(() => {
-						server.kill("SIGKILL");
-						done();
-					}, 5000)
-				)
-			]);
-			await log.close();
+			await server.stop();
 		}
 	}
 	await writeFile(join(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n");
