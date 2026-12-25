@@ -6,6 +6,7 @@
     <RootNamespace>Skillhold.Server</RootNamespace>
     <AssemblyName>Skillhold.Server</AssemblyName>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OpenApiGenerateDocumentsOnBuild>true</OpenApiGenerateDocumentsOnBuild>
     <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../packages/contracts/openapi</OpenApiDocumentsDirectory>
     <OpenApiGenerateDocumentsOptions>--document-name v1 --file-name skillhold-v1 --openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>

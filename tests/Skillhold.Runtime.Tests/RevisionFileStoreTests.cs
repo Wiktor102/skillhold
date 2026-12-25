@@ -32,15 +32,7 @@ public sealed class RevisionFileStoreTests {
 				]);
 
 			await using (var store = new RevisionFileStore(root)) {
-				var staged = await store.StageAsync(request);
-				Assert.Equal(RevisionStoreOperationState.Staged, staged.State);
-				Assert.Equal(3, staged.Manifest.Files.Count);
-
-				var published = await store.PublishAsync(operationId);
-				Assert.Equal(RevisionStoreOperationState.Published, published.State);
-				await store.MarkDatabaseReadyAsync(operationId);
-				var acknowledged = await store.AcknowledgeAsync(operationId);
-				Assert.Equal(RevisionStoreOperationState.Acknowledged, acknowledged.State);
+				await store.SaveAsync(request);
 
 				var revision = await store.GetRevisionAsync(skillId, revisionId);
 				Assert.NotNull(revision);
@@ -52,11 +44,7 @@ public sealed class RevisionFileStoreTests {
 			}
 
 			await using (var restarted = new RevisionFileStore(root)) {
-				var report = await restarted.RecoverAsync();
-				Assert.Contains(
-					report.Operations,
-					operation => operation.OperationId == operationId
-						&& operation.State == RevisionStoreOperationState.Acknowledged);
+				await restarted.RecoverAsync();
 
 				var revision = await restarted.GetRevisionAsync(skillId, revisionId);
 				Assert.NotNull(revision);
@@ -71,7 +59,7 @@ public sealed class RevisionFileStoreTests {
 					File.GetUnixFileMode(root));
 				Assert.Equal(
 					UnixFileMode.UserRead | UnixFileMode.UserWrite,
-					File.GetUnixFileMode(Path.Combine(root, "state.json")));
+					File.GetUnixFileMode(Path.Combine(root, "revisions", skillId.ToString(), revisionId.ToString(), ".skillhold-manifest.json")));
 				Assert.Equal(
 					UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
 					File.GetUnixFileMode(Path.Combine(root, "revisions")));
@@ -90,13 +78,12 @@ public sealed class RevisionFileStoreTests {
 				[new RevisionFileContent(longPath, "long"u8.ToArray()),
 				 new RevisionFileContent("cafe\u0301.txt", "unicode"u8.ToArray())]);
 			await using (var store = new RevisionFileStore(root)) {
-				var staged = await store.StageAsync(request);
-				Assert.Contains(staged.Manifest.Files, file => file.RelativePath == "café.txt");
-				await store.PublishAsync(request.OperationId);
+				await store.SaveAsync(request);
+				var revision = await store.GetRevisionAsync(request.SkillId, request.RevisionId);
+				Assert.Contains(revision!.Manifest.Files, file => file.RelativePath == "café.txt");
 			}
 			await using var restarted = new RevisionFileStore(root);
-			var recovered = await restarted.RecoverAsync();
-			Assert.DoesNotContain(recovered.Operations, operation => operation.State == RevisionStoreOperationState.Corrupt);
+			await restarted.RecoverAsync();
 			Assert.Equal("long"u8.ToArray(), await restarted.ReadFileAsync(request.SkillId, request.RevisionId, longPath));
 			Assert.Equal("unicode"u8.ToArray(), await restarted.ReadFileAsync(request.SkillId, request.RevisionId, "café.txt"));
 		} finally {
@@ -114,104 +101,36 @@ public sealed class RevisionFileStoreTests {
 			await using var store = new RevisionFileStore(root);
 			var request = CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
 				[new RevisionFileContent(first, Array.Empty<byte>()), new RevisionFileContent(second, Array.Empty<byte>())]);
-			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(() => store.StageAsync(request));
+			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(() => store.SaveAsync(request));
 			var byteLimitRequest = CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
 				[new RevisionFileContent(new string('é', 128), Array.Empty<byte>())]);
-			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(() => store.StageAsync(byteLimitRequest));
-			Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "journal")));
+			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(() => store.SaveAsync(byteLimitRequest));
+			Assert.False(Directory.Exists(Path.Combine(root, "journal")));
 		} finally {
 			DeleteTemporaryRoot(root);
 		}
 	}
 
 	[Theory]
-	[InlineData(RevisionStoreCrashPoint.AfterStagingJournal)]
 	[InlineData(RevisionStoreCrashPoint.AfterFileWrite)]
 	[InlineData(RevisionStoreCrashPoint.AfterStagePrepared)]
-	[InlineData(RevisionStoreCrashPoint.AfterPublicationJournal)]
 	[InlineData(RevisionStoreCrashPoint.AfterPublicationMove)]
-	[InlineData(RevisionStoreCrashPoint.AfterPublishedJournal)]
-	[InlineData(RevisionStoreCrashPoint.AfterDatabaseReady)]
-	[InlineData(RevisionStoreCrashPoint.AfterAcknowledgement)]
-	public async Task RecoveryResolvesEveryInjectedBoundary(RevisionStoreCrashPoint crashPoint) {
+	public async Task InterruptedSaveCanBeRetriedAfterStartup(RevisionStoreCrashPoint crashPoint) {
 		var root = CreateTemporaryRoot();
 		try {
-			var skillId = SkillId.New();
-			var revisionId = RevisionId.New();
-			var operationId = OperationId.New();
-			var request = CreateRequest(
-				skillId,
-				revisionId,
-				operationId,
-				[new RevisionFileContent("payload.txt", Encoding.UTF8.GetBytes("durable fixture"))]);
-
-			if (crashPoint is RevisionStoreCrashPoint.AfterStagingJournal
-				or RevisionStoreCrashPoint.AfterFileWrite
-				or RevisionStoreCrashPoint.AfterStagePrepared) {
-				await using var crashingStore = new RevisionFileStore(
-					root,
-					crashInjector: new RevisionStoreCrashInjector(crashPoint));
-				await Assert.ThrowsAsync<RevisionStoreCrashException>(
-					() => crashingStore.StageAsync(request));
-			} else {
-				await using (var initial = new RevisionFileStore(root)) {
-					await initial.StageAsync(request);
-				}
-
-				await using var crashingStore = new RevisionFileStore(
-					root,
-					crashInjector: new RevisionStoreCrashInjector(crashPoint));
-				if (crashPoint is RevisionStoreCrashPoint.AfterPublicationJournal
-					or RevisionStoreCrashPoint.AfterPublicationMove
-					or RevisionStoreCrashPoint.AfterPublishedJournal) {
-					await Assert.ThrowsAsync<RevisionStoreCrashException>(
-						() => crashingStore.PublishAsync(operationId));
-				} else {
-					await crashingStore.PublishAsync(operationId);
-					if (crashPoint == RevisionStoreCrashPoint.AfterDatabaseReady) {
-						await Assert.ThrowsAsync<RevisionStoreCrashException>(
-							() => crashingStore.MarkDatabaseReadyAsync(operationId));
-					} else {
-						await crashingStore.MarkDatabaseReadyAsync(operationId);
-						await Assert.ThrowsAsync<RevisionStoreCrashException>(
-							() => crashingStore.AcknowledgeAsync(operationId));
-					}
-				}
+			var request = CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
+				[new RevisionFileContent("payload.txt", "durable fixture"u8.ToArray())]);
+			await using (var crashing = new RevisionFileStore(root,
+				crashInjector: new RevisionStoreCrashInjector(crashPoint))) {
+				await Assert.ThrowsAsync<RevisionStoreCrashException>(() => crashing.SaveAsync(request));
 			}
-
+			var finalPath = Path.Combine(root, "revisions", request.SkillId.ToString(), request.RevisionId.ToString());
+			Assert.Equal(crashPoint == RevisionStoreCrashPoint.AfterPublicationMove, Directory.Exists(finalPath));
 			await using var restarted = new RevisionFileStore(root);
-			var recovery = await restarted.RecoverAsync();
-			var operation = await restarted.GetOperationAsync(operationId);
-			Assert.NotNull(operation);
-			Assert.DoesNotContain(recovery.Operations, item => item.State == RevisionStoreOperationState.Corrupt);
-
-			if (crashPoint is RevisionStoreCrashPoint.AfterStagingJournal or RevisionStoreCrashPoint.AfterFileWrite) {
-				Assert.Equal(RevisionStoreOperationState.Aborted, operation!.State);
-				await restarted.StageAsync(request);
-				await restarted.PublishAsync(operationId);
-			} else if (crashPoint == RevisionStoreCrashPoint.AfterStagePrepared) {
-				Assert.Equal(RevisionStoreOperationState.Staged, operation!.State);
-				await restarted.PublishAsync(operationId);
-			} else {
-				Assert.True(
-					operation!.State is RevisionStoreOperationState.Published
-						or RevisionStoreOperationState.DatabaseReady
-						or RevisionStoreOperationState.Acknowledged);
-			}
-
-			operation = await restarted.GetOperationAsync(operationId);
-			if (operation!.State == RevisionStoreOperationState.Published) {
-				await restarted.MarkDatabaseReadyAsync(operationId);
-			}
-
-			operation = await restarted.GetOperationAsync(operationId);
-			if (operation!.State == RevisionStoreOperationState.DatabaseReady) {
-				await restarted.AcknowledgeAsync(operationId);
-			}
-
-			Assert.Equal(
-				Encoding.UTF8.GetBytes("durable fixture"),
-				await restarted.ReadFileAsync(skillId, revisionId, "payload.txt"));
+			await restarted.RecoverAsync();
+			Assert.Empty(Directory.EnumerateDirectories(Path.Combine(root, "staging")));
+			await restarted.SaveAsync(request);
+			Assert.Equal("durable fixture"u8.ToArray(), await restarted.ReadFileAsync(request.SkillId, request.RevisionId, "payload.txt"));
 		} finally {
 			DeleteTemporaryRoot(root);
 		}
@@ -228,26 +147,19 @@ public sealed class RevisionFileStoreTests {
 				[new RevisionFileContent("one.txt", Encoding.UTF8.GetBytes("one"))]);
 			await using var store = new RevisionFileStore(root);
 
-			var firstStage = await store.StageAsync(request);
-			var duplicateStage = await store.StageAsync(request);
-			Assert.False(firstStage.AlreadyStaged);
-			Assert.True(duplicateStage.AlreadyStaged);
-
-			var firstPublish = await store.PublishAsync(request.OperationId);
-			var duplicatePublish = await store.PublishAsync(request.OperationId);
-			Assert.False(firstPublish.AlreadyPublished);
-			Assert.True(duplicatePublish.AlreadyPublished);
-
-			await store.MarkDatabaseReadyAsync(request.OperationId);
-			await store.MarkDatabaseReadyAsync(request.OperationId);
-			await store.AcknowledgeAsync(request.OperationId);
-			await store.AcknowledgeAsync(request.OperationId);
+			await store.SaveAsync(request);
+			var path = Path.Combine(root, "revisions", request.SkillId.ToString(), request.RevisionId.ToString(), "one.txt");
+			var modified = System.IO.File.GetLastWriteTimeUtc(path);
+			await store.SaveAsync(request);
+			Assert.Equal(modified, System.IO.File.GetLastWriteTimeUtc(path));
 
 			var different = request with {
 				Files = [new RevisionFileContent("one.txt", Encoding.UTF8.GetBytes("different"))],
 			};
 			await Assert.ThrowsAsync<RevisionFileStoreOperationException>(
-				() => store.StageAsync(different));
+				() => store.SaveAsync(different));
+			Assert.Equal("one", await File.ReadAllTextAsync(path));
+			Assert.Equal(modified, File.GetLastWriteTimeUtc(path));
 		} finally {
 			DeleteTemporaryRoot(root);
 		}
@@ -261,7 +173,7 @@ public sealed class RevisionFileStoreTests {
 	[InlineData("CON")]
 	[InlineData("folder/name:stream")]
 	[InlineData("folder/trailing. ")]
-	public async Task UnsafePathsAreRejectedBeforeAnyJournalIsCreated(string path) {
+	public async Task UnsafePathsAreRejectedBeforeAnyFilesAreWritten(string path) {
 		var root = CreateTemporaryRoot();
 		try {
 			await using var store = new RevisionFileStore(root);
@@ -271,8 +183,8 @@ public sealed class RevisionFileStoreTests {
 				OperationId.New(),
 				[new RevisionFileContent(path, Encoding.UTF8.GetBytes("unsafe"))]);
 			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(
-				() => store.StageAsync(request));
-			Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "journal")));
+				() => store.SaveAsync(request));
+			Assert.False(Directory.Exists(Path.Combine(root, "journal")));
 			Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "revisions"), "*", SearchOption.AllDirectories));
 		} finally {
 			DeleteTemporaryRoot(root);
@@ -293,7 +205,7 @@ public sealed class RevisionFileStoreTests {
 					new RevisionFileContent("README.MD", "b"u8.ToArray()),
 				]);
 			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(
-				() => store.StageAsync(collisionRequest));
+				() => store.SaveAsync(collisionRequest));
 
 			var unicodeCollisionRequest = CreateRequest(
 				SkillId.New(),
@@ -304,7 +216,7 @@ public sealed class RevisionFileStoreTests {
 					new RevisionFileContent("cafe\u0301.txt", "b"u8.ToArray()),
 				]);
 			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(
-				() => store.StageAsync(unicodeCollisionRequest));
+				() => store.SaveAsync(unicodeCollisionRequest));
 
 			var hashRequest = CreateRequest(
 				SkillId.New(),
@@ -312,14 +224,14 @@ public sealed class RevisionFileStoreTests {
 				OperationId.New(),
 				[new RevisionFileContent("hash.txt", "actual"u8.ToArray(), ExpectedSha256: new string('0', 64))]);
 			await Assert.ThrowsAsync<RevisionFileStoreValidationException>(
-				() => store.StageAsync(hashRequest));
+				() => store.SaveAsync(hashRequest));
 		} finally {
 			DeleteTemporaryRoot(root);
 		}
 	}
 
 	[Fact]
-	public async Task TamperedPublishedBytesAreRejectedOnReadAndRecovery() {
+	public async Task TamperedPublishedBytesDoNotStopStartupButAreRejectedOnRead() {
 		var root = CreateTemporaryRoot();
 		try {
 			var request = CreateRequest(
@@ -328,8 +240,7 @@ public sealed class RevisionFileStoreTests {
 				OperationId.New(),
 				[new RevisionFileContent("payload.txt", "original"u8.ToArray())]);
 			await using (var store = new RevisionFileStore(root)) {
-				await store.StageAsync(request);
-				await store.PublishAsync(request.OperationId);
+				await store.SaveAsync(request);
 			}
 
 			var payloadPath = Path.Combine(
@@ -341,8 +252,122 @@ public sealed class RevisionFileStoreTests {
 			await File.WriteAllTextAsync(payloadPath, "tampered");
 
 			await using var restarted = new RevisionFileStore(root);
+			await restarted.RecoverAsync();
 			await Assert.ThrowsAsync<RevisionFileStoreCorruptionException>(
-				() => restarted.RecoverAsync());
+				() => restarted.GetRevisionAsync(request.SkillId, request.RevisionId));
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Fact]
+	public async Task LegacyStoreIsReadAndExtendedWithoutChangingJournalsOrState() {
+		var root = CreateTemporaryRoot();
+		try {
+			var skillId = new SkillId(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+			var revisionId = new RevisionId(Guid.Parse("22222222-2222-2222-2222-222222222222"));
+			var directory = Path.Combine(root, "revisions", skillId.ToString(), revisionId.ToString());
+			Directory.CreateDirectory(directory);
+			await File.WriteAllTextAsync(Path.Combine(directory, "payload.txt"), "legacy");
+			await File.WriteAllTextAsync(Path.Combine(directory, ".skillhold-manifest.json"),
+				"""{"formatVersion":1,"skillId":"11111111-1111-1111-1111-111111111111","revisionId":"22222222-2222-2222-2222-222222222222","operationId":"33333333-3333-3333-3333-333333333333","name":"legacy fixture","scope":"Shared","tombstoneRevisionId":null,"manifest":[{"relativePath":"payload.txt","sha256":"c49fea7425fa7f8699897a97c159c6690267d9003bb78c53fafa8fc15c325d84","sizeBytes":6,"isExecutable":false}],"requestDigest":"3ba33cdd43e46b3fa717a130531d0a97b6df49b1619ba244c0878c7769cbb7dc"}""");
+			Directory.CreateDirectory(Path.Combine(root, "journal"));
+			var journalPath = Path.Combine(root, "journal", "33333333-3333-3333-3333-333333333333.json");
+			const string journal = """{"formatVersion":1,"skillId":"11111111-1111-1111-1111-111111111111","revisionId":"22222222-2222-2222-2222-222222222222","operationId":"33333333-3333-3333-3333-333333333333","name":"legacy fixture","scope":"Shared","tombstoneRevisionId":null,"manifest":[{"relativePath":"payload.txt","sha256":"c49fea7425fa7f8699897a97c159c6690267d9003bb78c53fafa8fc15c325d84","sizeBytes":6,"isExecutable":false}],"requestDigest":"3ba33cdd43e46b3fa717a130531d0a97b6df49b1619ba244c0878c7769cbb7dc","state":"Acknowledged","createdAt":"2026-09-21T00:00:00+00:00","updatedAt":"2026-09-21T00:00:00+00:00"}""";
+			const string state = """{"formatVersion":1,"operations":[{"operationId":"33333333-3333-3333-3333-333333333333","skillId":"11111111-1111-1111-1111-111111111111","revisionId":"22222222-2222-2222-2222-222222222222","state":"Acknowledged","updatedAt":"2026-09-21T00:00:00+00:00"}]}""";
+			await File.WriteAllTextAsync(journalPath, journal);
+			await File.WriteAllTextAsync(Path.Combine(root, "state.json"), state);
+			var stage = Path.Combine(root, "staging", "33333333-3333-3333-3333-333333333333");
+			Directory.CreateDirectory(stage);
+			await File.WriteAllTextAsync(Path.Combine(stage, "partial.txt"), "interrupted");
+			await using (var store = new RevisionFileStore(root)) {
+				await store.RecoverAsync();
+				Assert.Equal("legacy"u8.ToArray(), await store.ReadFileAsync(skillId, revisionId, "payload.txt"));
+				await store.SaveAsync(CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
+					[new RevisionFileContent("new.txt", "new"u8.ToArray())]));
+				Assert.False(Directory.Exists(stage));
+			}
+			Assert.Equal(journal, await File.ReadAllTextAsync(journalPath));
+			Assert.Equal(state, await File.ReadAllTextAsync(Path.Combine(root, "state.json")));
+			Assert.Single(Directory.EnumerateFiles(Path.Combine(root, "journal")));
+			// These files are ignored even when an old interrupted write left invalid JSON.
+			await File.WriteAllTextAsync(journalPath, "interrupted");
+			await File.WriteAllTextAsync(Path.Combine(root, "state.json"), "interrupted");
+			await using var restarted = new RevisionFileStore(root);
+			await restarted.RecoverAsync();
+			Assert.Equal("legacy"u8.ToArray(), await restarted.ReadFileAsync(skillId, revisionId, "payload.txt"));
+		} finally {
+			DeleteTemporaryRoot(root);
+		}
+	}
+
+	[Theory]
+	[InlineData("file")]
+	[InlineData("revision")]
+	[InlineData("stage")]
+	[InlineData("ancestor")]
+	public async Task LinksCannotRedirectReadsWritesOrCleanup(string target) {
+		if (OperatingSystem.IsWindows()) {
+			return; // Creating Windows links requires privileges; this fixture exercises Unix links.
+		}
+		var root = CreateTemporaryRoot();
+		var outside = CreateTemporaryRoot();
+		try {
+			var request = CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(),
+				[new RevisionFileContent("payload.txt", "original"u8.ToArray())]);
+			await File.WriteAllTextAsync(Path.Combine(outside, "payload.txt"), "original");
+			var revision = Path.Combine(root, "revisions", request.SkillId.ToString(), request.RevisionId.ToString());
+			await using (var store = new RevisionFileStore(root)) {
+				await store.SaveAsync(request);
+			}
+			if (target == "file") {
+				File.Delete(Path.Combine(revision, "payload.txt"));
+				File.CreateSymbolicLink(Path.Combine(revision, "payload.txt"), Path.Combine(outside, "payload.txt"));
+			} else if (target == "revision") {
+				Directory.Delete(revision, true);
+				Directory.CreateSymbolicLink(revision, outside);
+			} else if (target == "stage") {
+				Directory.CreateSymbolicLink(Path.Combine(root, "staging", request.OperationId.ToString()), outside);
+			} else {
+				Directory.CreateSymbolicLink(Path.Combine(root, "linked"), outside);
+				Assert.Throws<RevisionFileStoreValidationException>(() => new RevisionFileStore(Path.Combine(root, "linked", "store")));
+				Assert.False(Directory.Exists(Path.Combine(outside, "store")));
+				return;
+			}
+			await using var restarted = new RevisionFileStore(root);
+			if (target == "stage") {
+				await Assert.ThrowsAsync<RevisionFileStoreCorruptionException>(() => restarted.RecoverAsync());
+			} else {
+				await restarted.RecoverAsync();
+				await Assert.ThrowsAsync<RevisionFileStoreCorruptionException>(() => restarted.GetRevisionAsync(request.SkillId, request.RevisionId));
+				await Assert.ThrowsAsync<RevisionFileStoreCorruptionException>(() => restarted.SaveAsync(request));
+			}
+			Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(outside, "payload.txt")));
+		} finally {
+			DeleteTemporaryRoot(root);
+			DeleteTemporaryRoot(outside);
+		}
+	}
+
+	[Fact]
+	public async Task LimitsAreEnforcedBeforeWriting() {
+		var root = CreateTemporaryRoot();
+		try {
+			await using var store = new RevisionFileStore(root, new RevisionFileStoreOptions {
+				MaxFileBytes = 3,
+				MaxTotalBytes = 4,
+				MaxFileCount = 2,
+			});
+			foreach (var files in new RevisionFileContent[][] {
+				[new("big.txt", "large"u8.ToArray())],
+				[new("a", "one"u8.ToArray()), new("b", "two"u8.ToArray())],
+				[new("a", Array.Empty<byte>()), new("b", Array.Empty<byte>()), new("c", Array.Empty<byte>())],
+			}) {
+				await Assert.ThrowsAsync<RevisionFileStoreValidationException>(() => store.SaveAsync(
+					CreateRequest(SkillId.New(), RevisionId.New(), OperationId.New(), files)));
+			}
+			Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "staging")));
+			Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "revisions")));
 		} finally {
 			DeleteTemporaryRoot(root);
 		}

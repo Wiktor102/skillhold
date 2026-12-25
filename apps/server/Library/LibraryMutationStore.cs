@@ -6,8 +6,7 @@ namespace Skillhold.Server.Library;
 
 internal sealed class LibraryMutationStore(
 	LibraryDatabase database,
-	TimeProvider timeProvider,
-	RevisionFileStoreAdapter storage) {
+	TimeProvider timeProvider) {
 	public async Task<LibraryMutationResponse?> ReplayAsync(
 		Guid operationId,
 		string requestHash,
@@ -489,7 +488,7 @@ internal sealed class LibraryMutationStore(
 			("$committedAt", Format(revision.CreatedAt)));
 	}
 
-	private async Task<LibraryMutationResponse?> ReplayAsync(
+	private static async Task<LibraryMutationResponse?> ReplayAsync(
 		SqliteConnection connection,
 		SqliteTransaction? transaction,
 		Guid operationId,
@@ -498,7 +497,7 @@ internal sealed class LibraryMutationStore(
 		await using var command = connection.CreateCommand();
 		command.Transaction = transaction;
 		command.CommandText = """
-            SELECT o.request_hash, r.skill_id, r.revision_id, o.outcome, o.conflict_id, r.is_tombstone
+            SELECT o.request_hash, r.skill_id, r.revision_id, o.outcome, o.conflict_id
               FROM library_operations o JOIN skill_revisions r ON r.operation_id = o.operation_id
              WHERE o.operation_id = $operationId;
             """;
@@ -510,12 +509,6 @@ internal sealed class LibraryMutationStore(
 
 		if (!string.Equals(reader.GetString(0), requestHash, StringComparison.Ordinal)) {
 			throw new LibraryException(409, "operation_reused", "The operation ID was already used for a different request.");
-		}
-
-		// A retry can arrive after the SQLite commit but before the file journal was acknowledged.
-		// In-transaction retries return through the normal completion path.
-		if (transaction is null && reader.GetInt64(5) == 0) {
-			await storage.CompleteAsync(operationId, cancellationToken);
 		}
 
 		return new(operationId, LibraryRepository.ReadGuid(reader, 1), LibraryRepository.ReadGuid(reader, 2),
