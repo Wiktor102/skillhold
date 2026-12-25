@@ -493,9 +493,18 @@ footer {
 footer .brand {
 	font-size: 1.25rem;
 }
-footer > span {
+footer p {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px 24px;
+	margin: 0;
 	font: 0.78rem var(--mono);
 	color: var(--secondary-text);
+}
+footer p a {
+	text-decoration: underline;
+	text-underline-offset: 0.25em;
 }
 @media (prefers-reduced-motion: no-preference) {
 	html {
