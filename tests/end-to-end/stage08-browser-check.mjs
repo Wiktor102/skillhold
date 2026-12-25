@@ -1,70 +1,22 @@
-// Built dashboard and real isolated server. Install Playwright separately and set
-// PLAYWRIGHT_MODULE to its index.mjs, optionally CHROMIUM_PATH to Chromium.
+// Built dashboard and real isolated server. See browser-fixture.mjs for what it needs.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm, open } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, join } from "node:path";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:net";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { evidenceDirectory, launchBrowser, startServer } from "./browser-fixture.mjs";
 const root = await mkdtemp(join(tmpdir(), "skillhold-stage08-browser-"));
-const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/stage08");
-await mkdir(evidence, { recursive: true });
-const listener = createServer();
-await new Promise(done => listener.listen(0, "127.0.0.1", done));
-const port = listener.address().port;
-await new Promise(done => listener.close(done));
-const url = `http://127.0.0.1:${port}`;
-const secret = randomUUID() + randomUUID();
-const password = "Fixture-only-" + randomUUID();
-const log = await open(join(root, "server.log"), "w");
-const server = spawn(
-	"dotnet",
-	[
-		resolve("apps/server/bin/Release/net10.0/Skillhold.Server.dll"),
-		"--urls",
-		url,
-		"--contentRoot",
-		resolve("apps/server/bin/Release/net10.0"),
-		"--webroot",
-		resolve("apps/web/dist")
-	],
-	{
-		env: {
-			...process.env,
-			ASPNETCORE_ENVIRONMENT: "Development",
-			Authority__BootstrapSecret: secret,
-			Authority__AllowInsecureCookies: "true",
-			Authority__DatabasePath: join(root, "authority.sqlite3"),
-			Library__StoreRoot: join(root, "store")
-		},
-		stdio: ["ignore", log.fd, log.fd]
-	}
-);
+const evidence = await evidenceDirectory("stage08");
+const server = await startServer(root);
+const { url, password } = server;
 let browser;
 try {
-	for (let attempt = 0; attempt < 100; attempt++) {
-		try {
-			if ((await fetch(url + "/api/setup/status")).ok) break;
-		} catch {}
-		if (server.exitCode !== null) throw new Error("Fixture server exited.");
-		await new Promise(done => setTimeout(done, 100));
-	}
-	browser = await chromium.launch({
-		headless: true,
-		...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
-	});
+	browser = await launchBrowser();
 	const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
 	const page = await context.newPage();
 	const errors = [];
 	page.on("pageerror", error => errors.push(error.message));
-	const setup = await context.request.post(url + "/api/setup", {
-		headers: { "X-Skillhold-Bootstrap": secret },
-		data: { bootstrapSecret: secret, password }
-	});
-	assert.ok(setup.ok());
-	let csrf = (await setup.json()).csrfToken;
+	let csrf = (await server.setUp(context)).csrfToken;
 	const code =
 		'const message = "Synthetic fixture";\n// Browser syntax acceptance\nexport function fixture() { return message; }\n';
 	const files = text => [
@@ -269,8 +221,6 @@ try {
 	);
 } finally {
 	await browser?.close();
-	server.kill("SIGTERM");
-	await new Promise(done => (server.exitCode !== null ? done() : server.once("exit", done)));
-	await log.close();
+	await server.stop();
 	await rm(root, { recursive: true, force: true });
 }

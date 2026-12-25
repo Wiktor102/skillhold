@@ -1,9 +1,10 @@
-import { developmentPorts } from "./dev-ports.mjs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import concurrently from "concurrently";
+import { developmentPorts } from "./dev-ports.mjs";
 
-const root = fileURLToPath(new URL("../", import.meta.url));
+const web = fileURLToPath(new URL("../apps/web/", import.meta.url));
 const ports = developmentPorts();
 const readinessUrl = `http://127.0.0.1:${ports.api}/api/bootstrap`;
 
@@ -32,15 +33,13 @@ async function main() {
 		process.exitCode = 1;
 		return;
 	}
-	const { result } = concurrently([`pnpm --filter @skillhold/web dev --host 0.0.0.0 --port ${ports.web} --strictPort`], {
-		cwd: root,
-		raw: true
-	});
-	try {
-		await result;
-	} catch {
-		process.exitCode = 1;
-	}
+	const vite = spawn(
+		process.execPath,
+		["node_modules/vite/bin/vite.js", "--host", "0.0.0.0", "--port", String(ports.web), "--strictPort"],
+		{ cwd: web, stdio: "inherit" }
+	);
+	const [code] = await once(vite, "exit");
+	process.exitCode = code ?? 1;
 }
 
 main().catch(() => {
