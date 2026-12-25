@@ -4,11 +4,17 @@ on:
     push:
         branches:
             - main
+        paths-ignore: ["docs/**", "apps/landing/**", "**/*.md"]
     pull_request:
+        paths-ignore: ["docs/**", "apps/landing/**", "**/*.md"]
     workflow_dispatch:
 
 permissions:
     contents: read
+
+concurrency:
+    group: release-packages-${{ github.ref }}
+    cancel-in-progress: true
 
 jobs:
     linux-package:
