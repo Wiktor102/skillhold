@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import type { LibraryFileInput } from "../api/library";
 import { decodeText, textFile } from "../editor/files";
+// The editor loads the preview on demand. Load it here, so no test waits for the Markdown packages.
+import "./MarkdownPreview";
 import { SkillFilesEditor } from "./SkillFilesEditor";
 
 vi.mock("../editor/CodeEditor", () => ({
