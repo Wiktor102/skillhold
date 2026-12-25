@@ -2,8 +2,10 @@ name: Release acceptance
 
 on:
     pull_request:
+        paths-ignore: ["docs/**", "apps/landing/**", "**/*.md"]
     push:
         branches: [main]
+        paths-ignore: ["docs/**", "apps/landing/**", "**/*.md"]
     workflow_dispatch:
         inputs:
             windows_only:

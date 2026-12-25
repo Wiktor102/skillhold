@@ -14,9 +14,21 @@ public sealed class AgentStatusTests {
 		var status = AgentStatusReader.ParseStatus($"State: connected\nBackground service: running\nSync state: {state}\nPending operations: 2\nConflicts: 1\nFailed operations: 3", 0, DateTimeOffset.UtcNow);
 		Assert.Equal(state, status.State);
 		Assert.True(status.IsRunning);
-		Assert.Contains("Pending operations: 2", status.Details);
-		Assert.Contains("Conflicts: 1", status.Details);
-		Assert.Contains("Failed operations: 3", status.Details);
+		Assert.Equal("2 changes waiting · 1 conflict · 3 changes failed", status.Counts);
+	}
+
+	[Fact]
+	public void CountsAreLeftOutWhenNothingIsOutstanding() =>
+		Assert.Null(AgentStatusReader.ParseStatus("State: connected\nBackground service: running\nSync state: applied\nPending operations: 0\nConflicts: 0\nFailed operations: 0", 0, DateTimeOffset.UtcNow).Counts);
+
+	[Fact]
+	public void SyncStoppedByTheUpdaterIsShownAsPausedInsteadOfOff() {
+		var now = DateTimeOffset.UtcNow;
+		var stopped = AgentStatusReader.ParseStatus("State: connected\nBackground service: stopped", 0, now).DuringUpdate();
+		Assert.Equal("updating", stopped.State);
+		Assert.Contains("paused", stopped.Title);
+		var running = AgentStatusReader.ParseStatus("State: connected\nBackground service: running\nSync state: applied", 0, now);
+		Assert.Same(running, running.DuringUpdate());
 	}
 
 	[Fact]
@@ -24,6 +36,8 @@ public sealed class AgentStatusTests {
 		var status = AgentStatusReader.ParseStatus("State: offline\nBackground service: running\nSync state: applied", 0, DateTimeOffset.UtcNow);
 		Assert.Equal("offline", status.State);
 		Assert.Contains("queued", status.Details);
+		Assert.DoesNotContain("Start it", status.Details);
+		Assert.Contains("Start it", AgentStatusReader.ParseStatus("State: offline\nBackground service: stopped", 0, DateTimeOffset.UtcNow).Details);
 	}
 
 	[Fact]

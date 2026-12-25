@@ -23,19 +23,22 @@ public sealed class TrayUpdateTests : IDisposable {
 	}
 
 	[Theory]
-	[InlineData("downloading", true, "1.0.0", "Downloading 1.1.0")]
-	[InlineData("downloading", false, "1.0.0", "interrupted")]
-	[InlineData("switching", true, "1.0.0", "Installing 1.1.0")]
-	[InlineData("switching", false, "1.0.0", "interrupted")]
-	[InlineData("healthy", false, "1.1.0", "Updated to 1.1.0")]
-	[InlineData("failed", false, "1.0.0", "still runs 1.0.0")]
-	public void DescribesTheUpdate(string state, bool isUpdaterRunning, string installed, string expected) =>
-		Assert.Contains(expected, Update(state).Describe(installed, isUpdaterRunning, isSyncRunning: false));
+	[InlineData("downloading", true, "1.0.0", (int)TrayUpdateLevel.Progress, "Downloading 1.1.0")]
+	[InlineData("downloading", false, "1.0.0", (int)TrayUpdateLevel.Interrupted, "interrupted")]
+	[InlineData("switching", true, "1.0.0", (int)TrayUpdateLevel.Progress, "Installing 1.1.0")]
+	[InlineData("switching", false, "1.0.0", (int)TrayUpdateLevel.Interrupted, "interrupted")]
+	[InlineData("healthy", false, "1.1.0", (int)TrayUpdateLevel.Done, "Updated to 1.1.0")]
+	[InlineData("failed", false, "1.0.0", (int)TrayUpdateLevel.Failed, "still runs 1.0.0")]
+	public void DescribesTheUpdate(string state, bool isUpdaterRunning, string installed, int level, string expected) {
+		var status = Update(state).Describe(installed, isUpdaterRunning, isSyncRunning: false);
+		Assert.Equal((TrayUpdateLevel)level, status!.Level);
+		Assert.Contains(expected, status.Title + " " + status.Message);
+	}
 
 	[Fact]
 	public void SaysWhenTheNewVersionWasInstalledButSyncDidNotStart() {
 		var update = Update("failed", observed: "1.1.0");
-		Assert.Contains("did not start", update.Describe("1.1.0", false, isSyncRunning: false));
+		Assert.Contains("did not start", update.Describe("1.1.0", false, isSyncRunning: false)!.Title);
 		Assert.Null(update.Describe("1.1.0", false, isSyncRunning: true));
 	}
 

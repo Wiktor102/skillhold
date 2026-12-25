@@ -5,11 +5,10 @@ internal enum TrayStartupState { Unpackaged, Disabled, Enabled, DisabledByUser, 
 internal sealed record TrayStartupChoice(bool Checked, bool CanChange, string Guidance) {
 	public static TrayStartupChoice From(TrayStartupState state) => state switch {
 		TrayStartupState.Unpackaged => new(false, false, "Startup is managed by the advanced installation."),
-		TrayStartupState.DisabledByUser => new(false, false, "Start at sign-in is disabled. Enable Skillhold in Windows Settings > Apps > Startup."),
-		TrayStartupState.DisabledByPolicy => new(false, false, "Start at sign-in is disabled by your administrator. Contact your administrator to change it."),
-		TrayStartupState.EnabledByPolicy => new(true, false, "Start at sign-in is enabled by your administrator. Contact your administrator to change it."),
-		TrayStartupState.Enabled => new(true, true, "Start at sign-in is enabled."),
-		_ => new(true, true, "Start background sync automatically when you sign in. Pairing starts sync for this session either way."),
+		TrayStartupState.DisabledByUser => new(false, false, "Start at sign-in is turned off in Windows. Turn on Skillhold in Windows Settings > Apps > Startup."),
+		TrayStartupState.DisabledByPolicy => new(false, false, "Your administrator turned off start at sign-in."),
+		TrayStartupState.EnabledByPolicy => new(true, false, "Your administrator turned on start at sign-in."),
+		_ => new(true, true, "Sync starts by itself when you sign in to Windows."),
 	};
 }
 
@@ -21,21 +20,21 @@ internal static class TrayStartupPreference {
 		string session;
 		try {
 			await startSession();
-			session = "Sync was requested for this session.";
+			session = "Sync is starting.";
 		} catch (Exception exception) when (IsOperationalFailure(exception)) {
-			session = "Sync could not start. Retry from the tray menu.";
+			session = "Sync could not start. Select Start sync to try again.";
 		}
 		string startup;
 		try {
 			var state = await read();
 			if (selected && state == TrayStartupState.Disabled) { await enable(); state = await read(); } else if (!selected && state == TrayStartupState.Enabled) { disable(); state = await read(); }
 			startup = state == TrayStartupState.Disabled
-				? "Start at sign-in is disabled. Use Start at sign-in in the tray menu to enable it."
+				? "Start at sign-in is off. You can turn it on below."
 				: TrayStartupChoice.From(state).Guidance;
 		} catch (Exception exception) when (IsOperationalFailure(exception)) {
-			startup = "Startup could not be configured. Check Windows Settings > Apps > Startup or retry from the tray menu.";
+			startup = "Start at sign-in could not be set. Try again below, or check Windows Settings > Apps > Startup.";
 		}
-		return $"Pairing succeeded. {session} {startup}";
+		return $"{session} {startup}";
 	}
 
 	public static bool IsOperationalFailure(Exception exception) => exception is IOException or InvalidDataException or InvalidOperationException

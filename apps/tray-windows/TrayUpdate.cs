@@ -2,6 +2,10 @@ using System.Text.Json;
 
 namespace Skillhold.Tray;
 
+internal enum TrayUpdateLevel { Done, Progress, Interrupted, Failed }
+
+internal sealed record TrayUpdateStatus(TrayUpdateLevel Level, string Title, string Message);
+
 /// <summary>The last update of this computer, read from the checkpoints that the updater leaves behind.</summary>
 internal sealed record TrayUpdate(string OldVersion, string Version, string State, string? ObservedVersion, DateTimeOffset ChangedAt) {
 	private bool IsFinished => State is "healthy" or "failed";
@@ -41,16 +45,18 @@ internal sealed record TrayUpdate(string OldVersion, string Version, string Stat
 		}
 	}
 
-	public string? Describe(string? installedVersion, bool isUpdaterRunning, bool isSyncRunning) => State switch {
-		"healthy" => installedVersion == Version ? $"Updated to {Version} on {ChangedAt.ToLocalTime():d}." : null,
+	public TrayUpdateStatus? Describe(string? installedVersion, bool isUpdaterRunning, bool isSyncRunning) => State switch {
+		"healthy" => installedVersion == Version
+			? new(TrayUpdateLevel.Done, $"Updated to {Version} on {ChangedAt.ToLocalTime():d}", "")
+			: null,
 		// A later reinstall can bring the version that this update did not.
 		"failed" => installedVersion == OldVersion
-			? $"The update to {Version} failed. Skillhold still runs {OldVersion}. Open Devices in the dashboard to try again."
+			? new(TrayUpdateLevel.Failed, $"The update to {Version} failed", $"Skillhold still runs {OldVersion}. Open Devices in the dashboard to try again.")
 			: installedVersion is not null && installedVersion == ObservedVersion && !isSyncRunning
-				? $"Skillhold {Version} was installed, but sync did not start correctly. If it stays off, reinstall Skillhold."
+				? new(TrayUpdateLevel.Failed, $"Skillhold {Version} was installed, but sync did not start", "If it stays off, reinstall Skillhold.")
 				: null,
-		_ when !isUpdaterRunning => $"The update to {Version} was interrupted. It continues while sync is running.",
-		"downloading" or "verifying" or "staged" => $"Downloading {Version}.",
-		_ => $"Installing {Version}. Sync stops for a few minutes and starts again by itself.",
+		_ when !isUpdaterRunning => new(TrayUpdateLevel.Interrupted, $"The update to {Version} was interrupted", "It continues while sync is running."),
+		"downloading" or "verifying" or "staged" => new(TrayUpdateLevel.Progress, $"Downloading {Version}", ""),
+		_ => new(TrayUpdateLevel.Progress, $"Installing {Version}", "Sync stops for a few minutes and starts again by itself."),
 	};
 }

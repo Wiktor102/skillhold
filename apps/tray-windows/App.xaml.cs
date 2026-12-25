@@ -107,7 +107,7 @@ public sealed partial class App : Application, IAsyncDisposable {
 				}
 			}
 			_owner.ShowStatus();
-		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception) || exception is ArgumentException) { _owner.ShowMessage(exception.Message); }
+		} catch (Exception exception) when (TrayStartupPreference.IsOperationalFailure(exception) || exception is ArgumentException) { _owner.ShowMessage("Skillhold is already running", exception.Message); }
 	}
 	private void Dispatch(Action action) { if (!_quitting) _queue.TryEnqueue(() => { if (!_quitting) action(); }); }
 	public async ValueTask DisposeAsync() {

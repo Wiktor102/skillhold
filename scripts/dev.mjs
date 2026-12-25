@@ -4,6 +4,7 @@ import { preparePackages, writeCurrentIdentity } from "./dev-packages.mjs";
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import concurrently from "concurrently";
 
@@ -31,6 +32,14 @@ async function bootstrapSecret(secretPath) {
 	return readFile(secretPath, "utf8");
 }
 
+/** Lets the dashboard mark downloads as stale after source edits. Each refresh waits for the one before it. */
+async function keepIdentityCurrent() {
+	for (;;) {
+		await setTimeout(3000, undefined, { ref: false });
+		await writeCurrentIdentity().catch(() => console.error("Could not refresh development package source identity."));
+	}
+}
+
 async function main() {
 	const ports = developmentPorts();
 	const stateRoot = developmentStateRoot(root);
@@ -40,10 +49,7 @@ async function main() {
 	await privateDirectory(stateRoot);
 	await privateDirectory(dataRoot);
 	const identity = await preparePackages();
-	const identityTimer = setInterval(() => {
-		writeCurrentIdentity().catch(() => console.error("Could not refresh development package source identity."));
-	}, 3000);
-	identityTimer.unref();
+	void keepIdentityCurrent();
 	const secret = await bootstrapSecret(secretPath);
 	if (!secret.trim() || Buffer.byteLength(secret, "utf8") < 32) {
 		console.error(
@@ -98,8 +104,6 @@ async function main() {
 		await result;
 	} catch {
 		process.exitCode = 1;
-	} finally {
-		clearInterval(identityTimer);
 	}
 }
 

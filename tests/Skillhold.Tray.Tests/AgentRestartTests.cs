@@ -57,5 +57,5 @@ public sealed class AgentRestartTests {
 	}
 
 	private bool Check(int seconds, string state, bool isRunning = false, bool isUpdaterRunning = false) =>
-		_restart.TryBegin(new(state, "", Start.AddSeconds(seconds), isRunning), isUpdaterRunning);
+		_restart.TryBegin(new(state, "", "", Start.AddSeconds(seconds), isRunning), isUpdaterRunning);
 }
