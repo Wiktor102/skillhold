@@ -52,7 +52,7 @@ public sealed class LocalSyncDurabilityTests {
 		var restartedStore = new LocalSnapshotStore(snapshotRoot);
 		var restoredSnapshot = await restartedStore.ReadAsync(skillId, revisionId);
 		await using var restartedDatabase = new LocalSyncDatabase(databasePath);
-		var restoredOutbox = await restartedDatabase.GetOutboxAsync(operationId);
+		var restoredOutbox = (await restartedDatabase.ListOutstandingOutboxAsync()).Single(entry => entry.OperationId == operationId);
 		Assert.NotNull(restoredOutbox);
 		foreach (var restored in new[] { restoredSnapshot, restoredOutbox.Snapshot }) {
 			Assert.Equal(snapshot.ManifestSha256, restored.ManifestSha256);
@@ -95,7 +95,7 @@ public sealed class LocalSyncDurabilityTests {
 		}
 
 		await using var restarted = new LocalSyncDatabase(path);
-		var row = (await restarted.GetOutboxAsync(operationId))!;
+		var row = (await restarted.ListOutstandingOutboxAsync()).Single(entry => entry.OperationId == operationId);
 		Assert.Equal(LocalOutboxState.Conflict, row.State);
 		Assert.Equal(conflictId, row.LastErrorMessage);
 		Assert.Equal(snapshot.ManifestSha256, row.Snapshot.ManifestSha256);
@@ -134,7 +134,7 @@ public sealed class LocalSyncDurabilityTests {
 		}
 
 		await using (var restarted = new LocalSyncDatabase(Path.Combine(root.Path, "state.sqlite3"))) {
-			var saved = await restarted.GetOutboxAsync(operationId);
+			var saved = (await restarted.ListOutstandingOutboxAsync()).Single(entry => entry.OperationId == operationId);
 			Assert.NotNull(saved);
 			Assert.Equal(original, saved!.Snapshot.GetFile("SKILL.md").Content.ToArray());
 			await Assert.ThrowsAsync<InvalidOperationException>(() => restarted.EnqueueAsync(
@@ -171,9 +171,8 @@ public sealed class LocalSyncDurabilityTests {
 		Assert.Equal(12, await database.GetServerCursorAsync());
 
 		var operationId = OperationId.New();
-		var result = new LocalOperationResult(operationId, "accepted", "{\"revision\":1}", DateTimeOffset.UtcNow);
-		Assert.Equal(result, await database.RecordOperationResultAsync(result));
-		Assert.Equal(result, await database.RecordOperationResultAsync(result));
+		var result = await database.CompleteOutboxAsync(operationId, "accepted", "{\"revision\":1}");
+		Assert.Equal(result, await database.CompleteOutboxAsync(operationId, "accepted", "{\"revision\":1}"));
 		Assert.Equal(result, await database.GetOperationResultAsync(operationId));
 	}
 
