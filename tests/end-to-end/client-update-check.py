@@ -116,6 +116,17 @@ def main():
             def __init__(self, *arguments, **kwargs):
                 super().__init__(*arguments, directory=str(artifacts), **kwargs)
 
+            def do_GET(self):
+                # Like GitHub Releases, answer the release address with a redirect to a signed link.
+                if not self.path.startswith('/signed/'):
+                    self.send_response(302)
+                    self.send_header('Location', f'https://{self.headers["Host"]}/signed{self.path}?signature=synthetic')
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+                self.path = self.path.removeprefix('/signed').partition('?')[0]
+                super().do_GET()
+
             def copyfile(self, source, output):
                 if truncate_transfer[0] and self.path.endswith('.tar.gz'):
                     truncate_transfer[0] = False

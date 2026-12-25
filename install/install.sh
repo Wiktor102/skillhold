@@ -758,6 +758,8 @@ resolve_public_key() {
     [ "$key_bits" -ge 3072 ] || die "pinned release public key must be at least 3072 bits"
 }
 
+# GitHub Releases answers every download with a redirect. Any HTTPS host may serve
+# the file, because the caller checks its signature or hash.
 fetch_https() {
     source_url=$1
     output_path=$2
@@ -769,14 +771,15 @@ fetch_https() {
             download_protocol='=http,https'
             ;;
     esac
-    set -- --fail --silent --show-error --proto "$download_protocol" --proto-redir '=https' \
+    set -- --fail --silent --show-error --proto "$download_protocol" \
+        --location --max-redirs 5 --proto-redir '=https' \
         --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
         --max-filesize "$maximum_bytes"
     if [ -n "$CA_FILE" ]; then
         set -- "$@" --cacert "$CA_FILE"
     fi
     download_status=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
-    [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status; redirects are not accepted"; return 1; }
+    [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status"; return 1; }
 }
 
 validate_origin() {

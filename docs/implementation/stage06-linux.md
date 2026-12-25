@@ -43,8 +43,8 @@ download. Development manifests are accepted only with both `--development`
 and an explicit local `--public-key`; they are never accepted by an embedded
 production pin alone.
 
-The script uses HTTPS with certificate verification, follows only HTTPS
-redirects, bounds manifest/signature/artifact downloads, and applies connect,
+The script uses HTTPS with certificate verification, follows up to five
+HTTPS redirects, bounds manifest/signature/artifact downloads, and applies connect,
 total, and low-speed timeouts. `--ca-file` is available for a test CA or a
 site-specific trust bundle. There is no insecure download switch.
 
