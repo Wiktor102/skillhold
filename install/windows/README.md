@@ -88,8 +88,8 @@ The build fails if platform signing or trust verification fails. It never create
 or trusts a certificate itself. Windows SDK pack/sign/resource checks cannot run
 on Linux. The separate Windows workflow is defined but was not triggered here.
 
-Select the explicit Development HTTP checkbox in first-run setup only on a trusted
-network. Anonymous bootstrap must identify a Development server before the app
+First-run setup shows the Development HTTP checkbox once the server address starts
+with `http://`. Select it only on a trusted network. Anonymous bootstrap must identify a Development server before the app
 sends pairing or enrollment secrets. Production pairing requires HTTPS. A public
 certificate and the pinned RSA release key serve different purposes. Windows
 validates the MSIX signer at initial installation. Dashboard updates also verify

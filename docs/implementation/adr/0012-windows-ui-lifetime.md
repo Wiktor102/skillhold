@@ -127,6 +127,10 @@ Avoid experimental sizing and newer-only backdrop APIs. Standard controls,
 system resources and ordinary AppWindow sizing work as the fallback on Windows
 10 and high contrast; no Mica requirement or support reduction is proposed.
 
+Update, 2026-12-25: both windows now use the stable `MicaBackdrop` and `TitleBar`
+controls. Mica is still not a requirement. Windows App SDK draws a solid background
+by itself where Mica is unavailable, so there is no fallback code to maintain.
+
 Keep full-trust MSIX, existing publisher/identity, root entry points and isolated
 agent/UI/updater payloads. Continue self-contained App SDK deployment for the UI;
 XAML/PRI/native runtime files belong in its isolated payload, not a flattened
