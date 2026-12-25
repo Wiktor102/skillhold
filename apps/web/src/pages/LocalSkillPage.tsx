@@ -72,7 +72,6 @@ function LocalSkillSession({
 	const sharedName = sharedSkill?.name;
 	const canReshare = sharedSkill?.isShared === false && !sharedSkill.isDeleted;
 	const following = skill?.relationship === "following";
-	const alias = skill?.relationship === "alias";
 	const editable = !!skill && isOwnCopy(skill) && sharingSkillId === null;
 	const canStartSharing = editable && (!skill.sharedSkillId || canReshare);
 	const ready = online && !!csrfToken && !busy && pending === null;
@@ -205,12 +204,6 @@ function LocalSkillSession({
 					<button className={styles.secondaryButton} type="button" onClick={() => void inventory.refetch()}>
 						Retry metadata
 					</button>
-				</p>
-			)}
-			{alias && skill?.sourceSkillId && (
-				<p className={styles.notice}>
-					This retained copy matches{" "}
-					<Link to={`/devices/${deviceId}/local/${skill.sourceSkillId}`}>the original skill</Link>.
 				</p>
 			)}
 			{following && skill?.sharedSkillId && (

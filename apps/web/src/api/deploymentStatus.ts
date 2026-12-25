@@ -56,7 +56,6 @@ export function describeDelivery({
 	if (!observed) return online ? `Waiting for ${name}` : "Offline · will update when it reconnects";
 	switch (observed.status) {
 		case "applied":
-		case "coupled":
 			return "Up to date";
 		case "pending":
 			return `Waiting for ${name}`;

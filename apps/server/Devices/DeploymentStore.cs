@@ -26,6 +26,7 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 				target.CoupledTargetIds.Any(t => !Targets.Contains(t)) || target.Constraint?.Length > 2000 ||
 				target.Availability is not ("available" or "unavailable" or "unknown"));
 		}
+		// Accept legacy kinds and relationships reported by older companions or retained in SQLite.
 		foreach (var skill in request.LocalSkills) {
 			Invalid(skill.SkillId == Guid.Empty || string.IsNullOrWhiteSpace(skill.Name) || skill.Name.Length > 200 ||
 				skill.Kind is not ("personal" or "managed" or "unmanaged" or "plugin" or "system") ||
@@ -136,6 +137,7 @@ public sealed partial class DeploymentStore(LibraryDatabase database, TimeProvid
 		sequence.Parameters.AddWithValue("$d", deviceId.ToString("D"));
 		if (request.Sequence <= Convert.ToInt64(await sequence.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture))
 			return;
+		// Older companions can still report the legacy coupled status.
 		foreach (var item in request.Observations!) {
 			Invalid(!Targets.Contains(item.TargetId) || item.SkillId == Guid.Empty || item.OperationId == Guid.Empty ||
 				item.Status is not ("pending" or "applied" or "disabled" or "conflict" or "failed" or "coupled" or "local" or "retained" or "not-present") ||
