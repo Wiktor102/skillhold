@@ -143,8 +143,7 @@ it("lists every skill once, sorted by name, with where it lives", async () => {
 				observed: [delivered("review")],
 				localSkills: [
 					local("following", "code-review", { sharedSkillId: "review", relationship: "following" }),
-					local("sql-laptop", "sql-review"),
-					local("retained", "old-copy", { relationship: "alias" })
+					local("sql-laptop", "sql-review")
 				]
 			},
 			workstation: {

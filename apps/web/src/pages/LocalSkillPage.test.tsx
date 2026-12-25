@@ -113,7 +113,7 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 											skillId: "skill",
 											name: "Local notes",
 											revisionId: "revision",
-											kind: "managed",
+											kind: "personal",
 											status: "available"
 										}
 									],
@@ -141,10 +141,7 @@ it("blocks local actions on a revoked owning device even with recent inventory",
 	expect(screen.getByText("Device removed")).toBeInTheDocument();
 });
 
-it.each([
-	["system", "Built-in · Codex"],
-	["plugin", "Plugin-owned · Codex"]
-])("automatically reads %s and keeps its name and files read-only", async (kind, label) => {
+it("automatically reads built-ins and keeps their name and files read-only", async () => {
 	const commands: Record<string, unknown>[] = [];
 	vi.stubGlobal(
 		"fetch",
@@ -169,7 +166,7 @@ it.each([
 						skillId: "skill",
 						name: "builtin",
 						revisionId: "revision",
-						kind,
+						kind: "system",
 						status: "available",
 						targetIds: ["codex"],
 						location: "/fixture/codex/system/builtin"
@@ -187,7 +184,7 @@ it.each([
 			</MemoryRouter>
 		</QueryClientProvider>
 	);
-	expect(await screen.findByText(`${label} on Personal laptop`)).toBeInTheDocument();
+	expect(await screen.findByText("Built-in · Codex on Personal laptop")).toBeInTheDocument();
 	await userEvent.click(screen.getByRole("button", { name: "Skill folder on Personal laptop" }));
 	expect(screen.getByText("/fixture/codex/system/builtin")).toBeInTheDocument();
 

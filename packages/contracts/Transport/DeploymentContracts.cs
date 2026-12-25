@@ -8,7 +8,7 @@ public sealed record TargetInventoryItem(
 
 public sealed record LocalSkillInventoryItem(
 	Guid SkillId, string Name, Guid? RevisionId, string Kind, string Status,
-	string? TargetId = null, Guid? SourceSkillId = null, IReadOnlyList<string>? TargetIds = null,
+	string? TargetId = null, IReadOnlyList<string>? TargetIds = null,
 	string? Location = null, Guid? SharedSkillId = null, string? Relationship = null,
 	string? Description = null) {
 	/// <summary>Devices shorten to this length. Servers reject a report with a longer one, so raising it breaks older servers.</summary>

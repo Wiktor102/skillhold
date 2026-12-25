@@ -3495,13 +3495,6 @@
               "string"
             ]
           },
-          "sourceSkillId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
           "targetIds": {
             "type": [
               "null",

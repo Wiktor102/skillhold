@@ -6,63 +6,25 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class LocalSkillInventoryTests {
 	[Fact]
-	public void InventoryAndImportKeepUnmanagedOriginalAndSharedCacheUntouched() {
-		using var fixture = new Fixture();
-		var original = fixture.Skill("unmanaged", "original");
-		var plugin = fixture.Skill("plugin", "plugin bytes");
-		var shared = fixture.Skill("shared-cache", "shared bytes");
-		var inventory = fixture.Open();
-		var entries = inventory.List([
-			new LocalSkillDiscovery(original, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
-			new LocalSkillDiscovery(plugin, new TargetId("claude-code"), LocalSkillOrigin.PluginManaged),
-		]);
-		var unmanaged = Assert.Single(entries, item => item.Origin == LocalSkillOrigin.PersonalUnmanaged);
-		var pluginEntry = Assert.Single(entries, item => item.Origin == LocalSkillOrigin.PluginManaged);
-		Assert.Equal(LocalSkillInventoryStatus.Available, pluginEntry.Status);
-		Assert.Equal(SkillScope.LocalOnly, inventory.Read(pluginEntry.SkillId).Scope);
-
-		var imported = inventory.Import(unmanaged.SkillId, unmanaged.RevisionId!.Value, OperationId.New());
-		Assert.Throws<InvalidOperationException>(() => inventory.Import(pluginEntry.SkillId, pluginEntry.RevisionId!.Value, OperationId.New()));
-		Assert.NotEqual(unmanaged.SkillId, imported.SkillId);
-		Assert.Equal(LocalSkillOrigin.Managed, imported.Origin);
-		Assert.Equal(unmanaged.SkillId, imported.SourceDiscoveryId);
-		Assert.Equal(SkillScope.LocalOnly, inventory.Read(imported.SkillId).Scope);
-		Assert.Equal("original", File.ReadAllText(Path.Combine(original, "SKILL.md")));
-		Assert.Equal("plugin bytes", File.ReadAllText(Path.Combine(plugin, "SKILL.md")));
-		Assert.Equal("shared bytes", File.ReadAllText(Path.Combine(shared, "SKILL.md")));
-		Assert.StartsWith(fixture.LocalRoot, inventory.GetSourceDirectory(imported.SkillId), StringComparison.Ordinal);
-
-		var restarted = fixture.Open();
-		var same = Assert.Single(restarted.List([
-			new LocalSkillDiscovery(original, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
-		]), item => item.SkillId == unmanaged.SkillId);
-		Assert.Equal(unmanaged.RevisionId, same.RevisionId);
-		Assert.Equal(imported.RevisionId, restarted.Refresh(imported.SkillId).RevisionId);
-		Assert.Equal(unmanaged.SkillId, restarted.Refresh(imported.SkillId).SourceDiscoveryId);
-		Assert.Equal(LocalSkillInventoryStatus.Available, same.Status);
-	}
-
-	[Fact]
 	public void ExternalEditChangesMetadataRevisionAndRejectsStaleEdit() {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "first");
 		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
+		var item = Assert.Single(inventory.List([
 			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
 		]));
-		var managed = inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, OperationId.New());
-		var old = managed.RevisionId!.Value;
-		File.WriteAllText(Path.Combine(inventory.GetSourceDirectory(managed.SkillId), "SKILL.md"), "outside edit");
-		var refreshed = inventory.Refresh(managed.SkillId);
+		var old = item.RevisionId!.Value;
+		File.WriteAllText(Path.Combine(source, "SKILL.md"), "outside edit");
+		var refreshed = inventory.Refresh(item.SkillId);
 		Assert.NotEqual(old, refreshed.RevisionId);
-		Assert.Equal("outside edit", System.Text.Encoding.UTF8.GetString(inventory.Read(managed.SkillId).GetFile("SKILL.md").Content.Span));
-		var proposal = PortableSkillSnapshot.Create(managed.SkillId, RevisionId.New(), "edited", [
+		Assert.Equal("outside edit", System.Text.Encoding.UTF8.GetString(inventory.Read(item.SkillId).GetFile("SKILL.md").Content.Span));
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), "edited", [
 			new PortableSkillFile("SKILL.md", "remote edit"u8.ToArray()),
 		], SkillScope.LocalOnly);
 		var conflict = Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			inventory.Edit(managed.SkillId, old, OperationId.New(), proposal));
+			inventory.Edit(item.SkillId, old, OperationId.New(), proposal));
 		Assert.Equal(refreshed.RevisionId, conflict.CurrentRevision);
-		Assert.Equal("outside edit", System.Text.Encoding.UTF8.GetString(inventory.Read(managed.SkillId).GetFile("SKILL.md").Content.Span));
+		Assert.Equal("outside edit", System.Text.Encoding.UTF8.GetString(inventory.Read(item.SkillId).GetFile("SKILL.md").Content.Span));
 	}
 
 	[Fact]
@@ -70,45 +32,22 @@ public sealed class LocalSkillInventoryTests {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "first");
 		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
+		var item = Assert.Single(inventory.List([
 			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
 		]));
-		var managed = inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, OperationId.New());
-		File.WriteAllText(Path.Combine(inventory.GetSourceDirectory(managed.SkillId), "SKILL.md"), "external edit");
-		var proposal = PortableSkillSnapshot.Create(managed.SkillId, RevisionId.New(), "source", [
+		File.WriteAllText(Path.Combine(source, "SKILL.md"), "external edit");
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), "source", [
 			new PortableSkillFile("SKILL.md", "owner edit"u8.ToArray()),
 		], SkillScope.LocalOnly);
 
 		var conflict = Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			inventory.Edit(managed.SkillId, managed.RevisionId!.Value, OperationId.New(), proposal));
+			inventory.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposal));
 		var restarted = fixture.Open();
-		Assert.Equal(conflict.CurrentRevision, restarted.Refresh(managed.SkillId).RevisionId);
-		var edited = restarted.Edit(managed.SkillId, conflict.CurrentRevision!.Value, OperationId.New(), proposal);
+		Assert.Equal(conflict.CurrentRevision, restarted.Refresh(item.SkillId).RevisionId);
+		var edited = restarted.Edit(item.SkillId, conflict.CurrentRevision!.Value, OperationId.New(), proposal);
 		Assert.NotEqual(conflict.CurrentRevision, edited.RevisionId);
 		Assert.Equal("owner edit", System.Text.Encoding.UTF8.GetString(
-			restarted.Read(managed.SkillId).GetFile("SKILL.md").Content.Span));
-	}
-
-	[Fact]
-	public void StaleImportPersistsCurrentUnmanagedRevisionAcrossRestart() {
-		using var fixture = new Fixture();
-		var source = fixture.Skill("source", "first");
-		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
-			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
-		]));
-		File.WriteAllText(Path.Combine(source, "SKILL.md"), "later");
-
-		var conflict = Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, OperationId.New()));
-		var restarted = fixture.Open();
-		var current = Assert.Single(restarted.List([
-			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
-		]), item => item.SkillId == discovered.SkillId);
-		Assert.Equal(conflict.CurrentRevision, current.RevisionId);
-		var imported = restarted.Import(discovered.SkillId, current.RevisionId!.Value, OperationId.New());
-		Assert.Equal("later", System.Text.Encoding.UTF8.GetString(
-			restarted.Read(imported.SkillId).GetFile("SKILL.md").Content.Span));
+			restarted.Read(item.SkillId).GetFile("SKILL.md").Content.Span));
 	}
 
 	[Fact]
@@ -116,35 +55,32 @@ public sealed class LocalSkillInventoryTests {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");
 		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
+		var item = Assert.Single(inventory.List([
 			new LocalSkillDiscovery(source, new TargetId("cursor"), LocalSkillOrigin.PersonalUnmanaged),
 		]));
-		var importOperation = OperationId.New();
-		var managed = inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, importOperation);
-		Assert.Equal(managed.SkillId, fixture.Open().Import(discovered.SkillId, discovered.RevisionId!.Value, importOperation).SkillId);
 
-		var snapshot = PortableSkillSnapshot.Create(managed.SkillId, RevisionId.New(), "renamed", [
+		var snapshot = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), "renamed", [
 			new PortableSkillFile("SKILL.md", "local edit"u8.ToArray()),
 			new PortableSkillFile("assets/icon.bin", [0, 255, 13, 10]),
 		], SkillScope.LocalOnly);
 		var editOperation = OperationId.New();
-		var edited = inventory.Edit(managed.SkillId, managed.RevisionId!.Value, editOperation, snapshot);
-		Assert.Equal(edited.RevisionId, fixture.Open().Edit(managed.SkillId, managed.RevisionId!.Value, editOperation, snapshot).RevisionId);
-		Assert.Equal("original", File.ReadAllText(Path.Combine(source, "SKILL.md")));
-		Assert.Equal(new byte[] { 0, 255, 13, 10 }, inventory.Read(managed.SkillId).GetFile("assets/icon.bin").Content.ToArray());
+		var edited = inventory.Edit(item.SkillId, item.RevisionId!.Value, editOperation, snapshot);
+		Assert.Equal(edited.RevisionId, fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, editOperation, snapshot).RevisionId);
+		Assert.Equal("local edit", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+		Assert.Equal(new byte[] { 0, 255, 13, 10 }, inventory.Read(item.SkillId).GetFile("assets/icon.bin").Content.ToArray());
 		Assert.DoesNotContain("local edit", File.ReadAllText(Path.Combine(fixture.LocalRoot, "inventory.json")), StringComparison.Ordinal);
 
 		var promoteOperation = OperationId.New();
-		var promotion = inventory.Promote(managed.SkillId, edited.RevisionId!.Value, promoteOperation);
+		var promotion = inventory.Promote(item.SkillId, edited.RevisionId!.Value, promoteOperation);
 		Assert.Equal(SkillScope.Shared, promotion.Snapshot.Scope);
-		Assert.Equal(managed.SkillId, promotion.Snapshot.SkillId);
+		Assert.Equal(item.SkillId, promotion.Snapshot.SkillId);
 		Assert.Equal(new byte[] { 0, 255, 13, 10 }, promotion.Snapshot.GetFile("assets/icon.bin").Content.ToArray());
-		File.WriteAllText(Path.Combine(inventory.GetSourceDirectory(managed.SkillId), "SKILL.md"), "later edit");
-		var replay = fixture.Open().Promote(managed.SkillId, edited.RevisionId.Value, promoteOperation);
+		File.WriteAllText(Path.Combine(source, "SKILL.md"), "later edit");
+		var replay = fixture.Open().Promote(item.SkillId, edited.RevisionId.Value, promoteOperation);
 		Assert.Equal(promotion.Snapshot.SkillId, replay.Snapshot.SkillId);
 		Assert.Equal(promotion.Snapshot.RevisionId, replay.Snapshot.RevisionId);
 		Assert.Equal("local edit", System.Text.Encoding.UTF8.GetString(replay.Snapshot.GetFile("SKILL.md").Content.Span));
-		Assert.Throws<InvalidOperationException>(() => fixture.Open().Promote(managed.SkillId, edited.RevisionId.Value, editOperation));
+		Assert.Throws<InvalidOperationException>(() => fixture.Open().Promote(item.SkillId, edited.RevisionId.Value, editOperation));
 	}
 
 	[Fact]
@@ -152,17 +88,16 @@ public sealed class LocalSkillInventoryTests {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");
 		var first = fixture.Open();
-		var found = Assert.Single(first.List([
+		var item = Assert.Single(first.List([
 			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
 		]));
-		var managed = first.Import(found.SkillId, found.RevisionId!.Value, OperationId.New());
 		var second = fixture.Open();
-		var proposal = PortableSkillSnapshot.Create(managed.SkillId, RevisionId.New(), "source", [
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), "source", [
 			new PortableSkillFile("SKILL.md", "first edit"u8.ToArray()),
 		], SkillScope.LocalOnly);
-		var updated = first.Edit(managed.SkillId, managed.RevisionId!.Value, OperationId.New(), proposal);
+		var updated = first.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposal);
 		var conflict = Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			second.Edit(managed.SkillId, managed.RevisionId.Value, OperationId.New(), proposal));
+			second.Edit(item.SkillId, item.RevisionId.Value, OperationId.New(), proposal));
 		Assert.Equal(updated.RevisionId, conflict.CurrentRevision);
 	}
 
@@ -171,23 +106,22 @@ public sealed class LocalSkillInventoryTests {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");
 		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
+		var item = Assert.Single(inventory.List([
 			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
 		]));
-		var managed = inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, OperationId.New());
 		var operation = OperationId.New();
-		var original = inventory.Promote(managed.SkillId, managed.RevisionId!.Value, operation);
+		var original = inventory.Promote(item.SkillId, item.RevisionId!.Value, operation);
 		var retained = Path.Combine(fixture.LocalRoot, "promotions", operation.ToString(), "SKILL.md");
 		File.WriteAllText(retained, "changed retained bytes");
 
 		Assert.Throws<InvalidDataException>(() => fixture.Open().Promote(
-			managed.SkillId, managed.RevisionId.Value, operation));
+			item.SkillId, item.RevisionId.Value, operation));
 		Assert.Equal("original", System.Text.Encoding.UTF8.GetString(original.Snapshot.GetFile("SKILL.md").Content.Span));
-		Assert.Equal("original", System.Text.Encoding.UTF8.GetString(inventory.Read(managed.SkillId).GetFile("SKILL.md").Content.Span));
+		Assert.Equal("original", System.Text.Encoding.UTF8.GetString(inventory.Read(item.SkillId).GetFile("SKILL.md").Content.Span));
 	}
 
 	[UnixFact]
-	public void LinkedDiscoveryParentIsNotImported() {
+	public void LinkedDiscoveryParentCannotBePromoted() {
 
 		using var fixture = new Fixture();
 		var source = fixture.Skill("source", "original");
@@ -199,7 +133,7 @@ public sealed class LocalSkillInventoryTests {
 		]));
 		Assert.Equal(LocalSkillInventoryStatus.Invalid, entry.Status);
 		Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			inventory.Import(entry.SkillId, RevisionId.New(), OperationId.New()));
+			inventory.Promote(entry.SkillId, RevisionId.New(), OperationId.New()));
 		Assert.Equal("original", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 	}
 
@@ -252,28 +186,6 @@ public sealed class LocalSkillInventoryTests {
 		Assert.Equal(PortableLibraryErrorCode.Symlink, error.Code);
 	}
 
-	[UnixFact]
-	public void LinkedManagedSourceCannotBeReadEditedOrPromoted() {
-
-		using var fixture = new Fixture();
-		var source = fixture.Skill("source", "original");
-		var external = fixture.Skill("external", "external bytes");
-		var inventory = fixture.Open();
-		var discovered = Assert.Single(inventory.List([
-			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
-		]));
-		var managed = inventory.Import(discovered.SkillId, discovered.RevisionId!.Value, OperationId.New());
-		var managedPath = inventory.GetSourceDirectory(managed.SkillId);
-		Directory.Move(managedPath, managedPath + ".retained");
-		Directory.CreateSymbolicLink(managedPath, external);
-
-		Assert.Equal(LocalSkillInventoryStatus.Invalid, inventory.Refresh(managed.SkillId).Status);
-		Assert.Throws<InvalidOperationException>(() => inventory.Read(managed.SkillId));
-		Assert.Throws<LocalSkillRevisionConflictException>(() =>
-			inventory.Promote(managed.SkillId, managed.RevisionId!.Value, OperationId.New()));
-		Assert.Equal("external bytes", File.ReadAllText(Path.Combine(external, "SKILL.md")));
-	}
-
 	[Fact]
 	public void PersonalSkillsCanBeReadEditedAndSharedWithoutImport() {
 		using var fixture = new Fixture();
@@ -290,19 +202,18 @@ public sealed class LocalSkillInventoryTests {
 		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), current.Name,
 			[new PortableSkillFile("SKILL.md", "edited\r\n"u8.ToArray()), current.GetFile("asset.bin")], SkillScope.LocalOnly);
 		var operation = OperationId.New();
-		var edited = inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposal);
-		Assert.Equal(source, inventory.GetSourceDirectory(item.SkillId));
+		var edited = inventory.Edit(item.SkillId, item.RevisionId!.Value, operation, proposal);
+		Assert.Equal(source, inventory.Refresh(item.SkillId).Directory);
 		Assert.Equal("edited\r\n", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 		Assert.Equal(new byte[] { 0, 255, 13, 10 }, File.ReadAllBytes(Path.Combine(source, "asset.bin")));
-		Assert.Equal(edited.RevisionId, fixture.Open().Save(item.SkillId, item.RevisionId.Value, operation, proposal).RevisionId);
-		var promotion = inventory.PreparePromotion(item.SkillId, edited.RevisionId!.Value, OperationId.New());
+		Assert.Equal(edited.RevisionId, fixture.Open().Edit(item.SkillId, item.RevisionId.Value, operation, proposal).RevisionId);
+		var promotion = inventory.Promote(item.SkillId, edited.RevisionId!.Value, OperationId.New());
 		Assert.Equal(item.SkillId, promotion.Snapshot.SkillId);
 		Assert.Equal(SkillScope.Shared, promotion.Snapshot.Scope);
 	}
 
 	[Theory]
 	[InlineData(LocalSkillOrigin.System)]
-	[InlineData(LocalSkillOrigin.PluginManaged)]
 	public void ReadonlySourcesRejectEditAndSharing(LocalSkillOrigin origin) {
 		using var fixture = new Fixture();
 		var source = fixture.Skill("readonly", "original");
@@ -311,10 +222,9 @@ public sealed class LocalSkillInventoryTests {
 			new LocalSkillDiscovery(source, new TargetId("codex"), origin),
 		]));
 		var snapshot = inventory.Read(item.SkillId);
-		Assert.Throws<InvalidOperationException>(() => inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), snapshot));
-		Assert.Throws<InvalidOperationException>(() => inventory.PreparePromotion(item.SkillId, item.RevisionId!.Value, OperationId.New()));
+		Assert.Throws<InvalidOperationException>(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), snapshot));
+		Assert.Throws<InvalidOperationException>(() => inventory.Promote(item.SkillId, item.RevisionId!.Value, OperationId.New()));
 		Assert.Throws<InvalidOperationException>(() => inventory.Delete(item.SkillId, item.RevisionId!.Value, OperationId.New()));
-		Assert.Throws<InvalidOperationException>(() => inventory.Import(item.SkillId, item.RevisionId!.Value, OperationId.New()));
 		Assert.Equal("original", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 	}
 
@@ -330,14 +240,14 @@ public sealed class LocalSkillInventoryTests {
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Assert.Equal("updated", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		File.WriteAllText(Path.Combine(source, "SKILL.md"), "external");
-		Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Assert.Equal("external", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 		File.WriteAllText(Path.Combine(source, "SKILL.md"), "updated");
-		var saved = fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed);
+		var saved = fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, operation, proposed);
 		Assert.Equal(new byte[] { 42 }, File.ReadAllBytes(Path.Combine(source, "zz.bin")));
 		Assert.Equal(saved.RevisionId, fixture.Open().Read(item.SkillId).RevisionId);
 	}
@@ -496,13 +406,13 @@ public sealed class LocalSkillInventoryTests {
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		var restarted = fixture.Open();
 		var recovered = restarted.Read(item.SkillId);
 		Assert.Equal("new-name", recovered.Name);
 		Assert.Equal(new byte[] { 42 }, recovered.GetFile("zz.bin").Content.ToArray());
-		Assert.Equal(recovered.RevisionId, restarted.Save(item.SkillId, item.RevisionId!.Value, operation, proposed).RevisionId);
+		Assert.Equal(recovered.RevisionId, restarted.Edit(item.SkillId, item.RevisionId!.Value, operation, proposed).RevisionId);
 		Assert.DoesNotContain("updated", File.ReadAllText(Path.Combine(fixture.LocalRoot, "inventory.json")), StringComparison.Ordinal);
 	}
 
@@ -517,7 +427,7 @@ public sealed class LocalSkillInventoryTests {
 		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
-		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed));
+		AssertBlockedSave(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		Assert.Equal(new byte[] { 42 }, inventory.Read(item.SkillId).GetFile("zz.bin").Content.ToArray());
 	}
@@ -573,12 +483,12 @@ public sealed class LocalSkillInventoryTests {
 			 new PortableSkillFile(newPath, [255, 0, 10, 13], !OperatingSystem.IsWindows()), new PortableSkillFile("zz.bin", [42])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Assert.Equal(new byte[] { 255, 0, 10, 13 }, File.ReadAllBytes(Path.Combine(source, newPath)));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		if (externalEdit) {
 			File.WriteAllBytes(Path.Combine(source, newPath), [99]);
-			Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+			Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 			Assert.Equal(new byte[] { 99 }, File.ReadAllBytes(Path.Combine(source, newPath)));
 			File.WriteAllBytes(Path.Combine(source, newPath), [255, 0, 10, 13]);
 		}
@@ -593,7 +503,7 @@ public sealed class LocalSkillInventoryTests {
 			}
 		}
 		var recovered = fixture.Open().Read(item.SkillId);
-		Assert.Equal(recovered.RevisionId, fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed).RevisionId);
+		Assert.Equal(recovered.RevisionId, fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, operation, proposed).RevisionId);
 		Assert.Equal(new byte[] { 255, 0, 10, 13 }, recovered.GetFile(newPath).Content.ToArray());
 		if (!OperatingSystem.IsWindows()) Assert.True(recovered.GetFile(newPath).IsExecutable);
 		Assert.Equal(new byte[] { 42 }, recovered.GetFile("zz.bin").Content.ToArray());
@@ -616,7 +526,7 @@ public sealed class LocalSkillInventoryTests {
 		var bytes = changeLongFile ? new byte[] { 255, 0, 10, 13, 128 } : current.GetFile(name).Content.ToArray();
 		var proposed = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
 			[new PortableSkillFile("SKILL.md", "updated"u8.ToArray()), new PortableSkillFile(name, bytes, !OperatingSystem.IsWindows())], SkillScope.LocalOnly);
-		var saved = inventory.Save(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed);
+		var saved = inventory.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposed);
 		Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(source, name)));
 		Assert.Equal(saved.RevisionId, fixture.Open().Read(item.SkillId).RevisionId);
 		if (!OperatingSystem.IsWindows()) Assert.True((File.GetUnixFileMode(Path.Combine(source, name)) & UnixFileMode.UserExecute) != 0);
@@ -637,13 +547,79 @@ public sealed class LocalSkillInventoryTests {
 			 new PortableSkillFile("zz.bin", [99])], SkillScope.LocalOnly);
 		Directory.CreateDirectory(Path.Combine(source, "zz.bin"));
 		var operation = OperationId.New();
-		AssertBlockedSave(() => inventory.Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		AssertBlockedSave(() => inventory.Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Directory.Delete(Path.Combine(source, "zz.bin"));
 		File.Delete(Path.Combine(source, "asset.bin"));
-		Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Save(item.SkillId, item.RevisionId!.Value, operation, proposed));
+		Assert.Throws<LocalSkillRevisionConflictException>(() => fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, operation, proposed));
 		Assert.False(File.Exists(Path.Combine(source, "asset.bin")));
 		Assert.False(File.Exists(Path.Combine(source, "zz.bin")));
 		Assert.Equal("updated", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
+	[Theory]
+	[InlineData(1, false)]
+	[InlineData(1, true)]
+	[InlineData(3, false)]
+	[InlineData(3, true)]
+	public void LegacyOriginsAreForgottenWithoutRecoveringOrChangingTheirFolders(int origin, bool pendingDelete) {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("retained", "legacy bytes");
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var indexPath = Path.Combine(fixture.LocalRoot, "inventory.json");
+		var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexPath))!;
+		var entry = index["entries"]!.AsObject().Single().Value!;
+		entry["origin"] = origin; // Old PluginManaged = 1, Managed = 3.
+		entry["sourceDiscoveryId"] = Guid.NewGuid().ToString();
+		if (pendingDelete) entry["pendingDeletion"] = System.Text.Json.JsonSerializer.SerializeToNode(new {
+			operationId = OperationId.New().ToString(),
+			signature = $"delete:{item.SkillId}:{item.RevisionId}"
+		});
+		else entry["pendingEdit"] = System.Text.Json.JsonSerializer.SerializeToNode(new {
+			operationId = OperationId.New().ToString(),
+			signature = "interrupted legacy edit",
+			previousRevision = item.RevisionId!.Value.ToString()
+		});
+		// Managed records used a different key and normally pointed into the retained content tree.
+		if (origin == 3) {
+			var retained = Path.Combine(fixture.LocalRoot, "content", item.SkillId.ToString(), item.RevisionId!.Value.ToString());
+			Directory.CreateDirectory(Path.GetDirectoryName(retained)!);
+			Directory.Move(source, retained);
+			source = retained;
+			entry["directory"] = retained;
+			index["entries"] = new System.Text.Json.Nodes.JsonObject { ["managed:" + item.SkillId] = entry.DeepClone() };
+		}
+		File.WriteAllText(indexPath, index.ToJsonString());
+		var restarted = fixture.Open();
+		Assert.Empty(restarted.List([]));
+		Assert.Throws<KeyNotFoundException>(() => restarted.Read(item.SkillId));
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
+			[new PortableSkillFile("SKILL.md", "replacement"u8.ToArray())], SkillScope.LocalOnly);
+		Assert.Throws<KeyNotFoundException>(() => restarted.Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposal));
+		Assert.Throws<KeyNotFoundException>(() => restarted.Delete(item.SkillId, item.RevisionId!.Value, OperationId.New()));
+		Assert.Throws<KeyNotFoundException>(() => restarted.Promote(item.SkillId, item.RevisionId!.Value, OperationId.New()));
+		Assert.Empty(fixture.Open().List([]));
+		Assert.Equal("legacy bytes", File.ReadAllText(Path.Combine(source, "SKILL.md")));
+	}
+
+	[Fact]
+	public void LegacySourceDiscoveryIdDoesNotPreventPersonalEditing() {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("personal", "original");
+		var inventory = fixture.Open();
+		var item = Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("agents"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		var indexPath = Path.Combine(fixture.LocalRoot, "inventory.json");
+		var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexPath))!;
+		index["entries"]!.AsObject().Single().Value!["sourceDiscoveryId"] = Guid.NewGuid().ToString();
+		File.WriteAllText(indexPath, index.ToJsonString());
+		var proposal = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), item.Name,
+			[new PortableSkillFile("SKILL.md", "edited"u8.ToArray())], SkillScope.LocalOnly);
+		fixture.Open().Edit(item.SkillId, item.RevisionId!.Value, OperationId.New(), proposal);
+		Assert.Equal("edited", File.ReadAllText(Path.Combine(source, "SKILL.md")));
 	}
 
 	private static void AssertBlockedSave(Action save) =>

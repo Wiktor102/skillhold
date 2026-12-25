@@ -105,6 +105,30 @@ public sealed class DeploymentApiIntegrationTests {
 	}
 
 	[Theory]
+	[InlineData("managed")]
+	[InlineData("plugin")]
+	public async Task LegacyInventoryAndCoupledReportsAreStillAccepted(string kind) {
+		await using var fixture = await Fixture.CreateAsync();
+		var device = await fixture.EnrollAsync("Fixture legacy device");
+		await fixture.CreateSharedAsync();
+		var observation = Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).Observed);
+		var id = Guid.NewGuid();
+		using var request = Fixture.DeviceRequest(device.Credential, HttpMethod.Post, "/api/devices/me/deployment/inventory",
+			JsonContent.Create(new {
+				targets = Array.Empty<object>(),
+				localSkills = new[] {
+				new { skillId = id, name = "legacy", kind, status = "available", relationship = "alias", sourceSkillId = Guid.NewGuid() }
+			}
+			}));
+		using var response = await fixture.DeviceClient.SendAsync(request);
+		Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+		var stored = Assert.Single((await fixture.OwnerStateAsync(device.DeviceId)).LocalSkills);
+		Assert.Equal(kind, stored.Kind);
+		Assert.Equal("alias", stored.Relationship);
+		await fixture.ObserveAsync(device.Credential, observation with { Status = "coupled" });
+	}
+
+	[Theory]
 	[InlineData("pending", "revision_pending", false)]
 	[InlineData("pending", "publishing_local_version", false)]
 	[InlineData("pending", "unknown_error", true)]
