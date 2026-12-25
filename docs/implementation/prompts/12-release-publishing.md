@@ -1,9 +1,10 @@
 # Stage 12: public release publishing
 
-Read ../SHARED-BRIEF.md, ../PROGRESS.md, ../versioning.md, ../REVIEW-CHECKLIST.md
-and ../handoffs/11.md, plus ../handoffs/09.md, ../handoffs/10.md and
-../handoffs/10a.md. Include the Stage 10A companion UI in Windows acceptance.
-Recheck the remaining gates in ../handoffs/08.md and the operations release checklist.
+Read ../SHARED-BRIEF.md, ../PROGRESS.md, ../versioning.md and ../REVIEW-CHECKLIST.md.
+Read the Stage 11 handoff when available, ../stage10a-windows.md,
+../stage07-updates.md and ../../../operations/release-checklist.md.
+Include the Windows companion UI in native acceptance and carry forward the
+open checks in PROGRESS.md.
 Verify dependency commits and selected source/version before building.
 
 ## Outcome

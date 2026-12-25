@@ -43,7 +43,7 @@ Editor: CodeMirror 6. Preview: react-markdown, remark-gfm and lazy-loaded Shiki.
 
 Server: ASP.NET Core/.NET 10 LTS, SQLite migrations, ordinary canonical files and immutable revision snapshots. Choose a small consistent data-access approach and document it.
 
-Clients: .NET Worker/console executable with shared C# sync logic and OS lifecycle adapters. Separate Windows tray/UI process with Windows App SDK local notifications. [Stage 10A](prompts/10a-windows-ui.md) uses WinUI 3 for pairing and status/preferences, with one dispatcher and a direct Win32 tray bridge as recorded in [ADR-0012](adr/0012-windows-ui-lifetime.md). Native acceptance remains a separate Windows gate. The tray does not own syncing. The web dashboard retains skill management.
+Clients: .NET Worker/console executable with shared C# sync logic and OS lifecycle adapters. Separate Windows tray/UI process with Windows App SDK local notifications. [Windows companion UI](stage10a-windows.md) uses WinUI 3 for pairing and status/preferences, with one dispatcher and a direct Win32 tray bridge as recorded in [ADR-0012](adr/0012-windows-ui-lifetime.md). Native acceptance remains a separate Windows gate. The tray does not own syncing. The web dashboard retains skill management.
 
 Transport: versioned HTTP API for operations/transfers, SignalR for timely events. Durable correctness never relies on receipt of a SignalR message. C# contracts generate TypeScript HTTP client/types through OpenAPI. Define and validate event schemas too.
 
@@ -122,7 +122,7 @@ Suggested folders:
 
 ## Visual contract
 
-Minimal, modern, dark by default. Quiet neutral surfaces, subtle borders, restrained accent and disciplined spacing. No title eyebrows: no small uppercase category label above a heading. No promotional hero, paragraphs on every card, decorative metrics, ornamental gradients/glows or excessive rounded containers.
+The owner chose the Stage 05B Studio design over the original dark terminal style. Use the existing cream paper, ink text, warm accent, serif headings and sidebar patterns. Light is the default; dark follows the OS preference. No title eyebrows: no small uppercase category label above a heading. No promotional hero, paragraphs on every card, decorative metrics, ornamental gradients/glows or excessive rounded containers.
 
 Compact navigation, searchable library rows, focused skill editor/details, clear computer delivery status and contextual scope actions. Useful empty states with one action. Secondary explanation belongs in details/contextual help. Labels are short; errors are actionable; protocol jargon stays out of ordinary flows.
 

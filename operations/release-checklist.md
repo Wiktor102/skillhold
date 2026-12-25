@@ -1,6 +1,6 @@
 # Release checklist
 
-Record the candidate commit, platform, command and evidence for each gate. Check a gate only after executing it. [Stage 08 handoff](../docs/implementation/handoffs/08.md) records the current candidate; unresolved native gates prevent a production-ready claim.
+Record the candidate commit, platform, command and evidence for each gate. Check a gate only after executing it. [Implementation status](../docs/implementation/PROGRESS.md) records current evidence; unresolved native gates prevent a production-ready claim.
 
 - [ ] Pin a reviewed commit and unique release version; verify the PR diff and generated API/event contracts.
 - [ ] Pass locked restore, build, full web/.NET tests, lint, formatting, real formatting-hook regressions and dependency vulnerability queries.

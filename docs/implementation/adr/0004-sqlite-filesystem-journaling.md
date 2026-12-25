@@ -31,3 +31,11 @@ The implementation must document the actual durability guarantees of SQLite, POS
 ## Checks for later stages
 
 Stages 02 and 03 must inject process termination after each journal transition on Linux and Windows where available. Stage 04 must test copy, symlink, and junction paths separately. Stage 08 must test a backup taken from a consistent journal point and restore it into a fresh server.
+
+## Retained folders
+
+Prior projected and deployed folders stay in owner-only retention outside watched
+roots because an editor can write through an old open handle after replacement.
+Those late bytes are reachable but are not automatically republished. Include
+retained folders in backups and inspect them before manual cleanup; there is no
+automatic expiry policy.

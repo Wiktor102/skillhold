@@ -2,8 +2,13 @@
 
 Use the [Windows acceptance skill](../SKILL.md) for routine launch, smoke,
 collection and reset. Verify the VM and checkpoint IDs against live inventory.
-The [Stage 10A handoff](../../../../docs/implementation/handoffs/10a.md#reusable-windows-acceptance-environment-2026-10-24)
-records the setup result and evidence locations.
+The [current status](../../../../docs/implementation/PROGRESS.md) records open
+acceptance checks. Historical setup evidence is in `docs/implementation/handoffs/10a.md`
+at commit `f5e6d7e8cd1097ca667e95b81cb661808fa4346e`. The reusable environment
+passed its unlocked Windows 11 readiness run with product absent, but App Runtime
+packages were already present. A dependency-absent image and signed A/B fixtures
+with enrolled state are still needed. Local reports remain under ignored
+`.artifacts/windows-acceptance`, including `ready-verification-20261024.json`.
 
 ## Recover the guest worker
 

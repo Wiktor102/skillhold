@@ -1,7 +1,7 @@
 # Stage 10A Windows build and acceptance
 
 This guide covers the Windows build and disposable-desktop checks for
-[ADR-0012](adr/0012-windows-ui-lifetime.md). See the [Stage 10A handoff](handoffs/10a.md)
+[ADR-0012](adr/0012-windows-ui-lifetime.md). See the [current status](PROGRESS.md)
 for observed results and open acceptance gates.
 
 ## Build and payload
@@ -47,7 +47,7 @@ not genuine PRI parsing or Windows signatures.
 Both WinUI projects explicitly include the generated application PRI in .NET
 publish output. Native build output alone is insufficient: the unpackaged
 MrtCore tooling can generate the index without copying it during publish.
-The 2026-10-21 [Windows follow-up](handoffs/10a.md#windows-evidence-fixes-2026-10-21)
+The 2026-10-21 Windows follow-up at `f5e6d7e`
 passed local native build/publish and real MakePri checks. Installed desktop
 acceptance remains a separate gate.
 
@@ -135,7 +135,7 @@ startup and restrictions, and mark unavailable native checks `UNVERIFIED`.
 
 ## Desktop acceptance checklist
 
-See the [handoff](handoffs/10a.md#remaining-gates) for the status of individual
+See the [current status](PROGRESS.md#still-unproven) for the status of individual
 checks.
 
 - Verify dependency loading and signed installation on clean Windows 11 images

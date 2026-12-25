@@ -150,8 +150,9 @@ Both OS handles remain for the UI process lifetime. This follows Microsoft's
 [DLL search policy](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories)
 and [dependency-load flags](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw).
 PATH, current directory and machine search settings stay unchanged. The
-[handoff](../handoffs/10a.md#native-root-startup-fix-2026-10-23) records the
-controlled failures and executed acceptance separately from this decision.
+[Windows acceptance guide](../stage10a-windows.md) describes the runnable checks.
+[Current status](../PROGRESS.md) records evidence and open checks separately from
+this decision.
 
 ## Preserved behavior
 
@@ -194,7 +195,7 @@ source/static checks and the deliberate non-Windows build guard can run. Native
 XAML build/publish, retained HWND behavior, keyboard menu, DPI/Explorer recovery,
 warm/cold activation, single-instance races and cleanup remain unverified.
 The later Windows worker must also prove unchanged full MSIX payload/COM/startup
-identity, clean-VM dependencies, Windows 10/11 accessibility, retained roots across
+identity, clean-VM dependencies, Windows 11 accessibility, retained roots across
 update, product broker/DPAPI isolation, real separate-agent sync and installation/
 repair/update/uninstall. Every unresolved Stage 06/07/08/09/10 and production gate
 remains open. The coordinator owns progress/handoff updates and acceptance;
