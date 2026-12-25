@@ -7,29 +7,47 @@ namespace Skillhold.Runtime.Tests;
 
 public sealed class LocalSyncDurabilityTests {
 	[Theory]
-	[InlineData("stagePath")]
-	[InlineData("destinationPath")]
-	public async Task CorruptRecoveryJournalCannotRemoveUnownedDirectory(string field) {
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RecoveryDiscardsStagingAndLegacyJournalsThenRedownloadReplacesIncompleteDestination(bool partialFile) {
 		using var root = new TemporaryDirectory();
-		var storeRoot = Path.Combine(root.Path, "snapshots");
 		var snapshot = PortableSkillSnapshot.Create(SkillId.New(), RevisionId.New(), "fixture",
 			[new PortableSkillFile("SKILL.md", "synthetic"u8.ToArray())]);
-		var store = new LocalSnapshotStore(storeRoot, crashInjector:
-			new LocalSnapshotCrashInjector(LocalSnapshotCrashPoint.AfterJournalWritten));
-		await Assert.ThrowsAsync<LocalSnapshotCrashException>(() => store.PublishAsync(snapshot));
+		var stage = Path.Combine(root.Path, ".skillhold-staging", Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(stage);
+		await File.WriteAllTextAsync(Path.Combine(stage, "snapshot.json"), "unfinished");
+		var destination = Path.Combine(root.Path, snapshot.SkillId.ToString(), snapshot.RevisionId.ToString());
+		Directory.CreateDirectory(destination);
+		if (partialFile) await File.WriteAllTextAsync(Path.Combine(destination, "snapshot.json"), "{unfinished");
 		var foreign = Path.Combine(root.Path, "unowned");
 		Directory.CreateDirectory(foreign);
-		var preserved = Path.Combine(foreign, "keep.bin");
-		await File.WriteAllBytesAsync(preserved, [0, 128, 255]);
-		var journalPath = Directory.GetFiles(Path.Combine(storeRoot, ".skillhold-journals")).Single();
-		var journal = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(journalPath))!;
-		journal[field] = foreign;
-		await File.WriteAllTextAsync(journalPath, journal.ToJsonString());
+		var journals = Path.Combine(root.Path, ".skillhold-journals");
+		Directory.CreateDirectory(journals);
+		await File.WriteAllTextAsync(Path.Combine(journals, ".skillhold-snapshot-old.json"),
+			System.Text.Json.JsonSerializer.Serialize(new { destinationPath = destination, stagePath = foreign }));
+		await File.WriteAllTextAsync(Path.Combine(journals, ".skillhold-snapshot-old.json.tmp-old"), "unfinished");
 
-		var recovered = await new LocalSnapshotStore(storeRoot).RecoverAsync();
-		Assert.Equal(1, recovered.DiscardedPublicationCount);
-		Assert.Equal(new byte[] { 0, 128, 255 }, await File.ReadAllBytesAsync(preserved));
-		Assert.Equal(0, recovered.RemainingJournalCount);
+		var store = new LocalSnapshotStore(root.Path);
+		await store.RecoverAsync();
+		Assert.False(Directory.Exists(stage));
+		Assert.Empty(Directory.GetFiles(journals));
+		Assert.True(Directory.Exists(foreign));
+		Assert.Equal(partialFile, store.Exists(snapshot.SkillId, snapshot.RevisionId));
+		await store.PublishAsync(snapshot);
+		Assert.Equal(snapshot.ManifestSha256, (await store.ReadAsync(snapshot.SkillId, snapshot.RevisionId)).ManifestSha256);
+	}
+
+	[Fact]
+	public async Task PublicationRejectsDifferentImmutableBytes() {
+		using var root = new TemporaryDirectory();
+		var snapshot = PortableSkillSnapshot.Create(SkillId.New(), RevisionId.New(), "fixture",
+			[new PortableSkillFile("SKILL.md", "synthetic"u8.ToArray())]);
+		var store = new LocalSnapshotStore(root.Path);
+		await store.PublishAsync(snapshot);
+		var different = PortableSkillSnapshot.Create(snapshot.SkillId, snapshot.RevisionId, "fixture",
+			[new PortableSkillFile("SKILL.md", "different"u8.ToArray())]);
+		await Assert.ThrowsAsync<IOException>(() => store.PublishAsync(different));
+		Assert.Equal(snapshot.ManifestSha256, (await store.ReadAsync(snapshot.SkillId, snapshot.RevisionId)).ManifestSha256);
 	}
 
 	[Fact]
@@ -177,7 +195,7 @@ public sealed class LocalSyncDurabilityTests {
 	}
 
 	[Fact]
-	public async Task SnapshotRecoveryFinishesAfterPublicationMoveInterruption() {
+	public async Task RecoveryPreservesPublishedSnapshot() {
 		using var root = new TemporaryDirectory();
 		var skillId = SkillId.New();
 		var revisionId = RevisionId.New();
@@ -186,14 +204,10 @@ public sealed class LocalSyncDurabilityTests {
 			revisionId,
 			"recovery",
 			[new PortableSkillFile("payload.bin", [0, 255, 1, 0])]);
-		var crashing = new LocalSnapshotStore(
-			Path.Combine(root.Path, "snapshots"),
-			crashInjector: new LocalSnapshotCrashInjector(LocalSnapshotCrashPoint.AfterPublicationMove));
-		await Assert.ThrowsAsync<LocalSnapshotCrashException>(() => crashing.PublishAsync(snapshot));
-
 		var restarted = new LocalSnapshotStore(Path.Combine(root.Path, "snapshots"));
-		var report = await restarted.RecoverAsync();
-		Assert.Equal(1, report.RecoveredPublicationCount);
+		await restarted.PublishAsync(snapshot);
+		await restarted.RecoverAsync();
+		await restarted.PublishAsync(snapshot);
 		var restored = await restarted.ReadAsync(skillId, revisionId);
 		Assert.Equal(snapshot.ManifestSha256, restored.ManifestSha256);
 		Assert.Equal(new byte[] { 0, 255, 1, 0 }, restored.GetFile("payload.bin").Content.ToArray());
