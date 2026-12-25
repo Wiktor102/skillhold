@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify local relay isolation against a running stage05-fixture.py root."""
+"""Verify local relay isolation against a running two-device-fixture.py root."""
 import argparse
 import base64
 import http.cookiejar

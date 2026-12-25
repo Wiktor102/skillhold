@@ -54,7 +54,7 @@ def main():
     parser.add_argument('--peer-agent', type=Path, help='Release DLL for a genuinely different, protocol-compatible peer version')
     parser.add_argument('--keep-root', type=Path, help='Retain private fixture logs/state at a new directory')
     args = parser.parse_args()
-    temporary = tempfile.TemporaryDirectory(prefix='skillhold-stage08-') if not args.keep_root else None
+    temporary = tempfile.TemporaryDirectory(prefix='skillhold-two-device-sync-') if not args.keep_root else None
     root = Path(temporary.name) if temporary else args.keep_root.resolve()
     root.mkdir(parents=True, exist_ok=temporary is not None, mode=0o700)
     processes, logs = [], []

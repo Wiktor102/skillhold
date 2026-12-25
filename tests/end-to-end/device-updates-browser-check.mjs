@@ -5,8 +5,8 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evidenceDirectory, launchBrowser, startServer } from "./browser-fixture.mjs";
-const root = await mkdtemp(join(tmpdir(), "skillhold-stage07-browser-"));
-const evidence = await evidenceDirectory("stage07");
+const root = await mkdtemp(join(tmpdir(), "skillhold-device-updates-"));
+const evidence = await evidenceDirectory("device-updates");
 const catalog = join(root, "catalog", "0.7.1");
 await mkdir(catalog, { recursive: true });
 execFileSync(

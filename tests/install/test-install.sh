@@ -1021,7 +1021,7 @@ grep -F 'active release contents changed' "$ROOT/tampered-repair.err" >/dev/null
     fail "modified release repair rewrote registration"
 
 # A different production version remains immutable, even with development
-# key selection. Stage 07 owns production update switches.
+# key selection. The client updater owns production version switches.
 python3 - "$ORIGIN/release.json" <<'PY'
 import json
 import pathlib
@@ -1188,7 +1188,7 @@ if grep -F 'Library__CanonicalRoot=' "$SERVER_CONFIG/server.env" >/dev/null; the
 fi
 
 # A rejected server version change must not rewrite its private TLS or
-# bootstrap settings before Stage 07 takes over version switching.
+# bootstrap settings. The installer does not switch versions.
 SERVER_ENV_BEFORE=$(sha256sum "$SERVER_CONFIG/server.env" | awk '{print $1}')
 cp "$ORIGIN/release.json" "$ROOT/server-release.json.good"
 cp "$ORIGIN/release.sig" "$ROOT/server-release.sig.good"

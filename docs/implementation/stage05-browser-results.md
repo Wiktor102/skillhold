@@ -2,6 +2,8 @@
 
 Date: 2026-10-03. Linux x64, Node 24.18.0, pnpm 11.9.0 and .NET SDK 10.0.112.
 
+The scripts named below have moved: `stage05-fixture.py` is now `two-device-fixture.py`, `stage05-client.mjs` is `two-device-client.mjs` and `stage05-local-check.py` is `personal-skill-check.py`. `stage05-browser-check.mjs` was removed.
+
 The repeatable fixture is `tests/end-to-end/stage05-fixture.py`. Build the server and agent Release assemblies first, then run the fixture. It starts a real ASP.NET server on 5155, two real foreground clients and Vite on 5175. Every authority database, canonical store, credential, configuration, home, local inventory and discovery destination is under an owner-only temporary root. No real personal skill directory is scanned or changed. `--resume FIXTURE_ROOT --keep` restarts the same authority and enrolled clients after rebuilding, preserving all prior workflow data. From the repository root, use `node tests/end-to-end/stage05-client.mjs FIXTURE_ROOT A|B stop|start|restart` to control one client independently for disconnect/reconnect checks. Runtime auth stays in an owner-only `runtime.json`; its contents are not evidence artifacts.
 
 The T3 browser lives outside the VM. The coordinator used the already permitted Vite port 5173 with the same API proxy because 5175 is blocked by the existing firewall. No firewall change was made. Independent browser interactions used separate collaborative tabs, `tab_2` and, after closing a blocked native dialog, `tab_5`.

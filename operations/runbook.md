@@ -28,8 +28,8 @@ pnpm test:scripts
 pnpm api:check
 pnpm contracts:check
 python3 -m unittest discover -s tests/operations -p 'test_*.py'
-python3 tests/end-to-end/stage08-process-check.py
-python3 tests/end-to-end/stage08-restore-check.py
+python3 tests/end-to-end/two-device-sync-check.py
+python3 tests/end-to-end/server-backup-restore-check.py
 ```
 
 Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.404 are pinned. Keep the installed pre-commit formatter enabled. Source, portable tests and API generation use `Skillhold.sln`; Windows native tray tooling runs separately. [Formatting rules](../docs/formatting.md) explain generated files and staged formatting.

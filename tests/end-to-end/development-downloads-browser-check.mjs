@@ -6,8 +6,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { evidenceDirectory, launchBrowser, localhostCertificate, startServer } from "./browser-fixture.mjs";
-const root = await mkdtemp(join(tmpdir(), "skillhold-stage09-browser-"));
-const evidence = await evidenceDirectory("stage09");
+const root = await mkdtemp(join(tmpdir(), "skillhold-development-downloads-"));
+const evidence = await evidenceDirectory("development-downloads");
 const env = {
 	...localhostCertificate(root),
 	DevelopmentPackages__Root: resolve(process.env.DEV_PACKAGES_ROOT ?? ".dev/packages"),

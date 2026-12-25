@@ -38,7 +38,7 @@ def main():
     parser.add_argument('--public-key', type=Path, required=True)
     args = parser.parse_args()
     processes = []
-    with tempfile.TemporaryDirectory(prefix='skillhold-stage06-process-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='skillhold-package-install-') as temporary:
         root = Path(temporary)
         root.chmod(0o700)
         manifest = json.loads((args.packages / 'release.json').read_text())

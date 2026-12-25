@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start isolated real server + two foreground clients for Stage 05 browser checks.
+"""Start isolated real server + two foreground clients for browser checks.
 Requires Release assemblies and restored Node workspace. Runtime credentials never leave
 an owner-only temporary root. Stop with Ctrl-C; --keep preserves runtime evidence.
 """
@@ -16,7 +16,7 @@ def main():
     parser.add_argument('--resume', type=pathlib.Path)
     parser.add_argument('--web-port', type=int, default=5175)
     args = parser.parse_args()
-    root = args.resume.resolve() if args.resume else pathlib.Path(tempfile.mkdtemp(prefix='skillhold-stage05-'))
+    root = args.resume.resolve() if args.resume else pathlib.Path(tempfile.mkdtemp(prefix='skillhold-two-device-'))
     prior = json.loads((root / 'runtime.json').read_text()) if args.resume else None
     os.chmod(root, 0o700)
     processes = []
@@ -130,10 +130,12 @@ def main():
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                pass
+            # Vite can outlive the pnpm process that started it and keep the port.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         if not args.keep and not args.resume:
             shutil.rmtree(root)
 

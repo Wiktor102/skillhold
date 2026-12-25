@@ -53,7 +53,7 @@ def main():
     if os.name == 'nt':
         parser.error('This installer acceptance requires Linux; native Windows remains a separate gate.')
     processes, logs = [], []
-    with tempfile.TemporaryDirectory(prefix='skillhold-stage09-process-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='skillhold-development-install-') as temporary:
         root = Path(temporary)
         api_port, web_port = free_port(), free_port()
         api_url = f'http://127.0.0.1:{api_port}'

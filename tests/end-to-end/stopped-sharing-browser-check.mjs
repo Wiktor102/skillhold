@@ -1,16 +1,16 @@
-// Run against stage05-fixture.py in disposable homes only.
+// Run against two-device-fixture.py in disposable homes only.
 import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { launchBrowser } from "./browser-fixture.mjs";
 const root = resolve(process.argv[2]);
-assert.ok(root.startsWith("/tmp/skillhold-stage05-"));
+assert.ok(root.startsWith("/tmp/skillhold-two-device-"));
 const runtime = JSON.parse(await readFile(join(root, "runtime.json"), "utf8"));
 const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/skill-library-retention");
 await mkdir(evidence, { recursive: true });
 const [a, b] = runtime.devices;
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
 page.setDefaultTimeout(30_000);
 page.on("dialog", dialog => dialog.accept());
@@ -148,7 +148,7 @@ try {
 		"PASS explicit stopped-exception re-share publishes the chosen local identity and rejoins its folder without changing the old global policy"
 	);
 } catch (error) {
-	await page.screenshot({ path: "/tmp/pr22-round2-browser-failed.png", fullPage: true });
+	await page.screenshot({ path: "/tmp/skillhold-stopped-sharing-failed.png", fullPage: true });
 	throw error;
 } finally {
 	await browser.close();
