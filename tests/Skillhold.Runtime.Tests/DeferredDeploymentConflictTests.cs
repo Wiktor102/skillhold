@@ -47,7 +47,7 @@ public sealed class DeferredDeploymentConflictTests {
 				new(Guid.NewGuid(), winner.RevisionId!.Value, resolution,
 					resolution == LibraryConflictResolution.KeepBoth ? "Incoming copy" : null));
 			_ = await sync.ReconcileAsync(CancellationToken.None);
-			Assert.Equal(LocalOutboxState.Failed, (await database.GetOutboxAsync(operationId))!.State);
+			Assert.Equal(LocalOutboxState.Failed, (await database.ListOutstandingOutboxAsync()).Single(entry => entry.OperationId == operationId).State);
 			Assert.True(await database.HasConflictResolutionAsync(skillId, conflict.ConflictId));
 			Assert.False(await database.HasConflictResolutionAsync(skillId, Guid.NewGuid()));
 			Assert.False(await database.HasConflictResolutionAsync(SkillId.New(), conflict.ConflictId));
@@ -64,7 +64,7 @@ public sealed class DeferredDeploymentConflictTests {
 			row => row.OperationId == unrelatedOperation && row.State == LocalOutboxState.Conflict);
 		Assert.DoesNotContain(await restarted.ListPendingAsync(CancellationToken.None), row => row.OperationId == operationId);
 		await using var durable = new LocalSyncDatabase(paths.StateDatabasePath);
-		Assert.Equal(LocalOutboxState.Succeeded, (await durable.GetOutboxAsync(operationId))!.State);
+		Assert.DoesNotContain(await durable.ListOutstandingOutboxAsync(), entry => entry.OperationId == operationId);
 		Assert.Equal("resolved", (await durable.GetOperationResultAsync(operationId))!.Outcome);
 	}
 

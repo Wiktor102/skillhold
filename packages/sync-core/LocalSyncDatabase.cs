@@ -50,35 +50,26 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			var applied = await ReadMigrationsAsync(connection, cancellationToken);
 			foreach (var migration in Migrations.Where(migration => !applied.Contains(migration.Version))) {
 				await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-				await using (var command = connection.CreateCommand()) {
-					command.Transaction = (SqliteTransaction)transaction;
-					command.CommandText = migration.Sql;
-					await command.ExecuteNonQueryAsync(cancellationToken);
-				}
+				await SqliteCommands.ExecuteAsync(connection, (SqliteTransaction)transaction,
+					migration.Sql, cancellationToken);
 
-				await using (var command = connection.CreateCommand()) {
-					command.Transaction = (SqliteTransaction)transaction;
-					command.CommandText =
-						$"INSERT OR IGNORE INTO {MigrationTable} (version, applied_at) VALUES ($version, $appliedAt);";
-					command.Parameters.AddWithValue("$version", migration.Version);
-					command.Parameters.AddWithValue("$appliedAt", DateTimeOffset.UtcNow.ToString("O"));
-					await command.ExecuteNonQueryAsync(cancellationToken);
-				}
+				await SqliteCommands.ExecuteAsync(connection, (SqliteTransaction)transaction,
+					$"INSERT OR IGNORE INTO {MigrationTable} (version, applied_at) VALUES ($version, $appliedAt);", cancellationToken,
+					("$version", migration.Version),
+					("$appliedAt", DateTimeOffset.UtcNow.ToString("O")));
 
 				await transaction.CommitAsync(cancellationToken);
 			}
 
 			// A process may have stopped after claiming work.  In-flight is a
 			// transient lease, not a durable terminal state.
-			await using (var command = connection.CreateCommand()) {
-				command.CommandText = """
+			await SqliteCommands.ExecuteAsync(connection, null,
+				"""
                     UPDATE local_outbox
                     SET state = 'Pending', updated_at = $updatedAt
                     WHERE state = 'InFlight';
-                    """;
-				command.Parameters.AddWithValue("$updatedAt", DateTimeOffset.UtcNow.ToString("O"));
-				await command.ExecuteNonQueryAsync(cancellationToken);
-			}
+                    """, cancellationToken,
+				("$updatedAt", DateTimeOffset.UtcNow.ToString("O")));
 
 			RestrictDatabaseFiles();
 			initialized = true;
@@ -91,14 +82,13 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		SkillId skillId, Guid conflictId, CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
+		await SqliteCommands.ExecuteAsync(connection, null,
+			"""
             INSERT OR IGNORE INTO local_conflict_resolutions (skill_id, conflict_id)
             VALUES ($skillId, $conflictId);
-            """;
-		command.Parameters.AddWithValue("$skillId", skillId.Value.ToString("D"));
-		command.Parameters.AddWithValue("$conflictId", conflictId.ToString("D"));
-		await command.ExecuteNonQueryAsync(cancellationToken);
+            """, cancellationToken,
+			("$skillId", skillId.Value.ToString("D")),
+			("$conflictId", conflictId.ToString("D")));
 	}
 
 	public async Task<bool> HasConflictResolutionAsync(
@@ -158,9 +148,8 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			return existing;
 		}
 
-		await using (var command = connection.CreateCommand()) {
-			command.Transaction = sqliteTransaction;
-			command.CommandText = """
+		await SqliteCommands.ExecuteAsync(connection, sqliteTransaction,
+			"""
                 INSERT INTO local_outbox (
                     operation_id, skill_id, expected_base_revision_id, operation_kind,
                     snapshot_json, state, attempt_count, next_attempt_at,
@@ -168,16 +157,14 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
                 VALUES (
                     $operationId, $skillId, $expectedBaseRevisionId, $operationKind,
                     $snapshotJson, 'Pending', 0, NULL, NULL, NULL, $createdAt, $updatedAt);
-                """;
-			AddText(command, "$operationId", request.OperationId.ToString());
-			AddText(command, "$skillId", request.SkillId.ToString());
-			AddNullableText(command, "$expectedBaseRevisionId", request.ExpectedBaseRevisionId?.ToString());
-			AddText(command, "$operationKind", request.Kind.ToString());
-			AddText(command, "$snapshotJson", snapshotJson);
-			AddText(command, "$createdAt", now.ToString("O"));
-			AddText(command, "$updatedAt", now.ToString("O"));
-			await command.ExecuteNonQueryAsync(cancellationToken);
-		}
+                """, cancellationToken,
+			("$operationId", request.OperationId.ToString()),
+			("$skillId", request.SkillId.ToString()),
+			("$expectedBaseRevisionId", request.ExpectedBaseRevisionId?.ToString()),
+			("$operationKind", request.Kind.ToString()),
+			("$snapshotJson", snapshotJson),
+			("$createdAt", now.ToString("O")),
+			("$updatedAt", now.ToString("O")));
 
 		await transaction.CommitAsync(cancellationToken);
 		return new LocalOutboxEntry(
@@ -193,14 +180,6 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			null,
 			now,
 			now);
-	}
-
-	public async Task<LocalOutboxEntry?> GetOutboxAsync(
-		OperationId operationId,
-		CancellationToken cancellationToken = default) {
-		await InitializeAsync(cancellationToken);
-		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		return await ReadOutboxByOperationAsync(connection, null, operationId, cancellationToken);
 	}
 
 	public async Task<IReadOnlyList<LocalOutboxEntry>> ListOutstandingOutboxAsync(
@@ -253,17 +232,15 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		}
 
 		foreach (var entry in entries) {
-			await using var command = connection.CreateCommand();
-			command.Transaction = sqliteTransaction;
-			command.CommandText = """
+			await SqliteCommands.ExecuteAsync(connection, sqliteTransaction,
+				"""
                 UPDATE local_outbox
                 SET state = 'InFlight', attempt_count = attempt_count + 1,
                     updated_at = $updatedAt
                 WHERE operation_id = $operationId AND state IN ('Pending', 'Failed');
-                """;
-			AddText(command, "$operationId", entry.OperationId.ToString());
-			AddText(command, "$updatedAt", current.ToString("O"));
-			await command.ExecuteNonQueryAsync(cancellationToken);
+                """, cancellationToken,
+				("$operationId", entry.OperationId.ToString()),
+				("$updatedAt", current.ToString("O")));
 		}
 
 		await transaction.CommitAsync(cancellationToken);
@@ -326,15 +303,14 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
+		return await SqliteCommands.ExecuteAsync(connection, null,
+			"""
             DELETE FROM local_outbox
             WHERE skill_id = $skillId AND operation_kind = 'Publish' AND operation_id <> $except
               AND (state = 'Pending' OR (state = 'Failed' AND last_error_code = 'offline'));
-            """;
-		AddText(command, "$skillId", skillId.ToString());
-		AddText(command, "$except", except?.ToString() ?? "");
-		return await command.ExecuteNonQueryAsync(cancellationToken);
+            """, cancellationToken,
+			("$skillId", skillId.ToString()),
+			("$except", except?.ToString() ?? ""));
 	}
 
 	public async Task<LocalOperationResult> CompleteOutboxAsync(
@@ -354,39 +330,19 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			new LocalOperationResult(operationId, outcome, responseJson, now),
 			cancellationToken);
 
-		await using (var command = connection.CreateCommand()) {
-			command.Transaction = sqliteTransaction;
-			command.CommandText = """
+		await SqliteCommands.ExecuteAsync(connection, sqliteTransaction,
+			"""
                 UPDATE local_outbox
                 SET state = 'Succeeded', next_attempt_at = NULL,
                     last_error_code = NULL, last_error_message = NULL,
                     updated_at = $updatedAt
                 WHERE operation_id = $operationId;
-                """;
-			AddText(command, "$operationId", operationId.ToString());
-			AddText(command, "$updatedAt", now.ToString("O"));
-			await command.ExecuteNonQueryAsync(cancellationToken);
-		}
+                """, cancellationToken,
+			("$operationId", operationId.ToString()),
+			("$updatedAt", now.ToString("O")));
 
 		await transaction.CommitAsync(cancellationToken);
 		return result;
-	}
-
-	public async Task<LocalOperationResult> RecordOperationResultAsync(
-		LocalOperationResult result,
-		CancellationToken cancellationToken = default) {
-		ArgumentNullException.ThrowIfNull(result);
-		ArgumentException.ThrowIfNullOrWhiteSpace(result.Outcome);
-		await InitializeAsync(cancellationToken);
-		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-		var saved = await InsertOperationResultAsync(
-			connection,
-			(SqliteTransaction)transaction,
-			result,
-			cancellationToken);
-		await transaction.CommitAsync(cancellationToken);
-		return saved;
 	}
 
 	public async Task<LocalOperationResult?> GetOperationResultAsync(
@@ -394,15 +350,7 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
-            SELECT operation_id, outcome, response_json, recorded_at
-            FROM local_operation_results
-            WHERE operation_id = $operationId;
-            """;
-		AddText(command, "$operationId", operationId.ToString());
-		await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-		return await reader.ReadAsync(cancellationToken) ? ReadOperationResult(reader) : null;
+		return await ReadOperationResultAsync(connection, null, operationId, cancellationToken);
 	}
 
 	public async Task UpsertSkillStateAsync(
@@ -411,8 +359,8 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		ArgumentNullException.ThrowIfNull(state);
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = """
+		await SqliteCommands.ExecuteAsync(connection, null,
+			"""
             INSERT INTO local_skill_state (
                 skill_id, applied_revision_id, tombstone_revision_id, name, updated_at)
             VALUES (
@@ -422,13 +370,12 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
                 tombstone_revision_id = excluded.tombstone_revision_id,
                 name = excluded.name,
                 updated_at = excluded.updated_at;
-            """;
-		AddText(command, "$skillId", state.SkillId.ToString());
-		AddNullableText(command, "$appliedRevisionId", state.AppliedRevisionId?.ToString());
-		AddNullableText(command, "$tombstoneRevisionId", state.TombstoneRevisionId?.ToString());
-		AddNullableText(command, "$name", state.Name);
-		AddText(command, "$updatedAt", state.UpdatedAt.ToString("O"));
-		await command.ExecuteNonQueryAsync(cancellationToken);
+            """, cancellationToken,
+			("$skillId", state.SkillId.ToString()),
+			("$appliedRevisionId", state.AppliedRevisionId?.ToString()),
+			("$tombstoneRevisionId", state.TombstoneRevisionId?.ToString()),
+			("$name", state.Name),
+			("$updatedAt", state.UpdatedAt.ToString("O")));
 	}
 
 	public async Task<LocalSkillState?> GetSkillStateAsync(
@@ -461,10 +408,7 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 	public async Task<long> GetServerCursorAsync(CancellationToken cancellationToken = default) {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText = "SELECT cursor FROM local_server_cursor WHERE singleton = 1;";
-		var value = await command.ExecuteScalarAsync(cancellationToken);
-		return Convert.ToInt64(value, CultureInfo.InvariantCulture);
+		return await ReadCursorAsync(connection, null, cancellationToken);
 	}
 
 	public async Task<LocalEventRecordResult> RecordProcessedEventAsync(
@@ -498,12 +442,9 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		}
 
 		if (isNew && cursor > currentCursor) {
-			await using var update = connection.CreateCommand();
-			update.Transaction = sqliteTransaction;
-			update.CommandText =
-				"UPDATE local_server_cursor SET cursor = $cursor WHERE singleton = 1 AND cursor < $cursor;";
-			update.Parameters.AddWithValue("$cursor", cursor);
-			await update.ExecuteNonQueryAsync(cancellationToken);
+			await SqliteCommands.ExecuteAsync(connection, sqliteTransaction,
+				"UPDATE local_server_cursor SET cursor = $cursor WHERE singleton = 1 AND cursor < $cursor;", cancellationToken,
+				("$cursor", cursor));
 			currentCursor = cursor;
 		}
 
@@ -517,12 +458,10 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		ArgumentOutOfRangeException.ThrowIfNegative(cursor);
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
-		await using var command = connection.CreateCommand();
-		command.CommandText =
-			"UPDATE local_server_cursor SET cursor = CASE WHEN cursor < $cursor THEN $cursor ELSE cursor END WHERE singleton = 1;";
-		command.Parameters.AddWithValue("$cursor", cursor);
-		await command.ExecuteNonQueryAsync(cancellationToken);
-		return await GetServerCursorFromConnectionAsync(connection, cancellationToken);
+		await SqliteCommands.ExecuteAsync(connection, null,
+			"UPDATE local_server_cursor SET cursor = CASE WHEN cursor < $cursor THEN $cursor ELSE cursor END WHERE singleton = 1;", cancellationToken,
+			("$cursor", cursor));
+		return await ReadCursorAsync(connection, null, cancellationToken);
 	}
 
 	public async ValueTask DisposeAsync() {
@@ -575,17 +514,15 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			return existing;
 		}
 
-		await using var command = connection.CreateCommand();
-		command.Transaction = transaction;
-		command.CommandText = """
+		await SqliteCommands.ExecuteAsync(connection, transaction,
+			"""
             INSERT INTO local_operation_results (operation_id, outcome, response_json, recorded_at)
             VALUES ($operationId, $outcome, $responseJson, $recordedAt);
-            """;
-		AddText(command, "$operationId", result.OperationId.ToString());
-		AddText(command, "$outcome", result.Outcome);
-		AddNullableText(command, "$responseJson", result.ResponseJson);
-		AddText(command, "$recordedAt", result.RecordedAt.ToString("O"));
-		await command.ExecuteNonQueryAsync(cancellationToken);
+            """, cancellationToken,
+			("$operationId", result.OperationId.ToString()),
+			("$outcome", result.Outcome),
+			("$responseJson", result.ResponseJson),
+			("$recordedAt", result.RecordedAt.ToString("O")));
 		return result;
 	}
 
@@ -676,7 +613,7 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 
 	private static async Task<LocalOperationResult?> ReadOperationResultAsync(
 		SqliteConnection connection,
-		SqliteTransaction transaction,
+		SqliteTransaction? transaction,
 		OperationId operationId,
 		CancellationToken cancellationToken) {
 		await using var command = connection.CreateCommand();
@@ -693,18 +630,10 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 
 	private static async Task<long> ReadCursorAsync(
 		SqliteConnection connection,
-		SqliteTransaction transaction,
+		SqliteTransaction? transaction,
 		CancellationToken cancellationToken) {
 		await using var command = connection.CreateCommand();
 		command.Transaction = transaction;
-		command.CommandText = "SELECT cursor FROM local_server_cursor WHERE singleton = 1;";
-		return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
-	}
-
-	private static async Task<long> GetServerCursorFromConnectionAsync(
-		SqliteConnection connection,
-		CancellationToken cancellationToken) {
-		await using var command = connection.CreateCommand();
 		command.CommandText = "SELECT cursor FROM local_server_cursor WHERE singleton = 1;";
 		return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
 	}
@@ -746,9 +675,8 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		var connection = new SqliteConnection(builder.ToString());
 		try {
 			await connection.OpenAsync(cancellationToken);
-			await using var command = connection.CreateCommand();
-			command.CommandText = "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;";
-			await command.ExecuteNonQueryAsync(cancellationToken);
+			await SqliteCommands.ExecuteAsync(connection, null,
+				"PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;", cancellationToken);
 			return connection;
 		} catch {
 			await connection.DisposeAsync();
