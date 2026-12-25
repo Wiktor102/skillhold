@@ -46,7 +46,7 @@ jobs:
             - name: Build genuinely newer protocol-compatible peer
               run: dotnet publish apps/agent/Skillhold.Agent.csproj -c Release --no-restore -p:Version=0.7.1 -o .artifacts/release-acceptance/agent-next
             - name: Run native process acceptance in disposable roots
-              run: python tests/end-to-end/stage08-process-check.py --primary-agent .artifacts/release-acceptance/agent-current/Skillhold.Agent.dll --peer-agent .artifacts/release-acceptance/agent-next/Skillhold.Agent.dll
+              run: python tests/end-to-end/two-device-sync-check.py --primary-agent .artifacts/release-acceptance/agent-current/Skillhold.Agent.dll --peer-agent .artifacts/release-acceptance/agent-next/Skillhold.Agent.dll
 
     backup-restore:
         name: Offline backup and fresh-server restore
@@ -68,7 +68,7 @@ jobs:
             - name: Verify offline backup safety and fresh-server restore
               run: |
                   python -m unittest discover -s tests/operations -p 'test_*.py'
-                  python tests/end-to-end/stage08-restore-check.py
+                  python tests/end-to-end/server-backup-restore-check.py
 
     dashboard-editor:
         name: Dashboard editor, keyboard and sign-in recovery
@@ -100,7 +100,7 @@ jobs:
                   PLAYWRIGHT_MODULE: ${{ runner.temp }}/skillhold-browser/node_modules/playwright/index.mjs
                   EVIDENCE_DIR: ${{ runner.temp }}/skillhold-browser-evidence
                   CHROMIUM_PATH: /usr/bin/google-chrome
-              run: node tests/end-to-end/stage08-browser-check.mjs
+              run: node tests/end-to-end/editor-browser-check.mjs
             - uses: actions/upload-artifact@v7
               if: success()
               with:

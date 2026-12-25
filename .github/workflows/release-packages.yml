@@ -38,7 +38,7 @@ jobs:
                   python3 tests/install/test-package.py
                   sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh
             - name: Verify actual client replacement and rollback
-              run: python3 -u tests/end-to-end/stage07-process-check.py
+              run: python3 -u tests/end-to-end/client-update-check.py
             - name: Build signed development packages locally
               shell: bash
               run: |
@@ -52,7 +52,7 @@ jobs:
                   version=$(cat VERSION)
                   tar -xzf "$RUNNER_TEMP/skillhold-packages/skillhold-client-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/skillhold-client-check"
                   "$RUNNER_TEMP/skillhold-client-check/bin/Skillhold.Agent" --version
-                  python3 tests/end-to-end/stage06-process-check.py --packages "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem"
+                  python3 tests/end-to-end/package-install-check.py --packages "$RUNNER_TEMP/skillhold-packages" --public-key "$trust_root/public.pem"
             - name: Retain development package evidence
               uses: actions/upload-artifact@v7
               with:

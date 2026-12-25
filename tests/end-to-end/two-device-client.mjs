@@ -66,7 +66,7 @@ export async function controlClient(fixtureRoot, label, action) {
 
 if (import.meta.main) {
 	const [fixtureRoot, label, action, extra] = process.argv.slice(2);
-	const usage = "Usage: node tests/end-to-end/stage05-client.mjs FIXTURE_ROOT A|B start|stop|restart";
+	const usage = "Usage: node tests/end-to-end/two-device-client.mjs FIXTURE_ROOT A|B start|stop|restart";
 	if (["-h", "--help"].includes(fixtureRoot)) {
 		console.log(usage);
 		process.exit(0);

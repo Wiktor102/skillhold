@@ -1,13 +1,12 @@
-// Run with the isolated stage05-fixture.py harness. No real personal directories.
-// PLAYWRIGHT_MODULE may point to a separately installed Playwright index.mjs.
+// Run with the isolated two-device-fixture.py harness. No real personal directories.
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { launchBrowser } from "./browser-fixture.mjs";
 const root = resolve(process.argv[2]);
 const runtime = JSON.parse(await readFile(join(root, "runtime.json"), "utf8"));
-assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
+assert.ok(root.startsWith("/tmp/skillhold-two-device-"), "Use a disposable fixture root");
 const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/skill-library");
 await mkdir(evidence, { recursive: true });
 const a = runtime.devices.find(d => d.label === "A");
@@ -20,7 +19,7 @@ await writeFile(join(collision, "private.bin"), new Uint8Array([0, 128, 255]));
 const system = join(a.home, ".codex/skills/.system/browser-builtin");
 await mkdir(system, { recursive: true });
 await writeFile(join(system, "SKILL.md"), "# Synthetic Codex built-in\nRead only.\n");
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 page.setDefaultTimeout(20_000);

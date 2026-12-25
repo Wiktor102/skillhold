@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateKeyPairSync, sign, constants, createHash } from "node:crypto";
 import { evidenceDirectory, launchBrowser, localhostCertificate, startServer } from "./browser-fixture.mjs";
-const root = await mkdtemp(join(tmpdir(), "skillhold-stage10-browser-"));
-const evidence = await evidenceDirectory("stage10");
+const root = await mkdtemp(join(tmpdir(), "skillhold-windows-download-"));
+const evidence = await evidenceDirectory("windows-download");
 // Bytes test signed-catalog delivery only. This is not an installable MSIX.
-const fixtureBytes = Buffer.from("SYNTHETIC STAGE10 DOWNLOAD FIXTURE. NOT A WINDOWS PACKAGE.\n");
+const fixtureBytes = Buffer.from("SYNTHETIC WINDOWS DOWNLOAD FIXTURE. NOT A WINDOWS PACKAGE.\n");
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const keys = generateKeyPairSync("rsa", { modulusLength: 3072 });
 const publicKey = keys.publicKey.export({ type: "spki", format: "pem" });
 const keyPath = join(root, "fixture-public-key.pem");
 await writeFile(keyPath, publicKey);
 const sourceCommit = "0123456789abcdef0123456789abcdef01234567";
-const inputFingerprint = hash(Buffer.from("stage10 fixture inputs"));
+const inputFingerprint = hash(Buffer.from("windows download fixture inputs"));
 const nativeFile = "skillhold-client-0.8.0-windows-x64.msix";
 const devRoot = join(root, "development-packages");
 const currentBuild = join(root, "current-build.json");
@@ -234,7 +234,7 @@ try {
 	}
 	await writeFile(join(evidence, "results.json"), JSON.stringify(results, null, 2) + "\n");
 	console.log(
-		"Stage 10 browser acceptance passed using real isolated servers and synthetic signed download fixtures. Native Windows behavior remains unverified."
+		"Windows download browser acceptance passed using real isolated servers and synthetic signed download fixtures. Native Windows behavior remains unverified."
 	);
 } finally {
 	await browser.close();

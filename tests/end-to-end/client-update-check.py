@@ -81,7 +81,7 @@ def main():
     parser.add_argument('--fixtures', type=Path)
     parser.add_argument('--keep-root', type=Path, help='Keep fixture logs/state at this new directory')
     args = parser.parse_args()
-    temporary = tempfile.TemporaryDirectory(prefix='skillhold-stage07-process-') if not args.keep_root else None
+    temporary = tempfile.TemporaryDirectory(prefix='skillhold-client-update-') if not args.keep_root else None
     root = Path(temporary.name) if temporary else args.keep_root.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=temporary is not None)
     processes = []
@@ -354,7 +354,7 @@ def main():
         assert shared.read_bytes() == edited and (config / 'device.json').read_bytes() == identity
         print('PASS interrupted download is retried and preserves the outstanding edit')
 
-        print('Stage 07 Linux process acceptance passed; native systemd/Windows remain separate checks.')
+        print('Linux client update acceptance passed; native systemd/Windows remain separate checks.')
     finally:
         if host:
             host.shutdown()
