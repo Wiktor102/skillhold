@@ -382,13 +382,6 @@ public sealed class NotificationJournal : IAsyncDisposable {
 		return new(deviceId, sequence, sequence > current);
 	}
 
-	public async Task<NotificationCursor> GetCursorAsync(Guid deviceId, CancellationToken cancellationToken = default) {
-		await EnsureInitializedAsync(cancellationToken);
-		await using var connection = await OpenConnectionAsync(cancellationToken);
-		var sequence = await ReadCursorAsync(connection, deviceId, cancellationToken);
-		return new(deviceId, sequence, await ReadLastSeenAsync(connection, deviceId, cancellationToken));
-	}
-
 	public async Task<NotificationJournalStatus> GetStatusAsync(Guid deviceId, CancellationToken cancellationToken = default) {
 		await EnsureInitializedAsync(cancellationToken);
 		await using var connection = await OpenConnectionAsync(cancellationToken);
@@ -451,15 +444,6 @@ public sealed class NotificationJournal : IAsyncDisposable {
 		AddText(command, "$deviceId", deviceId.ToString("D"));
 		var value = await command.ExecuteScalarAsync(cancellationToken);
 		return value is null || value is DBNull ? 0 : Convert.ToInt64(value, CultureInfo.InvariantCulture);
-	}
-
-	private static async Task<DateTimeOffset?> ReadLastSeenAsync(SqliteConnection connection, Guid deviceId,
-		CancellationToken cancellationToken) {
-		await using var command = connection.CreateCommand();
-		command.CommandText = "SELECT last_seen_at FROM notification_delivery_cursors WHERE device_id = $deviceId;";
-		AddText(command, "$deviceId", deviceId.ToString("D"));
-		var value = await command.ExecuteScalarAsync(cancellationToken) as string;
-		return value is null ? null : DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 	}
 
 	private async Task TouchCursorAsync(SqliteConnection connection, Guid deviceId, CancellationToken cancellationToken) {

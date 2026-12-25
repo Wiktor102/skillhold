@@ -23,7 +23,7 @@ public sealed class NotificationJournalTests(ITestOutputHelper output) {
 		}
 
 		await fixture.RestartAsync();
-		Assert.Equal(appended.Sequence, (await fixture.Journal.GetCursorAsync(device)).AcknowledgedSequence);
+		Assert.Equal(appended.Sequence, (await fixture.Journal.GetStatusAsync(device)).AcknowledgedSequence);
 		Assert.Equal(1, (await fixture.Journal.GetStatusAsync(device)).UnresolvedCount);
 		Assert.False((await fixture.Journal.AppendAsync(new NotificationEvent(
 			"handle-lifetime", NotificationKind.Failure))).Published);

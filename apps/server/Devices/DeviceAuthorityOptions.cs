@@ -138,8 +138,6 @@ internal sealed record AuthenticatedDevice(Guid DeviceId, Guid CredentialId, int
 
 internal sealed record AuthenticatedPendingPairing(Guid PairingId, int NegotiatedProtocol, byte[] SecretHash);
 
-internal sealed record DeviceConnection(Guid DeviceId, Guid CredentialId, string ConnectionId);
-
 public enum PairingDecisionOutcome {
 	Approved,
 	Rejected,

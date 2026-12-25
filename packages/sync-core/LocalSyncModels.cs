@@ -284,8 +284,8 @@ public sealed record LocalEventRecordResult(
 	long CurrentCursor);
 
 /// <summary>
-/// The local SQLite file and immutable snapshot cache locations.  A data root is
-/// useful for foreground tests and lets the background service avoid ambient paths.
+/// The local SQLite file location. A data root is useful for foreground tests and
+/// lets the background service avoid ambient paths.
 /// </summary>
 public sealed record LocalSyncPaths {
 	public LocalSyncPaths(string dataRoot) {
@@ -296,10 +296,6 @@ public sealed record LocalSyncPaths {
 	public string DataRoot { get; }
 
 	public string DatabasePath => Path.Combine(DataRoot, "state.sqlite3");
-
-	public string SnapshotRoot => Path.Combine(DataRoot, "snapshots");
-
-	public string JournalsRoot => Path.Combine(DataRoot, "journals");
 }
 
 public sealed record LocalSnapshotFileDocument(

@@ -153,25 +153,6 @@ public static class PortablePath {
 	}
 
 	/// <summary>
-	/// Attempts to canonicalize a path without throwing for expected validation failures.
-	/// </summary>
-	public static bool TryNormalizeAndValidate(
-		string relativePath,
-		out string? normalizedPath,
-		out PortablePathException? error,
-		PortableLibraryLimits? limits = null) {
-		try {
-			normalizedPath = NormalizeAndValidate(relativePath, limits);
-			error = null;
-			return true;
-		} catch (PortablePathException exception) {
-			normalizedPath = null;
-			error = exception;
-			return false;
-		}
-	}
-
-	/// <summary>
 	/// Computes the conservative collision key used for case-insensitive and
 	/// Unicode-normalization-insensitive filesystems, including compatibility forms.
 	/// Stored spelling uses NFC; collision keys use NFKC without rewriting file names.

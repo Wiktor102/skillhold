@@ -33,7 +33,3 @@ public sealed record LoginResult(
 	AuthOperationStatus Status,
 	SessionTicket? Session = null,
 	DateTimeOffset? RetryAfter = null);
-
-public sealed record SessionValidationResult(
-	AuthOperationStatus Status,
-	SessionContext? Session = null);

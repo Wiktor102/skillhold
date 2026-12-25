@@ -81,11 +81,6 @@ public sealed record NotificationAppendResult(
 	long? Sequence,
 	string SourceEventId);
 
-public sealed record NotificationCursor(
-	Guid DeviceId,
-	long AcknowledgedSequence,
-	DateTimeOffset? LastSeenAt);
-
 public sealed record NotificationAckResult(
 	Guid DeviceId,
 	long AcknowledgedSequence,
