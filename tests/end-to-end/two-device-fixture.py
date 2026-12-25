@@ -130,10 +130,12 @@ def main():
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                pass
+            # Vite can outlive the pnpm process that started it and keep the port.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         if not args.keep and not args.resume:
             shutil.rmtree(root)
 
