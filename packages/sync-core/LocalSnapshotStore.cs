@@ -36,7 +36,7 @@ public sealed class LocalSnapshotStore {
 		CancellationToken cancellationToken = default) {
 		ArgumentNullException.ThrowIfNull(snapshot);
 		_ = LocalSnapshot.FromPortable(snapshot).ToPortable(limits);
-		await EnsureDirectoriesAsync(cancellationToken);
+		EnsureDirectories(cancellationToken);
 
 		var destination = GetDestination(snapshot.SkillId, snapshot.RevisionId);
 		PortableSkillSnapshot? existing = null;
@@ -49,10 +49,7 @@ public sealed class LocalSnapshotStore {
 			}
 		}
 		if (existing is not null) {
-			if (!string.Equals(existing.ManifestSha256, snapshot.ManifestSha256, StringComparison.Ordinal)) {
-				throw new IOException(
-					$"The immutable local snapshot {snapshot.SkillId}/{snapshot.RevisionId} already has different bytes.");
-			}
+			ValidateExisting(existing, snapshot);
 
 			return;
 		}
@@ -76,10 +73,7 @@ public sealed class LocalSnapshotStore {
 			// immutable bytes are authoritative, but must still validate.
 			DeleteDirectoryIfPresent(stage);
 			existing = await ReadAsync(snapshot.SkillId, snapshot.RevisionId, cancellationToken);
-			if (!string.Equals(existing.ManifestSha256, snapshot.ManifestSha256, StringComparison.Ordinal)) {
-				throw new IOException(
-					$"The immutable local snapshot {snapshot.SkillId}/{snapshot.RevisionId} already has different bytes.");
-			}
+			ValidateExisting(existing, snapshot);
 		}
 
 		RestrictDirectory(destination);
@@ -108,8 +102,8 @@ public sealed class LocalSnapshotStore {
 	public bool Exists(SkillId skillId, RevisionId revisionId) =>
 		File.Exists(Path.Combine(GetDestination(skillId, revisionId), SnapshotFileName));
 
-	public async Task RecoverAsync(CancellationToken cancellationToken = default) {
-		await EnsureDirectoriesAsync(cancellationToken);
+	public Task RecoverAsync(CancellationToken cancellationToken = default) {
+		EnsureDirectories(cancellationToken);
 		foreach (var stage in Directory.EnumerateDirectories(stagingRoot)) {
 			cancellationToken.ThrowIfCancellationRequested();
 			Directory.Delete(stage, recursive: true);
@@ -123,15 +117,22 @@ public sealed class LocalSnapshotStore {
 				File.Delete(journal);
 			}
 		}
+		return Task.CompletedTask;
 	}
 
-	private async Task EnsureDirectoriesAsync(CancellationToken cancellationToken) {
+	private static void ValidateExisting(PortableSkillSnapshot existing, PortableSkillSnapshot snapshot) {
+		if (!string.Equals(existing.ManifestSha256, snapshot.ManifestSha256, StringComparison.Ordinal)) {
+			throw new IOException(
+				$"The immutable local snapshot {snapshot.SkillId}/{snapshot.RevisionId} already has different bytes.");
+		}
+	}
+
+	private void EnsureDirectories(CancellationToken cancellationToken) {
 		cancellationToken.ThrowIfCancellationRequested();
 		Directory.CreateDirectory(root);
 		Directory.CreateDirectory(stagingRoot);
 		RestrictDirectory(root);
 		RestrictDirectory(stagingRoot);
-		await Task.CompletedTask;
 	}
 
 	private string GetDestination(SkillId skillId, RevisionId revisionId) =>
