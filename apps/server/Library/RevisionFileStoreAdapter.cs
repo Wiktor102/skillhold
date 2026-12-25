@@ -22,28 +22,25 @@ internal sealed class RevisionFileStoreAdapter(
 				file.IsExecutable,
 				file.Sha256)).ToArray(),
 			snapshot.Manifest.Files);
-		await store.StageAsync(request, cancellationToken);
-		await store.PublishAsync(new OperationId(operationId), cancellationToken);
-	}
-
-	public async Task CompleteAsync(Guid operationId, CancellationToken cancellationToken) {
-		var id = new OperationId(operationId);
-		await store.MarkDatabaseReadyAsync(id, cancellationToken);
-		await store.AcknowledgeAsync(id, cancellationToken);
+		try {
+			await store.SaveAsync(request, cancellationToken);
+		} catch (RevisionFileStoreOperationException exception) {
+			throw new LibraryException(409, "operation_reused", "The operation ID was already used for a different request.", exception);
+		}
 	}
 
 	public async Task<PortableSkillSnapshot> ReadAsync(
 		Guid skillId,
 		Guid revisionId,
 		CancellationToken cancellationToken) {
-		var stored = await store.GetRevisionAsync(
-			new SkillId(skillId),
-			new RevisionId(revisionId),
-			cancellationToken) ?? throw new LibraryException(
-				503,
-				"revision_content_missing",
-				"The revision metadata exists, but its immutable content is unavailable.");
 		try {
+			var stored = await store.GetRevisionAsync(
+				new SkillId(skillId),
+				new RevisionId(revisionId),
+				cancellationToken) ?? throw new LibraryException(
+					503,
+					"revision_content_missing",
+					"The revision metadata exists, but its immutable content is unavailable.");
 			return PortableSkillSnapshot.Create(
 				stored.Manifest.SkillId,
 				stored.Manifest.RevisionId,
@@ -55,7 +52,7 @@ internal sealed class RevisionFileStoreAdapter(
 					limits)),
 				stored.Manifest.Scope,
 				limits);
-		} catch (PortableLibraryValidationException exception) {
+		} catch (Exception exception) when (exception is PortableLibraryValidationException or RevisionFileStoreValidationException or IOException or UnauthorizedAccessException) {
 			throw new LibraryException(
 				503,
 				"revision_content_corrupt",

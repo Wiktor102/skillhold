@@ -26,7 +26,7 @@ Use a fresh server data directory for this release. There is no migration from s
 
 The dashboard can create, edit, import and export skills without a paired computer. For local editing or coding-agent access, pair the companion on each computer, including the server host. Edit the installed folder under `~/.agents/skills`.
 
-Skillhold stores immutable revisions in `Library__StoreRoot` (default `apps/server/data/library-store` in the repository). Keep that directory private and set an absolute path for hosted installations. [Back up and restore](../operations/runbook.md) the complete store, including its journal and staging files, together with the SQLite database. SQLite alone contains no skill bytes.
+Skillhold stores immutable revisions in `Library__StoreRoot` (default `apps/server/data/library-store` in the repository). Keep that directory private and set an absolute path for hosted installations. [Back up and restore](../operations/runbook.md) the complete store, including staging and any legacy journal files, together with the SQLite database. SQLite alone contains no skill bytes. New revisions are flushed and renamed before SQLite commits their metadata. Startup removes leftover staging directories and ignores legacy `journal/` and `state.json`; missing or damaged revisions fail when read rather than blocking startup.
 
 Each revision accepts at most 2,000 files, 16 MiB per file and 64 MiB total by default. Configure `Library__MaximumFileCount`, `Library__MaximumFileBytes` and `Library__MaximumTotalBytes` to change those limits. The server also raises Kestrel's request-body limit enough to carry the configured bytes as base64 JSON. A reverse proxy must allow the same request size.
 
