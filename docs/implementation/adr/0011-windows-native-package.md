@@ -12,10 +12,11 @@ AppContainer application or a Windows service. Fully logged-out sync remains
 unsupported. The Linux installer stays separate.
 
 MSIX meets the documented access and lifecycle requirements. No concrete
-limitation justifies switching to MSI. The runnable
-[prototype source](../../../install/windows/msix-prototype/README.md) packages
-the existing agent/tray and exposes the remaining Windows checks. Source and
-Microsoft documentation establish feasibility, not a passed Windows experiment.
+limitation justifies switching to MSI. The runnable prototype packaged
+the existing agent/tray and exposed the remaining Windows checks. It was removed
+once the production package replaced it; see `install/windows/msix-prototype/` in
+git history at `f5e6d7e`. Source and Microsoft documentation establish
+feasibility, not a passed Windows experiment.
 No Windows build, package registration or desktop session was available here.
 
 ## Findings
@@ -69,7 +70,7 @@ lifecycle contract. Production packaging uses the single `SkillholdStartup`
 activation described above and owns graphical pairing. The coordinator owns
 numeric version mapping, release trust and update-state integration. The
 Windows application worker owns lifecycle and first-run UI. The feasibility
-worker owns only this ADR and `install/windows/msix-prototype/`.
+worker owned only this ADR and the prototype.
 
 ## Native gates
 

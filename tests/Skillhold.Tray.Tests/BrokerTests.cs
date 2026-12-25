@@ -29,18 +29,18 @@ public sealed class BrokerTests {
 			await Task.Delay(100);
 			Assert.False(shown.Task.IsCompleted);
 			Assert.Equal(historical ? appended.Sequence!.Value : 0,
-				(await journal.GetCursorAsync(device)).AcknowledgedSequence);
+				(await journal.GetStatusAsync(device)).AcknowledgedSequence);
 			Volatile.Write(ref available, 1);
 			var notification = await shown.Task.WaitAsync(TimeSpan.FromSeconds(10));
 			Assert.True(notification.IsUnresolved);
 			Assert.True(notification.IsCatchUp);
 			Assert.Equal(appended.Sequence, notification.LastSequence);
 			var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
-			while ((await journal.GetCursorAsync(device)).AcknowledgedSequence < appended.Sequence!.Value &&
+			while ((await journal.GetStatusAsync(device)).AcknowledgedSequence < appended.Sequence!.Value &&
 				   DateTimeOffset.UtcNow < deadline) {
 				await Task.Delay(20);
 			}
-			Assert.Equal(appended.Sequence, (await journal.GetCursorAsync(device)).AcknowledgedSequence);
+			Assert.Equal(appended.Sequence, (await journal.GetStatusAsync(device)).AcknowledgedSequence);
 		} finally {
 			Directory.Delete(root, recursive: true);
 		}

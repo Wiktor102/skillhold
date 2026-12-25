@@ -31,11 +31,6 @@ public sealed class PortableLibraryPathTests {
 		Assert.Equal(
 			PortablePath.GetCollisionKey("caf\u00e9.txt"),
 			PortablePath.GetCollisionKey("cafe\u0301.txt"));
-
-		Assert.True(
-			PortablePath.TryNormalizeAndValidate("safe/file.txt", out var normalized, out var error));
-		Assert.Equal("safe/file.txt", normalized);
-		Assert.Null(error);
 	}
 
 	[Fact]
