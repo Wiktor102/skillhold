@@ -135,7 +135,7 @@ startup and restrictions, and mark unavailable native checks `UNVERIFIED`.
 
 ## Desktop acceptance checklist
 
-See the [current status](PROGRESS.md#still-unproven) for the status of individual
+See the [current status](PROGRESS.md#not-checked-yet) for the status of individual
 checks.
 
 - Verify dependency loading and signed installation on clean Windows 11 images

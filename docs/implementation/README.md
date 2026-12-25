@@ -1,13 +1,11 @@
 # Implementation guide
 
-Start with [current status](PROGRESS.md). Stages 00 through 10A are merged,
-including the Windows companion UI in [PR #24](https://github.com/Wiktor102/skills-sync/pull/24).
-Native and production acceptance still have open checks.
+Start with [current status](PROGRESS.md): what works, what nobody has checked yet and
+what comes next.
 
-Stage 11 Docker hosting is in [PR #55](https://github.com/Wiktor102/skills-sync/pull/55).
-Stage 12 release publishing has not started. Use the [launch messages](LAUNCH-PROMPTS.md)
-and the [Stage 11](prompts/11-docker-hosting.md) or
-[Stage 12](prompts/12-release-publishing.md) prompt for remaining work.
+Two larger pieces remain. [Docker hosting](prompts/11-docker-hosting.md) is in
+[PR #55](https://github.com/Wiktor102/skills-sync/pull/55). [Release publishing](prompts/12-release-publishing.md)
+has not started. The [launch messages](LAUNCH-PROMPTS.md) start an agent on either one.
 Read the shared brief, current status, review checklist and relevant guides first.
 Verify the actual base and intervening changes before starting.
 
@@ -26,5 +24,5 @@ Verify the actual base and intervening changes before starting.
 - [Browser fixture results](stage05-browser-results.md): repeatable fixture instructions
   and historical browser evidence.
 
-Completed-stage prompts and handoffs are available through the commit named in
+Prompts and handoffs for finished work are available through the commit named in
 PROGRESS.md. A recorded assertion is not proof; inspect the code and evidence.

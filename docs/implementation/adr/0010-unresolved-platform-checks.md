@@ -1,6 +1,6 @@
 # ADR-0010: Evidence required for platform claims
 
-- Status: Accepted; current checks are in [implementation status](../PROGRESS.md#still-unproven)
+- Status: Accepted; current checks are in [implementation status](../PROGRESS.md#not-checked-yet)
 - Date: 2026-09-21
 
 ## Context
