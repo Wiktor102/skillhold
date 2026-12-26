@@ -47,9 +47,11 @@ def verify_payload(path, version, commit, component, key, publisher, numeric):
             require(native == {"schemaVersion": 1, "packageName": "Skillhold", "publisher": publisher,
                                "releaseOrigin": "https://github.com/Wiktor102/skillhold/releases/download",
                                "development": False}, "Unexpected MSIX trust settings")
+            # Windows ignores case, and the Windows App SDK ships Microsoft.ui.xaml.dll in lower case.
+            sizes = {entry.filename.lower(): entry.file_size for entry in archive.infolist()}
             for name in ("AppxSignature.p7x", "Skillhold.Agent.exe", "Skillhold.Tray.exe",
                          "tray/Skillhold.Tray.dll", "tray/Microsoft.UI.Xaml.dll", "updater/Skillhold.Updater.exe"):
-                require(archive.getinfo(name).file_size > 0, f"Missing Windows payload: {name}")
+                require(sizes.get(name.lower(), 0) > 0, f"Missing Windows payload: {name}")
     else:
         with tarfile.open(path, "r:gz") as archive:
             metadata(lambda name: archive.extractfile(name).read())

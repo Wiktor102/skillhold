@@ -49,7 +49,7 @@ class InventoryTests(unittest.TestCase):
                     archive.writestr('native-package.json', json.dumps(dict(schemaVersion=1, packageName='Skillhold',
                         publisher=PUBLISHER, releaseOrigin=ORIGIN, development=False)))
                     for name in ('AppxSignature.p7x', 'Skillhold.Agent.exe', 'Skillhold.Tray.exe',
-                                 'tray/Skillhold.Tray.dll', 'tray/Microsoft.UI.Xaml.dll', 'updater/Skillhold.Updater.exe'):
+                                 'tray/Skillhold.Tray.dll', 'tray/Microsoft.ui.xaml.dll', 'updater/Skillhold.Updater.exe'):
                         archive.writestr(name, 'fixture')
             else:
                 folder = self.root / component
@@ -83,6 +83,18 @@ class InventoryTests(unittest.TestCase):
     def test_refuses_changed_archive_bytes(self):
         (self.output / self.manifest['artifacts'][0]['fileName']).write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError, 'match signed manifest'):
+            self.check()
+
+    def test_refuses_a_windows_package_without_the_interface_library(self):
+        artifact = self.manifest['artifacts'][-1]
+        path = self.output / artifact['fileName']
+        with zipfile.ZipFile(path) as archive:
+            entries = {name: archive.read(name) for name in archive.namelist() if 'xaml' not in name}
+        with zipfile.ZipFile(path, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        artifact.update(sha256=hashlib.sha256(path.read_bytes()).hexdigest(), sizeBytes=path.stat().st_size)
+        with self.assertRaisesRegex(ValueError, 'Missing Windows payload'):
             self.check()
 
     def test_refuses_a_missing_signed_platform(self):
