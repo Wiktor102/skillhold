@@ -78,12 +78,15 @@ public sealed class ReleaseDownloadTests : IDisposable {
 
 	[Theory]
 	[InlineData("https://release-assets.githubusercontent.com/asset?signature=synthetic", true)]
+	[InlineData("https://renamed-assets.githubusercontent.com/asset?signature=synthetic", true)]
 	[InlineData("https://attacker.example.invalid/asset", false)]
+	[InlineData("https://attackergithubusercontent.com/asset", false)]
+	[InlineData("https://attacker.example.invalid/.githubusercontent.com/asset", false)]
 	[InlineData("https://release-assets.githubusercontent.com.attacker.example.invalid/asset", false)]
 	[InlineData("https://user:secret@release-assets.githubusercontent.com/asset", false)]
 	[InlineData("https://release-assets.githubusercontent.com:8443/asset", false)]
 	[InlineData("http://release-assets.githubusercontent.com/asset", false)]
-	public void GitHubRedirectsAreLimitedToTheReleaseAssetHost(string target, bool allowed) =>
+	public void GitHubRedirectsAreLimitedToGitHubAssetHosts(string target, bool allowed) =>
 		Assert.Equal(allowed, ReleaseTrustPolicy.AllowsRedirect(new Uri(ReleaseTrustPolicy.GitHubReleaseOrigin), new Uri(target)));
 
 	[Fact]

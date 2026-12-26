@@ -784,15 +784,27 @@ fetch_https() {
         case ${result%%:*} in
             200) return 0 ;;
             301|302|303|307|308) ;;
-            *) return 1 ;;
+            *) warn "release download returned HTTP ${result%%:*}"; return 1 ;;
         esac
         [ "$redirects" -lt 5 ] || return 1
         redirects=$((redirects + 1))
         source_url=${result#*:}
-        case $source_url in
-            "$REDIRECT_ORIGIN"/*) ;;
-            *) return 1 ;;
-        esac
+        if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
+            # GitHub has renamed its asset host before, so accept its whole asset domain.
+            case $source_url in https://*) ;; *) return 1 ;; esac
+            asset_host=${source_url#https://}
+            asset_host=${asset_host%%/*}
+            case $asset_host in
+                *[!a-z0-9.-]*) return 1 ;;
+                *.githubusercontent.com) ;;
+                *) return 1 ;;
+            esac
+        else
+            case $source_url in
+                "$REDIRECT_ORIGIN"/*) ;;
+                *) return 1 ;;
+            esac
+        fi
     done
 }
 
@@ -816,9 +828,7 @@ u.port
 if u.hostname == "github.com":
     if sys.argv[1] != sys.argv[2]:
         raise SystemExit(1)
-    print("https://release-assets.githubusercontent.com")
-else:
-    print("https://" + u.netloc)
+print("https://" + u.netloc)
 URLPY
     ) || die "release origin is invalid"
     if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then

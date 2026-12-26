@@ -16,9 +16,12 @@ public static class ReleaseTrustPolicy {
 
 	public static bool AllowsRedirect(Uri source, Uri target) =>
 		target.Scheme == Uri.UriSchemeHttps && target.UserInfo.Length == 0 && target.Fragment.Length == 0 &&
-		(source.Host == "github.com" || source.Host == "release-assets.githubusercontent.com"
-			? target.Host == "release-assets.githubusercontent.com" && target.IsDefaultPort
+		(source.Host == "github.com" || IsGitHubAssetHost(source)
+			? IsGitHubAssetHost(target) && target.IsDefaultPort
 			: target.GetLeftPart(UriPartial.Authority) == source.GetLeftPart(UriPartial.Authority));
+
+	// GitHub has renamed its asset host before. Pinning one name would strand installed clients.
+	private static bool IsGitHubAssetHost(Uri uri) => uri.Host.EndsWith(".githubusercontent.com", StringComparison.Ordinal);
 
 	/// <summary>Uses a client with automatic redirects disabled. The caller owns the returned response.</summary>
 	public static async Task<HttpResponseMessage> GetResponseAsync(HttpClient http, Uri address, CancellationToken token) {

@@ -66,7 +66,7 @@ Use disposable hosts to install from the immutable `https://github.com/Wiktor102
 
 The production Devices dialog pins installation to the running server version, obtains the pairing server address from the browser origin and downloads directly from GitHub. It does not require the API to mirror public release assets. Development continues to use locally built API downloads. Check both flows, including a public server with no local catalog.
 
-Record the candidate tag, source commit, workflow URL, image digest, signed inventory and native/Docker evidence in the [release checklist](release-checklist.md). Carry every unresolved Stage 08, 10, 10A and 11 gate forward.
+Record the candidate tag, source commit, workflow URL, image digest, signed inventory and native/Docker evidence in the [release checklist](release-checklist.md). Carry every unresolved gate forward.
 
 ## Promote to stable
 
