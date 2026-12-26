@@ -209,6 +209,7 @@ def main():
             if args.source_commit:
                 metadata.update(sourceCommit=args.source_commit, inputFingerprint=args.input_fingerprint, buildHost=host_platform.system().lower())
             (folder / "version.json").write_text(json.dumps(metadata) + "\n")
+            shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
             name = f"skillhold-{component}-{version}-{platform}-x64" + (".tar.gz" if platform == "linux" else ".msix")
             if platform == "windows":
                 windows_package.build(folder, output / name, version, args.windows_publisher,

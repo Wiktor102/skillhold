@@ -93,7 +93,7 @@ export async function sourceIdentity(sourceRoot = root) {
 		if (
 			entry === "VERSION" ||
 			/\.(props|targets|sln)$/.test(entry) ||
-			["global.json", "NuGet.Config", "nuget.config", "pnpm-lock.yaml"].includes(entry)
+			["LICENSE", "global.json", "NuGet.Config", "nuget.config", "pnpm-lock.yaml"].includes(entry)
 		)
 			inputs.push(join(sourceRoot, entry));
 	try {
