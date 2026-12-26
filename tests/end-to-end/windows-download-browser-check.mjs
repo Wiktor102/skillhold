@@ -232,6 +232,9 @@ try {
 					true
 				);
 				await capture("4-download-again", "Download Skillhold for Windows", installer);
+				await choose(/I’ve installed it/);
+				await capture("5-connect");
+				await choose(/Back/);
 				await choose(/Back/);
 				await choose(/Back/);
 				await choose("Linux");

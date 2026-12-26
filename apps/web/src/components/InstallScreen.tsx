@@ -10,11 +10,14 @@ const icons = {
 	shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6Zm-3.5 9 2.5 2.5 4.5-5",
 	list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
 	help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-2.6-11.4a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9m0 2.9h.01",
-	next: "m9 6 6 6-6 6"
+	open: "m9 6 6 6-6 6",
+	back: "M19 12H5m6-6-6 6 6 6",
+	forward: "M5 12h14m-6-6 6 6-6 6",
+	done: "m5 12 5 5L20 7"
 };
 type IconName = keyof typeof icons;
 
-function Icon({ name }: { name: IconName }) {
+export function Icon({ name }: { name: IconName }) {
 	return (
 		<svg className={styles.icon} aria-hidden="true" focusable="false" viewBox="0 0 24 24">
 			<path d={icons[name]} />
@@ -25,6 +28,24 @@ function Icon({ name }: { name: IconName }) {
 // Defined once, so React calls it when a screen opens and not on every render.
 function focus(element: HTMLElement | null) {
 	element?.focus();
+}
+
+export function BackButton({ onClick }: { onClick: () => void }) {
+	return (
+		<button className={`${page.secondaryButton} ${styles.back}`} onClick={onClick}>
+			<Icon name="back" />
+			Back
+		</button>
+	);
+}
+
+export function NextButton({ children, onClick, disabled }: { children: string; onClick: () => void; disabled?: boolean }) {
+	return (
+		<button className={`${page.secondaryButton} ${styles.next}`} disabled={disabled} onClick={onClick}>
+			{children}
+			<Icon name="forward" />
+		</button>
+	);
 }
 
 export function Screen({
@@ -47,16 +68,8 @@ export function Screen({
 			{children}
 			{(onBack || next) && (
 				<footer>
-					{onBack && (
-						<button className={`${page.secondaryButton} ${styles.back}`} onClick={onBack}>
-							← Back
-						</button>
-					)}
-					{next && (
-						<button className={page.secondaryButton} onClick={next.onClick}>
-							{next.label} →
-						</button>
-					)}
+					{onBack && <BackButton onClick={onBack} />}
+					{next && <NextButton onClick={next.onClick}>{next.label}</NextButton>}
 				</footer>
 			)}
 		</>
@@ -70,7 +83,7 @@ export function Choices({ options }: { options: { icon: IconName; label: string;
 				<button key={label} onClick={onChoose}>
 					<Icon name={icon} />
 					{label}
-					<Icon name="next" />
+					<Icon name="open" />
 				</button>
 			))}
 		</div>
@@ -95,7 +108,8 @@ export function Note({
 				<p>{children}</p>
 				{action && (
 					<button className={page.link} onClick={action.onClick}>
-						{action.label} →
+						{action.label}
+						<Icon name="forward" />
 					</button>
 				)}
 			</div>
@@ -109,7 +123,7 @@ export function Disclosure({ icon, title, children }: { icon: "list" | "help"; t
 			<summary>
 				<Icon name={icon} />
 				{title}
-				<Icon name="next" />
+				<Icon name="open" />
 			</summary>
 			<div>{children}</div>
 		</details>

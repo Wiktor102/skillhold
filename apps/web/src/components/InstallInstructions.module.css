@@ -12,6 +12,14 @@
 	padding-bottom: 0.4rem;
 	border-bottom: 2px solid var(--line);
 }
+.steps svg {
+	width: 0.95rem;
+	height: 0.95rem;
+	margin-left: 0.25rem;
+	color: var(--pine);
+	stroke-width: 2.4;
+	vertical-align: -0.15rem;
+}
 .steps [aria-current] {
 	color: var(--brand-strong);
 	border-color: var(--brand);

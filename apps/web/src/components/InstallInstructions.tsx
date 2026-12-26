@@ -10,6 +10,7 @@ import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions
 import { Dialog } from "./Dialog";
 import dialog from "./Dialog.module.css";
 import { CopyBox } from "./InstallControls";
+import { BackButton, Icon, NextButton } from "./InstallScreen";
 import { ProductionInstall, type InstallScreen } from "./ProductionInstall";
 
 export function InstallInstructions({
@@ -74,7 +75,7 @@ export function InstallInstructions({
 						{["Install", "Connect", "Confirm"].map((label, i) => (
 							<li key={label} aria-current={i === step ? "step" : undefined}>
 								{i + 1} {label}
-								{step > i && " ✓"}
+								{step > i && <Icon name="done" />}
 							</li>
 						))}
 					</ol>
@@ -96,9 +97,7 @@ export function InstallInstructions({
 							</p>
 							{pending}
 							<footer>
-								<button className={page.secondaryButton} onClick={() => setWaiting(false)}>
-									← Back
-								</button>
+								<BackButton onClick={() => setWaiting(false)} />
 							</footer>
 						</>
 					) : !isDevelopment ? (
@@ -188,13 +187,9 @@ export function InstallInstructions({
 								</p>
 							</details>
 							<footer>
-								<button
-									className={page.secondaryButton}
-									disabled={!server || checking}
-									onClick={() => setWaiting(true)}
-								>
-									{windows ? "I’ve installed it →" : "I’ve run it →"}
-								</button>
+								<NextButton disabled={!server || checking} onClick={() => setWaiting(true)}>
+									{windows ? "I’ve installed it" : "I’ve run it"}
+								</NextButton>
 							</footer>
 						</>
 					)}
