@@ -214,6 +214,7 @@ try {
 				await trusted.focus();
 				assert.equal(await trusted.evaluate(node => node === document.activeElement), true);
 				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				await page.screenshot({ path: join(evidence, "production-windows.png"), fullPage: true });
 				await page.getByRole("button", { name: "Linux", exact: true }).click();
 				const command = await page.locator("code").filter({ hasText: "curl -fsSL" }).textContent();
 				assert.ok(command.includes(tag + "/install.sh"));

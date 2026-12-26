@@ -66,7 +66,7 @@ function mount(serverOrigin: string, releaseOrigin: string | null, serverVersion
 }
 const server = "https://dashboard.example.invalid",
 	origin = "https://releases.example.invalid/skillhold";
-it("pins public downloads to the running server and explains independent Windows trust", () => {
+it("pins public downloads to the running server and explains how to trust the Windows certificate", () => {
 	mount(server, null);
 	fireEvent.click(screen.getByText("Windows"));
 	const root = "https://github.com/Wiktor102/skillhold/releases/download/v0.8.0-rc.1";
@@ -75,7 +75,7 @@ it("pins public downloads to the running server and explains independent Windows
 		root + "/skillhold-windows-x64.msix"
 	);
 	expect(screen.getByRole("link", { name: "Skillhold.cer" })).toHaveAttribute("href", root + "/Skillhold.cer");
-	expect(screen.getByText(/independent trusted channel/)).toBeInTheDocument();
+	expect(screen.getByText(/check that its SHA-256 fingerprint matches/)).toBeInTheDocument();
 	expect(screen.queryByText("Install a different version")).toBeNull();
 	fireEvent.click(screen.getByText(/I’ve installed it/));
 	expect(screen.getByText(server)).toBeInTheDocument();

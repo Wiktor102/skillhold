@@ -240,9 +240,9 @@ function ProductionInstallInstructions({ server, windows }: { server: string; wi
 			<WindowsDownload url={`${releasePath}/${encodeURIComponent(fileName)}`} version={version} />
 			{!privateOrigin && (
 				<p>
-					First install on Windows 11? Download <a href={`${releasePath}/Skillhold.cer`}>Skillhold.cer</a>. Confirm
-					the publisher and SHA-256 fingerprint with your server operator through an independent trusted channel
-					before adding it to Local Machine → Trusted People.
+					First time on this computer? Windows blocks the installer until you trust its certificate. Download{" "}
+					<a href={`${releasePath}/Skillhold.cer`}>Skillhold.cer</a> and check that its SHA-256 fingerprint matches
+					the one you got from whoever runs this server. Then add it to Local Machine → Trusted People.
 				</p>
 			)}
 		</>
