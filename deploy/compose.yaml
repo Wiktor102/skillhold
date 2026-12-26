@@ -1,0 +1,38 @@
+services:
+    server:
+        image: "${SKILLHOLD_IMAGE:?Set SKILLHOLD_IMAGE to a versioned server image}"
+        restart: unless-stopped
+        stop_grace_period: 60s
+        ports:
+            - "${SKILLHOLD_BIND:-127.0.0.1}:${SKILLHOLD_PORT:-8080}:8080"
+        environment:
+            AllowedHosts: "${SKILLHOLD_ALLOWED_HOST:?Set SKILLHOLD_ALLOWED_HOST to the public hostname}"
+            Authority__DatabasePath: /var/lib/skillhold/data/authority.sqlite3
+            Library__StoreRoot: /var/lib/skillhold/data/library-store
+            # Trust forwarded HTTPS only from the reverse proxy and the health check below.
+            # A proxy running on the host reaches the container from the network gateway.
+            Authority__KnownProxies__0: "${SKILLHOLD_PROXY_IP:-${SKILLHOLD_SUBNET:-172.31.240}.1}"
+            Authority__KnownProxies__1: 127.0.0.1
+        volumes:
+            - data:/var/lib/skillhold
+        healthcheck:
+            test:
+                - CMD-SHELL
+                - "wget -q -Y off -T 3 -O /dev/null --header 'Host: ${SKILLHOLD_ALLOWED_HOST}' --header 'X-Forwarded-Proto: https' http://127.0.0.1:8080/api/bootstrap"
+            interval: 10s
+            timeout: 5s
+            start_period: 60s
+            start_interval: 1s
+
+volumes:
+    data:
+        name: "${SKILLHOLD_VOLUME:-skillhold-data}"
+
+networks:
+    default:
+        ipam:
+            config:
+                - subnet: "${SKILLHOLD_SUBNET:-172.31.240}.0/24"
+                  gateway: "${SKILLHOLD_SUBNET:-172.31.240}.1"
+                  # Leaves the lower addresses free for a proxy container.
+                  ip_range: "${SKILLHOLD_SUBNET:-172.31.240}.128/25"

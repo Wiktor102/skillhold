@@ -59,7 +59,7 @@ The candidate keeps version 0.7.0 and protocol 1. Identify it by its exact Git c
 
 ## First rollout
 
-Install the server as a dedicated unprivileged operator user. These deliberately unusable example origins must be replaced with yours. Save the HTTPS-hosted installer before running it so lifecycle commands remain available:
+For Docker, set up, back up and upgrade the server with the [Compose hosting guide](docker-hosting.md), then continue with the pilot client below. For native hosting, install the server as a dedicated unprivileged operator user. These deliberately unusable example origins must be replaced with yours. Save the HTTPS-hosted installer before running it so lifecycle commands remain available:
 
 ```sh
 curl -fsSL 'https://releases.example.invalid/skillhold/install.sh' -o ./skillhold-install.sh
