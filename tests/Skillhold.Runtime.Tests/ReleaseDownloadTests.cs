@@ -100,10 +100,13 @@ public sealed class ReleaseDownloadTests : IDisposable {
 	private Task FetchAsync(Server server, string? destination = null) =>
 		FetchAsync("https://releases.example.invalid/skillhold/", server, server.Retries, destination ?? path);
 
-	/// <summary>Uses the updater's own handler, trusting only the test certificate.</summary>
+	/// <summary>
+	/// Uses the updater's own handler. It accepts any certificate from the local test host,
+	/// because antivirus software such as Avast can replace the host's certificate with its own.
+	/// </summary>
 	private async Task FetchAsync(RedirectingHost host) {
 		using var handler = ReleaseDownload.CreateHandler();
-		handler.ServerCertificateCustomValidationCallback = (_, certificate, _, _) => certificate?.Thumbprint == host.Thumbprint;
+		handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
 		await FetchAsync(host.HttpsOrigin, handler, 3, path);
 	}
 
@@ -138,7 +141,6 @@ public sealed class ReleaseDownloadTests : IDisposable {
 	/// <summary>A local host that serves HTTPS and plain HTTP and records what it was asked for.</summary>
 	private sealed class RedirectingHost(WebApplication app, X509Certificate2 certificate) : IAsyncDisposable {
 		public ConcurrentQueue<string> Requests { get; } = new();
-		public string Thumbprint => certificate.Thumbprint;
 		public string HttpsOrigin => Address("https:");
 		public string HttpOrigin => Address("http:");
 
