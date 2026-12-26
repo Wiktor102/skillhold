@@ -36,15 +36,22 @@ try {
 	await page.goto(`${url}/skills/${created.skillId}`);
 	const editor = page.getByRole("textbox", { name: "Edit SKILL.md", exact: true });
 	await editor.waitFor();
-	await editor.fill(content + "unsaved browser bytes\n");
-	const draft = await editor.innerText();
+	const draft = content + "unsaved browser bytes\n";
+	await editor.fill(draft);
+	// The editable frontmatter includes a button that disappears in the conflict view.
+	const readDraft = () =>
+		editor.evaluate(node => {
+			const copy = node.cloneNode(true);
+			copy.querySelector("button.skfm-add")?.remove();
+			return Array.from(copy.querySelectorAll(".cm-line"), line => line.textContent).join("\n");
+		});
 	await mutation(`skills/${created.skillId}/revisions`, {
 		expectedBaseRevisionId: created.revisionId,
 		name: "browser-fixture",
 		files: files(content + "remote bytes\n")
 	});
 	await page.getByText("Newer version on the server.", { exact: true }).waitFor();
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	await page.getByRole("link", { name: "Devices", exact: true }).click();
 	const blocker = page.getByRole("dialog");
 	await blocker.waitFor();
@@ -54,7 +61,7 @@ try {
 	);
 	await page.keyboard.press("Escape");
 	await blocker.waitFor({ state: "hidden" });
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	const contrastRatios = async (locator, editorSelection = false) =>
 		locator.evaluate((node, selected) => {
 			const canvas = document.createElement("canvas");
@@ -111,7 +118,7 @@ try {
 	};
 	for (const colorScheme of ["dark", "light"]) {
 		await setColorScheme(colorScheme);
-		assert.equal(await editor.innerText(), draft);
+		assert.equal(await readDraft(), draft);
 		await assertContrast(
 			page.getByRole("status").filter({ hasText: "Newer version on the server." }),
 			`${colorScheme} stale warning`
@@ -144,14 +151,14 @@ try {
 		await page.screenshot({ path: join(evidence, `editor-syntax-${colorScheme}-desktop.png`), fullPage: true });
 	}
 	await page.getByRole("button", { name: "SKILL.md", exact: true }).click();
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-desktop.png"), fullPage: true });
 	await context.setOffline(true);
 	const actions = page.getByRole("button", { name: "Skill actions", exact: true });
 	await actions.click();
 	const refresh = page.getByRole("button", { name: "Refresh", exact: true });
 	await refresh.and(page.locator(":disabled")).waitFor();
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	await page.keyboard.press("Escape");
 	await refresh.waitFor({ state: "hidden" });
 	assert.equal(await actions.evaluate(node => node === document.activeElement), true);
@@ -183,14 +190,14 @@ try {
 	);
 	await page.keyboard.press("Tab");
 	assert.equal(await passwordInput.evaluate(node => node === document.activeElement), true);
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.screenshot({ path: join(evidence, "session-expired-dark-narrow.png"), fullPage: true });
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await passwordInput.fill(password);
 	await loginDialog.getByRole("button", { name: "Sign in", exact: true }).click();
 	await loginDialog.waitFor({ state: "hidden" });
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	assert.equal(await editor.evaluate(node => node === document.activeElement), true);
 	csrf = (await (await context.request.get(url + "/api/auth/session")).json()).csrfToken;
 	const saveResponse = page.waitForResponse(
@@ -205,14 +212,14 @@ try {
 	await page.getByRole("group", { name: "Yours", exact: true }).waitFor();
 	// The editor folds away while there are two versions to choose from.
 	await page.getByRole("button", { name: "Open editor", exact: true }).click();
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	const snapshot = await (await context.request.get(`${url}/api/library/skills/${created.skillId}/snapshot`)).json();
 	assert.equal(Buffer.from(snapshot.files[0].contentBase64, "base64").toString(), content + "remote bytes\n");
 	page.once("dialog", dialog => void dialog.accept());
 	await page.reload();
 	await page.getByRole("button", { name: "Open editor", exact: true }).click();
 	await editor.waitFor();
-	assert.equal(await editor.innerText(), draft);
+	assert.equal(await readDraft(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-narrow.png"), fullPage: true });
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	assert.deepEqual(errors, []);
