@@ -19,6 +19,7 @@ concurrency:
 jobs:
     windows-native:
         name: WinUI XAML, signed MSIX and native activation
+        # BuildPulse denied launching the installed MSIX for the native dialog checks.
         runs-on: windows-latest
         timeout-minutes: 35
         steps:

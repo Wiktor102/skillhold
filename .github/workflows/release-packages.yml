@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
     linux-package:
-        runs-on: ubuntu-latest
+        runs-on: bp-ubuntu-24-x64-2x
         timeout-minutes: 30
         steps:
             - uses: actions/checkout@v7
