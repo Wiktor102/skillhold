@@ -122,7 +122,7 @@ deployment files, TLS material and image separately. The
 three values for your host.
 
 ```sh
-source_dir=/path/to/skills-sync
+source_dir=/path/to/skillhold
 backup_dir=/secure/backups
 bundle=skillhold-2026-12-01
 python_image=python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52

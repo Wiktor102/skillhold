@@ -38,10 +38,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0.12@sha256:222759b391a1aaf241166672c8f9
 ARG SKILLHOLD_BUILD_VERSION
 ARG SKILLHOLD_SOURCE_REVISION
 LABEL org.opencontainers.image.title="Skillhold Server" \
-      org.opencontainers.image.source="https://github.com/Wiktor102/skills-sync" \
+      org.opencontainers.image.source="https://github.com/Wiktor102/skillhold" \
       org.opencontainers.image.version="$SKILLHOLD_BUILD_VERSION" \
       org.opencontainers.image.revision="$SKILLHOLD_SOURCE_REVISION"
 WORKDIR /app
+COPY LICENSE ./
 COPY --from=server /publish/ ./
 COPY --from=web /src/apps/web/dist/ ./wwwroot/
 COPY --from=probe /bin/busybox /usr/local/bin/wget

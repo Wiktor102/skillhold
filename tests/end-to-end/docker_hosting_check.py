@@ -85,6 +85,7 @@ class Deployment:
 
 def check_proxy(stack):
     assert stack.compose('exec', '-T', 'server', 'id', '-u') == '1654'
+    assert stack.compose('exec', '-T', 'server', 'cat', '/app/LICENSE') == (REPO / 'LICENSE').read_text().strip()
     assert stack.request('/', raw=True).count(b'<div id="root"></div>') == 1
     labels = stack.inspect()['Config']['Labels']
     assert stack.request('/api/bootstrap')['serverVersion'] == labels['org.opencontainers.image.version']

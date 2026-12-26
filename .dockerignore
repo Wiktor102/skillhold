@@ -1,6 +1,7 @@
 # Build inputs only.
 **
 !Directory.Build.props
+!LICENSE
 !VERSION
 !global.json
 !package.json
