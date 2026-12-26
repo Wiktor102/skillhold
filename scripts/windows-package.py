@@ -178,7 +178,7 @@ def build(payload, output, version, publisher, thumbprint, development=False, se
         staging = Path(temporary)
         shutil.copytree(payload / 'bin', staging, dirs_exist_ok=True)
         stage_winui_resources(staging / 'tray', staging)
-        for name in ('version.json', 'release-public-key.pem'):
+        for name in ('version.json', 'release-public-key.pem', 'LICENSE.txt'):
             shutil.copy2(payload / name, staging / name)
         for path in staging.rglob('*'):
             if path.is_symlink() or path.suffix.lower() in ('.pfx', '.p12', '.key'):

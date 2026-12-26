@@ -248,20 +248,21 @@ class WindowsPackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'incomplete'):
                 package.validate_winui_files(tray)
 
-    def test_sign_failure_removes_unsigned_artifact(self):
+    def test_package_includes_license_and_sign_failure_removes_it(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             payload = root / 'payload'
             (payload / 'bin').mkdir(parents=True)
             for name in ('Skillhold.Agent.exe', 'Skillhold.Tray.exe'):
                 (payload / 'bin' / name).write_bytes(b'MZsynthetic')
-            for name in ('version.json', 'release-public-key.pem'):
+            for name in ('version.json', 'release-public-key.pem', 'LICENSE.txt'):
                 (payload / name).write_text('synthetic')
             output = root / 'synthetic.msix'
             calls = []
             def execute(command, **kwargs):
                 calls.append(command)
                 if command[1] == 'pack':
+                    self.assertTrue((Path(command[command.index('/d') + 1]) / 'LICENSE.txt').is_file())
                     output.write_bytes(b'unsigned synthetic')
                 else:
                     raise RuntimeError('synthetic signing failure')
