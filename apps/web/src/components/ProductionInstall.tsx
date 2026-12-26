@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { bootstrapQuery, releasesQuery } from "../api/queries";
 import { CopyBox, WindowsDownload } from "./InstallControls";
+import { Choices, Disclosure, Note, Screen, Steps, WindowsControl } from "./InstallScreen";
 import styles from "./InstallInstructions.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
@@ -48,59 +48,6 @@ function useDownloads(): Downloads | string {
 	};
 }
 
-// Defined once, so React calls it when a screen opens and not on every render.
-function focus(element: HTMLElement | null) {
-	element?.focus();
-}
-
-function Screen({
-	title,
-	children,
-	onBack,
-	next
-}: {
-	title: string;
-	children: ReactNode;
-	onBack?: () => void;
-	next?: { label: string; onClick: () => void };
-}) {
-	return (
-		<>
-			{/* The button that led here is gone, so move focus to the new screen. */}
-			<h3 className={styles.question} tabIndex={-1} ref={focus}>
-				{title}
-			</h3>
-			{children}
-			{(onBack || next) && (
-				<footer>
-					{onBack && (
-						<button className={`${page.secondaryButton} ${styles.back}`} onClick={onBack}>
-							← Back
-						</button>
-					)}
-					{next && (
-						<button className={page.secondaryButton} onClick={next.onClick}>
-							{next.label} →
-						</button>
-					)}
-				</footer>
-			)}
-		</>
-	);
-}
-
-function Choices({ options }: { options: [label: string, onChoose: () => void][] }) {
-	return (
-		<div className={styles.choices}>
-			{options.map(([label, onChoose]) => (
-				<button key={label} className={page.secondaryButton} onClick={onChoose}>
-					{label}
-				</button>
-			))}
-		</div>
-	);
-}
-
 export function ProductionInstall({
 	server,
 	screen,
@@ -123,8 +70,12 @@ export function ProductionInstall({
 				<Screen title="What are you installing it on?">
 					<Choices
 						options={[
-							["Windows", () => onScreen(certificate ? "history" : "download")],
-							["Linux", () => onScreen("linux")]
+							{
+								icon: "windows",
+								label: "Windows",
+								onChoose: () => onScreen(certificate ? "history" : "download")
+							},
+							{ icon: "terminal", label: "Linux", onChoose: () => onScreen("linux") }
 						]}
 					/>
 				</Screen>
@@ -137,8 +88,7 @@ export function ProductionInstall({
 					next={{ label: "I’ve run it", onClick: onInstalled }}
 				>
 					<CopyBox value={`${installer} --pair --server '${server}'`} />
-					<details>
-						<summary>Troubleshooting</summary>
+					<Disclosure icon="help" title="Troubleshooting">
 						<p>
 							Over SSH, run the command as the account that owns the coding agents. User services need a
 							working systemd user manager and lingering to survive logout. For a root-owned home, add{" "}
@@ -148,7 +98,7 @@ export function ProductionInstall({
 							Stop Skillhold before reinstalling. Your device identity, settings, private data and pending
 							edits are preserved.
 						</p>
-					</details>
+					</Disclosure>
 				</Screen>
 			);
 		case "history":
@@ -156,8 +106,12 @@ export function ProductionInstall({
 				<Screen title="Has that computer had Skillhold before?" onBack={() => onScreen("platform")}>
 					<Choices
 						options={[
-							["No, this is the first time", () => onScreen("certificate")],
-							["Yes, it has", () => onScreen("reinstall")]
+							{
+								icon: "first",
+								label: "No, this is the first time",
+								onChoose: () => onScreen("certificate")
+							},
+							{ icon: "again", label: "Yes, it has", onChoose: () => onScreen("reinstall") }
 						]}
 					/>
 				</Screen>
@@ -174,32 +128,65 @@ export function ProductionInstall({
 							Download certificate
 						</a>
 					</div>
-					<p className={styles.callout}>
-						<strong>Why?</strong> Windows only installs apps from publishers it trusts. You do this once per
-						computer.
-					</p>
-					<details>
-						<summary>How to set it up in Windows</summary>
-						<ol>
-							<li>
-								On that computer, open <b>Skillhold.cer</b> and choose <b>Install Certificate</b>.
-							</li>
-							<li>
-								Choose <b>Local Machine</b>, then <b>Next</b>, and allow the change.
-							</li>
-							<li>
-								Choose <b>Place all certificates in the following store</b>, then <b>Browse</b>, and pick{" "}
-								<b>Trusted People</b>.
-							</li>
-							<li>
-								Choose <b>Next</b>, then <b>Finish</b>.
-							</li>
-						</ol>
-						<p>
-							To check the file first, run <code>certutil -hashfile Skillhold.cer SHA256</code> and compare the
-							result with the fingerprint from whoever runs this server.
-						</p>
-					</details>
+					<Note title="Why do I need this?">
+						Windows only installs apps from publishers it trusts. You do this once per computer.
+					</Note>
+					<Disclosure icon="list" title="How to set it up in Windows">
+						<Steps
+							steps={[
+								{
+									title: "Open Skillhold.cer on that computer",
+									actions: [
+										<>
+											Click <WindowsControl>Install Certificate…</WindowsControl>
+										</>
+									]
+								},
+								{
+									title: "Install it for the whole computer",
+									actions: [
+										<>
+											Select <WindowsControl option>Local Machine</WindowsControl>
+										</>,
+										<>
+											Click <WindowsControl>Next</WindowsControl> and allow the change
+										</>
+									]
+								},
+								{
+									title: "Put it in Trusted People",
+									actions: [
+										<>
+											Select the second option{" "}
+											<WindowsControl option>
+												Place all certificates in the following store
+											</WindowsControl>
+										</>,
+										<>
+											Click <WindowsControl>Browse…</WindowsControl> and pick{" "}
+											<WindowsControl>Trusted People</WindowsControl>
+										</>
+									]
+								},
+								{
+									title: "Finish",
+									actions: [
+										<>
+											Click <WindowsControl>Next</WindowsControl> and then{" "}
+											<WindowsControl>Finish</WindowsControl>
+										</>
+									]
+								}
+							]}
+						/>
+						<Disclosure icon="help" title="Check the file is genuine (optional)">
+							<p>
+								Run this next to the file. The result should match the fingerprint from whoever runs this
+								server.
+							</p>
+							<CopyBox value="certutil -hashfile Skillhold.cer SHA256" />
+						</Disclosure>
+					</Disclosure>
 				</Screen>
 			);
 		case "download":
@@ -216,13 +203,12 @@ export function ProductionInstall({
 						<p>No Windows installer for this server version is in the catalog.</p>
 					)}
 					{screen === "reinstall" && (
-						<p className={styles.callout}>
-							Hopefully that computer still trusts our certificate. If not,{" "}
-							<button className={page.link} onClick={() => onScreen("certificate")}>
-								set it up first
-							</button>
-							.
-						</p>
+						<Note
+							title="Hopefully it still trusts our certificate"
+							action={{ label: "Set up the certificate", onClick: () => onScreen("certificate") }}
+						>
+							Windows will block the installer if it doesn’t.
+						</Note>
 					)}
 				</Screen>
 			);

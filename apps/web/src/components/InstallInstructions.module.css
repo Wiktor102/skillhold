@@ -29,25 +29,6 @@
 	font-size: 0.82rem;
 	margin: 0.5rem 0 1.25rem;
 }
-.question {
-	outline: none;
-}
-.choices {
-	display: grid;
-	gap: 0.6rem;
-}
-.callout {
-	border-left: 3px solid var(--line-strong);
-	padding-left: 0.8rem;
-	font-size: 0.86rem;
-}
-.callout button {
-	min-height: 0;
-	padding: 0;
-}
-.back {
-	margin-right: auto;
-}
 .command {
 	display: flex;
 	align-items: flex-start;

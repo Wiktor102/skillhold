@@ -103,7 +103,7 @@ it("takes a computer that had Skillhold straight to the download, with a way bac
 	choose("Windows");
 	choose(/Yes, it has/);
 	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
-	choose("set it up first");
+	choose(/Set up the certificate/);
 	expect(link("Download certificate")).toBeInTheDocument();
 	choose(/It’s set up/);
 	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
