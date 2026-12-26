@@ -24,7 +24,7 @@
 
 5. After the first release candidate, make the `skillhold-server` package public so servers can pull it.
 
-Installed apps trust the manifest key and Windows publisher they came with. Keep both keys backed up. Before changing either, ship a release signed with the old key that trusts the new one. If a key leaks, stop publishing and tell users through another channel. Deleting a release does not undo trust on computers that already have it.
+Installed apps trust the manifest key and Windows publisher they came with. Keep both keys backed up. Before changing either, read [how rotation works](../install/trust/README.md). If a key leaks, stop publishing and tell users through another channel. Deleting a release does not undo trust on computers that already have it.
 
 ## Publish a release candidate
 
