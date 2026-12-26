@@ -1,96 +1,91 @@
 # Publishing a release
 
-GitHub Releases distributes companion installers and signed metadata. GHCR distributes the server image. The running server remains the live sync authority. Publishing, production deployment and real-device enrollment each require explicit owner authorization; a dry run grants none of them.
+`pnpm release` checks that a version is ready. `pnpm release --dispatch` starts the GitHub workflow that builds, signs and publishes it. The apps go to GitHub Releases and the server image goes to GitHub's container registry. Published versions are never replaced.
 
-## Prepare a candidate
+## Set up GitHub once
 
-Choose a reviewed clean source commit and the authoritative product version in `VERSION`. Follow [product versioning](../docs/implementation/versioning.md), including the Windows numeric mapping. For a stable version, include the validated RC and evidence arguments shown below even in a dry run. Create the matching `vVERSION` tag through the normal reviewed source process. The release command requires that tag to exist and point at the clean selected commit. Never reuse a version for changed bytes.
+1. **Make the repository public.** GitHub serves release files from a private repository only to signed-in collaborators, so **Add device** and app updates would fail. On GitHub Pro, required reviewers also work only in public repositories.
+2. Create the `release-signing`, `release-stable` and `release-publishing` environments. Add yourself as a required reviewer and allow only `v*` tags. Protect those tags from being moved.
+3. Add these secrets to `release-signing`:
 
-From that checkout, run:
+    | Secret                                   | Value                                                            |
+    | ---------------------------------------- | ---------------------------------------------------------------- |
+    | `SKILLHOLD_RELEASE_PRIVATE_KEY_PEM`      | RSA key that signs release manifests, 3072 bits or more          |
+    | `SKILLHOLD_WINDOWS_SIGNING_PFX_BASE64`   | Password-protected Windows signing certificate, with private key |
+    | `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD` | Its password                                                     |
 
-```sh
-pnpm release --dry-run
-```
+4. Add these repository variables:
 
-This validates local source/version/tag inputs and prints the intended workflow dispatch without publishing. It requires neither native Windows signing tools nor a local image builder. Resolve every reported mismatch before continuing. Use the pinned Node/pnpm versions, Git and Python 3.11 or newer. Dispatch also needs GitHub CLI authenticated with Actions write and contents read access. The workflow file must be on the default branch and the reviewed tag must be on GitHub.
+    | Variable                           | Value                                                                |
+    | ---------------------------------- | -------------------------------------------------------------------- |
+    | `SKILLHOLD_RELEASE_PUBLIC_KEY_PEM` | Public half of the manifest key                                      |
+    | `SKILLHOLD_WINDOWS_PUBLISHER`      | Exact subject of the Windows certificate, for example `CN=Skillhold` |
+    | `SKILLHOLD_WINDOWS_CERT_SHA256`    | SHA-256 fingerprint of that certificate, 64 hex characters           |
 
-After explicit authorization to publish a candidate:
+5. After the first release candidate, make the `skillhold-server` package public so servers can pull it.
 
-```sh
-pnpm release --dispatch
-```
+Installed apps trust the manifest key and Windows publisher they came with. Keep both keys backed up. Before changing either, ship a release signed with the old key that trusts the new one. If a key leaks, stop publishing and tell users through another channel. Deleting a release does not undo trust on computers that already have it.
 
-The command starts `.github/workflows/publish-release.yml` for the selected tag. Check the run in Actions under **Publish verified release**. Match the tag and commit to the command output before approving a job. A cancelled, pending or failed job leaves publication unconfirmed. A dispatched run is not proof of success. Do not retry failed publication blindly.
+## Publish a release candidate
 
-## Configure production trust
+1. Set `VERSION`, for example `0.8.0-rc.1`, following [product versioning](../docs/implementation/versioning.md), and merge it.
+2. Tag that commit `v0.8.0-rc.1` and push the tag.
+3. From a clean checkout of the tag, run `pnpm release`. It changes nothing and reports what is missing.
+4. Run `pnpm release --dispatch`. This needs the GitHub CLI signed in with permission to run workflows.
+5. Open **Publish verified release** in GitHub Actions and approve each job. Starting the workflow does not mean the release succeeded.
 
-Configure required reviewers and restrict deployment to protected release tags in all three environments before the first run. `release-signing` holds private keys, `release-stable` gates stable signing on reviewed candidate evidence, and `release-publishing` approves the final GitHub and GHCR writes. Limit release-tag creation to release managers and disallow tag movement. Give this repository access to the GHCR package and ensure the package is public for anonymous pulls. Keep the workflow as the sole writer to the versioned tags. Give the workflow only repository content write permission for Releases and package write permission for GHCR, plus read access needed to check out source. Restrict signing credentials to signing jobs and keep them out of logs, caches and uploaded artifacts.
+A candidate becomes a GitHub prerelease. The dashboard never preselects it.
 
-Set these environment secrets:
+## Try the candidate
 
-- `SKILLHOLD_RELEASE_PRIVATE_KEY_PEM`: production RSA manifest-signing private key.
-- `SKILLHOLD_WINDOWS_SIGNING_PFX_BASE64`: password-protected Windows signing PFX with exactly one private signing key.
-- `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD`: PFX password.
+Install it on real machines before publishing a stable version, and record the results in the [release checklist](release-checklist.md):
 
-Set these public variables at repository scope, or consistently in both `release-signing` and `release-publishing` environments:
+- Windows 11: certificate, pairing, notifications, Start at sign-in and an update.
+- Linux with systemd: install, pairing and an update, for a user account and for root.
+- The server image behind HTTPS, including backup and restore.
 
-- `SKILLHOLD_RELEASE_PUBLIC_KEY_PEM`: matching RSA public key, independently pinned by production installers/companions.
-- `SKILLHOLD_WINDOWS_PUBLISHER`: exact certificate subject beginning `CN=`, without Development identity.
-- `SKILLHOLD_WINDOWS_RELEASE_ORIGIN`: `https://github.com/Wiktor102/skillhold/releases/download`.
-- `SKILLHOLD_WINDOWS_CERT_SHA256`: 64 hexadecimal characters identifying the SHA256 hash of the signing certificate's DER bytes. This explicitly pins the approved certificate, including a deliberately self-signed certificate.
-
-For a self-signed MSIX use a dedicated code-signing leaf, for example `CN=Skillhold`. Use the same publisher for upgrades. Export a password-protected PFX only through the approved secret provisioning process. Keep the separate RSA manifest key at 3072 bits or larger. The release manifest signature and Windows MSIX signature are separate trust requirements. Production must reject development keys, identities and versions. The workflow exports only the public Windows certificate as `Skillhold.cer`; a private PFX is never a release asset. Share its expected SHA256 fingerprint and publisher independently with recipients. A certificate downloaded beside an installer does not establish trust. For a self-signed publisher, verify the independent fingerprint before deliberately trusting the certificate in Windows Trusted People. Never instruct recipients to disable signature checks.
-
-Plan key rotation before changing either key: retain the old trusted key long enough to deliver an authenticated replacement, update all independent pins and signing configuration, and test old/new client behavior. For compromise, stop publication and enrollment, revoke affected trust, communicate the incident through a trusted channel and issue a new version. Removing an asset alone does not revoke already installed trust.
-
-## Verify the published candidate
-
-Download the eight assets to an empty directory. From a clean checkout of the matching tag, provide the independent public pins as `VERIFY_KEY`, `WINDOWS_PUBLISHER` and `WINDOWS_CERT_SHA256`. With the pinned .NET SDK installed, run the same inventory check as CI.
-
-```sh
-python3 scripts/verify-release.py /path/to/assets "$(git rev-parse HEAD)"
-```
-
-On Windows check the public certificate with `Get-FileHash .\Skillhold.cer -Algorithm SHA256`. After comparing with the independent fingerprint, use the Windows certificate import wizard for **Local Machine → Trusted People**. Confirm that Windows verifies the installer signature and shows the expected publisher. See [Microsoft’s package signing guide](https://learn.microsoft.com/en-us/windows/msix/package/create-certificate-package-signing).
-
-For the latest stable Linux installer, fetch just the bootstrap through the latest link. It contains the selected version and fetches the manifest, signature and archive from that tag. Use the dashboard command for an explicit version.
+To check the published files yourself, download all eight to an empty folder. From a clean checkout of the tag, set `VERIFY_KEY`, `WINDOWS_PUBLISHER` and `WINDOWS_CERT_SHA256` to the variables above and run:
 
 ```sh
-curl -fsSL --proto '=https' https://github.com/Wiktor102/skillhold/releases/latest/download/install.sh -o install.sh &&
-  sh install.sh --pair --server https://skills.example.invalid
+python3 scripts/verify-release.py /path/to/files
 ```
 
-An `rc` version produces a GitHub prerelease and must remain excluded from automatic stable selection. Verify the complete release inventory: standalone `install.sh`, Linux companion archive, Linux server archive, Windows x64 MSIX with the WinUI companion, `Skillhold.cer`, signed `release.json` and `release.sig`, public release verification key and operator release notes. Confirm artifact hashes, signatures, source/version/protocol metadata, and the matching `ghcr.io/wiktor102/skillhold-server:VERSION` image and labels.
+Give people the certificate fingerprint through a separate channel. A certificate downloaded next to the installer proves nothing by itself.
 
-Use disposable hosts to install from the immutable `https://github.com/Wiktor102/skillhold/releases/download/vVERSION/` layout. Test pairing, sync and signed replacement/rollback with pending edits preserved. Windows 11 desktop acceptance must cover pairing/status/preferences, Start at sign-in, notifications/cold activation, native update and locked-file recovery. Linux systemd acceptance must cover user lingering and explicitly opted-in root scope. Container acceptance must cover deployment behind HTTPS, persistent storage, recreation, backup/restore and companion access. Artifact creation or CI compilation does not close these native gates.
+## Publish a stable version
 
-The production Devices dialog pins installation to the running server version, obtains the pairing server address from the browser origin and downloads directly from GitHub. It does not require the API to mirror public release assets. Development continues to use locally built API downloads. Check both flows, including a public server with no local catalog.
-
-Record the candidate tag, source commit, workflow URL, image digest, signed inventory and native/Docker evidence in the [release checklist](release-checklist.md). Carry every unresolved gate forward.
-
-## Promote to stable
-
-Validate a release candidate through native installation, pairing/update and Docker deployment first. Review the stable source diff and repeat affected checks. From the clean stable tag, dry-run, then obtain explicit publication authorization before dispatching:
+Repeat the steps with a stable `VERSION`, naming the candidate you tested and a link to the results:
 
 ```sh
-pnpm release --dry-run --validated-rc v0.8.0-rc.1 --rc-evidence https://example.invalid/release-evidence
-pnpm release --dispatch --validated-rc v0.8.0-rc.1 --rc-evidence https://example.invalid/release-evidence
+pnpm release --dispatch --validated-rc v0.8.0-rc.1 --rc-evidence https://example.invalid/results
 ```
 
-Replace the illustrative tag and evidence URL with the actual validated candidate and durable evidence. The protected `release-stable` environment requires an operator to review that evidence before publication. Do not mark the checklist ready when native gates remain open.
+## If publishing fails
 
-## Recover from failure
+Look at the workflow run, and at the releases on GitHub.
 
-Inspect the failed workflow and remote release/image inventory before taking action. Published releases, existing assets and existing versioned images must never be overwritten. Any existing release, including a draft, or existing versioned image blocks automated publication. Before any remote mutation, a failed build job may be rerun safely. After draft creation, retain the exact original assets for audit and manual recovery; do not rerun the publisher automatically. Choose a new version and tag for another automated publication attempt. Keep failure evidence; do not delete and recreate bytes under the same public identity.
+- **No draft release exists:** rerun the failed job.
+- **A draft or an image exists:** publish again under a new version. Keep the draft, because someone may already have pulled that image.
 
-Server upgrades remain operator-controlled. Pin the versioned image or reviewed digest in Compose and follow the [hosting guide](docker-hosting.md). Back up the entire persistent server store before an upgrade. Container rollback is safe only when the older server supports the resulting database/file schema; otherwise restore a consistent backup and follow the historical-restore client recovery procedure in the [runbook](runbook.md). Device updater rollback likewise requires local-state schema compatibility. Dashboard update controls update companions, never the server container.
+## Offer an update to existing devices
 
-## Enable dashboard companion updates
-
-Installation links work without a local catalog. To offer a verified release through dashboard update controls, explicitly import that exact version with the independently trusted public manifest key:
+A new release does not reach devices on its own. Import each version you approve on the server host:
 
 ```sh
-dotnet run --project apps/release-tool -c Release -- import-github VERSION /path/to/release-public-key.pem /path/to/catalog
+version=0.8.0
+cd "$SKILLHOLD_UPDATES_DIR"
+curl --fail --fail-early --location --create-dirs --output-dir "new-$version" --remote-name-all \
+  "https://github.com/Wiktor102/skillhold/releases/download/v$version/release.json" \
+  "https://github.com/Wiktor102/skillhold/releases/download/v$version/release.sig" &&
+  mkdir -p catalog && mv "new-$version" "catalog/$version"
 ```
 
-Keep the key at `${SKILLHOLD_UPDATES_DIR}/release-public-key.pem` and the imported manifests under `${SKILLHOLD_UPDATES_DIR}/catalog/`. Add `deploy/compose.updates.yaml` to the Compose files when recreating the server and set `SKILLHOLD_UPDATES_DIR` to that protected host directory. The overlay mounts the verified metadata and trust key; companion assets remain on GitHub. Importing an RC is an explicit operator decision, separate from automatic stable selection. Re-run the import for each approved version; never install a new public key merely because it was fetched beside the release.
+Put the manifest public key, received through a channel you trust, in the same folder as `release-public-key.pem`. The files must be readable by UID `1654`. The server checks the signature against that key and hides the whole catalog if any entry is invalid.
+
+The first time, copy `deploy/compose.updates.yaml` next to your `compose.yaml`, set `SKILLHOLD_UPDATES_DIR` in `.env`, and recreate the server with both files:
+
+```sh
+docker compose -f compose.yaml -f compose.updates.yaml up -d --wait
+```
+
+The dashboard updates only the apps. To upgrade the server, follow the [hosting guide](docker-hosting.md#upgrade-and-roll-back).

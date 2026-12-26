@@ -13,11 +13,3 @@ Stage 08 adds portable real-process acceptance, offline server backup/restore wi
 Supported package targets are Linux x64 server/client and Windows x64 client. Windows synchronization uses interactive-user logon tasks and does not promise operation while fully logged out. ARM64, Windows server packages, project skills, automatic server self-update and authenticated coding-agent reload verification are outside this release.
 
 Production signing and HTTPS hosting are operator inputs. Real Windows desktop notifications/session recovery, locked-file replacement, Linux systemd/lingering and physical multi-machine acceptance remain rollout gates until demonstrated. Historical server restore requires controlled client re-enrollment with pending edits preserved. See the [runbook](runbook.md) and [release checklist](release-checklist.md).
-
-## Public release distribution
-
-Production companions are distributed through immutable versioned GitHub Releases; the matching server image is distributed through GHCR. Devices downloads match the running server version and keep pairing against the address used to open the dashboard. Development downloads remain local to the development server.
-
-Windows 11 recipients verify the publisher and independently supplied SHA256 certificate fingerprint before trusting `Skillhold.cer` when needed. The public certificate download alone does not grant trust. Linux installation pins one release before fetching its signed metadata and companion archive.
-
-Operators initiate cross-platform publication with `pnpm release`; see the [publishing runbook](releasing.md) for dry runs, protected signing inputs, candidate acceptance, stable approval and interrupted-publication recovery. Server upgrades remain an explicit Compose/operator operation. No production publication or native acceptance is implied by implementing the workflow; unresolved checklist gates still apply.

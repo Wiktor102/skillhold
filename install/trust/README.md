@@ -10,7 +10,7 @@ Build a complete catalog on Windows with `python scripts/package-release.py --pl
 
 For isolated tests, pass `--development` when packaging and explicitly opt in to development verification in installers. Use a temporary test key and disposable roots. Production installers reject development manifests by default. A production host must never publish fixture keys or development assets as trusted releases.
 
-For public releases use the [publishing runbook](../../operations/releasing.md). GitHub provides a version-pinned installer and packages. Windows recipients verify the independently supplied SHA-256 fingerprint before trusting the self-signed leaf in Local Machine → Trusted People. Never install a signing certificate in Trusted Root Certification Authorities.
+Public releases come from GitHub. See the [publishing guide](../../operations/releasing.md). Windows users trust the self-signed certificate in Local Machine → Trusted People, never in Trusted Root Certification Authorities.
 
 For a private mirror, host versioned release directories and the Linux installer with its embedded key at an operator-controlled HTTPS origin. Never add credentials to release URLs. Set `Skillhold:Updates:ReleaseOrigin` on the server. **Devices > Add device** uses the HTTPS address returned by the trusted catalog.
 

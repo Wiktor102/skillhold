@@ -22,29 +22,20 @@ function useDownloads(): Downloads | string {
 	if (releases.isPending) return "Checking downloads…";
 	if (releases.isError || (releases.data.isConfigured && releases.data.unavailableReason))
 		return "Downloads are unavailable. Check the release settings on the server.";
-	const configuredOrigin = releases.data.releaseOrigin?.replace(/\/$/, "");
-	const privateOrigin = configuredOrigin && configuredOrigin !== github ? releaseOrigin(configuredOrigin) : null;
-	if (configuredOrigin && configuredOrigin !== github && !privateOrigin)
-		return "Downloads are unavailable. Check the HTTPS download address on the server.";
-	const origin = privateOrigin ?? github;
-	const releasePath = `${origin}/${privateOrigin ? "" : "v"}${version}`;
+	const origin = releaseOrigin(releases.data.releaseOrigin || github);
+	if (!origin) return "Downloads are unavailable. Check the HTTPS download address on the server.";
+	const isGitHub = origin === github;
+	const releasePath = `${origin}/${isGitHub ? "v" : ""}${version}`;
 	const artifact = releases.data.releases
 		.find(release => release.version === version)
-		?.artifacts.find(
-			item =>
-				item.component === "client" &&
-				item.platform === "windows" &&
-				item.architecture === "x64" &&
-				/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.msix$/.test(item.fileName) &&
-				!item.fileName.includes("..")
-		);
-	const fileName = artifact?.fileName ?? (privateOrigin ? null : `skillhold-client-${version}-windows-x64.msix`);
+		?.artifacts.find(item => item.component === "client" && item.platform === "windows");
+	const fileName = artifact?.fileName ?? (isGitHub ? `skillhold-client-${version}-windows-x64.msix` : null);
 	return {
 		version,
-		installer: `curl -fsSL --proto '=https' '${privateOrigin ?? releasePath}/install.sh' -o install.sh && sh install.sh --origin '${origin}' --release-version '${version}'`,
+		installer: `curl -fsSL --proto '=https' '${isGitHub ? releasePath : origin}/install.sh' -o install.sh && sh install.sh --origin '${origin}' --release-version '${version}'`,
 		windows: fileName && `${releasePath}/${encodeURIComponent(fileName)}`,
 		// A private mirror may use a certificate that Windows already trusts, so only ours needs setting up.
-		certificate: privateOrigin ? null : `${releasePath}/Skillhold.cer`
+		certificate: isGitHub ? `${releasePath}/Skillhold.cer` : null
 	};
 }
 

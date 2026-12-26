@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the exact upload inventory against independently configured public pins."""
+"""Check a complete set of release files against the public keys configured outside it."""
 import hashlib
 import importlib.util
 import json
@@ -26,7 +26,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify_payload(path, version, commit, component, key, publisher, numeric):
+def verify_payload(path, version, commit, component, key, publisher, numeric, origin):
     def metadata(read):
         data = json.loads(read("version.json"))
         require((data["version"], data["sourceCommit"], data["protocol"], data["component"]) ==
@@ -45,7 +45,7 @@ def verify_payload(path, version, commit, component, key, publisher, numeric):
                     "Incorrect MSIX version or identity")
             native = json.loads(archive.read("native-package.json"))
             require(native == {"schemaVersion": 1, "packageName": "Skillhold", "publisher": publisher,
-                               "releaseOrigin": "https://github.com/Wiktor102/skillhold/releases/download",
+                               "releaseOrigin": origin,
                                "development": False}, "Unexpected MSIX trust settings")
             # Windows ignores case, and the Windows App SDK ships Microsoft.ui.xaml.dll in lower case.
             sizes = {entry.filename.lower(): entry.file_size for entry in archive.infolist()}
@@ -63,9 +63,9 @@ def verify_payload(path, version, commit, component, key, publisher, numeric):
                         f"Invalid Linux payload: {name}")
 
 
-def verify(directory, commit):
-    version, head = source()
-    require(head == commit, "Prepared source differs from the checked-out release")
+def verify(directory):
+    version, commit = source()
+    package = module("package-release")
     key = os.environ["VERIFY_KEY"].replace("\r\n", "\n").strip()
     publisher = os.environ["WINDOWS_PUBLISHER"]
     require(publisher.startswith("CN=") and "development" not in publisher.lower(), "Invalid Windows publisher")
@@ -79,7 +79,7 @@ def verify(directory, commit):
     require(public.read_text().strip() == key, "Manifest key differs from the protected public key")
     require(hashlib.sha256((directory / "Skillhold.cer").read_bytes()).hexdigest() ==
             os.environ["WINDOWS_CERT_SHA256"].lower(), "Unexpected Windows signing certificate")
-    require((directory / "install.sh").read_bytes() == module("package-release").installer_bytes(key, version),
+    require((directory / "install.sh").read_bytes() == package.installer_bytes(key, version),
             "Linux installer differs from the tagged source or verification key")
     manifest = directory / "release.json"
     subprocess.run(["dotnet", "run", "--project", str(ROOT / "apps/release-tool"), "-c", "Release", "--",
@@ -97,10 +97,10 @@ def verify(directory, commit):
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         require(path.stat().st_size == artifact["sizeBytes"] and digest == artifact["sha256"],
                 f"Artifact does not match signed manifest: {name}")
-        verify_payload(path, version, commit, artifact["component"], key, publisher, numeric)
+        verify_payload(path, version, commit, artifact["component"], key, publisher, numeric, package.GITHUB_ORIGIN)
     require(not expected, "Signed release is incomplete")
     print(f"Verified {len(names)} assets for v{version} at {commit}.")
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve(), sys.argv[2])
+    verify(Path(sys.argv[1]).resolve())

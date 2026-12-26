@@ -327,6 +327,6 @@ it("defaults both individual and bulk updates to stable when a newer candidate e
 	await screen.findByText("Update to 0.7.0");
 	expect(screen.getByText("Skillhold 0.7.0 is available")).toBeInTheDocument();
 	await select();
-	expect(screen.getByRole("radio", { name: /0.7.0/ })).toBeChecked();
+	expect(screen.getByRole("radio", { name: /0.7.0.*Latest/ })).toBeChecked();
 	expect(screen.getByRole("radio", { name: /0.8.0-rc.1/ })).not.toBeChecked();
 });

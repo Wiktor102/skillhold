@@ -8,9 +8,7 @@ public static class ProductVersion {
 		.InformationalVersion.Split('+')[0];
 }
 
-public sealed record ReleaseProtocol(int Minimum, int Maximum) {
-	public const int Current = 1;
-}
+public sealed record ReleaseProtocol(int Minimum, int Maximum);
 
 public sealed record ReleaseArtifact(
 	string Component,

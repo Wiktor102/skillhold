@@ -71,7 +71,7 @@ class InventoryTests(unittest.TestCase):
         # The release tool's RSA and numeric mapping are covered by the .NET tests.
         with patch.dict(os.environ, self.env), patch.object(verify, 'source', return_value=(VERSION, COMMIT)), \
                 patch.object(verify.subprocess, 'run'), patch.object(verify.subprocess, 'check_output', return_value='1.8.0.10003'):
-            verify.verify(self.output, COMMIT)
+            verify.verify(self.output)
 
     def test_exact_inventory_includes_an_lf_only_pinned_bootstrap(self):
         self.check()

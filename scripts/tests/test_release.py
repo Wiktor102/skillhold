@@ -21,7 +21,8 @@ def load(name):
 
 
 release = load('release')
-publisher = load('publish-release')
+with patch.object(sys, 'path', [str(ROOT / 'scripts'), *sys.path]):
+    publisher = load('publish-release')
 
 
 class SourceTests(unittest.TestCase):
@@ -73,29 +74,40 @@ class SourceTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
-    def test_existing_published_release_never_uploads_or_pushes(self):
-        with patch.object(publisher.subprocess, 'run') as invoked, patch.object(publisher, 'release_state', return_value={'draft': False}), self.assertRaisesRegex(ValueError, 'cannot be replaced'):
-            publisher.publish(Path('/synthetic'), '0.8.0', 'a' * 40, 'synthetic')
-        self.assertEqual(invoked.call_count, 1)  # verification only
+    VERSION = '0.8.0-rc.1'
+    COMMIT = 'a' * 40
 
-    def test_existing_container_version_is_rejected(self):
-        responses = [json.dumps([[{'name': 'skillhold-server'}]]), json.dumps([[{'metadata': {'container': {'tags': ['0.8.0']}}}]])]
-        with patch.object(publisher, 'run', side_effect=responses), self.assertRaisesRegex(ValueError, 'already exists'):
-            publisher.image_absent('0.8.0')
+    def publish(self, releases=(), image_exists=False, remote_commit=COMMIT, arguments=('/synthetic',)):
+        """Run the script against synthetic GitHub answers and return the commands that change something."""
+        def command(*args):
+            return remote_commit if '--jq' in args else json.dumps([[{'tag_name': tag} for tag in releases]])
 
-    def test_registry_inventory_failure_never_publishes(self):
-        with patch.object(publisher, 'release_state', return_value=None), patch.object(publisher, 'run', side_effect=subprocess.CalledProcessError(1, 'gh')), self.assertRaises(subprocess.CalledProcessError):
-            publisher.available('0.8.0')
+        with patch.object(publisher, 'source', return_value=(self.VERSION, self.COMMIT)), \
+                patch.object(publisher, 'command', side_effect=command), \
+                patch.object(publisher, 'image_exists', return_value=image_exists), \
+                patch.object(publisher, 'run') as run, patch.object(Path, 'iterdir', return_value=[Path('/synthetic/release.json')]), \
+                patch.dict(publisher.os.environ, GITHUB_ACTIONS='true'), \
+                patch.object(sys, 'argv', ['publish-release.py', *arguments]), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                publisher.main()
+                failed = False
+            except (SystemExit, ValueError):
+                failed = True
+        return failed, [call.args[:3] for call in run.call_args_list if 'scripts/verify-release.py' not in call.args]
 
-    def test_existing_draft_is_rejected(self):
-        with patch.object(publisher, 'release_state', return_value={'draft': True}), patch.object(publisher, 'image_absent') as registry, self.assertRaisesRegex(ValueError, 'including drafts'):
-            publisher.available('0.8.0')
-        registry.assert_not_called()
+    def test_release_becomes_public_after_its_files_and_image(self):
+        failed, commands = self.publish(releases=['v0.7.0'])
+        self.assertFalse(failed)
+        self.assertEqual([args[:2] if args[0] == 'docker' else args for args in commands],
+                         [('gh', 'release', 'create'), ('docker', 'tag'), ('docker', 'push'), ('gh', 'release', 'edit')])
 
-    def test_missing_package_and_missing_version_are_available(self):
-        for responses in ([json.dumps([[]])], [json.dumps([[{'name': 'skillhold-server'}]]), json.dumps([[{'metadata': {'container': {'tags': ['0.7.0']}}}]])]):
-            with patch.object(publisher, 'run', side_effect=responses):
-                publisher.image_absent('0.8.0')
+    def test_existing_version_or_moved_tag_changes_nothing(self):
+        for state in (dict(releases=['v0.8.0-rc.1']), dict(image_exists=True), dict(remote_commit='b' * 40)):
+            with self.subTest(state=state):
+                self.assertEqual(self.publish(**state), (True, []))
+
+    def test_check_without_files_never_publishes(self):
+        self.assertEqual(self.publish(arguments=()), (False, []))
 
 
 if __name__ == '__main__':

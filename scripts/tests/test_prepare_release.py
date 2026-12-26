@@ -37,7 +37,7 @@ class PrepareReleaseTests(unittest.TestCase):
         branch = next(value for value in arrays if ('--windows-release-origin' if production else '--development') in value)
         for token in branch.split(', '):
             token = token.strip("'")
-            arguments.append({'$sequence': str(sequence), '$env:WINDOWS_RELEASE_ORIGIN': 'https://releases.invalid'}.get(token, token))
+            arguments.append({'$sequence': str(sequence)}.get(token, token))
         return arguments
 
     def preflight(self, root, arguments):
@@ -85,7 +85,7 @@ class PrepareReleaseTests(unittest.TestCase):
         production, fixture = SIGNING.split("} else {", 1)
         self.assertIn('Import-PfxCertificate', production)
         self.assertNotIn('New-SelfSignedCertificate', production)
-        for setting in ('WINDOWS_PFX_BASE64', 'WINDOWS_PFX_PASSWORD', 'WINDOWS_PUBLISHER', 'WINDOWS_RELEASE_ORIGIN'):
+        for setting in ('WINDOWS_PFX_BASE64', 'WINDOWS_PFX_PASSWORD', 'WINDOWS_PUBLISHER'):
             self.assertIn('[string]::IsNullOrWhiteSpace($env:' + setting + ')', production)
         self.assertIn('$certificate.Subject -cne $env:WINDOWS_PUBLISHER', production)
         self.assertIn('CertStoreLocation Cert:\\CurrentUser\\My', production)

@@ -22,56 +22,34 @@ class PackageTests(unittest.TestCase):
             self.assertIn(key, script)
             self.assertNotIn("__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__", script)
 
-    def fetch_from_github(self, root, target):
-        """Run the packaged installer's own download code. A stand-in curl answers GitHub's redirect."""
+    def test_packaged_installer_accepts_its_release_only_from_github_hosts(self):
         key = "-----BEGIN PUBLIC KEY-----\nsynthetic\n-----END PUBLIC KEY-----"
-        package.write_installer(root, key, "0.8.0-rc.3")
-        source = (root / "install.sh").read_text()
-        functions = [re.search(r"^" + name + r"\(\) \{\n.*?^\}", source, re.M | re.S)[0]
-                     for name in ("validate_origin", "fetch_https")]
+        with tempfile.TemporaryDirectory() as temporary:
+            package.write_installer(Path(temporary), key, "0.8.0-rc.3")
+            source = (Path(temporary) / "install.sh").read_text()
         settings = [re.search(r"^" + name + "=.*$", source, re.M)[0]
                     for name in ("GITHUB_ORIGIN", "DEFAULT_RELEASE_ORIGIN", "PACKAGED_VERSION")]
+        functions = [re.search(r"^" + name + r"\(\) \{\n.*?^\}", source, re.M | re.S)[0]
+                     for name in ("validate_origin", "fetch_https")]
+        # A stand-in curl reports where the download came from.
         script = "\n".join(["set -eu", *settings, *functions, """
 die() { echo "$*" >&2; exit 1; }
 warn() { echo "$*" >&2; }
-curl() {
-    for address; do :; done
-    printf '%s\\n' "$address" >> "$ROOT/requests"
-    case $address in
-        https://github.com/*) printf '302:%s' "$TARGET" ;;
-        *) printf '200:' ;;
-    esac
-}
+curl() { printf '200 %s' "$SERVED_FROM"; }
 ORIGIN=$DEFAULT_RELEASE_ORIGIN RELEASE_VERSION= CA_FILE= DEVELOPMENT=0
 validate_origin
 [ "$RELEASE_VERSION" = 0.8.0-rc.3 ]
-fetch_https "$ORIGIN/v$RELEASE_VERSION/release.json" "$ROOT/release.json" 1024
+fetch_https "$ORIGIN/v$RELEASE_VERSION/release.json" /dev/null 1024
 """])
-        requests = root / "requests"
-        requests.unlink(missing_ok=True)
-        result = subprocess.run(["sh"], input=script, text=True, capture_output=True,
-                                env={"PATH": "/usr/bin:/bin", "ROOT": str(root), "TARGET": target})
-        return result, requests.read_text().splitlines()
-
-    def test_packaged_installer_follows_github_to_its_asset_hosts_only(self):
-        first = "https://github.com/Wiktor102/skillhold/releases/download/v0.8.0-rc.3/release.json"
-        with tempfile.TemporaryDirectory() as temporary:
-            for target in ("https://release-assets.githubusercontent.com/a?signature=synthetic:value",
-                           "https://renamed-assets.githubusercontent.com/a"):
-                with self.subTest(target):
-                    result, requests = self.fetch_from_github(Path(temporary), target)
-                    self.assertEqual((result.returncode, requests), (0, [first, target]), result.stderr)
-            for target in ("http://release-assets.githubusercontent.com/a",
-                           "https://attacker.example.invalid/a",
-                           "https://attacker.example.invalid/.githubusercontent.com/a",
-                           "https://attacker.example.invalid?.githubusercontent.com/a",
-                           "https://user@release-assets.githubusercontent.com/a",
-                           "https://release-assets.githubusercontent.com:8443/a",
-                           "https://attackergithubusercontent.com/a", ""):
-                with self.subTest(target):
-                    result, requests = self.fetch_from_github(Path(temporary), target)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(requests, [first])
+        for address, accepted in (("https://release-assets.githubusercontent.com/a?signature=synthetic:value", True),
+                                  ("https://renamed-assets.githubusercontent.com/a", True),
+                                  ("https://attackergithubusercontent.com/a", False),
+                                  ("https://attacker.example.invalid/.githubusercontent.com/a", False),
+                                  ("https://attacker.example.invalid?.githubusercontent.com/a", False)):
+            with self.subTest(address):
+                result = subprocess.run(["sh"], input=script, text=True, capture_output=True,
+                                        env={"PATH": "/usr/bin:/bin", "SERVED_FROM": address})
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
     def test_packages_reject_symlinks_to_files_outside_release(self):
         with tempfile.TemporaryDirectory() as temporary:

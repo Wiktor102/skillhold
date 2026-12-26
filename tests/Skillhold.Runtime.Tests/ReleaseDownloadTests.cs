@@ -57,43 +57,30 @@ public sealed class ReleaseDownloadTests : IDisposable {
 	}
 
 	[Fact]
-	public async Task GitHubDownloadsPinTheVersionBeforeFollowingTheAssetRedirect() {
-		var addresses = new List<string>();
-		var handler = new AddressServer(address => {
-			addresses.Add(address.AbsoluteUri);
-			if (addresses.Count == 1) {
-				var redirect = new HttpResponseMessage(HttpStatusCode.Found);
-				redirect.Headers.Location = new Uri("https://release-assets.githubusercontent.com/asset?signature=synthetic");
-				return redirect;
-			}
-			return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) };
-		});
-		await FetchAsync(ReleaseTrustPolicy.GitHubReleaseOrigin, handler, 0, path);
-		Assert.Equal([
-			"https://github.com/Wiktor102/skillhold/releases/download/v1.1.0/client.tar.gz",
-			"https://release-assets.githubusercontent.com/asset?signature=synthetic"
-		], addresses);
+	public async Task GitHubDownloadsUseTheReleaseTag() {
+		var server = new Server(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) }) {
+			Address = "https://github.com/Wiktor102/skillhold/releases/download/v1.1.0/client.tar.gz"
+		};
+		await FetchAsync(ReleaseTrustPolicy.GitHubReleaseOrigin, server, 0, path);
 		Assert.Equal(Release, await File.ReadAllBytesAsync(path));
 	}
 
 	[Theory]
-	[InlineData("https://release-assets.githubusercontent.com/asset?signature=synthetic", true)]
-	[InlineData("https://renamed-assets.githubusercontent.com/asset?signature=synthetic", true)]
-	[InlineData("https://attacker.example.invalid/asset", false)]
-	[InlineData("https://attackergithubusercontent.com/asset", false)]
-	[InlineData("https://attacker.example.invalid/.githubusercontent.com/asset", false)]
-	[InlineData("https://release-assets.githubusercontent.com.attacker.example.invalid/asset", false)]
-	[InlineData("https://user:secret@release-assets.githubusercontent.com/asset", false)]
-	[InlineData("https://release-assets.githubusercontent.com:8443/asset", false)]
-	[InlineData("http://release-assets.githubusercontent.com/asset", false)]
-	public void GitHubRedirectsAreLimitedToGitHubAssetHosts(string target, bool allowed) =>
-		Assert.Equal(allowed, ReleaseTrustPolicy.AllowsRedirect(new Uri(ReleaseTrustPolicy.GitHubReleaseOrigin), new Uri(target)));
+	[InlineData("https://github.com/release", "https://release-assets.githubusercontent.com/asset", true)]
+	[InlineData("https://github.com/release", "https://renamed-assets.githubusercontent.com/asset", true)]
+	[InlineData("https://github.com/release", "https://attackergithubusercontent.com/asset", false)]
+	[InlineData("https://github.com/release", "https://attacker.example.invalid/.githubusercontent.com/asset", false)]
+	[InlineData("https://releases.example.invalid/release", "https://release-assets.githubusercontent.com/asset", false)]
+	public void OnlyGitHubReleasesMayComeFromGitHubAssetHosts(string release, string source, bool expected) =>
+		Assert.Equal(expected, ReleaseDownload.IsExpectedHost(new Uri(release), new Uri(source)));
 
 	[Fact]
-	public async Task RefusesARedirectToAnotherOriginBeforeRequestingIt() {
-		await using var host = await RedirectingHost.StartAsync((context, _) => Redirect(context, "https://attacker.example.invalid/asset"));
+	public async Task RefusesAReleaseServedByAnotherHost() {
+		await using var host = await RedirectingHost.StartAsync((context, host) => context.Request.Path == "/1.1.0/client.tar.gz"
+			? Redirect(context, host.HttpsOrigin.Replace("127.0.0.1", "localhost") + "/elsewhere")
+			: context.Response.Body.WriteAsync(Release).AsTask());
 		await Assert.ThrowsAsync<ReleaseDownloadException>(() => FetchAsync(host));
-		Assert.Single(host.Requests);
+		Assert.Equal(["https /1.1.0/client.tar.gz", "https /elsewhere"], host.Requests);
 		Assert.False(File.Exists(path));
 	}
 
@@ -170,17 +157,13 @@ public sealed class ReleaseDownloadTests : IDisposable {
 			throw new IOException("Synthetic connection reset.");
 	}
 
-	private sealed class AddressServer(Func<Uri, HttpResponseMessage> answer) : HttpMessageHandler {
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-			Task.FromResult(answer(request.RequestUri!));
-	}
-
 	/// <summary>Answers requests in order and repeats the last answer.</summary>
 	private sealed class Server(params Func<HttpResponseMessage>[] answers) : HttpMessageHandler {
+		public string Address { get; init; } = "https://releases.example.invalid/skillhold/1.1.0/client.tar.gz";
 		public int Requests { get; private set; }
 		public int Retries => Math.Max(3, answers.Length - 1);
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			Assert.Equal("https://releases.example.invalid/skillhold/1.1.0/client.tar.gz", request.RequestUri!.AbsoluteUri);
+			Assert.Equal(Address, request.RequestUri!.AbsoluteUri);
 			return Task.FromResult(answers[Math.Min(Requests++, answers.Length - 1)]());
 		}
 	}

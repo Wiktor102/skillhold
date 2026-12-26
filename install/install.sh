@@ -760,7 +760,9 @@ resolve_public_key() {
     [ "$key_bits" -ge 3072 ] || die "pinned release public key must be at least 3072 bits"
 }
 
-# Check each destination before following it. Signed CDN URLs must stay out of logs.
+# GitHub Releases answers every download with a redirect, and has renamed its asset host
+# before, so accept its whole asset domain. Other origins must serve their own files.
+# The caller also checks each file's signature or hash.
 fetch_https() {
     source_url=$1
     output_path=$2
@@ -772,40 +774,26 @@ fetch_https() {
             download_protocol='=http,https'
             ;;
     esac
-    set -- --disable --globoff --fail --silent --proto "$download_protocol" \
+    set -- --fail --silent --show-error --proto "$download_protocol" \
+        --location --max-redirs 5 --proto-redir '=https' \
         --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
         --max-filesize "$maximum_bytes"
     if [ -n "$CA_FILE" ]; then
         set -- "$@" --cacert "$CA_FILE"
     fi
-    redirects=0
-    while :; do
-        result=$(curl "$@" --output "$output_path" --write-out '%{http_code}:%{redirect_url}' -- "$source_url") || return 1
-        case ${result%%:*} in
-            200) return 0 ;;
-            301|302|303|307|308) ;;
-            *) warn "release download returned HTTP ${result%%:*}"; return 1 ;;
-        esac
-        [ "$redirects" -lt 5 ] || return 1
-        redirects=$((redirects + 1))
-        source_url=${result#*:}
-        if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
-            # GitHub has renamed its asset host before, so accept its whole asset domain.
-            case $source_url in https://*) ;; *) return 1 ;; esac
-            asset_host=${source_url#https://}
-            asset_host=${asset_host%%/*}
-            case $asset_host in
-                *[!a-z0-9.-]*) return 1 ;;
-                *.githubusercontent.com) ;;
-                *) return 1 ;;
-            esac
-        else
-            case $source_url in
-                "$REDIRECT_ORIGIN"/*) ;;
-                *) return 1 ;;
-            esac
-        fi
-    done
+    download_result=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code} %{url_effective}') || return 1
+    [ "${download_result%% *}" = 200 ] || { warn "release download returned HTTP ${download_result%% *}"; return 1; }
+    source_host=${source_url#*://}
+    source_host=${source_host%%/*}
+    final_host=${download_result#*://}
+    final_host=${final_host%%/*}
+    case $source_host/$final_host in
+        "$source_host/$source_host") return 0 ;;
+        github.com/*[!A-Za-z0-9.-]*) ;;
+        github.com/*.githubusercontent.com) return 0 ;;
+    esac
+    warn "release download was redirected to an unexpected host"
+    return 1
 }
 
 validate_origin() {
@@ -817,20 +805,15 @@ validate_origin() {
     case $ORIGIN in
         *'?'*|*'#'*|*'@'*) die "release origin must not contain query, fragment or user-info" ;;
     esac
-    ORIGIN=${ORIGIN%/}
-    REDIRECT_ORIGIN=$(python3 - "$ORIGIN" "$GITHUB_ORIGIN" <<'URLPY'
+    python3 - "$ORIGIN" <<'URLPY' || die "release origin is invalid"
 import sys
 from urllib.parse import urlsplit
 u = urlsplit(sys.argv[1])
 if not u.hostname or u.username or u.password or u.query or u.fragment or any(c.isspace() for c in sys.argv[1]) or "\\" in sys.argv[1]:
     raise SystemExit(1)
 u.port
-if u.hostname == "github.com":
-    if sys.argv[1] != sys.argv[2]:
-        raise SystemExit(1)
-print("https://" + u.netloc)
 URLPY
-    ) || die "release origin is invalid"
+    ORIGIN=${ORIGIN%/}
     if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
         RELEASE_VERSION=${RELEASE_VERSION:-$PACKAGED_VERSION}
         [ -n "$RELEASE_VERSION" ] || die "GitHub downloads require a packaged installer or --release-version"
@@ -942,12 +925,6 @@ if trust not in ("production", "development"):
     raise SystemExit("release trust must be production or development")
 if re.search(r"(?:^|[.-])dev(?:[.-]|$)", version.split("-", 1)[1] if "-" in version else "", re.I) and development != "1":
     raise SystemExit("development release versions require --development")
-if trust == "production":
-    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-rc\.([1-9][0-9]*))?", version)
-    if not match or any(int(part) > limit for part, limit in zip(match.groups("0"), (65534, 65535, 65535, 49999))):
-        raise SystemExit("unsupported public release version")
-    if match[4] and not requested:
-        raise SystemExit("release candidates require an explicit version")
 if trust == "development" and (development != "1"):
     raise SystemExit("development releases require --development")
 artifacts = manifest["artifacts"]

@@ -16,6 +16,7 @@ from pathlib import Path
 from xml.dom import minidom
 
 ROOT = Path(__file__).resolve().parents[1]
+GITHUB_ORIGIN = "https://github.com/Wiktor102/skillhold/releases/download"
 
 
 def run(*args):
@@ -133,8 +134,8 @@ def installer_bytes(public_key, version=None):
     token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
     if script.count(token) != 1:
         raise ValueError("Installer install.sh must have exactly one pinned-key embedding marker")
-    origin = "https://github.com/Wiktor102/skillhold/releases/download" if version else ""
-    script = script.replace(token, public_key.strip()).replace("__SKILLHOLD_RELEASE_ORIGIN__", origin)
+    script = script.replace(token, public_key.strip())
+    script = script.replace("__SKILLHOLD_RELEASE_ORIGIN__", GITHUB_ORIGIN if version else "")
     if version:
         script = script.replace("PACKAGED_VERSION=''", f"PACKAGED_VERSION='{version}'")
     # Windows builds also produce the POSIX installer. Never write CRLF here.
@@ -196,10 +197,6 @@ def main():
     artifacts = []
     if "linux" in platforms and not args.client_only:
         run("pnpm", "build:web")
-    tool = ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"
-    protocol = 1
-    if not args.development:
-        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     with tempfile.TemporaryDirectory(prefix="skillhold-package-") as temporary:
         temporary = Path(temporary)
         components = [(platform, component) for platform in platforms
@@ -217,19 +214,10 @@ def main():
                 tray_entry_point(folder)
             if component == "server":
                 shutil.copytree(ROOT / "apps/web/dist", folder / "bin/wwwroot", dirs_exist_ok=True)
+            metadata = {"version": version, "protocol": 1, "component": component}
             if not args.development:
-                assemblies = [folder / "bin" / ("Skillhold.Agent.dll" if component == "client" else "Skillhold.Server.dll"),
-                              folder / "bin/Skillhold.Contracts.dll"]
-                if component == "client":
-                    assemblies.append(folder / "bin/updater/Skillhold.Updater.dll")
-                if platform == "windows":
-                    assemblies.append(folder / "bin/tray/Skillhold.Tray.dll")
-                protocol = int(subprocess.check_output([
-                    "dotnet", "run", "--project", str(tool), "-c", "Release", "--",
-                    "inspect-build", version, revision, *map(str, assemblies)], cwd=ROOT, text=True).splitlines()[-1])
-            metadata = {"version": version, "protocol": protocol, "component": component}
-            if not args.development:
-                metadata["sourceCommit"] = revision
+                metadata["sourceCommit"] = subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
             if component == "client":
                 metadata.update(clientStateSchema=1, rollbackReadableSchema=1)
             if args.source_commit:
@@ -247,9 +235,10 @@ def main():
             artifacts.append({"component": component, "platform": platform, "architecture": "x64",
                               "fileName": name, "sha256": hashlib.sha256(artifact_bytes).hexdigest(), "sizeBytes": len(artifact_bytes)})
     manifest = {"schemaVersion": 1, "version": version, "publishedAt": datetime.now(timezone.utc).isoformat(),
-                "protocol": {"minimum": protocol, "maximum": protocol}, "artifacts": artifacts,
+                "protocol": {"minimum": 1, "maximum": 1}, "artifacts": artifacts,
                 "trust": "development" if args.development else "production"}
     (output / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    tool = ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"
     run("dotnet", "run", "--project", str(tool), "-c", "Release", "--", "sign", str(output / "release.json"),
         str(args.private_key.resolve()), str(output / "release.sig"))
     verify = ["dotnet", "run", "--project", str(tool), "-c", "Release", "--", "verify",

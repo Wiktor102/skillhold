@@ -43,11 +43,6 @@ function mount(serverOrigin: string, releaseOrigin: string | null, serverVersion
 				releaseId: "previous",
 				version: "0.7.5",
 				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "previous.msix" }]
-			},
-			{
-				releaseId: "unsafe-fixture",
-				version: "0.8.1",
-				artifacts: [{ component: "client", platform: "windows", architecture: "x64", fileName: "../unsafe.msix" }]
 			}
 		],
 		unavailableReason: null

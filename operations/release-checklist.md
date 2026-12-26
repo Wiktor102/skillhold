@@ -38,10 +38,10 @@ environment and these configured values:
 - `SKILLHOLD_WINDOWS_SIGNING_PFX_BASE64` and
   `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD` secrets for an approved,
   password-protected code-signing PFX containing exactly one private signing key.
-  The approved certificate must match the independently configured SHA256 pin; see the publishing runbook for deliberately self-signed publisher trust.
+  It must match the `SKILLHOLD_WINDOWS_CERT_SHA256` variable. It may be self-signed; see
+  the [publishing guide](releasing.md).
 - `SKILLHOLD_WINDOWS_PUBLISHER` variable with the certificate's exact subject,
-  starting with `CN=` and excluding `Development`, and
-  `SKILLHOLD_WINDOWS_RELEASE_ORIGIN` with the approved HTTPS native-update origin.
+  starting with `CN=` and excluding `Development`.
 
 The PFX imports into `CurrentUser/My` without requesting exportable keys. Native
 MSIX signing and RSA manifest signing are separate requirements. Private material
@@ -50,16 +50,13 @@ PowerShell tracing or print signing environment variables. Configure environment
 reviewers and restrict eligible branches before enabling Production preparation.
 Preparation never publishes assets or grants release-write permissions.
 
-## Public release publication
+## Public release
 
-Follow the [publishing runbook](releasing.md). These gates supplement the native and recovery checks above.
+Follow the [publishing guide](releasing.md). Record for each version:
 
-- [ ] Record the clean source commit, authoritative `VERSION`, matching tag and `pnpm release --dry-run` result.
-- [ ] Configure protected signing environments, production RSA trust, exact Windows publisher and `SKILLHOLD_WINDOWS_CERT_SHA256`; independently communicate the public certificate fingerprint.
-- [ ] Obtain explicit publication authorization and record the `pnpm release --dispatch` workflow URL and final status.
-- [ ] Verify immutable GitHub asset inventory, all manifest signatures/hashes/version/protocol metadata, public `Skillhold.cer`, and matching versioned GHCR image digest/labels.
-- [ ] Verify duplicate-version refusal and interrupted publication recovery without replacing published bytes.
-- [ ] Validate an RC on native Windows 11 with the Stage 10A UI, native Linux systemd, and Docker/HTTPS before requesting stable approval. Record evidence URLs and every remaining gate.
-- [ ] Confirm prereleases stay out of automatic stable selection and production rejects development artifacts/trust.
-- [ ] Check production Devices installs the running server's exact release from GitHub without requiring local assets, retains the browser-origin pairing address, and development still uses local API downloads.
-- [ ] Approve the stable evidence in the protected environment; authorize deployment/enrollment separately. Document server backup and schema rollback limits before upgrading.
+- [ ] Tag, source commit and workflow run.
+- [ ] `scripts/verify-release.py` passed on the published files.
+- [ ] Image digest, and that its version matches the release.
+- [ ] Results of trying the candidate on Windows 11, on Linux with systemd and behind HTTPS.
+- [ ] **Add device** downloads the version the server is running, without a local catalog.
+- [ ] Remaining gates above, and who approved the stable version.
