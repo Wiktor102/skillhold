@@ -1,9 +1,39 @@
+using System.Net;
 using System.Security.Cryptography;
 using Skillhold.Contracts;
 
 namespace Skillhold.ReleaseTrust;
 
 public static class ReleaseTrustPolicy {
+	public const string GitHubReleaseOrigin = "https://github.com/Wiktor102/skillhold/releases/download/";
+
+	public static Uri ArtifactAddress(string origin, string version, string fileName) {
+		_ = ReleaseVersion.Compare(version, version);
+		if (!ReleaseVerifier.IsSafeFileName(fileName)) throw new InvalidDataException("Invalid release asset name.");
+		var directory = EnsureOrigin(origin);
+		return new Uri(directory, (directory.AbsoluteUri == GitHubReleaseOrigin ? "v" : "") + version + "/" + fileName);
+	}
+
+	public static bool AllowsRedirect(Uri source, Uri target) =>
+		target.Scheme == Uri.UriSchemeHttps && target.UserInfo.Length == 0 && target.Fragment.Length == 0 &&
+		(source.Host == "github.com" || source.Host == "release-assets.githubusercontent.com"
+			? target.Host == "release-assets.githubusercontent.com" && target.IsDefaultPort
+			: target.GetLeftPart(UriPartial.Authority) == source.GetLeftPart(UriPartial.Authority));
+
+	/// <summary>Uses a client with automatic redirects disabled. The caller owns the returned response.</summary>
+	public static async Task<HttpResponseMessage> GetResponseAsync(HttpClient http, Uri address, CancellationToken token) {
+		for (var redirects = 0; ; redirects++) {
+			var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, token);
+			if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) return response;
+			var location = response.Headers.Location;
+			response.Dispose();
+			if (redirects == 5 || location is null || !Uri.TryCreate(address, location, out var target) ||
+				!AllowsRedirect(address, target))
+				throw new HttpRequestException("Release redirect is not trusted.", null, HttpStatusCode.BadRequest);
+			address = target;
+		}
+	}
+
 	public static Uri EnsureOrigin(string origin) {
 		if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
 			uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
@@ -12,6 +42,8 @@ public static class ReleaseTrustPolicy {
 			uri.AbsolutePath.Split('/').Any(segment => Uri.UnescapeDataString(segment) is "." or ".." ||
 				Uri.UnescapeDataString(segment).Contains('/') || Uri.UnescapeDataString(segment).Contains('\\')))
 			throw new InvalidDataException("Release origin must be an HTTPS directory without credentials, query or fragment.");
+		if (uri.Host == "github.com" && uri.AbsoluteUri.TrimEnd('/') + "/" != GitHubReleaseOrigin)
+			throw new InvalidDataException("Only the configured Skillhold GitHub release repository is trusted.");
 		return new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
 	}
 }
@@ -26,6 +58,42 @@ public sealed record TrustedRelease(
 
 public static class TrustedReleaseCatalog {
 	public const int MaximumReleases = 50;
+
+	// Import is an explicit operator action. The server never downloads a new trust key.
+	public static async Task ImportGitHubAsync(HttpClient http, string version, string publicKeyPem,
+		string directory, CancellationToken token) {
+		_ = WindowsPackageVersion.ToNumeric(version);
+		var root = Directory.CreateDirectory(Path.GetFullPath(directory));
+		EnsureRegularPath(root);
+		var destination = Path.Combine(root.FullName, version);
+		if (Directory.Exists(destination) || root.EnumerateDirectories().Take(MaximumReleases).Count() >= MaximumReleases)
+			throw new InvalidDataException("Release is already installed or catalog is full.");
+
+		async Task<byte[]> DownloadAsync(string name, int maximum) {
+			var address = ReleaseTrustPolicy.ArtifactAddress(ReleaseTrustPolicy.GitHubReleaseOrigin, version, name);
+			using var response = await ReleaseTrustPolicy.GetResponseAsync(http, address, token);
+			response.EnsureSuccessStatusCode();
+			await response.Content.LoadIntoBufferAsync(maximum, token);
+			return await response.Content.ReadAsByteArrayAsync(token);
+		}
+
+		var bytes = await DownloadAsync("release.json", ReleaseVerifier.MaximumManifestBytes);
+		var signature = await DownloadAsync("release.sig", 4096);
+		var manifest = ReleaseVerifier.Verify(bytes, System.Text.Encoding.ASCII.GetString(signature), publicKeyPem);
+		if (manifest.Version != version || manifest.Protocol.Minimum > 1 || manifest.Protocol.Maximum < 1)
+			throw new InvalidDataException("The signed release does not match the requested version and protocol.");
+
+		// Stage beside the catalog so a concurrent reader never sees a partial entry.
+		var temporary = Path.Combine(root.Parent?.FullName ?? throw new InvalidDataException("Use a catalog subdirectory."), $".skillhold-release-{Guid.NewGuid():N}");
+		Directory.CreateDirectory(temporary);
+		try {
+			await File.WriteAllBytesAsync(Path.Combine(temporary, "release.json"), bytes, token);
+			await File.WriteAllBytesAsync(Path.Combine(temporary, "release.sig"), signature, token);
+			Directory.Move(temporary, destination);
+		} finally {
+			if (Directory.Exists(temporary)) Directory.Delete(temporary, true);
+		}
+	}
 
 	// Only operator-installed catalogs are read. HTTP requests cannot add paths or trust keys.
 	public static IReadOnlyList<TrustedRelease> Load(string directory, string publicKeyPem,

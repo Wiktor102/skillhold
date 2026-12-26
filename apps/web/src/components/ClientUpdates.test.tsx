@@ -56,12 +56,16 @@ afterEach(() => {
 function mount(
 	devices = [device],
 	handler?: (url: string, init?: RequestInit) => Response | Promise<Response>,
-	catalog: typeof release = release
+	catalog: typeof release | (typeof release)[] = release
 ) {
 	const fetch = vi.fn(async (url: string, init?: RequestInit) => {
 		if (handler && (init?.method === "POST" || url === "/api/updates")) return handler(url, init);
 		return new Response(
-			JSON.stringify(url === "/api/releases" ? { releases: [catalog], unavailableReason: null } : { jobs: [] })
+			JSON.stringify(
+				url === "/api/releases"
+					? { releases: Array.isArray(catalog) ? catalog : [catalog], unavailableReason: null }
+					: { jobs: [] }
+			)
 		);
 	});
 	vi.stubGlobal("fetch", fetch);
@@ -303,4 +307,26 @@ it.each([
 	else expect(screen.queryByText(/updated right now|Configure it/)).toBeNull();
 	expect(screen.getByText("0.6.0")).toBeInTheDocument();
 	expect(screen.queryByText("Reinstall to enable updates")).toBeNull();
+});
+
+it("requires an explicit prerelease selection before queuing an update", async () => {
+	mount([device], undefined, { ...release, version: "0.8.0-rc.1" });
+	await screen.findByText("Choose version…");
+	expect(screen.queryByText("Update to 0.8.0-rc.1")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Update 1 device" })).toBeNull();
+	fireEvent.click(screen.getByText("Choose version…"));
+	const dialog = screen.getByRole("dialog");
+	expect(within(dialog).getByRole("radio")).not.toBeChecked();
+	expect(within(dialog).getByRole("button", { name: "Update 0 devices" })).toBeDisabled();
+	fireEvent.click(within(dialog).getByRole("radio"));
+	expect(within(dialog).getByRole("button", { name: "Update 1 device" })).toBeEnabled();
+});
+
+it("defaults both individual and bulk updates to stable when a newer candidate exists", async () => {
+	mount([device], undefined, [{ ...release, version: "0.8.0-rc.1", releaseId: "candidate" }, release]);
+	await screen.findByText("Update to 0.7.0");
+	expect(screen.getByText("Skillhold 0.7.0 is available")).toBeInTheDocument();
+	await select();
+	expect(screen.getByRole("radio", { name: /0.7.0/ })).toBeChecked();
+	expect(screen.getByRole("radio", { name: /0.8.0-rc.1/ })).not.toBeChecked();
 });

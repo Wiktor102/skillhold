@@ -1,0 +1,114 @@
+name: Publish verified release
+
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: Exact VERSION at this existing release tag
+                required: true
+                type: string
+            validated_rc:
+                description: Stable only, published same-core RC tag validated natively and with Docker
+                type: string
+            rc_evidence:
+                description: Stable only, HTTPS acceptance evidence reviewed by release-stable approver
+                type: string
+
+permissions:
+    contents: read
+    packages: read
+
+concurrency:
+    group: public-release
+    cancel-in-progress: false
+
+jobs:
+    validate:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - name: Validate tagged source and stable prerequisite
+              env:
+                  VERSION_INPUT: ${{ inputs.version }}
+                  VALIDATED_RC: ${{ inputs.validated_rc }}
+                  RC_EVIDENCE: ${{ inputs.rc_evidence }}
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  test "$GITHUB_REPOSITORY" = Wiktor102/skillhold
+                  test "$GITHUB_REF" = "refs/tags/v$VERSION_INPUT"
+                  python3 scripts/release.py --dry-run --version "$VERSION_INPUT" --validated-rc "$VALIDATED_RC" --rc-evidence "$RC_EVIDENCE"
+                  python3 scripts/publish-release.py --check "$VERSION_INPUT"
+                  if [ -n "$VALIDATED_RC" ]; then
+                    gh api "repos/Wiktor102/skillhold/releases/tags/$VALIDATED_RC" > "$RUNNER_TEMP/rc.json"
+                    python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["prerelease"] and not r["draft"], "RC must be a published prerelease"' "$RUNNER_TEMP/rc.json"
+                    printf 'Validated RC: %s\nAcceptance evidence: %s\n' "$VALIDATED_RC" "$RC_EVIDENCE" >> "$GITHUB_STEP_SUMMARY"
+                  fi
+    stable-approval:
+        needs: validate
+        if: ${{ !contains(inputs.version, '-rc.') }}
+        runs-on: ubuntu-latest
+        environment: release-stable
+        steps:
+            - run: echo 'Protected environment approval confirms RC native installation/update and Docker acceptance evidence.'
+    prepare:
+        needs: [validate, stable-approval]
+        if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.stable-approval.result == 'success' || needs.stable-approval.result == 'skipped') }}
+        uses: ./.github/workflows/prepare-release.yml
+        with:
+            production: true
+    publish:
+        needs: prepare
+        if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+        runs-on: ubuntu-latest
+        environment: release-publishing
+        timeout-minutes: 45
+        permissions:
+            contents: write
+            packages: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: actions/download-artifact@v8
+              with:
+                  name: prepared-signed-packages
+                  path: ${{ runner.temp }}/skillhold-prepared
+            - uses: actions/setup-node@v7
+              with:
+                  node-version-file: .node-version
+            - uses: pnpm/action-setup@v6
+              with:
+                  version: 11.9.0
+            - uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: 10.0.404
+            - run: pnpm restore
+            - run: pnpm build
+            - run: pnpm test:dotnet
+            - run: python3 tests/install/test-package.py
+            - run: sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh
+            - run: python3 tests/end-to-end/client-update-check.py
+            - name: Verify release and build server image
+              env:
+                  VERIFY_KEY: ${{ vars.SKILLHOLD_RELEASE_PUBLIC_KEY_PEM }}
+                  WINDOWS_CERT_SHA256: ${{ vars.SKILLHOLD_WINDOWS_CERT_SHA256 }}
+                  WINDOWS_PUBLISHER: ${{ vars.SKILLHOLD_WINDOWS_PUBLISHER }}
+              run: |
+                  python3 scripts/verify-release.py "$RUNNER_TEMP/skillhold-prepared" "$GITHUB_SHA"
+                  scripts/build-server-image.sh --release
+                  python3 tests/end-to-end/docker_hosting_check.py "skillhold-server:$(cat VERSION)"
+            - name: Authenticate GHCR
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            - name: Publish immutable release assets and image
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  VERSION_INPUT: ${{ inputs.version }}
+                  VERIFY_KEY: ${{ vars.SKILLHOLD_RELEASE_PUBLIC_KEY_PEM }}
+                  WINDOWS_CERT_SHA256: ${{ vars.SKILLHOLD_WINDOWS_CERT_SHA256 }}
+                  WINDOWS_PUBLISHER: ${{ vars.SKILLHOLD_WINDOWS_PUBLISHER }}
+              run: |
+                  python3 scripts/publish-release.py "$RUNNER_TEMP/skillhold-prepared" "$VERSION_INPUT" "$GITHUB_SHA" --image "skillhold-server:$VERSION_INPUT"

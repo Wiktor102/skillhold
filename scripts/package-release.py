@@ -128,13 +128,21 @@ def patch_tray_activation_manifest(root):
         raise ValueError('Nested tray executable changed during root manifest patch')
 
 
-def write_installer(output, public_key):
+def installer_bytes(public_key, version=None):
     script = (ROOT / "install/install.sh").read_text()
     token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
     if script.count(token) != 1:
         raise ValueError("Installer install.sh must have exactly one pinned-key embedding marker")
-    script = script.replace(token, public_key.strip()).replace("__SKILLHOLD_RELEASE_ORIGIN__", "")
-    (output / "install.sh").write_text(script)
+    origin = "https://github.com/Wiktor102/skillhold/releases/download" if version else ""
+    script = script.replace(token, public_key.strip()).replace("__SKILLHOLD_RELEASE_ORIGIN__", origin)
+    if version:
+        script = script.replace("PACKAGED_VERSION=''", f"PACKAGED_VERSION='{version}'")
+    # Windows builds also produce the POSIX installer. Never write CRLF here.
+    return script.encode("utf-8")
+
+
+def write_installer(output, public_key, version=None):
+    (output / "install.sh").write_bytes(installer_bytes(public_key, version))
 
 
 def main():
@@ -167,9 +175,11 @@ def main():
         parser.error("Development source metadata requires a full commit and SHA-256 input fingerprint")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if not args.development and any(output.iterdir()):
+        parser.error("Production packaging requires an empty output directory")
     public_key = args.public_key.resolve().read_text()
     # Validate public-key shape before embedding. Verify matching private key below.
-    if not public_key.startswith("-----BEGIN PUBLIC KEY-----"):
+    if not re.fullmatch(r"-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----", public_key.strip()):
         parser.error("Use an RSA SubjectPublicKeyInfo PEM public key")
     platforms = list(dict.fromkeys(args.platform))
     windows_package = None
@@ -186,6 +196,10 @@ def main():
     artifacts = []
     if "linux" in platforms and not args.client_only:
         run("pnpm", "build:web")
+    tool = ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"
+    protocol = 1
+    if not args.development:
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     with tempfile.TemporaryDirectory(prefix="skillhold-package-") as temporary:
         temporary = Path(temporary)
         components = [(platform, component) for platform in platforms
@@ -203,7 +217,19 @@ def main():
                 tray_entry_point(folder)
             if component == "server":
                 shutil.copytree(ROOT / "apps/web/dist", folder / "bin/wwwroot", dirs_exist_ok=True)
-            metadata = {"version": version, "protocol": 1, "component": component}
+            if not args.development:
+                assemblies = [folder / "bin" / ("Skillhold.Agent.dll" if component == "client" else "Skillhold.Server.dll"),
+                              folder / "bin/Skillhold.Contracts.dll"]
+                if component == "client":
+                    assemblies.append(folder / "bin/updater/Skillhold.Updater.dll")
+                if platform == "windows":
+                    assemblies.append(folder / "bin/tray/Skillhold.Tray.dll")
+                protocol = int(subprocess.check_output([
+                    "dotnet", "run", "--project", str(tool), "-c", "Release", "--",
+                    "inspect-build", version, revision, *map(str, assemblies)], cwd=ROOT, text=True).splitlines()[-1])
+            metadata = {"version": version, "protocol": protocol, "component": component}
+            if not args.development:
+                metadata["sourceCommit"] = revision
             if component == "client":
                 metadata.update(clientStateSchema=1, rollbackReadableSchema=1)
             if args.source_commit:
@@ -221,10 +247,9 @@ def main():
             artifacts.append({"component": component, "platform": platform, "architecture": "x64",
                               "fileName": name, "sha256": hashlib.sha256(artifact_bytes).hexdigest(), "sizeBytes": len(artifact_bytes)})
     manifest = {"schemaVersion": 1, "version": version, "publishedAt": datetime.now(timezone.utc).isoformat(),
-                "protocol": {"minimum": 1, "maximum": 1}, "artifacts": artifacts,
+                "protocol": {"minimum": protocol, "maximum": protocol}, "artifacts": artifacts,
                 "trust": "development" if args.development else "production"}
     (output / "release.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    tool = ROOT / "apps/release-tool/Skillhold.ReleaseTool.csproj"
     run("dotnet", "run", "--project", str(tool), "-c", "Release", "--", "sign", str(output / "release.json"),
         str(args.private_key.resolve()), str(output / "release.sig"))
     verify = ["dotnet", "run", "--project", str(tool), "-c", "Release", "--", "verify",
@@ -234,7 +259,7 @@ def main():
     run(*verify)
     shutil.copy2(args.public_key.resolve(), output / "release-public-key.pem")
     if "linux" in platforms:
-        write_installer(output, public_key)
+        write_installer(output, public_key, None if args.development else version)
     print(f"Local {manifest['trust']} packages written to {output}. No assets published.")
 
 

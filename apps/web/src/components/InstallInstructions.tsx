@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { libraryQuery, releasesQuery } from "../api/queries";
+import { bootstrapQuery, libraryQuery, releasesQuery } from "../api/queries";
 import styles from "./InstallInstructions.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
@@ -199,62 +199,51 @@ export function InstallInstructions({
 }
 
 function ProductionInstallInstructions({ server, windows }: { server: string; windows: boolean }) {
-	const [releaseId, setReleaseId] = useState("");
+	const version = useQuery(bootstrapQuery).data?.serverVersion;
 	const releases = useQuery(releasesQuery);
-	const trustedOrigin = releaseOrigin(releases.data?.releaseOrigin ?? "");
-	const nativeReleases = (releases.data?.releases ?? []).flatMap(release => {
-		const artifact = release.artifacts.find(
-			item =>
-				item.component === "client" &&
-				item.platform === "windows" &&
-				item.architecture === "x64" &&
-				/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.msix$/.test(item.fileName) &&
-				!item.fileName.includes("..")
-		);
-		return artifact && /^[a-zA-Z0-9][a-zA-Z0-9.+-]*$/.test(release.version) && !release.version.includes("..")
-			? [{ release, artifact }]
-			: [];
-	});
-	const selected = nativeReleases.find(item => item.release.releaseId === releaseId) ?? nativeReleases[0];
+	const validVersion =
+		typeof version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/.test(version);
+	if (!validVersion) return <p role="status">Downloads require a production release version of the server.</p>;
 
-	if (!trustedOrigin || releases.isError)
-		return (
-			<p role="status">
-				{releases.isPending
-					? "Checking downloads…"
-					: "Downloads are unavailable. Check the signed release catalog and HTTPS download address on the server."}
-			</p>
-		);
+	if (releases.isPending) return <p role="status">Checking downloads…</p>;
+	if (releases.isError || (releases.data.isConfigured && releases.data.unavailableReason))
+		return <p role="status">Downloads are unavailable. Check the release settings on the server.</p>;
+	const github = "https://github.com/Wiktor102/skillhold/releases/download";
+	const configuredOrigin = releases.data?.releaseOrigin?.replace(/\/$/, "");
+	const privateOrigin = configuredOrigin && configuredOrigin !== github ? releaseOrigin(configuredOrigin) : null;
+	if (configuredOrigin && configuredOrigin !== github && !privateOrigin)
+		return <p role="status">Downloads are unavailable. Check the HTTPS download address on the server.</p>;
+	const origin = privateOrigin ?? github;
+	const releasePath = `${origin}/${privateOrigin ? "" : "v"}${version}`;
+	const catalogRelease = releases.data?.releases.find(release => release.version === version);
+	const artifact = catalogRelease?.artifacts.find(
+		item =>
+			item.component === "client" &&
+			item.platform === "windows" &&
+			item.architecture === "x64" &&
+			/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.msix$/.test(item.fileName) &&
+			!item.fileName.includes("..")
+	);
 	if (!windows)
 		return (
 			<>
-				<p>Run this in a terminal on the new device to install Skillhold and connect it to this server.</p>
+				<p>Run this in a terminal on the new device to install Skillhold {version} and connect it to this server.</p>
 				<CopyBox
-					value={`curl -fsSL '${trustedOrigin}/install.sh' | sh -s -- --origin '${trustedOrigin}' --pair --server '${server}'`}
+					value={`curl -fsSL --proto '=https' '${privateOrigin ?? releasePath}/install.sh' -o install.sh && sh install.sh --origin '${origin}' --release-version '${version}' --pair --server '${server}'`}
 				/>
 			</>
 		);
-	if (!selected) return <p>No native Windows installer is available in the trusted release catalog.</p>;
+	if (privateOrigin && !artifact) return <p>No Windows installer for this server version is in the catalog.</p>;
+	const fileName = artifact?.fileName ?? `skillhold-client-${version}-windows-x64.msix`;
 	return (
 		<>
-			<WindowsDownload
-				url={`${trustedOrigin}/${encodeURIComponent(selected.release.version)}/${encodeURIComponent(selected.artifact.fileName)}`}
-				version={selected.release.version}
-			/>
-			{nativeReleases.length > 1 && (
-				<details>
-					<summary>Install a different version</summary>
-					<label>
-						Windows release
-						<select value={selected.release.releaseId} onChange={event => setReleaseId(event.target.value)}>
-							{nativeReleases.map(({ release }) => (
-								<option key={release.releaseId} value={release.releaseId}>
-									{release.version}
-								</option>
-							))}
-						</select>
-					</label>
-				</details>
+			<WindowsDownload url={`${releasePath}/${encodeURIComponent(fileName)}`} version={version} />
+			{!privateOrigin && (
+				<p>
+					First install on Windows 11? Download <a href={`${releasePath}/Skillhold.cer`}>Skillhold.cer</a>. Confirm
+					the publisher and SHA-256 fingerprint with your server operator through an independent trusted channel
+					before adding it to Local Machine → Trusted People.
+				</p>
 			)}
 		</>
 	);

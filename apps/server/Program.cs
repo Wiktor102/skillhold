@@ -276,9 +276,9 @@ public static class BootstrapResponseFactory {
 		"library-change-cursor",
 	];
 
-	public const int ProtocolMinimum = 1;
-	public const int ProtocolMaximum = 1;
-	public const int ProtocolPreferred = 1;
+	public const int ProtocolMinimum = Skillhold.Contracts.ReleaseProtocol.Current;
+	public const int ProtocolMaximum = Skillhold.Contracts.ReleaseProtocol.Current;
+	public const int ProtocolPreferred = Skillhold.Contracts.ReleaseProtocol.Current;
 
 	public static BootstrapResponse Create(bool isDevelopment = false) => new(
 		ServerVersion.Value,

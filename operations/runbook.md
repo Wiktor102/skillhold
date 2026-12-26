@@ -53,7 +53,9 @@ trust chain and cleanup. Fixture mode uses temporary Development keys and an
 explicit MSIX sequence for disposable tests. Do not place fixture artifacts on
 a production trust channel.
 
-Store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
+For GitHub Releases and GHCR, follow [publishing and verifying releases](releasing.md). The hosted installer pins its own version. GitHub stores assets at `https://github.com/Wiktor102/skillhold/releases/download/vVERSION/FILENAME`. The update catalog uses the version without the `v` prefix.
+
+For a private HTTPS mirror, store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
 
 The candidate keeps version 0.7.0 and protocol 1. Identify it by its exact Git commit. Assign a distinct newer release version through the shared version sources before production distribution; do not silently replace an already distributed 0.7.0 archive. No release is published by Stage 08.
 
@@ -118,7 +120,7 @@ Applied indicates verified disk deployment. It does not prove that an already ru
 
 ## Client updates and recovery
 
-Configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
+For GitHub, [import approved versions](releasing.md#enable-dashboard-companion-updates). For private origins, configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
 
 The independent helper verifies, stages, stops the owned lifecycle, switches versioned binaries and checks actual process/version health. Failed health restores the recorded previous installation. Identity, local-only content, outbox, notification journal and tray preferences remain in their original roots. Keep previous binaries until recovery has been verified. A pending or unreadable update journal blocks uninstall and helper replacement; keep recovery registration intact.
 

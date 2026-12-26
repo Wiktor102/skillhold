@@ -1,0 +1,8 @@
+services:
+    server:
+        environment:
+            Skillhold__Updates__CatalogRoot: /updates/catalog
+            Skillhold__Updates__PublicKeyPath: /updates/release-public-key.pem
+            Skillhold__Updates__ReleaseOrigin: https://github.com/Wiktor102/skillhold/releases/download
+        volumes:
+            - "${SKILLHOLD_UPDATES_DIR:?Set SKILLHOLD_UPDATES_DIR to the verified catalog and public key}:/updates:ro"

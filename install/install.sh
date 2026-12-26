@@ -10,7 +10,9 @@ umask 077
 
 EMBEDDED_RELEASE_PUBLIC_KEY='__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
 UNCONFIGURED_KEY_MARKER='__SKILLHOLD_RELEASE_'"PUBLIC_KEY_PEM__"
+GITHUB_ORIGIN='https://github.com/Wiktor102/skillhold/releases/download'
 DEFAULT_RELEASE_ORIGIN='__SKILLHOLD_RELEASE_ORIGIN__'
+PACKAGED_VERSION=''
 SCRIPT_PATH=$0
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" 2>/dev/null && pwd -P || pwd -P)
 
@@ -68,7 +70,7 @@ Client install options:
   --public-key FILE            Pinned PEM public key (required for development)
   --ca-file FILE               Additional CA bundle for a trusted HTTPS origin
   --development                Accept a development manifest with --public-key
-  --release-version VERSION    Fetch VERSION from ORIGIN/VERSION (pinned install)
+  --release-version VERSION    Pin the signed version (GitHub tags use vVERSION)
   --install-root DIR           Versioned application root
   --config-root DIR            Agent configuration root
   --data-root DIR              Agent data root (sync state and outbox)
@@ -758,8 +760,7 @@ resolve_public_key() {
     [ "$key_bits" -ge 3072 ] || die "pinned release public key must be at least 3072 bits"
 }
 
-# GitHub Releases answers every download with a redirect. Any HTTPS host may serve
-# the file, because the caller checks its signature or hash.
+# Check each destination before following it. Signed CDN URLs must stay out of logs.
 fetch_https() {
     source_url=$1
     output_path=$2
@@ -771,15 +772,28 @@ fetch_https() {
             download_protocol='=http,https'
             ;;
     esac
-    set -- --fail --silent --show-error --proto "$download_protocol" \
-        --location --max-redirs 5 --proto-redir '=https' \
+    set -- --disable --globoff --fail --silent --proto "$download_protocol" \
         --tlsv1.2 --connect-timeout 20 --max-time 300 --speed-limit 1024 --speed-time 30 \
         --max-filesize "$maximum_bytes"
     if [ -n "$CA_FILE" ]; then
         set -- "$@" --cacert "$CA_FILE"
     fi
-    download_status=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
-    [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status"; return 1; }
+    redirects=0
+    while :; do
+        result=$(curl "$@" --output "$output_path" --write-out '%{http_code}:%{redirect_url}' -- "$source_url") || return 1
+        case ${result%%:*} in
+            200) return 0 ;;
+            301|302|303|307|308) ;;
+            *) return 1 ;;
+        esac
+        [ "$redirects" -lt 5 ] || return 1
+        redirects=$((redirects + 1))
+        source_url=${result#*:}
+        case $source_url in
+            "$REDIRECT_ORIGIN"/*) ;;
+            *) return 1 ;;
+        esac
+    done
 }
 
 validate_origin() {
@@ -791,15 +805,26 @@ validate_origin() {
     case $ORIGIN in
         *'?'*|*'#'*|*'@'*) die "release origin must not contain query, fragment or user-info" ;;
     esac
-    python3 - "$ORIGIN" <<'URLPY' || die "release origin is invalid"
+    ORIGIN=${ORIGIN%/}
+    REDIRECT_ORIGIN=$(python3 - "$ORIGIN" "$GITHUB_ORIGIN" <<'URLPY'
 import sys
 from urllib.parse import urlsplit
 u = urlsplit(sys.argv[1])
 if not u.hostname or u.username or u.password or u.query or u.fragment or any(c.isspace() for c in sys.argv[1]) or "\\" in sys.argv[1]:
     raise SystemExit(1)
 u.port
+if u.hostname == "github.com":
+    if sys.argv[1] != sys.argv[2]:
+        raise SystemExit(1)
+    print("https://release-assets.githubusercontent.com")
+else:
+    print("https://" + u.netloc)
 URLPY
-    ORIGIN=${ORIGIN%/}
+    ) || die "release origin is invalid"
+    if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
+        RELEASE_VERSION=${RELEASE_VERSION:-$PACKAGED_VERSION}
+        [ -n "$RELEASE_VERSION" ] || die "GitHub downloads require a packaged installer or --release-version"
+    fi
     [ -n "$ORIGIN" ] || die "release origin is empty"
     [ -z "$CA_FILE" ] || { CA_FILE=$(absolute_path "$CA_FILE"); [ -f "$CA_FILE" ] || die "CA file is not a regular file"; }
 }
@@ -811,7 +836,7 @@ import re
 import sys
 
 version = sys.argv[1]
-if not re.fullmatch(r"[0-9]+.[0-9]+.[0-9]+(?:-[A-Za-z0-9-]+(?:.[A-Za-z0-9-]+)*)?", version):
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?", version):
     raise SystemExit("invalid version segment")
 PY
     then
@@ -907,6 +932,12 @@ if trust not in ("production", "development"):
     raise SystemExit("release trust must be production or development")
 if re.search(r"(?:^|[.-])dev(?:[.-]|$)", version.split("-", 1)[1] if "-" in version else "", re.I) and development != "1":
     raise SystemExit("development release versions require --development")
+if trust == "production":
+    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-rc\.([1-9][0-9]*))?", version)
+    if not match or any(int(part) > limit for part, limit in zip(match.groups("0"), (65534, 65535, 65535, 49999))):
+        raise SystemExit("unsupported public release version")
+    if match[4] and not requested:
+        raise SystemExit("release candidates require an explicit version")
 if trust == "development" and (development != "1"):
     raise SystemExit("development releases require --development")
 artifacts = manifest["artifacts"]
@@ -2173,7 +2204,9 @@ PYFRESH
     signature_file=$TMP_DIR/release.sig
     signature_binary=$TMP_DIR/release.sig.bin
     release_base=$ORIGIN
-    if [ -n "$RELEASE_VERSION" ]; then
+    if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
+        release_base=$ORIGIN/v$RELEASE_VERSION
+    elif [ -n "$RELEASE_VERSION" ]; then
         release_base=$ORIGIN/$RELEASE_VERSION
     fi
     info "downloading and verifying the signed release manifest"

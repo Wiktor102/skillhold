@@ -20,9 +20,7 @@ const inputFingerprint = hash(Buffer.from("windows download fixture inputs"));
 const nativeFile = "skillhold-client-0.8.0-windows-x64.msix";
 const devRoot = join(root, "development-packages");
 const currentBuild = join(root, "current-build.json");
-const productionCatalog = join(root, "releases");
 await mkdir(join(devRoot, "assets"), { recursive: true });
-await mkdir(join(productionCatalog, "0.8.0"), { recursive: true });
 async function manifestAt(directory, development, native = true) {
 	const name = native ? nativeFile : "skillhold-client-linux-x64.tar.gz";
 	const manifest = Buffer.from(
@@ -71,7 +69,6 @@ async function manifestAt(directory, development, native = true) {
 	}
 }
 await manifestAt(join(devRoot, "assets"), true);
-await manifestAt(join(productionCatalog, "0.8.0"), false);
 await writeFile(
 	currentBuild,
 	JSON.stringify({ version: "0.8.0-dev.0123456789ab", sourceCommit, dirty: false, inputFingerprint })
@@ -84,10 +81,7 @@ const env = {
 	...localhostCertificate(root),
 	DevelopmentPackages__Root: devRoot,
 	DevelopmentPackages__PublicKeyPath: keyPath,
-	DevelopmentPackages__CurrentBuildPath: currentBuild,
-	Skillhold__Updates__CatalogRoot: productionCatalog,
-	Skillhold__Updates__PublicKeyPath: keyPath,
-	Skillhold__Updates__ReleaseOrigin: "https://releases.example.invalid/skillhold"
+	DevelopmentPackages__CurrentBuildPath: currentBuild
 };
 const browser = await launchBrowser().catch(async error => {
 	await rm(root, { recursive: true, force: true });
@@ -198,11 +192,16 @@ try {
 				assert.equal((await context.request.get(url + "/api/development/downloads/install.sh")).status(), 404);
 				await page.getByRole("button", { name: "Windows", exact: true }).click();
 				const catalog = await (await context.request.get(url + "/api/releases")).json();
-				assert.equal(catalog.releases.length, 1);
-				assert.equal(catalog.releaseOrigin, "https://releases.example.invalid/skillhold/");
+				const { serverVersion } = await (await context.request.get(url + "/api/bootstrap")).json();
+				assert.equal(catalog.isConfigured, false);
+				const tag = `https://github.com/Wiktor102/skillhold/releases/download/v${serverVersion}`;
+				assert.equal(
+					await page.getByRole("link", { name: "Skillhold.cer" }).getAttribute("href"),
+					tag + "/Skillhold.cer"
+				);
 				assert.equal(
 					await page.getByRole("link", { name: "Download Skillhold for Windows" }).getAttribute("href"),
-					`https://releases.example.invalid/skillhold/0.8.0/${nativeFile}`
+					`${tag}/skillhold-client-${serverVersion}-windows-x64.msix`
 				);
 				assert.equal(
 					await page
@@ -216,13 +215,15 @@ try {
 				assert.equal(await trusted.evaluate(node => node === document.activeElement), true);
 				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 				await page.getByRole("button", { name: "Linux", exact: true }).click();
-				await page.locator("code").filter({ hasText: "curl -fsSL" }).waitFor();
+				const command = await page.locator("code").filter({ hasText: "curl -fsSL" }).textContent();
+				assert.ok(command.includes(tag + "/install.sh"));
+				assert.ok(command.includes(`--pair --server '${url}'`));
 				await page.screenshot({ path: join(evidence, "production-desktop.png"), fullPage: true });
 				await page.setViewportSize({ width: 390, height: 844 });
 				await page.screenshot({ path: join(evidence, "production-narrow.png"), fullPage: true });
 				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 				results.checks.push(
-					"Production signed catalog selection, safe origin, exact native link, Linux command retained, DEV absent/routes unavailable, desktop/narrow and focus"
+					"Production GitHub links without a local catalog, exact native link, Linux command retained, DEV absent/routes unavailable, desktop/narrow and focus"
 				);
 			}
 			assert.deepEqual(errors, []);

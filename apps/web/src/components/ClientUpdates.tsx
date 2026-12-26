@@ -107,8 +107,8 @@ function UpdatePicker({
 	onUpdate: (release: ReleaseSummary, deviceIds: string[]) => void;
 	onClose: () => void;
 }) {
-	const [releaseId, setReleaseId] = useState(initial.release.releaseId);
-	const [checked, setChecked] = useState(initial.ids);
+	const [releaseId, setReleaseId] = useState(initial.release.version.includes("-") ? "" : initial.release.releaseId);
+	const [checked, setChecked] = useState(initial.release.version.includes("-") ? [] : initial.ids);
 	const selected = options.find(option => option.release.releaseId === releaseId);
 	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
 	return (
@@ -128,7 +128,11 @@ function UpdatePicker({
 						}}
 					/>
 					<b>{release.version}</b>
-					{i === 0 && <small>Latest</small>}
+					{release.version.includes("-") ? (
+						<small>Prerelease · choose explicitly</small>
+					) : (
+						i === 0 && <small>Latest</small>
+					)}
 					<span>
 						{ids.length
 							? count(ids.length)
@@ -208,7 +212,8 @@ export function ClientUpdates({
 		const ids = devices.filter((_, i) => !reasons[i]).map(d => d.deviceId);
 		return { release, reasons, ids };
 	});
-	const available = options.find(option => option.ids.length);
+	const stable = options.find(option => option.ids.length && !option.release.version.includes("-"));
+	const available = stable ?? options.find(option => option.ids.length);
 	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
 	const mutation = useMutation({
 		mutationFn: async (batches: CreateUpdates[]) => {
@@ -256,7 +261,12 @@ export function ClientUpdates({
 	const detailsDevice = devices.find(device => device.deviceId === detailsId);
 	const details = detailsDevice && problem(detailsDevice);
 	const retryTarget =
-		details && !details.isUnconfirmed ? options.find(option => option.ids.includes(details.job.deviceId)) : undefined;
+		details && !details.isUnconfirmed
+			? (options.find(
+					option => option.ids.includes(details.job.deviceId) && option.release.version === details.job.version
+				) ??
+				options.find(option => option.ids.includes(details.job.deviceId) && !option.release.version.includes("-")))
+			: undefined;
 	const canReinstall =
 		detailsDevice &&
 		details &&
@@ -329,7 +339,7 @@ export function ClientUpdates({
 					Update failed · Details
 				</button>
 			);
-		const target = options.find(o => o.ids.includes(device.deviceId));
+		const target = options.find(o => !o.release.version.includes("-") && o.ids.includes(device.deviceId));
 		if (target)
 			return (
 				<button
@@ -401,13 +411,15 @@ export function ClientUpdates({
 					>
 						Choose version…
 					</button>
-					<button
-						className={styles.primaryButton}
-						disabled={disabled}
-						onClick={() => submit(available.release, available.ids)}
-					>
-						Update {count(available.ids.length)}
-					</button>
+					{stable && (
+						<button
+							className={styles.primaryButton}
+							disabled={disabled}
+							onClick={() => submit(available.release, available.ids)}
+						>
+							Update {count(available.ids.length)}
+						</button>
+					)}
 				</div>
 			)}
 			{!picker && !details && error && (

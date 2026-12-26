@@ -58,6 +58,8 @@ public static partial class ReleaseVerifier {
 			manifest.Trust != "production" && !(allowDevelopment && manifest.Trust == "development") ||
 			manifest.Trust == "production" && manifest.Version.Contains("-dev.", StringComparison.Ordinal))
 			throw new InvalidDataException("Release metadata or trust mode is unsupported.");
+		_ = ReleaseVersion.Compare(manifest.Version, manifest.Version);
+		if (manifest.Trust == "production") _ = WindowsPackageVersion.ToNumeric(manifest.Version);
 		if (manifest.Artifacts is null || manifest.Artifacts.Count is 0 or > 8)
 			throw new InvalidDataException("Release artifact list is invalid.");
 		var identities = new HashSet<string>(StringComparer.Ordinal);

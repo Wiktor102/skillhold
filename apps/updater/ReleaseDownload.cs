@@ -1,5 +1,6 @@
 using System.Net;
 using Skillhold.Contracts;
+using Skillhold.ReleaseTrust;
 
 namespace Skillhold.Updater;
 
@@ -9,18 +10,16 @@ public static class ReleaseDownload {
 	private static readonly TimeSpan[] RetryPauses = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
 	private static readonly TimeSpan StalledAfter = TimeSpan.FromMinutes(1);
 
-	/// <summary>
-	/// Follows redirects because GitHub Releases answers every download with one. .NET never follows HTTPS to plain HTTP.
-	/// The host is not restricted: the signed hash decides what is accepted, and a renamed GitHub host must not strand installed clients.
-	/// </summary>
-	public static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 };
+	public static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = false };
 
 	/// <summary>Downloads the signed artifact, retrying interruptions. The caller still verifies its hash.</summary>
 	public static async Task FetchAsync(UpdateInstallation installation, string version, ReleaseArtifact artifact, string path,
 		CancellationToken token, HttpMessageHandler? handler = null, IReadOnlyList<TimeSpan>? retryPauses = null) {
 		var pauses = retryPauses ?? RetryPauses;
 		using var http = new HttpClient(handler ?? CreateHandler()) { Timeout = StalledAfter };
-		var address = new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + version + "/" + artifact.FileName);
+		var address = installation.FixtureMode && new Uri(installation.ReleaseOrigin).IsLoopback && new Uri(installation.ReleaseOrigin).Scheme == "http"
+			? new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + version + "/" + artifact.FileName)
+			: ReleaseTrustPolicy.ArtifactAddress(installation.ReleaseOrigin, version, artifact.FileName);
 		for (var attempt = 0; ; attempt++) {
 			try {
 				await FetchOnceAsync(http, address, artifact, path, token);
@@ -38,7 +37,7 @@ public static class ReleaseDownload {
 		(int)status >= 500 || status is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests;
 
 	private static async Task FetchOnceAsync(HttpClient http, Uri address, ReleaseArtifact artifact, string path, CancellationToken token) {
-		using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, token);
+		using var response = await ReleaseTrustPolicy.GetResponseAsync(http, address, token);
 		response.EnsureSuccessStatusCode();
 		await using var input = await response.Content.ReadAsStreamAsync(token);
 		await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);

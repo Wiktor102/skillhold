@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts;
+using Skillhold.ReleaseTrust;
 using Skillhold.Updater;
 
 namespace Skillhold.Runtime.Tests;
@@ -53,6 +54,44 @@ public sealed class ReleaseDownloadTests : IDisposable {
 		var oversized = new Server(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent([.. Release, 0]) });
 		await Assert.ThrowsAsync<InvalidDataException>(() => FetchAsync(oversized));
 		Assert.Equal(1, oversized.Requests);
+	}
+
+	[Fact]
+	public async Task GitHubDownloadsPinTheVersionBeforeFollowingTheAssetRedirect() {
+		var addresses = new List<string>();
+		var handler = new AddressServer(address => {
+			addresses.Add(address.AbsoluteUri);
+			if (addresses.Count == 1) {
+				var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+				redirect.Headers.Location = new Uri("https://release-assets.githubusercontent.com/asset?signature=synthetic");
+				return redirect;
+			}
+			return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) };
+		});
+		await FetchAsync(ReleaseTrustPolicy.GitHubReleaseOrigin, handler, 0, path);
+		Assert.Equal([
+			"https://github.com/Wiktor102/skillhold/releases/download/v1.1.0/client.tar.gz",
+			"https://release-assets.githubusercontent.com/asset?signature=synthetic"
+		], addresses);
+		Assert.Equal(Release, await File.ReadAllBytesAsync(path));
+	}
+
+	[Theory]
+	[InlineData("https://release-assets.githubusercontent.com/asset?signature=synthetic", true)]
+	[InlineData("https://attacker.example.invalid/asset", false)]
+	[InlineData("https://release-assets.githubusercontent.com.attacker.example.invalid/asset", false)]
+	[InlineData("https://user:secret@release-assets.githubusercontent.com/asset", false)]
+	[InlineData("https://release-assets.githubusercontent.com:8443/asset", false)]
+	[InlineData("http://release-assets.githubusercontent.com/asset", false)]
+	public void GitHubRedirectsAreLimitedToTheReleaseAssetHost(string target, bool allowed) =>
+		Assert.Equal(allowed, ReleaseTrustPolicy.AllowsRedirect(new Uri(ReleaseTrustPolicy.GitHubReleaseOrigin), new Uri(target)));
+
+	[Fact]
+	public async Task RefusesARedirectToAnotherOriginBeforeRequestingIt() {
+		await using var host = await RedirectingHost.StartAsync((context, _) => Redirect(context, "https://attacker.example.invalid/asset"));
+		await Assert.ThrowsAsync<ReleaseDownloadException>(() => FetchAsync(host));
+		Assert.Single(host.Requests);
+		Assert.False(File.Exists(path));
 	}
 
 	[Fact]
@@ -126,6 +165,11 @@ public sealed class ReleaseDownloadTests : IDisposable {
 	private sealed class BrokenStream : MemoryStream {
 		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
 			throw new IOException("Synthetic connection reset.");
+	}
+
+	private sealed class AddressServer(Func<Uri, HttpResponseMessage> answer) : HttpMessageHandler {
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+			Task.FromResult(answer(request.RequestUri!));
 	}
 
 	/// <summary>Answers requests in order and repeats the last answer.</summary>
