@@ -190,41 +190,55 @@ try {
 				assert.equal(await page.getByLabel("Trusted release origin").count(), 0);
 				assert.equal((await context.request.get(url + "/api/development/packages")).status(), 404);
 				assert.equal((await context.request.get(url + "/api/development/downloads/install.sh")).status(), 404);
-				await page.getByRole("button", { name: "Windows", exact: true }).click();
 				const catalog = await (await context.request.get(url + "/api/releases")).json();
 				const { serverVersion } = await (await context.request.get(url + "/api/bootstrap")).json();
 				assert.equal(catalog.isConfigured, false);
 				const tag = `https://github.com/Wiktor102/skillhold/releases/download/v${serverVersion}`;
+				const dialog = page.getByRole("dialog");
+				const choose = name => dialog.getByRole("button", { name }).click();
+				/** Checks and captures one screen. Every screen fits both widths and offers at most one download. */
+				async function capture(name, link, href) {
+					const links = dialog.getByRole("link");
+					assert.equal(await links.count(), link ? 1 : 0);
+					if (link) assert.equal(await dialog.getByRole("link", { name: link }).getAttribute("href"), href);
+					for (const [size, viewport] of Object.entries({
+						narrow: { width: 390, height: 844 },
+						desktop: { width: 1280, height: 900 }
+					})) {
+						await page.setViewportSize(viewport);
+						assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+						await page.screenshot({ path: join(evidence, `production-${name}-${size}.png`), fullPage: true });
+					}
+				}
+				const installer = `${tag}/skillhold-client-${serverVersion}-windows-x64.msix`;
+				await capture("1-platform");
+				await choose("Windows");
+				await capture("2-history");
+				await choose(/first time/);
+				await capture("3-certificate", "Download certificate", tag + "/Skillhold.cer");
+				await dialog.getByText("How to set it up in Windows").click();
+				await capture("3-certificate-steps", "Download certificate", tag + "/Skillhold.cer");
+				await choose(/It’s set up/);
+				await capture("4-download", "Download Skillhold for Windows", installer);
+				await choose(/Back/);
+				await choose(/Back/);
+				await choose(/Yes, it has/);
 				assert.equal(
-					await page.getByRole("link", { name: "Skillhold.cer" }).getAttribute("href"),
-					tag + "/Skillhold.cer"
+					await dialog
+						.getByRole("heading", { name: "Install Skillhold" })
+						.evaluate(node => node === document.activeElement),
+					true
 				);
-				assert.equal(
-					await page.getByRole("link", { name: "Download Skillhold for Windows" }).getAttribute("href"),
-					`${tag}/skillhold-client-${serverVersion}-windows-x64.msix`
-				);
-				assert.equal(
-					await page
-						.locator("code")
-						.filter({ hasText: /Invoke-WebRequest|pwsh/ })
-						.count(),
-					0
-				);
-				const trusted = page.getByRole("link", { name: "Download Skillhold for Windows" });
-				await trusted.focus();
-				assert.equal(await trusted.evaluate(node => node === document.activeElement), true);
-				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-				await page.screenshot({ path: join(evidence, "production-windows.png"), fullPage: true });
-				await page.getByRole("button", { name: "Linux", exact: true }).click();
+				await capture("4-download-again", "Download Skillhold for Windows", installer);
+				await choose(/Back/);
+				await choose(/Back/);
+				await choose("Linux");
 				const command = await page.locator("code").filter({ hasText: "curl -fsSL" }).textContent();
 				assert.ok(command.includes(tag + "/install.sh"));
 				assert.ok(command.includes(`--pair --server '${url}'`));
-				await page.screenshot({ path: join(evidence, "production-desktop.png"), fullPage: true });
-				await page.setViewportSize({ width: 390, height: 844 });
-				await page.screenshot({ path: join(evidence, "production-narrow.png"), fullPage: true });
-				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				await capture("linux");
 				results.checks.push(
-					"Production GitHub links without a local catalog, exact native link, Linux command retained, DEV absent/routes unavailable, desktop/narrow and focus"
+					"Production GitHub links without a local catalog, one action per screen, certificate before a first Windows install, Linux command, DEV absent/routes unavailable, desktop/narrow and focus"
 				);
 			}
 			assert.deepEqual(errors, []);

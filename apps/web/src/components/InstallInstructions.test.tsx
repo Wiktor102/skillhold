@@ -66,49 +66,82 @@ function mount(serverOrigin: string, releaseOrigin: string | null, serverVersion
 }
 const server = "https://dashboard.example.invalid",
 	origin = "https://releases.example.invalid/skillhold";
-it("pins public downloads to the running server and explains how to trust the Windows certificate", () => {
+const github = "https://github.com/Wiktor102/skillhold/releases/download";
+const choose = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const link = (name: string) => screen.getByRole("link", { name });
+
+it("sets up the certificate before the first Windows install, with one action on each screen", () => {
 	mount(server, null);
-	fireEvent.click(screen.getByText("Windows"));
-	const root = "https://github.com/Wiktor102/skillhold/releases/download/v0.8.0-rc.1";
-	expect(screen.getByRole("link", { name: "Download Skillhold for Windows" })).toHaveAttribute(
+	expect(screen.queryByRole("link")).toBeNull();
+	choose("Windows");
+	expect(screen.getByRole("heading", { name: /had Skillhold before/ })).toHaveFocus();
+	expect(screen.queryByRole("link")).toBeNull();
+
+	choose(/first time/);
+	expect(screen.getAllByRole("link")).toEqual([link("Download certificate")]);
+	expect(link("Download certificate")).toHaveAttribute("href", github + "/v0.8.0-rc.1/Skillhold.cer");
+	expect(screen.getByText(/only installs apps from publishers it trusts/)).toBeInTheDocument();
+	expect(screen.getByText("How to set it up in Windows").closest("details")).not.toHaveAttribute("open");
+
+	choose(/It’s set up/);
+	expect(screen.getAllByRole("link")).toEqual([link("Download Skillhold for Windows")]);
+	expect(link("Download Skillhold for Windows")).toHaveAttribute(
 		"href",
-		root + "/skillhold-windows-x64.msix"
+		github + "/v0.8.0-rc.1/skillhold-windows-x64.msix"
 	);
-	expect(screen.getByRole("link", { name: "Skillhold.cer" })).toHaveAttribute("href", root + "/Skillhold.cer");
-	expect(screen.getByText(/check that its SHA-256 fingerprint matches/)).toBeInTheDocument();
-	expect(screen.queryByText("Install a different version")).toBeNull();
-	fireEvent.click(screen.getByText(/I’ve installed it/));
+	expect(screen.queryByText(/still trusts our certificate/)).toBeNull();
+
+	choose(/I’ve installed it/);
 	expect(screen.getByText(server)).toBeInTheDocument();
-	fireEvent.click(screen.getByText(/Back/));
-	fireEvent.click(screen.getByText("Linux"));
-	expect(screen.getByText(/curl/).textContent).toBe(
-		`curl -fsSL --proto '=https' '${root}/install.sh' -o install.sh && sh install.sh --origin 'https://github.com/Wiktor102/skillhold/releases/download' --release-version '0.8.0-rc.1' --pair --server '${server}'`
-	);
+	choose(/Back/);
+	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
+	choose(/Back/);
+	expect(link("Download certificate")).toBeInTheDocument();
 });
-it("retains an explicitly configured private release origin", () => {
+it("takes a computer that had Skillhold straight to the download, with a way back to the certificate", () => {
+	mount(server, null);
+	choose("Windows");
+	choose(/Yes, it has/);
+	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
+	choose("set it up first");
+	expect(link("Download certificate")).toBeInTheDocument();
+	choose(/It’s set up/);
+	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
+});
+it("pins the Linux command to the running server", () => {
+	mount(server, null);
+	choose("Linux");
+	expect(screen.getByText(/curl/).textContent).toBe(
+		`curl -fsSL --proto '=https' '${github}/v0.8.0-rc.1/install.sh' -o install.sh && sh install.sh --origin '${github}' --release-version '0.8.0-rc.1' --pair --server '${server}'`
+	);
+	choose(/Back/);
+	expect(screen.getByRole("button", { name: "Windows" })).toBeInTheDocument();
+});
+it("skips our certificate for an explicitly configured private release origin", () => {
 	mount(server, origin);
-	fireEvent.click(screen.getByText("Windows"));
-	expect(screen.getByRole("link", { name: "Download Skillhold for Windows" })).toHaveAttribute(
+	choose("Windows");
+	expect(link("Download Skillhold for Windows")).toHaveAttribute(
 		"href",
 		origin + "/0.8.0-rc.1/skillhold-windows-x64.msix"
 	);
+	choose(/Back/);
+	expect(screen.getByRole("button", { name: "Linux" })).toBeInTheDocument();
 });
 it("offers matching public assets without a local catalog", () => {
 	mount(server, null, "0.8.2");
-	fireEvent.click(screen.getByText("Windows"));
-	expect(screen.getByRole("link", { name: "Download Skillhold for Windows" })).toHaveAttribute(
+	choose("Windows");
+	choose(/Yes, it has/);
+	expect(link("Download Skillhold for Windows")).toHaveAttribute(
 		"href",
-		"https://github.com/Wiktor102/skillhold/releases/download/v0.8.2/skillhold-client-0.8.2-windows-x64.msix"
+		github + "/v0.8.2/skillhold-client-0.8.2-windows-x64.msix"
 	);
 });
 it.each(["0.8.0-dev.012345", "0.8.0-dev.012345.dirty", "0.8.0';touch bad", "unknown"])(
 	"withholds downloads for a non-release server version",
 	version => {
 		mount(server, null, version);
-		fireEvent.click(screen.getByText("Windows"));
-		expect(screen.queryByRole("link")).toBeNull();
-		fireEvent.click(screen.getByText("Linux"));
-		expect(screen.queryByText(/curl/)).toBeNull();
+		expect(screen.getByRole("status")).toHaveTextContent(/production release version/);
+		expect(screen.queryByRole("button", { name: /Windows|Linux/ })).toBeNull();
 	}
 );
 it.each([
@@ -116,17 +149,15 @@ it.each([
 	["http://dashboard.example.invalid", origin]
 ])("withholds unsafe commands and links", (dashboard, location) => {
 	mount(dashboard, location);
-	fireEvent.click(screen.getByText("Windows"));
-	expect(screen.queryByRole("link")).toBeNull();
-	fireEvent.click(screen.getByText("Linux"));
-	expect(screen.queryByText(/curl/)).toBeNull();
+	expect(screen.getByText(/Check the HTTPS download address|Open your dashboard over HTTPS/)).toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: /Windows|Linux/ })).toBeNull();
 });
-
 it("uses version-prefixed GitHub paths when the catalog normalizes its trailing slash", () => {
-	mount(server, "https://github.com/Wiktor102/skillhold/releases/download/");
-	fireEvent.click(screen.getByText("Windows"));
-	expect(screen.getByRole("link", { name: "Download Skillhold for Windows" })).toHaveAttribute(
+	mount(server, github + "/");
+	choose("Windows");
+	choose(/Yes, it has/);
+	expect(link("Download Skillhold for Windows")).toHaveAttribute(
 		"href",
-		"https://github.com/Wiktor102/skillhold/releases/download/v0.8.0-rc.1/skillhold-windows-x64.msix"
+		github + "/v0.8.0-rc.1/skillhold-windows-x64.msix"
 	);
 });

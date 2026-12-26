@@ -82,7 +82,7 @@ sh ./skillhold-install.sh install --origin 'https://releases.example.invalid/ski
   --pair --server 'https://dashboard.example.invalid'
 ```
 
-On Windows, open **Devices > Add device > Windows**, download the package, open it and start Skillhold from the Start menu.
+On Windows, open **Devices > Add device > Windows** and follow the screens. A first install sets up the certificate before the download. Then start Skillhold from the Start menu.
 
 If root is the Linux account running the coding agents, add `--allow-root` to
 the companion install command. Keep `HOME` set to the intended root home and

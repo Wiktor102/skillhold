@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { bootstrapQuery, libraryQuery, releasesQuery } from "../api/queries";
+import { libraryQuery } from "../api/queries";
 import styles from "./InstallInstructions.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
@@ -9,7 +9,8 @@ import { useDevelopment } from "../hooks/useDevelopment";
 import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions";
 import { Dialog } from "./Dialog";
 import dialog from "./Dialog.module.css";
-import { CopyBox, WindowsDownload } from "./InstallControls";
+import { CopyBox } from "./InstallControls";
+import { ProductionInstall, type InstallScreen } from "./ProductionInstall";
 
 export function InstallInstructions({
 	serverOrigin = window.location.origin,
@@ -32,7 +33,9 @@ export function InstallInstructions({
 }) {
 	const { isDevelopment, packages, checking } = useDevelopment();
 	const [address, setAddress] = useState(serverOrigin);
-	const [windows, setWindows] = useState(/^win/i.test(navigator.platform));
+	const [developmentWindows, setWindows] = useState(/^win/i.test(navigator.platform));
+	const [screen, setScreen] = useState<InstallScreen>("platform");
+	const windows = isDevelopment ? developmentWindows : screen !== "linux";
 	const [waiting, setWaiting] = useState(false);
 	const server = isDevelopment ? developmentOrigin(address) : releaseOrigin(serverOrigin);
 	const library = useQuery({ ...libraryQuery(), enabled: !!connected });
@@ -54,6 +57,7 @@ export function InstallInstructions({
 							className={page.secondaryButton}
 							onClick={() => {
 								setWaiting(false);
+								setScreen("platform");
 								onAnother();
 							}}
 						>
@@ -97,6 +101,18 @@ export function InstallInstructions({
 								</button>
 							</footer>
 						</>
+					) : !isDevelopment ? (
+						server ? (
+							<ProductionInstall
+								key={screen}
+								server={server}
+								screen={screen}
+								onScreen={setScreen}
+								onInstalled={() => setWaiting(true)}
+							/>
+						) : (
+							<p role="alert">Open your dashboard over HTTPS to generate pairing commands.</p>
+						)
 					) : (
 						<>
 							<div className={dialog.tabs}>
@@ -110,7 +126,7 @@ export function InstallInstructions({
 									</button>
 								))}
 							</div>
-							{isDevelopment && isLoopback(serverOrigin) && (
+							{isLoopback(serverOrigin) && (
 								<label>
 									Development server address
 									<input
@@ -125,43 +141,34 @@ export function InstallInstructions({
 								<p>Checking downloads…</p>
 							) : !server ? (
 								<p role="alert">
-									{isDevelopment
-										? "Enter an HTTP or HTTPS address without credentials, paths, query parameters or fragments."
-										: "Open your dashboard over HTTPS to generate pairing commands."}
+									Enter an HTTP or HTTPS address without credentials, paths, query parameters or fragments.
 								</p>
-							) : isDevelopment ? (
+							) : (
 								<DevelopmentInstallInstructions
 									windows={windows}
 									server={server}
 									packages={packages.data}
 									error={packages.isError}
 								/>
-							) : (
-								<ProductionInstallInstructions server={server} windows={windows} />
 							)}
 							<details>
 								<summary>Troubleshooting</summary>
-								{isDevelopment && (
-									<>
-										{isLoopback(address) && (
-											<p>
-												This loopback address works only on this device. Enter the host's LAN IP for
-												other devices, for example http://192.0.2.10:5173.
-											</p>
-										)}
-										<p>
-											Use only a trusted network. Allow the dashboard port through the host firewall.
-											Keep the API private. Run <code>pnpm dev:packages</code> on the server host to
-											refresh downloads.
-										</p>
-										{windows && (
-											<p>
-												Get the development signing certificate (.cer) through a trusted channel.
-												Compare its fingerprint and publisher identity with the operator before
-												trusting it. The release verification key is separate.
-											</p>
-										)}
-									</>
+								{isLoopback(address) && (
+									<p>
+										This loopback address works only on this device. Enter the host's LAN IP for other
+										devices, for example http://192.0.2.10:5173.
+									</p>
+								)}
+								<p>
+									Use only a trusted network. Allow the dashboard port through the host firewall. Keep the
+									API private. Run <code>pnpm dev:packages</code> on the server host to refresh downloads.
+								</p>
+								{windows && (
+									<p>
+										Get the development signing certificate (.cer) through a trusted channel. Compare its
+										fingerprint and publisher identity with the operator before trusting it. The release
+										verification key is separate.
+									</p>
 								)}
 								{windows ? (
 									<p>
@@ -195,56 +202,5 @@ export function InstallInstructions({
 				</>
 			)}
 		</Dialog>
-	);
-}
-
-function ProductionInstallInstructions({ server, windows }: { server: string; windows: boolean }) {
-	const version = useQuery(bootstrapQuery).data?.serverVersion;
-	const releases = useQuery(releasesQuery);
-	const validVersion =
-		typeof version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/.test(version);
-	if (!validVersion) return <p role="status">Downloads require a production release version of the server.</p>;
-
-	if (releases.isPending) return <p role="status">Checking downloads…</p>;
-	if (releases.isError || (releases.data.isConfigured && releases.data.unavailableReason))
-		return <p role="status">Downloads are unavailable. Check the release settings on the server.</p>;
-	const github = "https://github.com/Wiktor102/skillhold/releases/download";
-	const configuredOrigin = releases.data?.releaseOrigin?.replace(/\/$/, "");
-	const privateOrigin = configuredOrigin && configuredOrigin !== github ? releaseOrigin(configuredOrigin) : null;
-	if (configuredOrigin && configuredOrigin !== github && !privateOrigin)
-		return <p role="status">Downloads are unavailable. Check the HTTPS download address on the server.</p>;
-	const origin = privateOrigin ?? github;
-	const releasePath = `${origin}/${privateOrigin ? "" : "v"}${version}`;
-	const catalogRelease = releases.data?.releases.find(release => release.version === version);
-	const artifact = catalogRelease?.artifacts.find(
-		item =>
-			item.component === "client" &&
-			item.platform === "windows" &&
-			item.architecture === "x64" &&
-			/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.msix$/.test(item.fileName) &&
-			!item.fileName.includes("..")
-	);
-	if (!windows)
-		return (
-			<>
-				<p>Run this in a terminal on the new device to install Skillhold {version} and connect it to this server.</p>
-				<CopyBox
-					value={`curl -fsSL --proto '=https' '${privateOrigin ?? releasePath}/install.sh' -o install.sh && sh install.sh --origin '${origin}' --release-version '${version}' --pair --server '${server}'`}
-				/>
-			</>
-		);
-	if (privateOrigin && !artifact) return <p>No Windows installer for this server version is in the catalog.</p>;
-	const fileName = artifact?.fileName ?? `skillhold-client-${version}-windows-x64.msix`;
-	return (
-		<>
-			<WindowsDownload url={`${releasePath}/${encodeURIComponent(fileName)}`} version={version} />
-			{!privateOrigin && (
-				<p>
-					First time on this computer? Windows blocks the installer until you trust its certificate. Download{" "}
-					<a href={`${releasePath}/Skillhold.cer`}>Skillhold.cer</a> and check that its SHA-256 fingerprint matches
-					the one you got from whoever runs this server. Then add it to Local Machine → Trusted People.
-				</p>
-			)}
-		</>
 	);
 }
