@@ -43,6 +43,23 @@ public sealed class OwnedDeploymentTests {
 	}
 
 	[Fact]
+	public async Task LongStagingPathPreservesFolderIdentityAcrossRestart() {
+		using var fixture = new Fixture();
+		var parent = Path.Combine(fixture.Root, new string('a', 100), new string('b', 100));
+		var request = fixture.Request(fixture.Snapshot("installed")) with { TargetRoot = Path.Combine(parent, "skills") };
+		var path = (await fixture.Engine().ApplyAsync(request)).Deployment!.Path;
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "ordinary edit");
+		Assert.Single(await fixture.Engine().ScanEditsAsync());
+
+		Directory.Move(path, Path.Combine(fixture.Outside, "moved"));
+		Directory.CreateDirectory(path);
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "personal");
+		var scan = await fixture.Engine().ScanDetailedAsync();
+		Assert.Empty(scan.Edits);
+		Assert.Single(scan.Issues);
+	}
+
+	[Fact]
 	public async Task ReplacedFolderIsNeitherAnEditNorOverwrittenWithoutResolution() {
 		using var fixture = new Fixture();
 		var applied = await fixture.Engine().ApplyAsync(fixture.Request(fixture.Snapshot("installed")));
