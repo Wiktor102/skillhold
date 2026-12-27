@@ -10,26 +10,34 @@
 
 ## Start the server
 
-Pick a version from [Releases](https://github.com/Wiktor102/skillhold/releases),
-`0.8.0-rc.4` or newer. Set it and your DNS name, without a port, in the first two lines:
+1. Create a directory for the server and download the Compose file into it:
 
-```sh
-version=0.8.0-rc.4
-host=skills.example.org
+    ```sh
+    mkdir skillhold
+    cd skillhold
+    curl -fO https://raw.githubusercontent.com/Wiktor102/skillhold/main/deploy/compose.yaml
+    ```
 
-umask 077
-mkdir skillhold && cd skillhold &&
-curl -fsSLO "https://raw.githubusercontent.com/Wiktor102/skillhold/main/deploy/compose.yaml" &&
-cat > .env <<EOF &&
-SKILLHOLD_IMAGE=ghcr.io/wiktor102/skillhold-server:$version
-SKILLHOLD_ALLOWED_HOST=$host
-SKILLHOLD_BOOTSTRAP_SECRET=$(openssl rand -hex 32)
-EOF
-docker compose up -d --wait
-```
+2. In the same directory, create a file named `.env` with these settings:
 
-Run later `docker compose` commands from this directory. The
-[example settings file](../deploy/.env.example) lists the optional settings.
+    ```dotenv
+    SKILLHOLD_IMAGE=ghcr.io/wiktor102/skillhold-server:0.8.0-rc.4
+    SKILLHOLD_ALLOWED_HOST=skills.example.org
+    SKILLHOLD_BOOTSTRAP_SECRET=
+    ```
+
+    - **Image.** Use the newest version from [Releases](https://github.com/Wiktor102/skillhold/releases).
+    - **Allowed host.** Use your DNS name, without `https://` or a port.
+    - **Bootstrap secret.** Generate at least 32 random letters and numbers, for example
+      with a password manager. You will enter it once, to create the owner account.
+
+3. Start the server:
+
+    ```sh
+    docker compose up -d
+    ```
+
+The [example settings file](../deploy/.env.example) lists the optional settings.
 
 ## Connect your reverse proxy
 
@@ -75,14 +83,8 @@ For other proxy software, see the [proxy requirements](../docs/server-configurat
 
 ## Create the owner account
 
-Print the bootstrap secret:
-
-```sh
-grep BOOTSTRAP_SECRET .env
-```
-
-Open your HTTPS address, enter the value after `=` and choose the owner password.
-The secret stops working once the account exists, so you can leave it in `.env`.
+Open your HTTPS address, enter the bootstrap secret from `.env` and choose the owner
+password. The secret stops working once the account exists, so you can leave it in `.env`.
 
 ## Install companions
 
