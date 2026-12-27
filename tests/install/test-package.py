@@ -22,34 +22,22 @@ class PackageTests(unittest.TestCase):
             self.assertIn(key, script)
             self.assertNotIn("__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__", script)
 
-    def test_packaged_installer_accepts_its_release_only_from_github_hosts(self):
+    def test_packaged_installer_downloads_its_own_version_from_github(self):
         key = "-----BEGIN PUBLIC KEY-----\nsynthetic\n-----END PUBLIC KEY-----"
         with tempfile.TemporaryDirectory() as temporary:
             package.write_installer(Path(temporary), key, "0.8.0-rc.3")
             source = (Path(temporary) / "install.sh").read_text()
         settings = [re.search(r"^" + name + "=.*$", source, re.M)[0]
                     for name in ("GITHUB_ORIGIN", "DEFAULT_RELEASE_ORIGIN", "PACKAGED_VERSION")]
-        functions = [re.search(r"^" + name + r"\(\) \{\n.*?^\}", source, re.M | re.S)[0]
-                     for name in ("validate_origin", "fetch_https")]
-        # A stand-in curl reports where the download came from.
-        script = "\n".join(["set -eu", *settings, *functions, """
+        validate_origin = re.search(r"^validate_origin\(\) \{\n.*?^\}", source, re.M | re.S)[0]
+        script = "\n".join(["set -eu", *settings, validate_origin, """
 die() { echo "$*" >&2; exit 1; }
-warn() { echo "$*" >&2; }
-curl() { printf '200 %s' "$SERVED_FROM"; }
 ORIGIN=$DEFAULT_RELEASE_ORIGIN RELEASE_VERSION= CA_FILE= DEVELOPMENT=0
 validate_origin
-[ "$RELEASE_VERSION" = 0.8.0-rc.3 ]
-fetch_https "$ORIGIN/v$RELEASE_VERSION/release.json" /dev/null 1024
+echo "$ORIGIN $RELEASE_VERSION"
 """])
-        for address, accepted in (("https://release-assets.githubusercontent.com/a?signature=synthetic:value", True),
-                                  ("https://renamed-assets.githubusercontent.com/a", True),
-                                  ("https://attackergithubusercontent.com/a", False),
-                                  ("https://attacker.example.invalid/.githubusercontent.com/a", False),
-                                  ("https://attacker.example.invalid?.githubusercontent.com/a", False)):
-            with self.subTest(address):
-                result = subprocess.run(["sh"], input=script, text=True, capture_output=True,
-                                        env={"PATH": "/usr/bin:/bin", "SERVED_FROM": address})
-                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+        result = subprocess.run(["sh"], input=script, text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout, "https://github.com/Wiktor102/skillhold/releases/download 0.8.0-rc.3\n")
 
     def test_packages_reject_symlinks_to_files_outside_release(self):
         with tempfile.TemporaryDirectory() as temporary:

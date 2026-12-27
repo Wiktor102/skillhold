@@ -65,30 +65,11 @@ public sealed class ReleaseDownloadTests : IDisposable {
 		Assert.Equal(Release, await File.ReadAllBytesAsync(path));
 	}
 
-	[Theory]
-	[InlineData("https://github.com/release", "https://release-assets.githubusercontent.com/asset", true)]
-	[InlineData("https://github.com/release", "https://renamed-assets.githubusercontent.com/asset", true)]
-	[InlineData("https://github.com/release", "https://attackergithubusercontent.com/asset", false)]
-	[InlineData("https://github.com/release", "https://attacker.example.invalid/.githubusercontent.com/asset", false)]
-	[InlineData("https://releases.example.invalid/release", "https://release-assets.githubusercontent.com/asset", false)]
-	public void OnlyGitHubReleasesMayComeFromGitHubAssetHosts(string release, string source, bool expected) =>
-		Assert.Equal(expected, ReleaseDownload.IsExpectedHost(new Uri(release), new Uri(source)));
-
 	[Fact]
-	public async Task RefusesAReleaseServedByAnotherHost() {
-		await using var host = await RedirectingHost.StartAsync((context, host) => context.Request.Path == "/1.1.0/client.tar.gz"
-			? Redirect(context, host.HttpsOrigin.Replace("127.0.0.1", "localhost") + "/elsewhere")
-			: context.Response.Body.WriteAsync(Release).AsTask());
-		await Assert.ThrowsAsync<ReleaseDownloadException>(() => FetchAsync(host));
-		Assert.Equal(["https /1.1.0/client.tar.gz", "https /elsewhere"], host.Requests);
-		Assert.False(File.Exists(path));
-	}
-
-	[Fact]
-	public async Task FollowsRedirectsToTheRelease() {
-		await using var host = await RedirectingHost.StartAsync((context, _) => context.Request.Path.Value switch {
+	public async Task FollowsRedirectsToAnotherHost() {
+		await using var host = await RedirectingHost.StartAsync((context, host) => context.Request.Path.Value switch {
 			"/1.1.0/client.tar.gz" => Redirect(context, "/renamed/client.tar.gz"),
-			"/renamed/client.tar.gz" => Redirect(context, "/signed/client.tar.gz?signature=synthetic"),
+			"/renamed/client.tar.gz" => Redirect(context, host.HttpsOrigin.Replace("127.0.0.1", "localhost") + "/signed/client.tar.gz?signature=synthetic"),
 			_ => context.Response.Body.WriteAsync(Release).AsTask()
 		});
 		await FetchAsync(host);

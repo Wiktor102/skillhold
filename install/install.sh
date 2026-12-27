@@ -760,9 +760,8 @@ resolve_public_key() {
     [ "$key_bits" -ge 3072 ] || die "pinned release public key must be at least 3072 bits"
 }
 
-# GitHub Releases answers every download with a redirect, and has renamed its asset host
-# before, so accept its whole asset domain. Other origins must serve their own files.
-# The caller also checks each file's signature or hash.
+# GitHub Releases answers every download with a redirect. Any HTTPS host may serve
+# the file, because the caller checks its signature or hash.
 fetch_https() {
     source_url=$1
     output_path=$2
@@ -781,19 +780,8 @@ fetch_https() {
     if [ -n "$CA_FILE" ]; then
         set -- "$@" --cacert "$CA_FILE"
     fi
-    download_result=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code} %{url_effective}') || return 1
-    [ "${download_result%% *}" = 200 ] || { warn "release download returned HTTP ${download_result%% *}"; return 1; }
-    source_host=${source_url#*://}
-    source_host=${source_host%%/*}
-    final_host=${download_result#*://}
-    final_host=${final_host%%/*}
-    case $source_host/$final_host in
-        "$source_host/$source_host") return 0 ;;
-        github.com/*[!A-Za-z0-9.-]*) ;;
-        github.com/*.githubusercontent.com) return 0 ;;
-    esac
-    warn "release download was redirected to an unexpected host"
-    return 1
+    download_status=$(curl "$@" "$source_url" --output "$output_path" --write-out '%{http_code}') || return 1
+    [ "$download_status" = 200 ] || { warn "release download returned HTTP $download_status"; return 1; }
 }
 
 validate_origin() {

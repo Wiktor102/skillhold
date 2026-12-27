@@ -26,9 +26,8 @@ No owner API accepts a download URL, command or replacement trust key.
 The client installer pins its own public key and release origin in protected
 installation-account-owned configuration. A server's catalog key does not change that client
 pin. The helper follows up to five redirects, because GitHub Releases answers
-every download with one. It accepts files from GitHub only when they
-come from `githubusercontent.com`, and from any other origin only when they come from
-the same host. The helper rejects incorrect signatures, sizes, hashes, OS,
+every download with one. Any HTTPS host may serve the file, but a redirect to
+plain HTTP is refused. The helper rejects incorrect signatures, sizes, hashes, OS,
 architecture and protocol before stopping the client. Signed package
 `version.json` also declares `clientStateSchema: 1` and
 `rollbackReadableSchema: 1`. Both must match this helper's supported state
