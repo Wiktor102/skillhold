@@ -23,6 +23,7 @@ permissions:
 
 jobs:
     test:
+        name: Windows tests
         runs-on: windows-latest
         timeout-minutes: 30
         steps:
@@ -39,6 +40,7 @@ jobs:
             - run: dotnet restore Skillhold.sln --locked-mode
             - run: dotnet test Skillhold.sln --configuration Release --no-restore
     prepare:
+        name: Build and sign installers
         runs-on: windows-latest
         environment: ${{ inputs.production && 'release-signing' || 'release-fixtures' }}
         timeout-minutes: 45

@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
     validate:
+        name: Validate release version
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
@@ -44,6 +45,7 @@ jobs:
                     printf 'Before approval, review the installation, update and Docker checks for %s at %s\n' "$VALIDATED_RC" "$RC_EVIDENCE" >> "$GITHUB_STEP_SUMMARY"
                   fi
     prepare:
+        name: Prepare release
         needs: validate
         uses: ./.github/workflows/prepare-release.yml
         with:
@@ -52,6 +54,7 @@ jobs:
         secrets: inherit
     # Tests run beside the build. Publishing waits for all of them.
     test:
+        name: Linux and dashboard tests
         needs: validate
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -73,6 +76,7 @@ jobs:
             - run: python3 tests/install/test-package.py
             - run: sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh
     client-update:
+        name: Test client update and rollback
         needs: validate
         runs-on: ubuntu-latest
         timeout-minutes: 30
@@ -84,6 +88,7 @@ jobs:
             - run: dotnet restore Skillhold.sln --locked-mode
             - run: python3 tests/end-to-end/client-update-check.py
     publish:
+        name: Publish release and Docker image
         needs: [prepare, test, client-update]
         if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.test.result == 'success' && needs.client-update.result == 'success' }}
         runs-on: ubuntu-latest
