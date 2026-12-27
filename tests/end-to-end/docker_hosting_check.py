@@ -22,7 +22,7 @@ import uuid
 
 REPO = Path(__file__).resolve().parents[2]
 PYTHON_IMAGE = 'python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52'
-HOST = 'skillhold.example.invalid'
+HOST, SECOND_HOST = 'skillhold.example.invalid', 'second.example.invalid'
 DATA = '/var/lib/skillhold/data'
 SECRET, PASSWORD = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
 
@@ -42,10 +42,9 @@ class Deployment:
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
-        self.env = dict(os.environ, SKILLHOLD_IMAGE=image, SKILLHOLD_ALLOWED_HOST=HOST,
+        self.env = dict(os.environ, SKILLHOLD_IMAGE=image, SKILLHOLD_ALLOWED_HOST=f'{HOST};{SECOND_HOST}',
                         SKILLHOLD_PORT=str(self.port), COMPOSE_PROJECT_NAME='skillhold-test-' + uuid.uuid4().hex[:12],
-                        SKILLHOLD_SUBNET=f'10.253.{secrets.randbelow(256)}',
-                        SKILLHOLD_BOOTSTRAP_FILE=str(root / 'bootstrap'))
+                        SKILLHOLD_SUBNET=f'10.253.{secrets.randbelow(256)}', SKILLHOLD_BOOTSTRAP_SECRET='')
         self.new_volume()
         self.cookies, self.csrf = CookieJar(DefaultCookiePolicy(secure_protocols=('http',))), None
         self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies))
@@ -89,6 +88,7 @@ def check_proxy(stack):
     assert stack.request('/', raw=True).count(b'<div id="root"></div>') == 1
     labels = stack.inspect()['Config']['Labels']
     assert stack.request('/api/bootstrap')['serverVersion'] == labels['org.opencontainers.image.version']
+    stack.request('/', raw=True, Host=SECOND_HOST)
     stack.request('/', status=(400,), raw=True, Host='127.0.0.1')
     stack.request('/', status=(400,), raw=True, X_Forwarded_Proto='http')
     ports = stack.inspect()['NetworkSettings']['Ports']['8080/tcp']
@@ -98,24 +98,21 @@ def check_proxy(stack):
                            '--header', 'X-Forwarded-Proto: https', '--header', 'Host: ' + HOST,
                            'http://server:8080/api/bootstrap', check=False)
     assert ' 400 ' in direct, direct
-    print('PASS dashboard behind a host proxy; other hosts, peers and plain HTTP refused', flush=True)
+    print('PASS dashboard behind a host proxy on both allowed hosts; other hosts, peers and plain HTTP refused', flush=True)
 
 
-def check_setup(stack, secret_file):
+def check_setup(stack):
     setup = {'bootstrapSecret': SECRET, 'password': PASSWORD}
     stack.request('/api/setup', setup, status=(401,), X_Skillhold_Bootstrap=SECRET)
-    secret_file.write_text(SECRET + '\n')
-    run('docker', 'run', '--rm', '--network', 'none', '--mount', f'type=bind,source={secret_file},target=/secret',
-        PYTHON_IMAGE, 'sh', '-ec', 'chown 1654:1654 /secret; chmod 0400 /secret')
-    stack.compose('-f', 'compose.yaml', '-f', 'compose.setup.yaml', 'up', '-d', '--wait')
-    assert SECRET not in json.dumps(stack.inspect())
+    stack.env['SKILLHOLD_BOOTSTRAP_SECRET'] = SECRET
+    stack.compose('up', '-d', '--wait')
     stack.csrf = stack.request('/api/setup', setup, X_Skillhold_Bootstrap=SECRET)['csrfToken']
     assert all(cookie.name.startswith('__Host-') and cookie.secure for cookie in stack.cookies)
 
-    stack.compose('up', '-d', '--wait', '--force-recreate')
-    assert not [mount for mount in stack.inspect()['Mounts'] if mount['Type'] == 'bind']
+    # The secret stays configured, so it must not create or replace an account again.
+    stack.request('/api/setup', setup, status=(409,), X_Skillhold_Bootstrap=SECRET)
     stack.login()
-    print('PASS owner setup from a protected file, detached afterwards', flush=True)
+    print('PASS owner setup works once with the configured secret, and never without one', flush=True)
 
 
 def check_websocket(stack):
@@ -187,7 +184,7 @@ def main():
         try:
             stack.compose('up', '-d', '--wait')
             check_proxy(stack)
-            check_setup(stack, root / 'bootstrap')
+            check_setup(stack)
             check_websocket(stack)
             check_recovery(stack, root / 'backups')
         except BaseException:
