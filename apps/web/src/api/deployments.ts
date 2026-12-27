@@ -29,6 +29,15 @@ export function newLocalCommand(
 	return { operationId: newOperationId(), skillId, action, expectedRevisionId: revisionId ?? null, ...content };
 }
 
+/** The device refused a skill for its size, so running the same action again cannot work. */
+export class SkillTooLargeError extends Error {}
+
+const tooLargeMessages: Record<string, string> = {
+	local_skill_too_large:
+		"This skill is too large for Skillhold. A skill can have up to 2,000 files and 64 MB in total, with no file over 16 MB.",
+	local_transfer_limit: "This skill is too large to open in the dashboard. Edit it on the device instead."
+};
+
 export async function localCommand(id: string, request: LocalCommand, csrf: string): Promise<LocalResult> {
 	const result = await postJson(
 		`${endpoint(id)}/local-commands`,
@@ -37,6 +46,8 @@ export async function localCommand(id: string, request: LocalCommand, csrf: stri
 		csrf,
 		parse<LocalResult>
 	);
+	const tooLarge = tooLargeMessages[result.errorCode ?? ""];
+	if (tooLarge) throw new SkillTooLargeError(tooLarge);
 	if (result.status !== "ok")
 		throw new Error(
 			`Local action ${result.status}: ${result.errorCode ?? "The device rejected the request. Reload its metadata before trying again."}`

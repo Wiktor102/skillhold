@@ -92,6 +92,34 @@ it("automatically reads on opening and retries failed relay outcomes with the sa
 	});
 });
 
+it("explains that a skill is too large without offering a retry", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (init?.method === "POST") return Response.json({ status: "failed", errorCode: "local_skill_too_large" });
+			return Response.json({
+				targets: [],
+				desired: [],
+				observed: [],
+				lastReportedAt: new Date().toISOString(),
+				localSkills: [{ skillId: "skill", name: "huge", revisionId: null, kind: "personal", status: "invalid" }]
+			});
+		})
+	);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	expect(await screen.findByRole("alert")).toHaveTextContent("up to 2,000 files and 64 MB");
+	expect(screen.queryByRole("button", { name: "Retry same action" })).not.toBeInTheDocument();
+});
+
 it("blocks local actions on a revoked owning device even with recent inventory", async () => {
 	vi.stubGlobal(
 		"fetch",

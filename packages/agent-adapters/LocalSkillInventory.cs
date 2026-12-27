@@ -49,6 +49,7 @@ public sealed class LocalSkillRevisionConflictException(RevisionId? currentRevis
 /// </summary>
 public sealed class LocalSkillInventory {
 	private const int IndexVersion = 1;
+	private const string TooLargeError = "The source exceeds the size limits for a skill.";
 	private static readonly ConcurrentDictionary<string, object> Gates = new(
 		OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private readonly string root;
@@ -509,6 +510,7 @@ public sealed class LocalSkillInventory {
 	}
 
 	private PortableSkillSnapshot Scan(InventoryEntry entry) {
+		if (entry.Error == TooLargeError) throw new PortableLibraryLimitException(TooLargeError);
 		if (entry.Status != LocalSkillInventoryStatus.Available || entry.RevisionId is null) {
 			throw new InvalidOperationException("The local skill source is unavailable or invalid.");
 		}
@@ -553,6 +555,9 @@ public sealed class LocalSkillInventory {
 			entry.Description = scanned.Frontmatter?.Description;
 			entry.Status = LocalSkillInventoryStatus.Available;
 			entry.Error = null;
+		} catch (PortableLibraryLimitException) {
+			entry.Status = LocalSkillInventoryStatus.Invalid;
+			entry.Error = TooLargeError;
 		} catch (PortableLibraryValidationException) {
 			entry.Status = LocalSkillInventoryStatus.Invalid;
 			entry.Error = "The source contains unsupported files or paths.";

@@ -130,7 +130,7 @@ public sealed class DeploymentCoordinator {
 	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(
 		DeploymentScanResult scan, CancellationToken ct) {
 		var owned = (await engine.ListAsync(ct)).Where(d => !scan.Issues.Any(i => i.Deployment == d) && !scan.Edits.Any(e => e.Deployment == d)).ToArray();
-		var items = local.List(DiscoverLocalEntries(owned));
+		var items = local.List(DiscoverLocalEntries(owned, await SharedSkillFoldersAsync(ct)));
 		// Discovery omits clean owned folders. Retained inventory metadata for
 		// those paths is provenance, not a second missing personal copy.
 		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
@@ -373,7 +373,7 @@ public sealed class DeploymentCoordinator {
 			foreach (var claim in claims.Where(c => c.SkillId.Value != selection.SkillId))
 				await sync.RetainEditsLocallyAsync(claim.SkillId, ct);
 		}
-		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
+		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct), await SharedSkillFoldersAsync(ct)));
 		var item = !capturing && selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
 			: items.FirstOrDefault(i => path is not null && SameDeploymentEntry(i.Directory!, path));
 		// A cached revision may have been downloaded before the first installation. A chosen
@@ -473,6 +473,8 @@ public sealed class DeploymentCoordinator {
 				}
 			} catch (LocalSkillRevisionConflictException ex) {
 				response = new("conflict", RevisionId: ex.CurrentRevision?.Value, ErrorCode: "local_revision_changed");
+			} catch (PortableLibraryLimitException) {
+				response = new("failed", ErrorCode: "local_skill_too_large");
 			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FormatException or PortableLibraryValidationException or KeyNotFoundException or InvalidDataException) {
 				response = new("failed", ErrorCode: "local_command_failed");
 			}
@@ -480,13 +482,33 @@ public sealed class DeploymentCoordinator {
 		}
 	}
 
-	private IEnumerable<LocalSkillDiscovery> DiscoverLocalEntries(IReadOnlyList<DeploymentRecord> owned) {
+	// Folders that hold a shared skill, or sit where one belongs. They stay listed without a
+	// SKILL.md so the owner can still resolve a conflict or see an edit that removed the file.
+	private async Task<Func<string, bool>> SharedSkillFoldersAsync(CancellationToken ct) {
+		var root = targets.Single(t => t.TargetId.Value == "agents").DeploymentRoot;
+		var paths = (await engine.ListAsync(ct)).Select(d => d.Path).Concat(policy.LocalExceptionPaths.Values).ToArray();
+		var names = (await sync.ListSkillStatesAsync(ct)).Select(s => s.Name).ToArray();
+		return directory => paths.Any(path => SameDeploymentEntry(path, directory)) || names.Any(name => IsDestination(directory, root, name));
+	}
+
+	private static bool HasSkillFile(string directory) {
+		try {
+			return Directory.EnumerateFiles(directory).Any(file =>
+				string.Equals(Path.GetFileName(file), "SKILL.md", StringComparison.OrdinalIgnoreCase));
+		} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+			return true; // The inventory reports why it cannot read the folder.
+		}
+	}
+
+	private IEnumerable<LocalSkillDiscovery> DiscoverLocalEntries(IReadOnlyList<DeploymentRecord> owned, Func<string, bool> isShared) {
 		foreach (var target in targets)
 			foreach (var root in target.ConsumedPersonalRoots) {
 				if (!Directory.Exists(root.Path) || HasReparseAncestor(root.Path)) continue;
 				foreach (var directory in Directory.EnumerateDirectories(root.Path)) {
 					if (Path.GetFileName(directory).StartsWith('.') ||
 						owned.Any(d => SamePath(d.Path, directory))) continue;
+					// Agents also keep caches and leftover folders here.
+					if (!HasSkillFile(directory) && !isShared(directory)) continue;
 					yield return new(directory, target.TargetId, root.Kind == SkillRootKind.BuiltIn ? LocalSkillOrigin.System : LocalSkillOrigin.PersonalUnmanaged);
 				}
 
