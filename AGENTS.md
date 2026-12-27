@@ -4,6 +4,10 @@ Start with the requested outcome. For ordinary maintenance, inspect the current 
 
 When asked for an opinion, give one. Explain what happens from the user’s perspective, suggest the flow you would choose, and raise any decision that would change it. When asked for a preview, show it where requested and respect any approval point. When asked to update a PR, push the change, bring its description up to date, and resolve review threads whose findings you verified and fixed.
 
+## CI limitations
+
+When pushing a commit think if any CI checks are needed. Do not run checks at all for docs changes or anything other that doesn't have a test. If only a few tests are needed please cancel the rest of them. The same applies after merging the PR. We are limited on CI budget so always double consider how important is an action and if a local test could be done instead.
+
 ## Bug fixes
 
 For bug fixes, trace the existing execution path and correct the behavior where it goes wrong. Reuse the code already responsible for that behavior. Add a helper, state, fallback, or second path only when the existing code cannot meet a concrete requirement. Before finishing, review the diff and remove anything the fix does not need.
