@@ -2,24 +2,30 @@
 
 You need a Linux x64 host with Docker Engine 28 or newer and Docker Compose, plus a
 DNS name and a reverse proxy that serves it over HTTPS. The certificate must be
-trusted by your browser and companions. The host needs no Node or .NET installation.
+trusted by your browser and companions.
 
-## Prepare the deployment
+## Start the server
 
-Build the image from a reviewed, clean checkout, then copy the deployment files
-into a private directory.
+Pick a version from [Releases](https://github.com/Wiktor102/skillhold/releases),
+`0.8.0-rc.5` or newer. Set it and your DNS name, without a port, in the first two lines:
 
 ```sh
-scripts/build-server-image.sh
+version=0.8.0
+host=skills.example.org
+
 umask 077
-mkdir -p "$HOME/skillhold-host"
-cp deploy/compose.yaml deploy/compose.setup.yaml "$HOME/skillhold-host/"
-cp deploy/.env.example "$HOME/skillhold-host/.env"
-cd "$HOME/skillhold-host"
+mkdir skillhold && cd skillhold &&
+curl -fsSLO "https://raw.githubusercontent.com/Wiktor102/skillhold/v$version/deploy/compose.yaml" &&
+cat > .env <<EOF &&
+SKILLHOLD_IMAGE=ghcr.io/wiktor102/skillhold-server:$version
+SKILLHOLD_ALLOWED_HOST=$host
+SKILLHOLD_BOOTSTRAP_SECRET=$(openssl rand -hex 32)
+EOF
+docker compose up -d --wait
 ```
 
-In `.env`, set `SKILLHOLD_IMAGE` to the tag printed by the build and
-`SKILLHOLD_ALLOWED_HOST` to your DNS name, without a port.
+Run later `docker compose` commands from this directory. The
+[example settings file](../deploy/.env.example) lists the optional settings.
 
 ## Connect your reverse proxy
 
@@ -59,37 +65,20 @@ server {
 }
 ```
 
-For another proxy, see the [proxy requirements](../docs/server-configuration.md#https-and-proxies).
-The server trusts one proxy address, so tell it when the proxy is not on the host:
-
-- **On another machine.** Set `SKILLHOLD_BIND` to the host's private address and
-  `SKILLHOLD_PROXY_IP` to the proxy's address. Traffic between them is unencrypted
-  and Docker's published ports bypass `ufw`, so use a private network.
-- **In a container.** Attach it to the `skillhold-host_default` network with the
-  fixed address `172.31.240.2`, set `SKILLHOLD_PROXY_IP` to that address and forward
-  to `http://server:8080`.
+If your proxy runs in a container or on another machine, change
+[which proxy the server trusts](../docs/server-configuration.md#proxies-with-docker-compose).
+For other proxy software, see the [proxy requirements](../docs/server-configuration.md#https-and-proxies).
 
 ## Create the owner account
 
-Run these commands from the deployment directory. The container runs as UID and
-GID `1654` and must be able to read the setup file.
+Print the bootstrap secret:
 
 ```sh
-umask 077
-export SKILLHOLD_BOOTSTRAP_FILE="$PWD/bootstrap-secret"
-openssl rand -base64 32 > "$SKILLHOLD_BOOTSTRAP_FILE"
-cat "$SKILLHOLD_BOOTSTRAP_FILE"
-sudo chown 1654:1654 "$SKILLHOLD_BOOTSTRAP_FILE"
-docker compose -f compose.yaml -f compose.setup.yaml up -d --wait
+grep BOOTSTRAP_SECRET .env
 ```
 
-Open your HTTPS address and enter the printed secret with your chosen owner
-password. Then recreate the server without the secret and delete the file:
-
-```sh
-docker compose up -d --wait --force-recreate
-sudo rm -- "$SKILLHOLD_BOOTSTRAP_FILE"
-```
+Open your HTTPS address, enter the value after `=` and choose the owner password.
+The secret stops working once the account exists, so you can leave it in `.env`.
 
 ## Install companions
 
@@ -104,76 +93,7 @@ public HTTPS address. Pair and test one computer first, as described in the
 [pilot rollout](runbook.md#first-rollout). To sync skills on the Docker host,
 install a native companion there too.
 
-## Back up the stopped server
+## Look after the server
 
-The `skillhold-data` volume holds the database and the complete revision store. Back up the
-deployment files, TLS material and image separately. The
-[backup policy](runbook.md#backup-and-restore) applies here too. Set the first
-three values for your host.
-
-```sh
-source_dir=/path/to/skillhold
-backup_dir=/secure/backups
-bundle=skillhold-2026-12-01
-python_image=python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52
-
-docker compose stop &&
-docker run --rm --network none --workdir /var/lib/skillhold \
-  --volumes-from "$(docker compose ps --all --quiet server)" \
-  --mount "type=bind,source=$backup_dir,target=/backups" \
-  --mount "type=bind,source=$source_dir/scripts/server-backup.py,target=/backup.py,readonly" \
-  "$python_image" sh -ec '
-    python /backup.py backup --server-stopped --database "$PWD/data/authority.sqlite3" \
-      --store "$PWD/data/library-store" --destination "$1"
-    python /backup.py verify --bundle "$1"
-  ' sh "/backups/$bundle"
-```
-
-Run `docker compose up -d --wait` to resume service.
-
-## Upgrade and roll back
-
-1. Pause companions, make a verified backup and keep the old image.
-2. If you [offer device updates](releasing.md#offer-an-update-to-existing-devices), keep
-   `COMPOSE_FILE=compose.yaml:compose.updates.yaml` in `.env` so the catalog stays mounted.
-   Set `SKILLHOLD_IMAGE` to the new tag and run `docker compose up -d --wait`.
-3. Check login, history and one companion before resuming the rest.
-
-A server refuses a database migrated by a newer version. To roll back after a
-migration, restore the pre-upgrade backup with the previous image.
-
-## Restore into a fresh volume
-
-A historical backup can revive revoked credentials and rewind sync cursors. Pause
-existing companions and deployment automation, then follow the
-[restore policy](runbook.md#backup-and-restore) to keep the companions' old data and
-export pending edits.
-
-1. In your reverse proxy, allow only your own address to reach the site.
-2. In `.env`, set `SKILLHOLD_VOLUME=skillhold-restored`. The original volume stays
-   as it is.
-3. Set the variables from the backup procedure and restore. This also clears
-   browser sessions and pending pairings.
-
-    ```sh
-    docker compose stop &&
-    docker compose create &&
-    docker run --rm --network none --workdir /var/lib/skillhold \
-      --volumes-from "$(docker compose ps --all --quiet server)" \
-      --mount "type=bind,source=$backup_dir,target=/backups,readonly" \
-      --mount "type=bind,source=$source_dir/scripts/server-backup.py,target=/backup.py,readonly" \
-      "$python_image" sh -ec '
-        python /backup.py restore --bundle "$1" --destination restoring
-        python -m sqlite3 restoring/authority.sqlite3 "DELETE FROM browser_sessions"
-        python -m sqlite3 restoring/authority.sqlite3 "DELETE FROM pending_pairings"
-        chown -R 1654:1654 restoring
-        mv -T restoring data
-      ' sh "/backups/$bundle" &&
-    docker compose up -d --wait
-    ```
-
-    If this fails, repeat from step 2 with another volume name.
-
-4. Check the library, history and conflicts in the dashboard, then revoke every
-   restored device in **Devices**.
-5. Remove the proxy restriction and pair companions again with fresh data directories.
+[Back up, upgrade and restore](docker-maintenance.md) covers the rest. Make a backup
+before your first upgrade.

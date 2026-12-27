@@ -14,6 +14,8 @@ The server has no default password or bootstrap secret. If the secret is absent 
 
 Configured bootstrap secrets shorter than 32 UTF-8 bytes stop server startup. The example above produces 32 random bytes before Base64 encoding.
 
+With Docker Compose, the [hosting guide](../operations/docker-hosting.md) stores this secret in `.env`, where it can stay after setup.
+
 For local setup with `pnpm dev`, use the bootstrap-secret file printed by the launcher. See the [development guide](development.md).
 
 ## Database
@@ -53,6 +55,13 @@ Example reverse-proxy requirements:
 - preserve WebSocket upgrades for `/hubs/device-events` and `/hubs/dashboard`;
 - set request-body and connection limits for the configured library revision size;
 - do not log `Cookie`, `Authorization`, `X-CSRF-Token`, `X-Skillhold-Recovery-Credential` or request bodies.
+
+### Proxies with Docker Compose
+
+The [Compose deployment](../operations/docker-hosting.md) trusts a proxy running on the Docker host. If yours runs elsewhere, change these settings in `.env` and run `docker compose up -d --wait`:
+
+- **On another machine.** Set `SKILLHOLD_BIND` to the Docker host's private address and `SKILLHOLD_PROXY_IP` to the proxy's address. Traffic between them is unencrypted and Docker's published ports bypass `ufw`, so use a private network.
+- **In a container.** Attach it to the server's Compose network, `skillhold_default` if you followed the guide, with the fixed address `172.31.240.2`. Set `SKILLHOLD_PROXY_IP` to that address and forward to `http://server:8080`.
 
 ## Credential lifetime and rotation
 
