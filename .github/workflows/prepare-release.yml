@@ -22,6 +22,22 @@ permissions:
     contents: read
 
 jobs:
+    test:
+        runs-on: windows-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - name: Use the faster workspace drive for temporary files
+              shell: pwsh
+              run: |
+                  $scratch = Join-Path $env:RUNNER_TEMP 'skillhold-tests'
+                  New-Item -ItemType Directory -Path $scratch | Out-Null
+                  "TEMP=$scratch", "TMP=$scratch" >> $env:GITHUB_ENV
+            - uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: 10.0.404
+            - run: dotnet restore Skillhold.sln --locked-mode
+            - run: dotnet test Skillhold.sln --configuration Release --no-restore
     prepare:
         runs-on: windows-latest
         environment: ${{ inputs.production && 'release-signing' || 'release-fixtures' }}
@@ -43,7 +59,6 @@ jobs:
               with:
                   python-version: "3.12"
             - run: pnpm restore
-            - run: pnpm test:dotnet
             - run: python scripts/tests/test_prepare_release.py
             - name: Prepare packages without publishing a release
               shell: pwsh

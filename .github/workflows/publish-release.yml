@@ -57,23 +57,13 @@ jobs:
             production: true
         # Without this the called workflow sees empty environment secrets.
         secrets: inherit
-    publish:
-        needs: prepare
-        if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    # Tests run beside the build. Publishing waits for all of them.
+    test:
+        needs: validate
         runs-on: ubuntu-latest
-        environment: release-publishing
-        timeout-minutes: 45
-        permissions:
-            contents: write
-            packages: write
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@v7
-              with:
-                  fetch-depth: 0
-            - uses: actions/download-artifact@v8
-              with:
-                  name: prepared-signed-packages
-                  path: ${{ runner.temp }}/skillhold-prepared
             - uses: actions/setup-node@v7
               with:
                   node-version-file: .node-version
@@ -89,7 +79,37 @@ jobs:
             - run: pnpm test:web
             - run: python3 tests/install/test-package.py
             - run: sudo -n env TMPDIR=/tmp sh tests/install/test-install.sh
+    client-update:
+        needs: validate
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: 10.0.404
+            - run: dotnet restore Skillhold.sln --locked-mode
             - run: python3 tests/end-to-end/client-update-check.py
+    publish:
+        needs: [prepare, test, client-update]
+        if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.test.result == 'success' && needs.client-update.result == 'success' }}
+        runs-on: ubuntu-latest
+        environment: release-publishing
+        timeout-minutes: 45
+        permissions:
+            contents: write
+            packages: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: actions/download-artifact@v8
+              with:
+                  name: prepared-signed-packages
+                  path: ${{ runner.temp }}/skillhold-prepared
+            - uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: 10.0.404
             - name: Build and check the server image
               run: |
                   scripts/build-server-image.sh --release
