@@ -54,6 +54,16 @@ class SourceTests(unittest.TestCase):
         remote.assert_not_called()
         self.assertFalse(json.loads(output.getvalue())['dispatched'])
 
+    def test_check_does_not_need_a_tag(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.fixture(root)
+            subprocess.run(['git', '-C', str(root), 'tag', '-d', 'v0.8.0-rc.1'], check=True, capture_output=True)
+            with patch.object(release, 'ROOT', root), patch.object(sys, 'argv', ['release.py']), contextlib.redirect_stdout(io.StringIO()):
+                release.main()
+                with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
+                    release.source()
+
     def test_stable_requires_same_core_rc_and_acceptance_evidence(self):
         for arguments in ([], ['--validated-rc', 'v0.7.0-rc.1', '--rc-evidence', 'https://example.invalid/evidence'], ['--validated-rc', 'v0.8.0-rc.1']):
             with self.subTest(arguments=arguments), patch.object(release, 'source', return_value=('0.8.0', 'a' * 40)), patch.object(sys, 'argv', ['release.py', *arguments]), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -71,6 +81,64 @@ class SourceTests(unittest.TestCase):
             (root / 'VERSION').write_text('0.8.0-dev.123')
             with patch.object(release, 'ROOT', root), self.assertRaisesRegex(ValueError, 'stable or rc'):
                 release.source()
+
+
+class DispatchTests(unittest.TestCase):
+    COMMIT = 'a' * 40
+
+    def dispatch(self, answer='y', on_main='ahead', tags=(), tag_commit=COMMIT, arguments=()):
+        """Run --dispatch against synthetic GitHub answers and return the commands that change something."""
+        changes = []
+
+        def command(*args):
+            if '/compare/' in args[2]:
+                if on_main is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return on_main
+            if '/matching-refs/' in args[2]:
+                return '\n'.join(f'refs/tags/{tag}' for tag in tags)
+            if '/commits/' in args[2]:
+                return tag_commit
+            changes.append(args)
+            return ''
+
+        reply = {'side_effect': EOFError} if answer is None else {'return_value': answer}
+        with patch.object(release, 'source', return_value=('0.8.0-rc.1', self.COMMIT)), \
+                patch.object(release, 'command', side_effect=command), patch('builtins.input', **reply) as prompt, \
+                patch.object(sys, 'argv', ['release.py', '--dispatch', *arguments]), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                release.main()
+                failed = False
+            except SystemExit:
+                failed = True
+        self.assertEqual(prompt.called, '--yes' not in arguments and (not failed or answer != 'y'))
+        return failed, [args[1:3] for args in changes], changes
+
+    def test_confirmed_release_tags_the_commit_then_starts_the_workflow(self):
+        for arguments in ((), ('--yes',)):
+            with self.subTest(arguments=arguments):
+                failed, order, changes = self.dispatch(tags=['v0.8.0-rc.10'], arguments=arguments)
+                self.assertFalse(failed)
+                self.assertEqual(order, [('api', f'repos/{release.REPOSITORY}/git/refs'), ('workflow', 'run')])
+                self.assertIn('ref=refs/tags/v0.8.0-rc.1', changes[0])
+                self.assertIn(f'sha={self.COMMIT}', changes[0])
+
+    def test_retry_reuses_the_tag_on_the_same_commit(self):
+        failed, order, _ = self.dispatch(tags=['v0.8.0-rc.1'])
+        self.assertFalse(failed)
+        self.assertEqual(order, [('workflow', 'run')])
+
+    def test_without_confirmation_nothing_changes(self):
+        for answer in ('', 'n', None):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.dispatch(answer=answer)[::2], (True, []))
+
+    def test_unmerged_commit_or_used_version_changes_nothing(self):
+        for state in (dict(on_main='diverged'), dict(on_main='behind'), dict(on_main=None),
+                      dict(tags=['v0.8.0-rc.1'], tag_commit='b' * 40)):
+            with self.subTest(state=state):
+                self.assertEqual(self.dispatch(**state)[::2], (True, []))
 
 
 class PublicationTests(unittest.TestCase):
