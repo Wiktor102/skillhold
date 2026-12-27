@@ -10,7 +10,9 @@ umask 077
 
 EMBEDDED_RELEASE_PUBLIC_KEY='__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__'
 UNCONFIGURED_KEY_MARKER='__SKILLHOLD_RELEASE_'"PUBLIC_KEY_PEM__"
+GITHUB_ORIGIN='https://github.com/Wiktor102/skillhold/releases/download'
 DEFAULT_RELEASE_ORIGIN='__SKILLHOLD_RELEASE_ORIGIN__'
+PACKAGED_VERSION=''
 SCRIPT_PATH=$0
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" 2>/dev/null && pwd -P || pwd -P)
 
@@ -68,7 +70,7 @@ Client install options:
   --public-key FILE            Pinned PEM public key (required for development)
   --ca-file FILE               Additional CA bundle for a trusted HTTPS origin
   --development                Accept a development manifest with --public-key
-  --release-version VERSION    Fetch VERSION from ORIGIN/VERSION (pinned install)
+  --release-version VERSION    Pin the signed version (GitHub tags use vVERSION)
   --install-root DIR           Versioned application root
   --config-root DIR            Agent configuration root
   --data-root DIR              Agent data root (sync state and outbox)
@@ -800,6 +802,10 @@ if not u.hostname or u.username or u.password or u.query or u.fragment or any(c.
 u.port
 URLPY
     ORIGIN=${ORIGIN%/}
+    if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
+        RELEASE_VERSION=${RELEASE_VERSION:-$PACKAGED_VERSION}
+        [ -n "$RELEASE_VERSION" ] || die "GitHub downloads require a packaged installer or --release-version"
+    fi
     [ -n "$ORIGIN" ] || die "release origin is empty"
     [ -z "$CA_FILE" ] || { CA_FILE=$(absolute_path "$CA_FILE"); [ -f "$CA_FILE" ] || die "CA file is not a regular file"; }
 }
@@ -811,7 +817,7 @@ import re
 import sys
 
 version = sys.argv[1]
-if not re.fullmatch(r"[0-9]+.[0-9]+.[0-9]+(?:-[A-Za-z0-9-]+(?:.[A-Za-z0-9-]+)*)?", version):
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?", version):
     raise SystemExit("invalid version segment")
 PY
     then
@@ -2173,7 +2179,9 @@ PYFRESH
     signature_file=$TMP_DIR/release.sig
     signature_binary=$TMP_DIR/release.sig.bin
     release_base=$ORIGIN
-    if [ -n "$RELEASE_VERSION" ]; then
+    if [ "$ORIGIN" = "$GITHUB_ORIGIN" ]; then
+        release_base=$ORIGIN/v$RELEASE_VERSION
+    elif [ -n "$RELEASE_VERSION" ]; then
         release_base=$ORIGIN/$RELEASE_VERSION
     fi
     info "downloading and verifying the signed release manifest"

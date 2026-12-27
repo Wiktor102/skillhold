@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 2026-11-21. Stage 10 is merged in
+Updated 2026-12-26. Stage 10 is merged in
 [PR #23](https://github.com/Wiktor102/skills-sync/pull/23) at
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`. Local acceptance and final
 independent review passed on `a141f732c6cae804ccd9ea1d0e6d647d09ffdbbb`.
@@ -8,24 +8,24 @@ Stage 10A is merged in [PR #24](https://github.com/Wiktor102/skills-sync/pull/24
 at `06e6897e2bbb590c796c6d6f21bb29c2ead70cb1`.
 Native desktop and production acceptance gates remain open.
 
-| Stage | Current state                                                      | Historical evidence                                         |
-| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------- |
-| 00    | Complete locally                                                   | [Handoff](handoffs/00.md)                                   |
-| 01    | Complete locally                                                   | [Handoff](handoffs/01.md)                                   |
-| 02    | Merged, PR #1                                                      | [Handoff](handoffs/02.md)                                   |
-| 02B   | Merged, PR #2                                                      | [Handoff](handoffs/02b.md)                                  |
-| 03    | Merged, PR #3                                                      | [Handoff](handoffs/03.md)                                   |
-| 04    | Merged, PR #5                                                      | [Handoff](handoffs/04.md)                                   |
-| 05    | Merged, PR #6                                                      | [Handoff](handoffs/05.md)                                   |
-| 05B   | Merged, PR #7                                                      | [Handoff](handoffs/05B.md)                                  |
-| 06    | Merged, PR #8; native gates remain                                 | [Handoff](handoffs/06.md)                                   |
-| 07    | Merged, PR #9; native gates remain                                 | [Handoff](handoffs/07.md)                                   |
-| 08    | Release candidate prepared; native and production gates remain     | [Handoff](handoffs/08.md)                                   |
-| 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)                                   |
-| 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)                                   |
-| 10A   | Merged, PR #24; native gates remain; Win10 validation out of scope | [Handoff](handoffs/10a.md)                                  |
-| 11    | PR #55 open; disposable Docker acceptance passed                   | [Handoff](handoffs/11.md)                                   |
-| 12    | Planned; not started                                               | [Release publishing plan](prompts/12-release-publishing.md) |
+| Stage | Current state                                                      | Historical evidence        |
+| ----- | ------------------------------------------------------------------ | -------------------------- |
+| 00    | Complete locally                                                   | [Handoff](handoffs/00.md)  |
+| 01    | Complete locally                                                   | [Handoff](handoffs/01.md)  |
+| 02    | Merged, PR #1                                                      | [Handoff](handoffs/02.md)  |
+| 02B   | Merged, PR #2                                                      | [Handoff](handoffs/02b.md) |
+| 03    | Merged, PR #3                                                      | [Handoff](handoffs/03.md)  |
+| 04    | Merged, PR #5                                                      | [Handoff](handoffs/04.md)  |
+| 05    | Merged, PR #6                                                      | [Handoff](handoffs/05.md)  |
+| 05B   | Merged, PR #7                                                      | [Handoff](handoffs/05B.md) |
+| 06    | Merged, PR #8; native gates remain                                 | [Handoff](handoffs/06.md)  |
+| 07    | Merged, PR #9; native gates remain                                 | [Handoff](handoffs/07.md)  |
+| 08    | Release candidate prepared; native and production gates remain     | [Handoff](handoffs/08.md)  |
+| 09    | Merged, PR #16; native gates remain                                | [Handoff](handoffs/09.md)  |
+| 10    | Merged, PR #23; native gates remain                                | [Handoff](handoffs/10.md)  |
+| 10A   | Merged, PR #24; native gates remain; Win10 validation out of scope | [Handoff](handoffs/10a.md) |
+| 11    | Merged, PR #55; disposable Docker acceptance passed                | [Handoff](handoffs/11.md)  |
+| 12    | PR open; nothing published; signing and native gates remain        | [Handoff](handoffs/12.md)  |
 
 Current development commands and onboarding belong to the [development guide](../development.md).
 Backup, restore, trust and release procedures belong to the [operations runbook](../../operations/runbook.md)

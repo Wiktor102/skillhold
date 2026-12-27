@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / '.github/workflows/prepare-release.yml').read_text()
+SIGNING = (ROOT / 'scripts/prepare-release.ps1').read_text()
 spec = importlib.util.spec_from_file_location('package_release', ROOT / 'scripts/package-release.py')
 package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
@@ -26,21 +27,21 @@ class PrepareReleaseTests(unittest.TestCase):
     def arguments(self, root, production=False, sequence=1):
         # Read the actual invocation and both branch argument arrays, so dropping a
         # required option from the workflow breaks the executable preflight probe.
-        line = next(line.strip() for line in WORKFLOW.splitlines() if line.strip().startswith('python scripts/package-release.py '))
+        line = next(line.strip() for line in SIGNING.splitlines() if line.strip().startswith('python scripts/package-release.py '))
         values = {'$publicPath': str(root / 'public.pem'), '$privatePath': str(root / 'private.pem'),
                   '$publisher': 'CN=Synthetic Production' if production else 'CN=Synthetic Development',
                   '$certificate.Thumbprint': 'A' * 40,
                   '$env:RUNNER_TEMP/skillhold-prepared': str(root / 'output')}
         arguments = [values.get(token, token) for token in shlex.split(line)[2:] if token != '@extra']
-        arrays = re.findall(r"\$extra = @\(([^\n]*)\)", WORKFLOW)
+        arrays = re.findall(r"\$extra = @\(([^\n]*)\)", SIGNING)
         branch = next(value for value in arrays if ('--windows-release-origin' if production else '--development') in value)
         for token in branch.split(', '):
             token = token.strip("'")
-            arguments.append({'$sequence': str(sequence), '$env:WINDOWS_RELEASE_ORIGIN': 'https://releases.invalid'}.get(token, token))
+            arguments.append({'$sequence': str(sequence)}.get(token, token))
         return arguments
 
     def preflight(self, root, arguments):
-        (root / 'public.pem').write_text('-----BEGIN PUBLIC KEY-----\nsynthetic\n')
+        (root / 'public.pem').write_text('-----BEGIN PUBLIC KEY-----\nsynthetic\n-----END PUBLIC KEY-----\n')
         with patch.object(sys, 'argv', ['package-release.py', *arguments]), \
                 patch.object(package.host_platform, 'system', return_value='Windows'), \
                 patch.object(package.subprocess, 'check_output', return_value='1.8.0.1\n'), \
@@ -81,10 +82,10 @@ class PrepareReleaseTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 2)
 
     def test_workflow_certificate_and_publication_boundaries(self):
-        production, fixture = WORKFLOW.split("                    } else {", 1)
+        production, fixture = SIGNING.split("} else {", 1)
         self.assertIn('Import-PfxCertificate', production)
         self.assertNotIn('New-SelfSignedCertificate', production)
-        for setting in ('WINDOWS_PFX_BASE64', 'WINDOWS_PFX_PASSWORD', 'WINDOWS_PUBLISHER', 'WINDOWS_RELEASE_ORIGIN'):
+        for setting in ('WINDOWS_PFX_BASE64', 'WINDOWS_PFX_PASSWORD', 'WINDOWS_PUBLISHER'):
             self.assertIn('[string]::IsNullOrWhiteSpace($env:' + setting + ')', production)
         self.assertIn('$certificate.Subject -cne $env:WINDOWS_PUBLISHER', production)
         self.assertIn('CertStoreLocation Cert:\\CurrentUser\\My', production)
@@ -92,11 +93,15 @@ class PrepareReleaseTests(unittest.TestCase):
         self.assertIn('WindowsBuiltInRole]::Administrator', fixture)
         self.assertIn('Export-Certificate -Cert $certificate', fixture)
         self.assertIn('CertStoreLocation Cert:\\LocalMachine\\TrustedPeople', fixture)
-        self.assertIn("'Cert:\\LocalMachine\\TrustedPeople\\' + $fixtureTrust.Thumbprint", fixture)
+        self.assertIn("'Cert:\\LocalMachine\\TrustedPeople\\' + $temporaryTrust.Thumbprint", fixture)
         self.assertIn("'Cert:\\CurrentUser\\My\\' + $certificate.Thumbprint", fixture)
-        self.assertNotIn('Export-PfxCertificate', WORKFLOW)
-        self.assertNotIn('Cert:\\CurrentUser\\Root', WORKFLOW)
-        self.assertNotIn('Cert:\\LocalMachine\\Root', WORKFLOW)
+        self.assertNotIn('Export-PfxCertificate', SIGNING)
+        self.assertNotIn('Cert:\\CurrentUser\\Root', SIGNING)
+        self.assertNotIn('Cert:\\LocalMachine\\Root', SIGNING)
+        self.assertIn('WINDOWS_CERT_SHA256', production)
+        self.assertIn('HashData($certificate.RawData)', production)
+        self.assertIn('scripts/verify-release.py', SIGNING)
+        self.assertIn('Skillhold.cer', SIGNING)
         self.assertIn('contents: read', WORKFLOW)
         self.assertNotIn('contents: write', WORKFLOW)
         self.assertIn('path: ${{ runner.temp }}/skillhold-prepared', WORKFLOW)

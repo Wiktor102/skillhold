@@ -4,6 +4,8 @@ using Skillhold.Contracts;
 namespace Skillhold.ReleaseTrust;
 
 public static class ReleaseTrustPolicy {
+	public const string GitHubReleaseOrigin = "https://github.com/Wiktor102/skillhold/releases/download/";
+
 	public static Uri EnsureOrigin(string origin) {
 		if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
 			uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
@@ -12,6 +14,8 @@ public static class ReleaseTrustPolicy {
 			uri.AbsolutePath.Split('/').Any(segment => Uri.UnescapeDataString(segment) is "." or ".." ||
 				Uri.UnescapeDataString(segment).Contains('/') || Uri.UnescapeDataString(segment).Contains('\\')))
 			throw new InvalidDataException("Release origin must be an HTTPS directory without credentials, query or fragment.");
+		if (uri.Host == "github.com" && uri.AbsoluteUri.TrimEnd('/') + "/" != GitHubReleaseOrigin)
+			throw new InvalidDataException("Only the Skillhold release repository is trusted on GitHub.");
 		return new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
 	}
 }

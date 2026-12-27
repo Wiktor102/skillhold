@@ -1,5 +1,6 @@
 using System.Net;
 using Skillhold.Contracts;
+using Skillhold.ReleaseTrust;
 
 namespace Skillhold.Updater;
 
@@ -20,7 +21,9 @@ public static class ReleaseDownload {
 		CancellationToken token, HttpMessageHandler? handler = null, IReadOnlyList<TimeSpan>? retryPauses = null) {
 		var pauses = retryPauses ?? RetryPauses;
 		using var http = new HttpClient(handler ?? CreateHandler()) { Timeout = StalledAfter };
-		var address = new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + version + "/" + artifact.FileName);
+		var origin = installation.ReleaseOrigin.TrimEnd('/') + "/";
+		var tag = origin == ReleaseTrustPolicy.GitHubReleaseOrigin ? "v" + version : version;
+		var address = new Uri(origin + tag + "/" + artifact.FileName);
 		for (var attempt = 0; ; attempt++) {
 			try {
 				await FetchOnceAsync(http, address, artifact, path, token);

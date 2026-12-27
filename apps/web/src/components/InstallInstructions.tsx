@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { libraryQuery, releasesQuery } from "../api/queries";
+import { libraryQuery } from "../api/queries";
 import styles from "./InstallInstructions.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
@@ -9,7 +9,9 @@ import { useDevelopment } from "../hooks/useDevelopment";
 import { DevelopmentInstallInstructions } from "./DevelopmentInstallInstructions";
 import { Dialog } from "./Dialog";
 import dialog from "./Dialog.module.css";
-import { CopyBox, WindowsDownload } from "./InstallControls";
+import { CopyBox } from "./InstallControls";
+import { BackButton, Icon, NextButton } from "./InstallScreen";
+import { ProductionInstall, type InstallScreen } from "./ProductionInstall";
 
 export function InstallInstructions({
 	serverOrigin = window.location.origin,
@@ -32,7 +34,9 @@ export function InstallInstructions({
 }) {
 	const { isDevelopment, packages, checking } = useDevelopment();
 	const [address, setAddress] = useState(serverOrigin);
-	const [windows, setWindows] = useState(/^win/i.test(navigator.platform));
+	const [developmentWindows, setWindows] = useState(/^win/i.test(navigator.platform));
+	const [screen, setScreen] = useState<InstallScreen>("platform");
+	const windows = isDevelopment ? developmentWindows : screen !== "linux";
 	const [waiting, setWaiting] = useState(false);
 	const server = isDevelopment ? developmentOrigin(address) : releaseOrigin(serverOrigin);
 	const library = useQuery({ ...libraryQuery(), enabled: !!connected });
@@ -54,6 +58,7 @@ export function InstallInstructions({
 							className={page.secondaryButton}
 							onClick={() => {
 								setWaiting(false);
+								setScreen("platform");
 								onAnother();
 							}}
 						>
@@ -70,7 +75,7 @@ export function InstallInstructions({
 						{["Install", "Connect", "Confirm"].map((label, i) => (
 							<li key={label} aria-current={i === step ? "step" : undefined}>
 								{i + 1} {label}
-								{step > i && " ✓"}
+								{step > i && <Icon name="done" />}
 							</li>
 						))}
 					</ol>
@@ -92,11 +97,21 @@ export function InstallInstructions({
 							</p>
 							{pending}
 							<footer>
-								<button className={page.secondaryButton} onClick={() => setWaiting(false)}>
-									← Back
-								</button>
+								<BackButton onClick={() => setWaiting(false)} />
 							</footer>
 						</>
+					) : !isDevelopment ? (
+						server ? (
+							<ProductionInstall
+								key={screen}
+								server={server}
+								screen={screen}
+								onScreen={setScreen}
+								onInstalled={() => setWaiting(true)}
+							/>
+						) : (
+							<p role="alert">Open your dashboard over HTTPS to generate pairing commands.</p>
+						)
 					) : (
 						<>
 							<div className={dialog.tabs}>
@@ -110,7 +125,7 @@ export function InstallInstructions({
 									</button>
 								))}
 							</div>
-							{isDevelopment && isLoopback(serverOrigin) && (
+							{isLoopback(serverOrigin) && (
 								<label>
 									Development server address
 									<input
@@ -125,43 +140,34 @@ export function InstallInstructions({
 								<p>Checking downloads…</p>
 							) : !server ? (
 								<p role="alert">
-									{isDevelopment
-										? "Enter an HTTP or HTTPS address without credentials, paths, query parameters or fragments."
-										: "Open your dashboard over HTTPS to generate pairing commands."}
+									Enter an HTTP or HTTPS address without credentials, paths, query parameters or fragments.
 								</p>
-							) : isDevelopment ? (
+							) : (
 								<DevelopmentInstallInstructions
 									windows={windows}
 									server={server}
 									packages={packages.data}
 									error={packages.isError}
 								/>
-							) : (
-								<ProductionInstallInstructions server={server} windows={windows} />
 							)}
 							<details>
 								<summary>Troubleshooting</summary>
-								{isDevelopment && (
-									<>
-										{isLoopback(address) && (
-											<p>
-												This loopback address works only on this device. Enter the host's LAN IP for
-												other devices, for example http://192.0.2.10:5173.
-											</p>
-										)}
-										<p>
-											Use only a trusted network. Allow the dashboard port through the host firewall.
-											Keep the API private. Run <code>pnpm dev:packages</code> on the server host to
-											refresh downloads.
-										</p>
-										{windows && (
-											<p>
-												Get the development signing certificate (.cer) through a trusted channel.
-												Compare its fingerprint and publisher identity with the operator before
-												trusting it. The release verification key is separate.
-											</p>
-										)}
-									</>
+								{isLoopback(address) && (
+									<p>
+										This loopback address works only on this device. Enter the host's LAN IP for other
+										devices, for example http://192.0.2.10:5173.
+									</p>
+								)}
+								<p>
+									Use only a trusted network. Allow the dashboard port through the host firewall. Keep the
+									API private. Run <code>pnpm dev:packages</code> on the server host to refresh downloads.
+								</p>
+								{windows && (
+									<p>
+										Get the development signing certificate (.cer) through a trusted channel. Compare its
+										fingerprint and publisher identity with the operator before trusting it. The release
+										verification key is separate.
+									</p>
 								)}
 								{windows ? (
 									<p>
@@ -181,13 +187,9 @@ export function InstallInstructions({
 								</p>
 							</details>
 							<footer>
-								<button
-									className={page.secondaryButton}
-									disabled={!server || checking}
-									onClick={() => setWaiting(true)}
-								>
-									{windows ? "I’ve installed it →" : "I’ve run it →"}
-								</button>
+								<NextButton disabled={!server || checking} onClick={() => setWaiting(true)}>
+									{windows ? "I’ve installed it" : "I’ve run it"}
+								</NextButton>
 							</footer>
 						</>
 					)}
@@ -195,67 +197,5 @@ export function InstallInstructions({
 				</>
 			)}
 		</Dialog>
-	);
-}
-
-function ProductionInstallInstructions({ server, windows }: { server: string; windows: boolean }) {
-	const [releaseId, setReleaseId] = useState("");
-	const releases = useQuery(releasesQuery);
-	const trustedOrigin = releaseOrigin(releases.data?.releaseOrigin ?? "");
-	const nativeReleases = (releases.data?.releases ?? []).flatMap(release => {
-		const artifact = release.artifacts.find(
-			item =>
-				item.component === "client" &&
-				item.platform === "windows" &&
-				item.architecture === "x64" &&
-				/^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.msix$/.test(item.fileName) &&
-				!item.fileName.includes("..")
-		);
-		return artifact && /^[a-zA-Z0-9][a-zA-Z0-9.+-]*$/.test(release.version) && !release.version.includes("..")
-			? [{ release, artifact }]
-			: [];
-	});
-	const selected = nativeReleases.find(item => item.release.releaseId === releaseId) ?? nativeReleases[0];
-
-	if (!trustedOrigin || releases.isError)
-		return (
-			<p role="status">
-				{releases.isPending
-					? "Checking downloads…"
-					: "Downloads are unavailable. Check the signed release catalog and HTTPS download address on the server."}
-			</p>
-		);
-	if (!windows)
-		return (
-			<>
-				<p>Run this in a terminal on the new device to install Skillhold and connect it to this server.</p>
-				<CopyBox
-					value={`curl -fsSL '${trustedOrigin}/install.sh' | sh -s -- --origin '${trustedOrigin}' --pair --server '${server}'`}
-				/>
-			</>
-		);
-	if (!selected) return <p>No native Windows installer is available in the trusted release catalog.</p>;
-	return (
-		<>
-			<WindowsDownload
-				url={`${trustedOrigin}/${encodeURIComponent(selected.release.version)}/${encodeURIComponent(selected.artifact.fileName)}`}
-				version={selected.release.version}
-			/>
-			{nativeReleases.length > 1 && (
-				<details>
-					<summary>Install a different version</summary>
-					<label>
-						Windows release
-						<select value={selected.release.releaseId} onChange={event => setReleaseId(event.target.value)}>
-							{nativeReleases.map(({ release }) => (
-								<option key={release.releaseId} value={release.releaseId}>
-									{release.version}
-								</option>
-							))}
-						</select>
-					</label>
-				</details>
-			)}
-		</>
 	);
 }

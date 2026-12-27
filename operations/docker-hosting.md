@@ -93,21 +93,11 @@ sudo rm -- "$SKILLHOLD_BOOTSTRAP_FILE"
 
 ## Install companions
 
-**Devices > Add device** needs a [signed release catalog](../docs/implementation/stage07-updates.md)
-before it offers Windows downloads or Linux commands. Mount the catalog and its
-public key in a `compose.override.yaml` beside `compose.yaml`, readable by UID
-`1654`, and run `docker compose up -d --wait`. Keep the signing key elsewhere.
-
-```yaml
-services:
-    server:
-        environment:
-            Skillhold__Updates__CatalogRoot: /mnt/releases/catalog
-            Skillhold__Updates__PublicKeyPath: /mnt/releases/public.pem
-            Skillhold__Updates__ReleaseOrigin: https://releases.example.invalid/skillhold
-        volumes:
-            - /srv/skillhold-release-config:/mnt/releases:ro
-```
+**Devices > Add device** downloads the apps from GitHub for the version your server
+is running. Nothing needs configuring on the server. To update devices from the
+dashboard, [import a release](releasing.md#offer-an-update-to-existing-devices). To
+serve downloads yourself instead, set up a
+[signed release catalog](../docs/implementation/stage07-updates.md).
 
 Companions pair with the address in your browser, so open the dashboard at its
 public HTTPS address. Pair and test one computer first, as described in the
@@ -144,7 +134,9 @@ Run `docker compose up -d --wait` to resume service.
 ## Upgrade and roll back
 
 1. Pause companions, make a verified backup and keep the old image.
-2. Set `SKILLHOLD_IMAGE` to the new tag and run `docker compose up -d --wait`.
+2. If you [offer device updates](releasing.md#offer-an-update-to-existing-devices), keep
+   `COMPOSE_FILE=compose.yaml:compose.updates.yaml` in `.env` so the catalog stays mounted.
+   Set `SKILLHOLD_IMAGE` to the new tag and run `docker compose up -d --wait`.
 3. Check login, history and one companion before resuming the rest.
 
 A server refuses a database migrated by a newer version. To roll back after a

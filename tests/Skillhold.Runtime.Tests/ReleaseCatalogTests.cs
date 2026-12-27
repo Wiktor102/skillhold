@@ -37,6 +37,13 @@ public sealed class ReleaseCatalogTests {
 	public void OriginRejectsUnsafeLocations(string origin) =>
 		Assert.Throws<InvalidDataException>(() => ReleaseTrustPolicy.EnsureOrigin(origin));
 
+	[Theory]
+	[InlineData("https://github.com/Wiktor102/skillhold/releases/latest/download")]
+	[InlineData("https://github.com/other/skillhold/releases/download")]
+	[InlineData("https://github.com:8443/Wiktor102/skillhold/releases/download")]
+	public void GitHubOriginRequiresTheVersionedSkillholdRepository(string origin) =>
+		Assert.Throws<InvalidDataException>(() => ReleaseTrustPolicy.EnsureOrigin(origin));
+
 	[Fact]
 	public void CatalogRejectsUnsignedChangedAndWrongDirectoryReleases() {
 		var root = Path.Combine(Path.GetTempPath(), "skillhold-catalog-" + Guid.NewGuid().ToString("N"));

@@ -79,7 +79,13 @@ try {
 				assert.equal(await page.getByRole("link", { name: "DEV", exact: true }).count(), 0);
 				await page.getByRole("button", { name: "Add device", exact: true }).click();
 				await page.getByRole("dialog").waitFor();
-				await page.getByText(/Downloads are unavailable/).waitFor();
+				await page.getByRole("button", { name: "Linux", exact: true }).click();
+				const { serverVersion } = await (await context.request.get(url + "/api/bootstrap")).json();
+				const command = await page.locator("code").filter({ hasText: "curl -fsSL" }).textContent();
+				assert.ok(
+					command.includes(`https://github.com/Wiktor102/skillhold/releases/download/v${serverVersion}/install.sh`)
+				);
+				assert.ok(command.includes(`--pair --server '${url}'`));
 				assert.equal(await page.getByLabel("Trusted release origin").count(), 0);
 				assert.equal((await context.request.get(url + "/api/development/packages")).status(), 404);
 				assert.equal((await context.request.get(url + "/api/development/downloads/install.sh")).status(), 404);

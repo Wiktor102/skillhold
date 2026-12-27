@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts;
+using Skillhold.ReleaseTrust;
 using Skillhold.Updater;
 
 namespace Skillhold.Runtime.Tests;
@@ -56,10 +57,19 @@ public sealed class ReleaseDownloadTests : IDisposable {
 	}
 
 	[Fact]
-	public async Task FollowsRedirectsToTheRelease() {
-		await using var host = await RedirectingHost.StartAsync((context, _) => context.Request.Path.Value switch {
+	public async Task GitHubDownloadsUseTheReleaseTag() {
+		var server = new Server(() => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Release) }) {
+			Address = "https://github.com/Wiktor102/skillhold/releases/download/v1.1.0/client.tar.gz"
+		};
+		await FetchAsync(ReleaseTrustPolicy.GitHubReleaseOrigin, server, 0, path);
+		Assert.Equal(Release, await File.ReadAllBytesAsync(path));
+	}
+
+	[Fact]
+	public async Task FollowsRedirectsToAnotherHost() {
+		await using var host = await RedirectingHost.StartAsync((context, host) => context.Request.Path.Value switch {
 			"/1.1.0/client.tar.gz" => Redirect(context, "/renamed/client.tar.gz"),
-			"/renamed/client.tar.gz" => Redirect(context, "/signed/client.tar.gz?signature=synthetic"),
+			"/renamed/client.tar.gz" => Redirect(context, host.HttpsOrigin.Replace("127.0.0.1", "localhost") + "/signed/client.tar.gz?signature=synthetic"),
 			_ => context.Response.Body.WriteAsync(Release).AsTask()
 		});
 		await FetchAsync(host);
@@ -130,10 +140,11 @@ public sealed class ReleaseDownloadTests : IDisposable {
 
 	/// <summary>Answers requests in order and repeats the last answer.</summary>
 	private sealed class Server(params Func<HttpResponseMessage>[] answers) : HttpMessageHandler {
+		public string Address { get; init; } = "https://releases.example.invalid/skillhold/1.1.0/client.tar.gz";
 		public int Requests { get; private set; }
 		public int Retries => Math.Max(3, answers.Length - 1);
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-			Assert.Equal("https://releases.example.invalid/skillhold/1.1.0/client.tar.gz", request.RequestUri!.AbsoluteUri);
+			Assert.Equal(Address, request.RequestUri!.AbsoluteUri);
 			return Task.FromResult(answers[Math.Min(Requests++, answers.Length - 1)]());
 		}
 	}

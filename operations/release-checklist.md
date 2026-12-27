@@ -36,13 +36,12 @@ environment and these configured values:
 - `SKILLHOLD_RELEASE_PRIVATE_KEY_PEM` secret and matching
   `SKILLHOLD_RELEASE_PUBLIC_KEY_PEM` variable for the RSA release manifest.
 - `SKILLHOLD_WINDOWS_SIGNING_PFX_BASE64` and
-  `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD` secrets for an externally issued,
+  `SKILLHOLD_WINDOWS_SIGNING_PFX_PASSWORD` secrets for an approved,
   password-protected code-signing PFX containing exactly one private signing key.
-  Its certificate chain must already validate on the Windows runner; the workflow
-  does not create a production certificate or add production trust roots.
+  It must match the `SKILLHOLD_WINDOWS_CERT_SHA256` variable. It may be self-signed; see
+  the [publishing guide](releasing.md).
 - `SKILLHOLD_WINDOWS_PUBLISHER` variable with the certificate's exact subject,
-  starting with `CN=` and excluding `Development`, and
-  `SKILLHOLD_WINDOWS_RELEASE_ORIGIN` with the approved HTTPS native-update origin.
+  starting with `CN=` and excluding `Development`.
 
 The PFX imports into `CurrentUser/My` without requesting exportable keys. Native
 MSIX signing and RSA manifest signing are separate requirements. Private material
@@ -50,3 +49,14 @@ stays outside the artifact directory and is removed in `finally`; do not enable
 PowerShell tracing or print signing environment variables. Configure environment
 reviewers and restrict eligible branches before enabling Production preparation.
 Preparation never publishes assets or grants release-write permissions.
+
+## Public release
+
+Follow the [publishing guide](releasing.md). Record for each version:
+
+- [ ] Tag, source commit and workflow run.
+- [ ] `scripts/verify-release.py` passed on the published files.
+- [ ] Image digest, and that its version matches the release.
+- [ ] Results of trying the candidate on Windows 11, on Linux with systemd and behind HTTPS.
+- [ ] **Add device** downloads the version the server is running, without a local catalog.
+- [ ] Remaining gates above, and who approved the stable version.
