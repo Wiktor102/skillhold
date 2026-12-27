@@ -1,6 +1,6 @@
 # Publishing a release
 
-`pnpm release` checks that a version is ready. `pnpm release --dispatch` starts the GitHub workflow that builds, signs and publishes it. The apps go to GitHub Releases and the server image goes to GitHub's container registry. Published versions are never replaced.
+`pnpm release` checks that a version is ready. `pnpm release --dispatch` tags that version and starts the GitHub workflow that builds, signs and publishes it. The apps go to GitHub Releases and the server image goes to GitHub's container registry. Published versions are never replaced.
 
 ## Set up GitHub once
 
@@ -28,11 +28,10 @@ Installed apps trust the manifest key and Windows publisher they came with. Keep
 
 ## Publish a release candidate
 
-1. Set `VERSION`, for example `0.8.0-rc.1`, following [product versioning](../docs/implementation/versioning.md), and merge it.
-2. Tag that commit `v0.8.0-rc.1` and push the tag.
-3. From a clean checkout of the tag, run `pnpm release`. It changes nothing and reports what is missing.
-4. Run `pnpm release --dispatch`. This needs the GitHub CLI signed in with permission to run workflows.
-5. Open **Publish verified release** in GitHub Actions and approve each job. Starting the workflow does not mean the release succeeded.
+1. Set `VERSION`, for example `0.8.0-rc.1`, following [product versioning](../docs/implementation/versioning.md), and get that commit onto `main` on GitHub.
+2. From a clean checkout of that commit, run `pnpm release`. It changes nothing and reports problems with the version or checkout.
+3. Run `pnpm release --dispatch` and confirm. It creates the tag `v0.8.0-rc.1` on GitHub and starts the workflow. This needs the GitHub CLI signed in with permission to push tags and run workflows. The tag cannot be moved or deleted later. If the workflow did not start, run the command again.
+4. Open **Publish verified release** in GitHub Actions and approve each job. Starting the workflow does not mean the release succeeded.
 
 A candidate becomes a GitHub prerelease. The dashboard never preselects it.
 
