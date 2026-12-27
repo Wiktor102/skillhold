@@ -216,10 +216,9 @@ try {
 				await capture("2-history");
 				await choose(/first time/);
 				await capture("3-certificate", "Download certificate", tag + "/Skillhold.cer");
+				await dialog.getByText("certutil -hashfile Skillhold.cer SHA256").waitFor();
 				await dialog.getByText("How to set it up in Windows").click();
 				await capture("3-certificate-steps", "Download certificate", tag + "/Skillhold.cer");
-				await dialog.getByText("Check the file is genuine").click();
-				await capture("3-certificate-check", "Download certificate", tag + "/Skillhold.cer");
 				await choose(/It’s set up/);
 				await capture("4-download", "Download Skillhold for Windows", installer);
 				await choose(/Back/);

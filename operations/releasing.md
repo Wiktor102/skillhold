@@ -82,10 +82,12 @@ curl --fail --fail-early --location --create-dirs --output-dir "new-$version" --
 
 Put the manifest public key, received through a channel you trust, in the same folder as `release-public-key.pem`. The files must be readable by UID `1654`. The server checks the signature against that key and hides the whole catalog if any entry is invalid.
 
-The first time, copy `deploy/compose.updates.yaml` next to your `compose.yaml`, set `SKILLHOLD_UPDATES_DIR` in `.env`, and recreate the server with both files:
+Copy `deploy/compose.updates.yaml` next to `compose.yaml` and set `SKILLHOLD_UPDATES_DIR` in the host’s `.env`. Add this line to the same file so the [upgrade command](docker-hosting.md#upgrade-and-roll-back) keeps the catalog mounted:
 
-```sh
-docker compose -f compose.yaml -f compose.updates.yaml up -d --wait
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.updates.yaml
 ```
+
+Run `docker compose up -d --wait` to apply the settings.
 
 The dashboard updates only the apps. To upgrade the server, follow the [hosting guide](docker-hosting.md#upgrade-and-roll-back).

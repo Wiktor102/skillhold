@@ -95,6 +95,20 @@ class PublicationTests(unittest.TestCase):
                 failed = True
         return failed, [call.args[:3] for call in run.call_args_list if 'scripts/verify-release.py' not in call.args]
 
+    def test_only_a_missing_manifest_allows_a_new_image(self):
+        image = f'{publisher.IMAGE}:{self.VERSION}'
+        with patch.object(publisher.subprocess, 'run') as inspect:
+            inspect.return_value.returncode = 0
+            self.assertTrue(publisher.image_exists(image))
+            inspect.return_value.returncode = 1
+            for error in ('manifest unknown', f'no such manifest: {image}', 'manifest unknown: tag missing'):
+                inspect.return_value.stderr = error + '\n'
+                self.assertFalse(publisher.image_exists(image))
+            for error in ('TLS handshake timeout', 'unauthorized', '503 Service Unavailable', ''):
+                inspect.return_value.stderr = error
+                with self.assertRaisesRegex(ValueError, 'Could not check'):
+                    publisher.image_exists(image)
+
     def test_release_becomes_public_after_its_files_and_image(self):
         failed, commands = self.publish(releases=['v0.7.0'])
         self.assertFalse(failed)

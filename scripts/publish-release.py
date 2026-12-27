@@ -22,7 +22,13 @@ def release_exists(tag):
 
 
 def image_exists(name):
-    return subprocess.run(['docker', 'manifest', 'inspect', name], capture_output=True).returncode == 0
+    result = subprocess.run(['docker', 'manifest', 'inspect', name], capture_output=True, text=True)
+    if result.returncode == 0:
+        return True
+    error = result.stderr.strip()
+    if error in ('manifest unknown', f'no such manifest: {name}') or error.startswith('manifest unknown:'):
+        return False
+    raise ValueError(f'Could not check the server image {name}: {error}')
 
 
 def publish(directory, version, commit):

@@ -119,9 +119,11 @@ export function ProductionInstall({
 							Download certificate
 						</a>
 					</div>
-					<Note title="Why do I need this?">
-						Windows only installs apps from publishers it trusts. You do this once per computer.
+					<Note title="Check the certificate before installing it">
+						Ask whoever runs this server for the SHA-256 fingerprint through a separate channel. Run this command
+						in PowerShell in the download folder. Only install the certificate if the fingerprints match.
 					</Note>
+					<CopyBox value="certutil -hashfile Skillhold.cer SHA256" />
 					<Disclosure icon="list" title="How to set it up in Windows">
 						<Steps
 							steps={[
@@ -170,13 +172,6 @@ export function ProductionInstall({
 								}
 							]}
 						/>
-						<Disclosure icon="help" title="Check the file is genuine (optional)">
-							<p>
-								Run this next to the file. The result should match the fingerprint from whoever runs this
-								server.
-							</p>
-							<CopyBox value="certutil -hashfile Skillhold.cer SHA256" />
-						</Disclosure>
 					</Disclosure>
 				</Screen>
 			);

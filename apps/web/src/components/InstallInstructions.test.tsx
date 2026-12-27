@@ -75,7 +75,8 @@ it("sets up the certificate before the first Windows install, with one action on
 	choose(/first time/);
 	expect(screen.getAllByRole("link")).toEqual([link("Download certificate")]);
 	expect(link("Download certificate")).toHaveAttribute("href", github + "/v0.8.0-rc.1/Skillhold.cer");
-	expect(screen.getByText(/only installs apps from publishers it trusts/)).toBeInTheDocument();
+	expect(screen.getByText(/Only install the certificate if the fingerprints match/)).toBeVisible();
+	expect(screen.getByText("certutil -hashfile Skillhold.cer SHA256")).toBeVisible();
 	expect(screen.getByText("How to set it up in Windows").closest("details")).not.toHaveAttribute("open");
 
 	choose(/It’s set up/);

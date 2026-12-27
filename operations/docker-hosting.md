@@ -134,7 +134,9 @@ Run `docker compose up -d --wait` to resume service.
 ## Upgrade and roll back
 
 1. Pause companions, make a verified backup and keep the old image.
-2. Set `SKILLHOLD_IMAGE` to the new tag and run `docker compose up -d --wait`.
+2. If you [offer device updates](releasing.md#offer-an-update-to-existing-devices), keep
+   `COMPOSE_FILE=compose.yaml:compose.updates.yaml` in `.env` so the catalog stays mounted.
+   Set `SKILLHOLD_IMAGE` to the new tag and run `docker compose up -d --wait`.
 3. Check login, history and one companion before resuming the rest.
 
 A server refuses a database migrated by a newer version. To roll back after a
