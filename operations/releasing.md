@@ -22,7 +22,7 @@
     | `SKILLHOLD_WINDOWS_PUBLISHER`      | Exact subject of the Windows certificate, for example `CN=Skillhold` |
     | `SKILLHOLD_WINDOWS_CERT_SHA256`    | SHA-256 fingerprint of that certificate, 64 hex characters           |
 
-5. After the first release candidate, make the `skillhold-server` package public so servers can pull it.
+5. After the first release candidate, check that the `skillhold-server` package is public. Make it public if needed, then pull the candidate on a Linux x64 host without signing in to GHCR.
 
 Installed apps trust the manifest key and Windows publisher they came with. Keep both keys backed up. Before changing either, read [how rotation works](../install/trust/README.md). If a key leaks, stop publishing and tell users through another channel. Deleting a release does not undo trust on computers that already have it.
 

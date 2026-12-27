@@ -161,7 +161,7 @@ class PublicationTests(unittest.TestCase):
                 failed = False
             except (SystemExit, ValueError):
                 failed = True
-        return failed, [call.args[:3] for call in run.call_args_list if 'scripts/verify-release.py' not in call.args]
+        return failed, [call.args for call in run.call_args_list if 'scripts/verify-release.py' not in call.args]
 
     def test_only_a_missing_manifest_allows_a_new_image(self):
         image = f'{publisher.IMAGE}:{self.VERSION}'
@@ -180,8 +180,9 @@ class PublicationTests(unittest.TestCase):
     def test_release_becomes_public_after_its_files_and_image(self):
         failed, commands = self.publish(releases=['v0.7.0'])
         self.assertFalse(failed)
-        self.assertEqual([args[:2] if args[0] == 'docker' else args for args in commands],
+        self.assertEqual([args[:2] if args[0] == 'docker' else args[:3] for args in commands],
                          [('gh', 'release', 'create'), ('docker', 'tag'), ('docker', 'push'), ('gh', 'release', 'edit')])
+        self.assertEqual(commands[2], ('docker', 'push', '--platform', 'linux/amd64', f'{publisher.IMAGE}:{self.VERSION}'))
 
     def test_existing_version_or_moved_tag_changes_nothing(self):
         for state in (dict(releases=['v0.8.0-rc.1']), dict(image_exists=True), dict(remote_commit='b' * 40)):
