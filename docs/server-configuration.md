@@ -42,7 +42,7 @@ Use HTTPS for every non-development deployment. Either configure Kestrel with a 
 
 Outside the `Development` environment, the server rejects direct HTTP requests instead of redirecting credentials. With TLS termination at a proxy, add that proxy to `Authority__KnownProxies` so ASP.NET accepts its `X-Forwarded-Proto: https` value before applying this check.
 
-Set ASP.NET Core `AllowedHosts` to the public hostname. The checked-in value permits only `localhost` and `127.0.0.1` so an unconfigured server does not accept arbitrary host headers.
+Set ASP.NET Core `AllowedHosts` to the hostname people open in the browser, or to several separated by semicolons. The server refuses requests for any other name, so the proxy must pass on the original `Host` header. With Docker Compose, set `SKILLHOLD_ALLOWED_HOST` instead. The checked-in value permits only `localhost` and `127.0.0.1` so an unconfigured server does not accept arbitrary host headers.
 
 Forwarded headers are ignored unless each proxy address appears in `Authority__KnownProxies`. Configure the array with indexed environment keys such as `Authority__KnownProxies__0=10.0.0.10`. Do not trust an entire subnet unless the reverse proxy address cannot be made stable. The proxy must replace, rather than append untrusted client values for, `X-Forwarded-For` and `X-Forwarded-Proto`.
 

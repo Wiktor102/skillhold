@@ -27,7 +27,8 @@
     ```
 
     - **Image.** Use the newest version from [Releases](https://github.com/Wiktor102/skillhold/releases).
-    - **Allowed host.** Use your DNS name, without `https://` or a port.
+    - **Allowed host.** The name you will open in the browser, such as `skills.example.org`,
+      without `https://` or a port. Separate several names with semicolons.
     - **Bootstrap secret.** Generate at least 32 random letters and numbers, for example
       with a password manager. The server won't start with a shorter one. You will enter
       it once, to create the owner account.
