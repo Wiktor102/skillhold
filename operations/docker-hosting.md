@@ -29,12 +29,13 @@
     - **Image.** Use the newest version from [Releases](https://github.com/Wiktor102/skillhold/releases).
     - **Allowed host.** Use your DNS name, without `https://` or a port.
     - **Bootstrap secret.** Generate at least 32 random letters and numbers, for example
-      with a password manager. You will enter it once, to create the owner account.
+      with a password manager. The server won't start with a shorter one. You will enter
+      it once, to create the owner account.
 
 3. Start the server:
 
     ```sh
-    docker compose up -d
+    docker compose up -d --wait
     ```
 
 The [example settings file](../deploy/.env.example) lists the optional settings.
@@ -88,18 +89,7 @@ password. The secret stops working once the account exists, so you can leave it 
 
 ## Install companions
 
-**Devices > Add device** downloads the apps from GitHub for the version your server
-is running. Nothing needs configuring on the server. To update devices from the
-dashboard, [import a release](releasing.md#offer-an-update-to-existing-devices). To
-serve downloads yourself instead, set up a
-[signed release catalog](../docs/implementation/stage07-updates.md).
+Open the dashboard at its HTTPS address, because companions pair with the address in
+your browser. Then follow **Devices > Add device** for each computer.
 
-Companions pair with the address in your browser, so open the dashboard at its
-public HTTPS address. Pair and test one computer first, as described in the
-[pilot rollout](runbook.md#first-rollout). To sync skills on the Docker host,
-install a native companion there too.
-
-## Look after the server
-
-[Back up, upgrade and restore](docker-maintenance.md) covers the rest. Make a backup
-before your first upgrade.
+Before your first upgrade, [make a backup](docker-maintenance.md).
