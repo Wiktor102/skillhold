@@ -7,15 +7,15 @@ trusted by your browser and companions.
 ## Start the server
 
 Pick a version from [Releases](https://github.com/Wiktor102/skillhold/releases),
-`0.8.0-rc.5` or newer. Set it and your DNS name, without a port, in the first two lines:
+`0.8.0-rc.4` or newer. Set it and your DNS name, without a port, in the first two lines:
 
 ```sh
-version=0.8.0
+version=0.8.0-rc.4
 host=skills.example.org
 
 umask 077
 mkdir skillhold && cd skillhold &&
-curl -fsSLO "https://raw.githubusercontent.com/Wiktor102/skillhold/v$version/deploy/compose.yaml" &&
+curl -fsSLO "https://raw.githubusercontent.com/Wiktor102/skillhold/main/deploy/compose.yaml" &&
 cat > .env <<EOF &&
 SKILLHOLD_IMAGE=ghcr.io/wiktor102/skillhold-server:$version
 SKILLHOLD_ALLOWED_HOST=$host

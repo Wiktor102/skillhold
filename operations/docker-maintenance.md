@@ -11,7 +11,7 @@ deployment files, TLS material and image separately. The
 three values for your host. `version` is the server version you run.
 
 ```sh
-version=0.8.0
+version=0.8.0-rc.4
 backup_dir=/secure/backups
 bundle=skillhold-2026-12-01
 python_image=python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52
