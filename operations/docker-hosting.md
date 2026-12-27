@@ -1,8 +1,12 @@
 # Host Skillhold with Docker Compose
 
-You need a Linux x64 host with Docker Engine 28 or newer and Docker Compose, plus a
-DNS name and a reverse proxy that serves it over HTTPS. The certificate must be
-trusted by your browser and companions.
+## Prerequisites
+
+- A Linux x64 host
+- Docker Engine 28 or newer, with Docker Compose
+- A DNS name for the server
+- A reverse proxy that serves that name over HTTPS, with a certificate your browser
+  and companions trust
 
 ## Start the server
 
