@@ -57,6 +57,13 @@ class PrepareReleaseTests(unittest.TestCase):
                 with self.assertRaises(BuildReached):
                     self.preflight(root, self.arguments(root, production, sequence))
 
+    def test_installer_keeps_every_character_on_windows(self):
+        source = (ROOT / 'install/install.sh').read_bytes()
+        special = sorted({character for character in source.decode('utf-8') if not character.isascii()})
+        self.assertTrue(special)
+        built = package.installer_bytes('synthetic', '0.8.0-rc.1').decode('utf-8')
+        self.assertEqual(sorted({character for character in built if not character.isascii()}), special)
+
     def test_required_signing_inputs_fail_before_build(self):
         for production in (False, True):
             for option in ('--windows-publisher', '--windows-certificate-thumbprint', '--private-key', '--public-key'):

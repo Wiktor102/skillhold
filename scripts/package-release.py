@@ -130,7 +130,7 @@ def patch_tray_activation_manifest(root):
 
 
 def installer_bytes(public_key, version=None):
-    script = (ROOT / "install/install.sh").read_text()
+    script = (ROOT / "install/install.sh").read_text(encoding="utf-8")
     token = "__SKILLHOLD_RELEASE_PUBLIC_KEY_PEM__"
     if script.count(token) != 1:
         raise ValueError("Installer install.sh must have exactly one pinned-key embedding marker")
