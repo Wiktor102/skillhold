@@ -50,7 +50,8 @@ See the [publishing guide](https://github.com/{REPOSITORY}/blob/{tag}/operations
     run('gh', 'release', 'create', tag, *map(str, sorted(directory.iterdir())), '--repo', REPOSITORY, '--verify-tag',
         '--draft', '--title', f'Skillhold {version}', '--notes', notes, *(['--prerelease'] if '-rc.' in version else []))
     run('docker', 'tag', f'skillhold-server:{version}', image)
-    run('docker', 'push', image)
+    # GHCR can reject the image index after accepting only the build attestation.
+    run('docker', 'push', '--platform', 'linux/amd64', image)
     run('gh', 'release', 'edit', tag, '--repo', REPOSITORY, '--draft=false',
         '--latest=false' if '-rc.' in version else '--latest')
 

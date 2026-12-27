@@ -11,7 +11,7 @@ on:
                 description: Stable only, published same-core RC tag validated natively and with Docker
                 type: string
             rc_evidence:
-                description: Stable only, HTTPS acceptance evidence reviewed by release-stable approver
+                description: Stable only, HTTPS acceptance evidence to review before approving signing
                 type: string
 
 permissions:
@@ -38,20 +38,13 @@ jobs:
                   test "$GITHUB_REF" = "refs/tags/v$VERSION_INPUT"
                   python3 scripts/release.py --dry-run --version "$VERSION_INPUT" --validated-rc "$VALIDATED_RC" --rc-evidence "$RC_EVIDENCE"
                   python3 scripts/publish-release.py
+                  printf 'Approving release-signing authorizes signing now and automatic publication of %s once all checks pass.\n\n' "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
                   if [ -n "$VALIDATED_RC" ]; then
                     test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VALIDATED_RC" --jq .prerelease)" = true
-                    printf 'Validated RC: %s\nAcceptance evidence: %s\n' "$VALIDATED_RC" "$RC_EVIDENCE" >> "$GITHUB_STEP_SUMMARY"
+                    printf 'Before approval, review the installation, update and Docker checks for %s at %s\n' "$VALIDATED_RC" "$RC_EVIDENCE" >> "$GITHUB_STEP_SUMMARY"
                   fi
-    stable-approval:
-        needs: validate
-        if: ${{ !contains(inputs.version, '-rc.') }}
-        runs-on: ubuntu-latest
-        environment: release-stable
-        steps:
-            - run: echo 'Protected environment approval confirms RC native installation/update and Docker acceptance evidence.'
     prepare:
-        needs: [validate, stable-approval]
-        if: ${{ !cancelled() && needs.validate.result == 'success' && (needs.stable-approval.result == 'success' || needs.stable-approval.result == 'skipped') }}
+        needs: validate
         uses: ./.github/workflows/prepare-release.yml
         with:
             production: true

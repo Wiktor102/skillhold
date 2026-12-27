@@ -5,7 +5,7 @@
 ## Set up GitHub once
 
 1. **Make the repository public.** GitHub serves release files from a private repository only to signed-in collaborators, so **Add device** and app updates would fail. On GitHub Pro, required reviewers also work only in public repositories.
-2. Create the `release-signing`, `release-stable` and `release-publishing` environments. Add yourself as a required reviewer and allow only `v*` tags. Protect those tags from being moved.
+2. Create the `release-signing` and `release-publishing` environments. Allow only `v*` tags in both and protect those tags from being moved. Add yourself as a required reviewer only in `release-signing`. Leave `release-publishing` without required reviewers.
 3. Add these secrets to `release-signing`:
 
     | Secret                                   | Value                                                            |
@@ -22,7 +22,7 @@
     | `SKILLHOLD_WINDOWS_PUBLISHER`      | Exact subject of the Windows certificate, for example `CN=Skillhold` |
     | `SKILLHOLD_WINDOWS_CERT_SHA256`    | SHA-256 fingerprint of that certificate, 64 hex characters           |
 
-5. After the first release candidate, make the `skillhold-server` package public so servers can pull it.
+5. After the first release candidate, check that the `skillhold-server` package is public. Make it public if needed, then pull the candidate on a Linux x64 host without signing in to GHCR.
 
 Installed apps trust the manifest key and Windows publisher they came with. Keep both keys backed up. Before changing either, read [how rotation works](../install/trust/README.md). If a key leaks, stop publishing and tell users through another channel. Deleting a release does not undo trust on computers that already have it.
 
@@ -31,7 +31,7 @@ Installed apps trust the manifest key and Windows publisher they came with. Keep
 1. Set `VERSION`, for example `0.8.0-rc.1`, following [product versioning](../docs/implementation/versioning.md), and get that commit onto `main` on GitHub.
 2. From a clean checkout of that commit, run `pnpm release`. It changes nothing and reports problems with the version or checkout.
 3. Run `pnpm release --dispatch` and confirm. It creates the tag `v0.8.0-rc.1` on GitHub and starts the workflow. This needs the GitHub CLI signed in with permission to push tags and run workflows. The tag cannot be moved or deleted later. If the workflow did not start, run the command again.
-4. Open **Publish verified release** in GitHub Actions and approve each job. Starting the workflow does not mean the release succeeded.
+4. Open **Publish verified release** in GitHub Actions. Check the tag and commit, then approve `release-signing` once. This authorizes both signing and publication. Tests run alongside the build. GitHub publishes automatically after all checks pass.
 
 A candidate becomes a GitHub prerelease. The dashboard never preselects it.
 
@@ -58,6 +58,8 @@ Repeat the steps with a stable `VERSION`, naming the candidate you tested and a 
 ```sh
 pnpm release --dispatch --validated-rc v0.8.0-rc.1 --rc-evidence https://example.invalid/results
 ```
+
+Before approving `release-signing`, open the evidence link in the run summary and check the candidate's installation, update and Docker results. This is the only approval for a stable release.
 
 ## If publishing fails
 
