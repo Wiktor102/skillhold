@@ -94,7 +94,8 @@ jobs:
                     Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -ErrorAction Stop | Out-Null
                     python tests/install/test-windows-package.py
                     if ($LASTEXITCODE -ne 0) { throw 'Portable MSIX policy tests failed.' }
-                    python scripts/package-release.py --platform windows --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development --windows-publisher $publisher --windows-certificate-thumbprint $certificate.Thumbprint --windows-development-sequence 1
+                    $core = (Get-Content VERSION -Raw).Trim().Split('-')[0]
+                    python scripts/package-release.py --platform windows --version "${core}-dev.$($env:GITHUB_SHA.Substring(0, 12))" --output $packageRoot --public-key (Join-Path $trustRoot 'public.pem') --private-key (Join-Path $trustRoot 'private.pem') --development --windows-publisher $publisher --windows-certificate-thumbprint $certificate.Thumbprint --windows-development-sequence 1
                     if ($LASTEXITCODE -ne 0) { throw 'MSIX packaging failed.' }
                     $archive = Get-ChildItem $packageRoot -Filter 'skillhold-client-*-windows-x64.msix' | Select-Object -First 1
                     if ($null -eq $archive) { throw 'Signed native MSIX was not produced.' }
