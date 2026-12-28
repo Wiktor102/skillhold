@@ -56,7 +56,7 @@ public sealed partial class App : Application, IAsyncDisposable {
 						Exit();
 						return;
 					} catch (Exception exception) when (exception is TimeoutException or COMException or InvalidOperationException) {
-						if (retry != 0) throw new InvalidOperationException("The running tray could not accept this launch. Wait for it to exit, then start Skillhold again.");
+						if (retry != 0) throw new InvalidOperationException($"Skillhold is already running, but its window could not be opened. Open it from the Skillhold icon near the clock.\n\nWindows error 0x{exception.HResult:X8}", exception);
 						await Task.Delay(250);
 					}
 				}
@@ -79,7 +79,7 @@ public sealed partial class App : Application, IAsyncDisposable {
 			if (_toastPending) _owner.ShowStatus();
 		} catch (Exception exception) {
 			// Native error dialog works even if XAML initialization/context restoration failed.
-			_ = MessageBox(0, "Skillhold could not start. Saved enrollment was preserved. Repair or relaunch the installed tray.\n\n" + exception.Message, "Skillhold", 0x10);
+			_ = MessageBox(0, "Skillhold could not open. Your settings were kept.\n\n" + exception.Message, "Skillhold", 0x10);
 			await QuitAsync();
 		}
 	}
