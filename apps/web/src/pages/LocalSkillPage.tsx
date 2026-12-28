@@ -12,7 +12,7 @@ import { LibraryBackLink } from "../components/LibraryBackLink";
 import { RenameSkillDialog } from "../components/RenameSkillDialog";
 import { SkillActions, SkillPopover } from "../components/SkillActions";
 import { SkillHeader, SkillSummary } from "../components/SkillHeader";
-import { decodeText } from "../editor/files";
+import { decodeText, isSkillFile } from "../editor/files";
 import { frontmatterDescription } from "../editor/frontmatter";
 import { useLocalSkillDraft } from "../hooks/useLocalSkillDraft";
 import { useServerConnection } from "../hooks/useServerConnection";
@@ -83,7 +83,7 @@ function LocalSkillSession({
 		if (window.confirm("Discard your unsaved changes and load the version on this device?")) draft.discard();
 	}
 	const computer = owner?.name ?? "this device";
-	const skillFile = files?.find(file => file.relativePath === "SKILL.md");
+	const skillFile = files?.find(file => isSkillFile(file.relativePath));
 	const skillText = skillFile ? decodeText(skillFile) : null;
 	const shareBlocked = !canStartSharing || !ready || dirty || !skill.revisionId;
 	return (

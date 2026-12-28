@@ -1,4 +1,5 @@
 import type { LibraryFileInput } from "../api/library";
+import { isSkillFile } from "./files";
 
 export type FolderNode = {
 	kind: "folder";
@@ -42,8 +43,8 @@ export function buildFileTree(files: LibraryFileInput[]) {
 	function sort(nodes: FileTreeNode[], rootLevel = false) {
 		nodes.sort((left, right) => {
 			if (rootLevel) {
-				const leftSkill = left.kind === "file" && left.file.relativePath === "SKILL.md";
-				const rightSkill = right.kind === "file" && right.file.relativePath === "SKILL.md";
+				const leftSkill = left.kind === "file" && isSkillFile(left.file.relativePath);
+				const rightSkill = right.kind === "file" && isSkillFile(right.file.relativePath);
 				if (leftSkill !== rightSkill) return leftSkill ? -1 : 1;
 			} else if (left.kind !== right.kind) {
 				return left.kind === "folder" ? -1 : 1;
