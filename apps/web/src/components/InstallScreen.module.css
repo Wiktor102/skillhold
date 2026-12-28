@@ -175,7 +175,7 @@ h3.title {
 .steps strong {
 	color: var(--ink);
 }
-.steps li > span {
+.steps li > div {
 	line-height: 1.85;
 }
 .control {

@@ -13,6 +13,8 @@ import zipfile
 
 from release import ROOT, source
 
+DASHBOARD_CERTIFICATE = ROOT / "apps/web/src/components/windowsCertificate.json"
+
 
 def module(name):
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
@@ -77,8 +79,10 @@ def verify(directory):
             all(item.is_file() and not item.is_symlink() for item in directory.iterdir()), "Unexpected release inventory")
     public = directory / "release-public-key.pem"
     require(public.read_text().strip() == key, "Manifest key differs from the protected public key")
-    require(hashlib.sha256((directory / "Skillhold.cer").read_bytes()).hexdigest() ==
-            os.environ["WINDOWS_CERT_SHA256"].lower(), "Unexpected Windows signing certificate")
+    certificate = hashlib.sha256((directory / "Skillhold.cer").read_bytes()).hexdigest()
+    require(certificate == os.environ["WINDOWS_CERT_SHA256"].lower(), "Unexpected Windows signing certificate")
+    require(certificate == json.loads(DASHBOARD_CERTIFICATE.read_text())["sha256"],
+            f"The dashboard shows a different certificate fingerprint. Update {DASHBOARD_CERTIFICATE.name}")
     require((directory / "install.sh").read_bytes() == package.installer_bytes(key, version),
             "Linux installer differs from the tagged source or verification key")
     manifest = directory / "release.json"

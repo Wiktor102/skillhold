@@ -1,14 +1,22 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { bootstrapQuery, releasesQuery } from "../api/queries";
 import { CopyBox, WindowsDownload } from "./InstallControls";
 import { Choices, Disclosure, Note, Screen, Steps, WindowsControl } from "./InstallScreen";
 import styles from "./InstallInstructions.module.css";
+import dialog from "./Dialog.module.css";
 import page from "../pages/DevicesPage.module.css";
 import { releaseOrigin } from "./releaseOrigin";
+// Releases fail verification if this is not the certificate that signed them.
+import windowsCertificate from "./windowsCertificate.json";
 
 /** Each screen asks one question or offers one action. */
-export type InstallScreen = "platform" | "linux" | "history" | "certificate" | "download" | "reinstall";
+export type InstallScreen = "platform" | "linux" | "history" | "certificate" | "trust" | "download" | "reinstall";
 
+// Asks for administrator rights itself, because PowerShell opened from a folder does not have them.
+// The window stays open to show the result.
+const trustCommand =
+	'Start-Process cmd -Verb RunAs -ArgumentList "/k certutil -addstore TrustedPeople ""$PWD\\Skillhold.cer"""';
 const github = "https://github.com/Wiktor102/skillhold/releases/download";
 
 type Downloads = { version: string; installer: string; windows: string | null; certificate: string | null };
@@ -37,6 +45,95 @@ function useDownloads(): Downloads | string {
 		// A private mirror may use a certificate that Windows already trusts, so only ours needs setting up.
 		certificate: isGitHub ? `${releasePath}/Skillhold.cer` : null
 	};
+}
+
+/** Two ways to do the same thing. The command is for computers where another app opens .cer files. */
+function TrustSteps() {
+	const [powerShell, setPowerShell] = useState(false);
+	return (
+		<>
+			<div className={dialog.tabs} role="group" aria-label="How to set it up">
+				<button aria-pressed={!powerShell} onClick={() => setPowerShell(false)}>
+					Open the file
+				</button>
+				<button aria-pressed={powerShell} onClick={() => setPowerShell(true)}>
+					PowerShell
+				</button>
+			</div>
+			{powerShell ? (
+				<Steps
+					steps={[
+						{
+							title: "Open PowerShell in the folder with Skillhold.cer",
+							actions: [
+								<>
+									In File Explorer, click the address bar, type <WindowsControl>powershell</WindowsControl>{" "}
+									and press Enter
+								</>
+							]
+						},
+						{
+							title: "Paste this command and press Enter",
+							actions: [<CopyBox value={trustCommand} />, "Allow the change when Windows asks"]
+						},
+						{
+							title: "Check the result",
+							actions: ["The new window should say the command completed successfully"]
+						}
+					]}
+				/>
+			) : (
+				<>
+					<Steps
+						steps={[
+							{
+								title: "Open Skillhold.cer on that computer",
+								actions: [
+									<>
+										Click <WindowsControl>Install Certificate…</WindowsControl>
+									</>
+								]
+							},
+							{
+								title: "Install it for the whole computer",
+								actions: [
+									<>
+										Select <WindowsControl option>Local Machine</WindowsControl>
+									</>,
+									<>
+										Click <WindowsControl>Next</WindowsControl> and allow the change
+									</>
+								]
+							},
+							{
+								title: "Put it in Trusted People",
+								actions: [
+									<>
+										Select the second option{" "}
+										<WindowsControl option>Place all certificates in the following store</WindowsControl>
+									</>,
+									<>
+										Click <WindowsControl>Browse…</WindowsControl> and pick{" "}
+										<WindowsControl>Trusted People</WindowsControl>
+									</>
+								]
+							},
+							{
+								title: "Finish",
+								actions: [
+									<>
+										Click <WindowsControl>Next</WindowsControl> and then{" "}
+										<WindowsControl>Finish</WindowsControl>
+									</>
+								]
+							}
+						]}
+					/>
+					<p>Does another app open the file? Use the PowerShell tab.</p>
+				</>
+			)}
+		</>
+	);
 }
 
 export function ProductionInstall({
@@ -110,9 +207,9 @@ export function ProductionInstall({
 		case "certificate":
 			return (
 				<Screen
-					title="Set up our certificate"
+					title="Download our certificate"
 					onBack={() => onScreen("history")}
-					next={{ label: "It’s set up", onClick: () => onScreen("download") }}
+					next={{ label: "It matches", onClick: () => onScreen("trust") }}
 				>
 					<div className={styles.download}>
 						<a className={page.primaryButton} download href={certificate ?? undefined}>
@@ -120,59 +217,24 @@ export function ProductionInstall({
 						</a>
 					</div>
 					<Note title="Check the certificate before installing it">
-						Ask whoever runs this server for the SHA-256 fingerprint through a separate channel. Run this command
-						in PowerShell in the download folder. Only install the certificate if the fingerprints match.
+						Run this command in PowerShell in the download folder. Only continue if it prints the fingerprint
+						below.
 					</Note>
 					<CopyBox value="certutil -hashfile Skillhold.cer SHA256" />
-					<Disclosure icon="list" title="How to set it up in Windows">
-						<Steps
-							steps={[
-								{
-									title: "Open Skillhold.cer on that computer",
-									actions: [
-										<>
-											Click <WindowsControl>Install Certificate…</WindowsControl>
-										</>
-									]
-								},
-								{
-									title: "Install it for the whole computer",
-									actions: [
-										<>
-											Select <WindowsControl option>Local Machine</WindowsControl>
-										</>,
-										<>
-											Click <WindowsControl>Next</WindowsControl> and allow the change
-										</>
-									]
-								},
-								{
-									title: "Put it in Trusted People",
-									actions: [
-										<>
-											Select the second option{" "}
-											<WindowsControl option>
-												Place all certificates in the following store
-											</WindowsControl>
-										</>,
-										<>
-											Click <WindowsControl>Browse…</WindowsControl> and pick{" "}
-											<WindowsControl>Trusted People</WindowsControl>
-										</>
-									]
-								},
-								{
-									title: "Finish",
-									actions: [
-										<>
-											Click <WindowsControl>Next</WindowsControl> and then{" "}
-											<WindowsControl>Finish</WindowsControl>
-										</>
-									]
-								}
-							]}
-						/>
-					</Disclosure>
+					<p className={styles.fingerprint}>
+						Expected fingerprint
+						<code>{windowsCertificate.sha256}</code>
+					</p>
+				</Screen>
+			);
+		case "trust":
+			return (
+				<Screen
+					title="Make Windows trust the certificate"
+					onBack={() => onScreen("certificate")}
+					next={{ label: "It’s set up", onClick: () => onScreen("download") }}
+				>
+					<TrustSteps />
 				</Screen>
 			);
 		case "download":
@@ -180,7 +242,7 @@ export function ProductionInstall({
 			return (
 				<Screen
 					title="Install Skillhold"
-					onBack={() => onScreen(screen === "reinstall" ? "history" : certificate ? "certificate" : "platform")}
+					onBack={() => onScreen(screen === "reinstall" ? "history" : certificate ? "trust" : "platform")}
 					next={windows ? installed : undefined}
 				>
 					{windows ? (

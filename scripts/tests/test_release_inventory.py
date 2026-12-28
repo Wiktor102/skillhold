@@ -64,12 +64,15 @@ class InventoryTests(unittest.TestCase):
             artifacts.append(dict(component=component, platform=platform, architecture='x64', fileName=path.name,
                                   sha256=hashlib.sha256(path.read_bytes()).hexdigest(), sizeBytes=path.stat().st_size))
         self.manifest = dict(version=VERSION, trust='production', protocol=dict(minimum=1, maximum=1), artifacts=artifacts)
+        self.dashboard = self.root / 'windowsCertificate.json'
+        self.dashboard.write_text(json.dumps(dict(sha256=hashlib.sha256(b'certificate').hexdigest())))
         self.env = dict(VERIFY_KEY=KEY, WINDOWS_PUBLISHER=PUBLISHER, WINDOWS_CERT_SHA256=hashlib.sha256(b'certificate').hexdigest())
 
     def check(self):
         (self.output / 'release.json').write_text(json.dumps(self.manifest))
         # The release tool's RSA and numeric mapping are covered by the .NET tests.
         with patch.dict(os.environ, self.env), patch.object(verify, 'source', return_value=(VERSION, COMMIT)), \
+                patch.object(verify, 'DASHBOARD_CERTIFICATE', self.dashboard), \
                 patch.object(verify.subprocess, 'run'), patch.object(verify.subprocess, 'check_output', return_value='1.8.0.10003'):
             verify.verify(self.output)
 
@@ -110,6 +113,11 @@ class InventoryTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.check()
             path.write_bytes(before)
+
+    def test_refuses_a_dashboard_that_shows_another_certificate_fingerprint(self):
+        self.dashboard.write_text(json.dumps(dict(sha256='0' * 64)))
+        with self.assertRaisesRegex(ValueError, 'dashboard shows a different'):
+            self.check()
 
     def test_refuses_unexpected_material(self):
         (self.output / 'unexpected.pfx').write_bytes(b'fixture')

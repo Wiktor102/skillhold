@@ -8,7 +8,6 @@ const icons = {
 	first: "M12 5v14M5 12h14",
 	again: "M21 4v6h-6M20.7 10a9 9 0 1 0 .3 4",
 	shield: "M12 3l8 3v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6Zm-3.5 9 2.5 2.5 4.5-5",
-	list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
 	help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-2.6-11.4a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9m0 2.9h.01",
 	open: "m9 6 6 6-6 6",
 	back: "M19 12H5m6-6-6 6 6 6",
@@ -117,7 +116,7 @@ export function Note({
 	);
 }
 
-export function Disclosure({ icon, title, children }: { icon: "list" | "help"; title: string; children: ReactNode }) {
+export function Disclosure({ icon, title, children }: { icon: "help"; title: string; children: ReactNode }) {
 	return (
 		<details className={styles.disclosure}>
 			<summary>
@@ -138,7 +137,7 @@ export function Steps({ steps }: { steps: { title: string; actions: ReactNode[] 
 				<li key={title}>
 					<strong>{title}</strong>
 					{actions.map((action, i) => (
-						<span key={i}>{action}</span>
+						<div key={i}>{action}</div>
 					))}
 				</li>
 			))}
