@@ -240,6 +240,7 @@ class WindowsPackageTests(unittest.TestCase):
             (tray / 'PairingWindow.xbf').write_bytes(b'synthetic XBF')
             package.stage_winui_resources(tray, root)
             self.assertEqual((root / 'Skillhold.Tray.pri').read_bytes(), (tray / 'Skillhold.Tray.pri').read_bytes())
+            self.assertTrue((root / 'Microsoft.Windows.AppLifecycle.winmd').is_file())
             self.assertFalse((root / 'Microsoft.UI.Xaml.dll').exists())
             (root / 'PairingWindow.xbf').write_bytes(b'collision')
             with self.assertRaisesRegex(ValueError, 'collides'):

@@ -70,6 +70,24 @@ try {
     # A normal relaunch should reopen the retained pairing window.
     $window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
     if ($null -eq $window -or $window.Current.IsOffscreen) { throw 'Relaunch did not reopen a native window.' }
+    # The Start menu and App Installer launch by app ID. Windows hands that launch to
+    # the running tray differently from a direct start of the executable above.
+    $package = Get-AppxPackage -Name 'Skillhold*' | Where-Object { $_.InstallLocation -eq (Split-Path -Parent $Executable) }
+    if ($package) {
+        $window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        Start-Sleep -Seconds 1
+        Start-Process -FilePath explorer.exe -ArgumentList ('shell:AppsFolder\' + $package.PackageFamilyName + '!Skillhold')
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
+            $reopened = $null -ne $window -and -not $window.Current.IsOffscreen
+        } while (-not $reopened -and [DateTime]::UtcNow -lt $deadline)
+        if (-not $reopened) { throw 'A Start menu launch did not reopen the window of the running tray.' }
+        Assert-OneOwner $owner.Id
+        Assert-TestContext
+        Write-Host 'A Start menu launch reopened the window of the running tray.'
+    }
     if (Get-Process -Name Skillhold.Agent -ErrorAction SilentlyContinue) { throw 'Unpaired activation unexpectedly launched an agent.' }
     Write-Host 'Unpaired root-apphost XAML load, close/reopen and duplicate argumentless/explicit-root/startup routing passed.'
     Write-Host 'A naked ----AppNotificationActivated: marker supplies no notification proof. Its prior timeout/error-dialog observation remains failure evidence, not a passed notification test.'

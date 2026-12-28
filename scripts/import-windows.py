@@ -55,9 +55,9 @@ def validate_components(source, names):
         if root_index not in names or source.read(root_index) != source.read(index):
             raise ValueError('Windows root apphost PRI payload is incomplete or differs from tray')
     for asset in names:
-        if asset.startswith('tray/') and asset.lower().endswith('.xbf'):
+        if asset.startswith('tray/') and asset.lower().endswith(('.xbf', '.winmd')):
             if asset[5:] not in names or source.read(asset[5:]) != source.read(asset):
-                raise ValueError('Windows root apphost XBF payload is incomplete')
+                raise ValueError('Windows root apphost XBF or WinMD payload is incomplete')
     for directory, assembly in COMPONENTS:
         runtime = read_json(source, path(directory, f"{assembly}.runtimeconfig.json"))
         options = runtime.get("runtimeOptions", {})
