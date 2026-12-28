@@ -43,6 +43,24 @@ public sealed class SkillFolderDiscoveryTests {
 	}
 
 	[Fact]
+	public async Task EmptyFolderNamedAfterADeletedSharedSkillIsNotListed() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Deleting computer");
+		var shared = await CreateAsync(fixture, "status", "shared");
+		await agent.CycleAsync();
+		_ = await fixture.SendOwnerMutationAsync<DeleteSkillRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{shared.SkillId:D}/delete", new(Guid.NewGuid(), shared.RevisionId!.Value));
+		await agent.CycleAsync();
+		Assert.False(Directory.Exists(agent.Directory("status")));
+		Directory.CreateDirectory(agent.Directory("status"));
+
+		await agent.CycleAsync();
+
+		Assert.DoesNotContain((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills,
+			skill => skill.Status != "missing");
+	}
+
+	[Fact]
 	public async Task SharedSkillStaysListedAfterItsSkillFileIsDeleted() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
 		await using var agent = await DeploymentTestAgent.CreateAsync(fixture, "Editing computer");

@@ -487,7 +487,7 @@ public sealed class DeploymentCoordinator {
 	private async Task<Func<string, bool>> SharedSkillFoldersAsync(CancellationToken ct) {
 		var root = targets.Single(t => t.TargetId.Value == "agents").DeploymentRoot;
 		var paths = (await engine.ListAsync(ct)).Select(d => d.Path).Concat(policy.LocalExceptionPaths.Values).ToArray();
-		var names = (await sync.ListSkillStatesAsync(ct)).Select(s => s.Name).ToArray();
+		var names = (await sync.ListSkillStatesAsync(ct)).Where(s => s.TombstoneRevisionId is null).Select(s => s.Name).ToArray();
 		return directory => paths.Any(path => SameDeploymentEntry(path, directory)) || names.Any(name => IsDestination(directory, root, name));
 	}
 

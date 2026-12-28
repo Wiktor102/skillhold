@@ -172,6 +172,14 @@ it("merges overlapping uploads with current text, renamed paths, removals and ex
 	expect(latest[1].isExecutable).toBe(true);
 });
 
+it.each(["SKILL.md", "skill.md"])("opens %s first and keeps it from being renamed or removed", async path => {
+	render(<SkillFilesEditor files={[textFile("notes.txt", "notes"), textFile(path, "skill")]} onChange={() => {}} />);
+	expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue("skill");
+	fireEvent.click(screen.getByRole("button", { name: "File options" }));
+	expect(screen.queryByRole("button", { name: "Rename file…" })).not.toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Remove file" })).toBeDisabled();
+});
+
 it("uses the current callback so an upload preserves a renamed skill", async () => {
 	const pending = deferredFile("asset.bin");
 	function Harness() {

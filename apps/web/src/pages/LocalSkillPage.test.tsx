@@ -120,6 +120,37 @@ it("explains that a skill is too large without offering a retry", async () => {
 	expect(screen.queryByRole("button", { name: "Retry same action" })).not.toBeInTheDocument();
 });
 
+it("keeps the draft editable when the server refuses a save as too large", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init?: RequestInit) => {
+			if (url === "/api/devices") return Response.json({ devices: [owner], pairings: [] });
+			if (init?.method === "POST") {
+				const request = JSON.parse(String(init.body)) as { action: string };
+				return request.action === "read" ? Response.json(readResult()) : new Response(null, { status: 413 });
+			}
+			return Response.json(localInventory());
+		})
+	);
+	render(
+		<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+			<MemoryRouter initialEntries={["/devices/device/local/skill"]}>
+				<Routes>
+					<Route path="/devices/:deviceId/local/:skillId" element={<LocalSkillPage csrfToken="csrf" />} />
+				</Routes>
+			</MemoryRouter>
+		</QueryClientProvider>
+	);
+	await userEvent.type(await screen.findByRole("textbox", { name: "Draft file" }), " edited");
+	await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+	expect(await screen.findByRole("alert")).toHaveTextContent("too large to open or save in the dashboard");
+	expect(screen.queryByRole("button", { name: "Retry same action" })).not.toBeInTheDocument();
+	expect(screen.getByRole("textbox", { name: "Draft file" })).toHaveValue("Local notes bytes edited");
+	expect(screen.getByRole("textbox", { name: "Draft file" })).not.toHaveAttribute("readonly");
+	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+});
+
 it("blocks local actions on a revoked owning device even with recent inventory", async () => {
 	vi.stubGlobal(
 		"fetch",

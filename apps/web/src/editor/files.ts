@@ -5,6 +5,10 @@ export function bytesToBase64(bytes: Uint8Array): string {
 	for (const byte of bytes) value += String.fromCharCode(byte);
 	return btoa(value);
 }
+/** The file that makes a folder a skill. Devices accept its name in any case. */
+export function isSkillFile(path: string): boolean {
+	return path.toUpperCase() === "SKILL.MD";
+}
 export function fileBytes(file: LibraryFileInput): Uint8Array {
 	return Uint8Array.from(atob(file.contentBase64), character => character.charCodeAt(0));
 }

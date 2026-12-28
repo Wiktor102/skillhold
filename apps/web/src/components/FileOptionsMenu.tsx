@@ -1,5 +1,5 @@
 import type { LibraryFileInput } from "../api/library";
-import { fileBytes } from "../editor/files";
+import { fileBytes, isSkillFile } from "../editor/files";
 import { usePopover } from "../hooks/usePopover";
 import styles from "./SkillFilesEditor.module.css";
 
@@ -45,7 +45,7 @@ export function FileOptionsMenu({
 			</button>
 			{open && (
 				<div id={id} className={styles.menuPanel} role="group" aria-label="File options">
-					{!readOnly && file.relativePath !== "SKILL.md" && (
+					{!readOnly && !isSkillFile(file.relativePath) && (
 						<button
 							type="button"
 							disabled={saving}
@@ -86,7 +86,7 @@ export function FileOptionsMenu({
 						<button
 							type="button"
 							className={styles.dangerItem}
-							disabled={file.relativePath === "SKILL.md"}
+							disabled={isSkillFile(file.relativePath)}
 							onClick={() => {
 								onRemove();
 								closeToTrigger();

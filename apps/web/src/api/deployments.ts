@@ -1,6 +1,6 @@
 import type { components } from "@skillhold/api-client";
 import { newOperationId } from "./operationId";
-import { requestJson, postJson } from "./request";
+import { ApiRequestError, requestJson, postJson } from "./request";
 export type DeploymentState = components["schemas"]["DeploymentStateResponse"];
 export type LocalCommand = components["schemas"]["LocalSkillCommandRequest"];
 export type LocalResult = components["schemas"]["LocalSkillCommandResponse"];
@@ -29,13 +29,13 @@ export function newLocalCommand(
 	return { operationId: newOperationId(), skillId, action, expectedRevisionId: revisionId ?? null, ...content };
 }
 
-/** The device refused a skill for its size, so running the same action again cannot work. */
+/** The device or the server refused a skill for its size, so running the same action again cannot work. */
 export class SkillTooLargeError extends Error {}
 
 const tooLargeMessages: Record<string, string> = {
 	local_skill_too_large:
 		"This skill is too large for Skillhold. A skill can have up to 2,000 files and 64 MB in total, with no file over 16 MB.",
-	local_transfer_limit: "This skill is too large to open in the dashboard. Edit it on the device instead."
+	local_transfer_limit: "This skill is too large to open or save in the dashboard. Edit it on the device instead."
 };
 
 export async function localCommand(id: string, request: LocalCommand, csrf: string): Promise<LocalResult> {
@@ -45,7 +45,11 @@ export async function localCommand(id: string, request: LocalCommand, csrf: stri
 		request,
 		csrf,
 		parse<LocalResult>
-	);
+	).catch((error: unknown) => {
+		if (error instanceof ApiRequestError && error.status === 413)
+			throw new SkillTooLargeError(tooLargeMessages.local_transfer_limit);
+		throw error;
+	});
 	const tooLarge = tooLargeMessages[result.errorCode ?? ""];
 	if (tooLarge) throw new SkillTooLargeError(tooLarge);
 	if (result.status !== "ok")
