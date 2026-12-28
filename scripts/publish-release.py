@@ -41,7 +41,7 @@ def publish(directory, version, commit):
     notes = f"""Skillhold {version} was built from `{commit}`.
 
 To install the app on a computer, open **Devices → Add device** on your server.
-Before trusting `Skillhold.cer`, compare its SHA-256 fingerprint with the one from whoever runs the server.
+Before trusting `Skillhold.cer`, compare its SHA-256 fingerprint with the one **Add device** shows.
 
 To upgrade the server, back up your data and set `SKILLHOLD_IMAGE={image}`.
 See the [publishing guide](https://github.com/{REPOSITORY}/blob/{tag}/operations/releasing.md) for verification and rollback.

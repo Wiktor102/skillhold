@@ -75,9 +75,19 @@ it("sets up the certificate before the first Windows install, with one action on
 	choose(/first time/);
 	expect(screen.getAllByRole("link")).toEqual([link("Download certificate")]);
 	expect(link("Download certificate")).toHaveAttribute("href", github + "/v0.8.0-rc.1/Skillhold.cer");
-	expect(screen.getByText(/Only install the certificate if the fingerprints match/)).toBeVisible();
+	expect(screen.getByText(/Only continue if it prints the fingerprint below/)).toBeVisible();
 	expect(screen.getByText("certutil -hashfile Skillhold.cer SHA256")).toBeVisible();
-	expect(screen.getByText("How to set it up in Windows").closest("details")).not.toHaveAttribute("open");
+	expect(screen.getByText(/^[0-9a-f]{64}$/)).toBeVisible();
+
+	choose(/It matches/);
+	expect(screen.queryByRole("link")).toBeNull();
+	expect(screen.getByRole("button", { name: "Open the file" })).toHaveAttribute("aria-pressed", "true");
+	expect(screen.getByText("Install Certificate…")).toBeVisible();
+	choose("PowerShell");
+	expect(screen.queryByText("Install Certificate…")).toBeNull();
+	expect(screen.getByText(/-addstore TrustedPeople/).textContent).toBe(
+		'Start-Process cmd -Verb RunAs -ArgumentList "/k certutil -addstore TrustedPeople ""$PWD\\Skillhold.cer"""'
+	);
 
 	choose(/It’s set up/);
 	expect(screen.getAllByRole("link")).toEqual([link("Download Skillhold for Windows")]);
@@ -92,6 +102,8 @@ it("sets up the certificate before the first Windows install, with one action on
 	choose(/Back/);
 	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
 	choose(/Back/);
+	expect(screen.getByText("Install Certificate…")).toBeInTheDocument();
+	choose(/Back/);
 	expect(link("Download certificate")).toBeInTheDocument();
 });
 it("takes a computer that had Skillhold straight to the download, with a way back to the certificate", () => {
@@ -101,6 +113,7 @@ it("takes a computer that had Skillhold straight to the download, with a way bac
 	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
 	choose(/Set up the certificate/);
 	expect(link("Download certificate")).toBeInTheDocument();
+	choose(/It matches/);
 	choose(/It’s set up/);
 	expect(link("Download Skillhold for Windows")).toBeInTheDocument();
 });

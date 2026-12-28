@@ -49,7 +49,7 @@ To check the published files yourself, download all eight to an empty folder. Fr
 python3 scripts/verify-release.py /path/to/files
 ```
 
-Give people the certificate fingerprint through a separate channel. A certificate downloaded next to the installer proves nothing by itself.
+**Add device** shows the expected certificate fingerprint from `apps/web/src/components/windowsCertificate.json`. If you change the certificate, update that file and `SKILLHOLD_WINDOWS_CERT_SHA256` before tagging a release. Verification fails if they differ. The check catches a certificate replaced on GitHub later, but not a server release that was malicious from the start.
 
 ## Publish a stable version
 

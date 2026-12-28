@@ -217,10 +217,16 @@ try {
 				await choose(/first time/);
 				await capture("3-certificate", "Download certificate", tag + "/Skillhold.cer");
 				await dialog.getByText("certutil -hashfile Skillhold.cer SHA256").waitFor();
-				await dialog.getByText("How to set it up in Windows").click();
-				await capture("3-certificate-steps", "Download certificate", tag + "/Skillhold.cer");
+				await dialog.getByText(/^[0-9a-f]{64}$/).waitFor();
+				await choose(/It matches/);
+				await dialog.getByText("Install Certificate…").waitFor();
+				await capture("4-trust");
+				await choose("PowerShell");
+				await dialog.getByText(/-addstore TrustedPeople/).waitFor();
+				await capture("4-trust-powershell");
 				await choose(/It’s set up/);
-				await capture("4-download", "Download Skillhold for Windows", installer);
+				await capture("5-download", "Download Skillhold for Windows", installer);
+				await choose(/Back/);
 				await choose(/Back/);
 				await choose(/Back/);
 				await choose(/Yes, it has/);
@@ -230,9 +236,9 @@ try {
 						.evaluate(node => node === document.activeElement),
 					true
 				);
-				await capture("4-download-again", "Download Skillhold for Windows", installer);
+				await capture("5-download-again", "Download Skillhold for Windows", installer);
 				await choose(/I’ve installed it/);
-				await capture("5-connect");
+				await capture("6-connect");
 				await choose(/Back/);
 				await choose(/Back/);
 				await choose(/Back/);
