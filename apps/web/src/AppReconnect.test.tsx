@@ -79,12 +79,28 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+type User = ReturnType<typeof userEvent.setup>;
+const sessionExpiredScreen = () => screen.queryByRole("dialog", { name: "Session expired" });
+
+async function endSession() {
+	await act(async () => transport.reconnecting?.());
+	await screen.findByRole("dialog", { name: "Session expired" });
+}
+
+/** Signs in through the password form on the session-expired screen. */
+async function signBackIn(user: User) {
+	await user.type(screen.getByLabelText("Owner password"), "synthetic password");
+	await user.click(screen.getByRole("button", { name: "Sign in" }));
+	await waitFor(() => expect(sessionExpiredScreen()).not.toBeInTheDocument());
+}
+
 async function openDirtyEditor() {
 	let state: SessionState = "authenticated";
 	const fetchMock = vi.fn(async (input: string) => {
 		if (state === "offline") throw new TypeError("Synthetic disconnected transport");
 		let payload: unknown;
 		let status = 200;
+		if (input === "/api/auth/login") state = "authenticated";
 		if (input === "/api/setup/status") payload = { isConfigured: true };
 		else if (input === "/api/auth/session") {
 			status = state === "unavailable" ? 503 : state === "unauthorized" ? 401 : 200;
@@ -157,7 +173,7 @@ it.each(["unavailable", "offline"] as const)(
 		fixture.setState(failure);
 		await act(async () => transport.reconnecting?.());
 		await screen.findByRole("button", { name: failure === "offline" ? "Retry now" : "Retry session check" });
-		expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("dialog", { name: "Session expired" })).not.toBeInTheDocument();
 		expect(fixture.editor.closest("[inert]")).toBeNull();
 		expect(fixture.editor).toHaveValue("unsaved draft");
 		fixture.setState("authenticated");
@@ -170,26 +186,41 @@ it.each(["unavailable", "offline"] as const)(
 );
 
 it.each(["expired", "unauthorized"] as const)(
-	"keeps the draft locked after an actual %s session, including later transient errors",
+	"keeps a shared skill draft open behind the login screen after an actual %s session",
 	async failure => {
 		const fixture = await openDirtyEditor();
 		fixture.setState(failure);
-		await act(async () => transport.reconnecting?.());
-		await screen.findByRole("dialog", { name: "Sign in again" });
+		await endSession();
+		expect(screen.getByRole("heading", { name: "Sign in to Skillhold" })).toBeInTheDocument();
+		expect(screen.getByText(/Your session expired/)).toBeInTheDocument();
+		expect(screen.getByLabelText("Owner password")).toHaveFocus();
+		expect(fixture.editor.closest("[hidden]")).not.toBeNull();
 		expect(fixture.editor.closest("[inert]")).not.toBeNull();
-		expect(fixture.editor).toHaveValue("unsaved draft");
 		fixture.setState("offline");
 		await act(async () => transport.reconnected?.());
 		await waitFor(() => expect(fixture.client.getQueryState(["auth-session"])?.status).toBe("error"));
-		expect(screen.getByRole("dialog", { name: "Sign in again" })).toBeInTheDocument();
-		expect(fixture.editor).toHaveValue("unsaved draft");
-		fixture.setState("authenticated");
-		await act(async () => window.dispatchEvent(new Event("online")));
-		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
+		expect(sessionExpiredScreen()).toBeInTheDocument();
+		fixture.setState(failure);
+		await signBackIn(fixture.user);
 		expect(screen.getByRole("textbox", { name: "Draft file" })).toBe(fixture.editor);
 		expect(fixture.editor).toHaveValue("unsaved draft");
+		expect(fixture.editor).toHaveFocus();
 	}
 );
+
+it("keeps the typed name in an open rename dialog of a shared skill after signing back in", async () => {
+	const fixture = await openDirtyEditor();
+	await fixture.user.click(screen.getByRole("button", { name: "Skill actions" }));
+	await fixture.user.click(screen.getByRole("button", { name: "Rename" }));
+	const name = screen.getByRole("textbox", { name: "Skill name" });
+	await fixture.user.clear(name);
+	await fixture.user.type(name, "half-typed-name");
+	fixture.setState("expired");
+	await endSession();
+	await signBackIn(fixture.user);
+	expect(screen.getByRole("textbox", { name: "Skill name" })).toBe(name);
+	expect(name).toHaveValue("half-typed-name");
+});
 
 it("offers one connection retry and refetches authentication when the browser returns online", async () => {
 	const fixture = await openDirtyEditor();
@@ -220,7 +251,7 @@ it("rechecks authentication when a delayed initial connection succeeds", async (
 	fixture.setState("unavailable");
 	await act(async () => completeStart?.());
 	await screen.findByRole("button", { name: "Retry session check" });
-	expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("dialog", { name: "Session expired" })).not.toBeInTheDocument();
 	fixture.setState("authenticated");
 	await act(async () => window.dispatchEvent(new Event("online")));
 	await waitFor(() => expect(screen.queryByRole("button", { name: "Retry session check" })).not.toBeInTheDocument());
@@ -228,27 +259,10 @@ it("rechecks authentication when a delayed initial connection succeeds", async (
 	expect(fixture.editor).toHaveValue("unsaved draft");
 });
 
-it("contains keyboard focus during reauthentication and restores editor focus", async () => {
-	const fixture = await openDirtyEditor();
-	fixture.editor.focus();
-	fixture.setState("expired");
-	await act(async () => transport.reconnecting?.());
-	const password = await screen.findByLabelText("Owner password");
-	expect(password).toHaveFocus();
-	await fixture.user.tab({ shift: true });
-	expect(screen.getByRole("button", { name: /^Sign in$/ })).toHaveFocus();
-	await fixture.user.tab();
-	expect(password).toHaveFocus();
-	fixture.setState("authenticated");
-	await act(async () => transport.reconnected?.());
-	await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
-	expect(fixture.editor).toHaveFocus();
-	expect(fixture.editor).toHaveValue("unsaved draft");
-});
-
 async function openLocalSkillPage(route = "/devices/synthetic-device/local/synthetic-local") {
 	let offline = false;
 	let deviceFailure = false;
+	let expired = false;
 	let reads = 0;
 	const now = new Date().toISOString();
 	const device = {
@@ -276,12 +290,16 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 		vi.fn(async (input: string, init?: RequestInit) => {
 			if (offline) throw new TypeError("Synthetic disconnected transport");
 			if (input === "/api/setup/status") return Response.json({ isConfigured: true });
+			if (input === "/api/auth/login") {
+				expired = false;
+				return new Response(null, { status: 204 });
+			}
 			if (input === "/api/auth/session")
-				return Response.json({
-					isAuthenticated: true,
-					expiresAt: "2099-01-01T00:00:00Z",
-					csrfToken: "synthetic-csrf"
-				});
+				return Response.json(
+					expired
+						? { isAuthenticated: false, expiresAt: null, csrfToken: null }
+						: { isAuthenticated: true, expiresAt: "2099-01-01T00:00:00Z", csrfToken: "synthetic-csrf" }
+				);
 			if (input === "/api/bootstrap")
 				return Response.json({
 					serverVersion: "1",
@@ -339,6 +357,9 @@ async function openLocalSkillPage(route = "/devices/synthetic-device/local/synth
 		},
 		setDeviceFailure: (value: boolean) => {
 			deviceFailure = value;
+		},
+		expire: () => {
+			expired = true;
 		}
 	};
 }
@@ -380,6 +401,53 @@ it("shows one outage banner, retains the local draft and recovers metadata witho
 	expect(screen.queryAllByRole("alert")).toHaveLength(0);
 	await act(async () => transport.reconnected?.());
 	await screen.findByText("Connection restored.");
+});
+
+it("keeps unsaved edits to a device skill after signing back in, without rereading the device", async () => {
+	const fixture = await openLocalSkillPage();
+	const user = userEvent.setup();
+	const editor = await screen.findByLabelText("Draft file");
+	await user.clear(editor);
+	await user.paste("local unsaved draft");
+	fixture.expire();
+	await endSession();
+	await signBackIn(user);
+	expect(screen.getByRole("textbox", { name: "Draft file" })).toBe(editor);
+	expect(editor).toHaveValue("local unsaved draft");
+	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+	expect(fixture.getReads()).toBe(1);
+});
+
+it("keeps the typed name in an open rename dialog of a device skill after signing back in", async () => {
+	const fixture = await openLocalSkillPage();
+	const user = userEvent.setup();
+	await screen.findByLabelText("Draft file");
+	await user.click(screen.getByRole("button", { name: "Skill actions" }));
+	await user.click(screen.getByRole("button", { name: "Rename" }));
+	const name = screen.getByRole("textbox", { name: "Skill name" });
+	await user.clear(name);
+	await user.type(name, "half-typed-name");
+	fixture.expire();
+	await endSession();
+	await signBackIn(user);
+	expect(screen.getByRole("textbox", { name: "Skill name" })).toBe(name);
+	expect(name).toHaveValue("half-typed-name");
+});
+
+it("keeps the open New skill dialog and what was typed in it after signing back in", async () => {
+	const fixture = await openLocalSkillPage("/");
+	const user = userEvent.setup();
+	await user.click(await screen.findByRole("button", { name: "New skill" }));
+	const name = screen.getByRole("textbox", { name: "Name" });
+	const description = screen.getByRole("textbox", { name: "Description" });
+	await user.type(name, "synthetic-new-skill");
+	await user.type(description, "Half-written description");
+	fixture.expire();
+	await endSession();
+	await signBackIn(user);
+	expect(screen.getByRole("dialog", { name: "New skill" })).toContainElement(name);
+	expect(name).toHaveValue("synthetic-new-skill");
+	expect(description).toHaveValue("Half-written description");
 });
 
 it("retains shared and local Library rows after every backing query loses its connection", async () => {

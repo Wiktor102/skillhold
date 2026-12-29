@@ -48,6 +48,19 @@
 	line-height: 1.6;
 }
 
+/* Also names the header, so the grey text of its paragraphs does not win. */
+.pageHeader .sessionExpiredNotice {
+	display: inline-block;
+	border: 1px solid var(--ink);
+	border-radius: var(--radius-sm);
+	padding: 0.35rem 0.9rem;
+	background: var(--sun);
+	color: var(--sun-ink);
+	font-size: 0.85rem;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
 .formPanel,
 .statusPanel {
 	border: 2px solid var(--ink);

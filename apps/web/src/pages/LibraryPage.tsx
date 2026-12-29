@@ -256,8 +256,7 @@ export function LibraryPage({ csrfToken = null }: { csrfToken?: string | null })
 					</button>
 				))}
 			</div>
-			{/* An open dialog would block signing in again, so it waits until the session returns. */}
-			<CreateSkillDialog open={creating && !!csrfToken} csrfToken={csrfToken} onClose={() => setCreating(false)} />
+			<CreateSkillDialog open={creating} csrfToken={csrfToken} onClose={() => setCreating(false)} />
 			{!!shareError && (
 				<p role="alert" className={styles.alert}>
 					{isNetworkError(shareError)
