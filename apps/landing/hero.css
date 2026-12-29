@@ -51,6 +51,21 @@
 		sans-serif;
 	letter-spacing: -0.025em;
 }
+/* The same plate that names each rack, in the headline's gold. */
+.pitch .soon {
+	margin-bottom: clamp(14px, 1.9cqw, 26px);
+	padding: 0.42em 0.95em;
+	border: 1.5px solid var(--gold);
+	border-radius: 3px;
+	outline: 1px solid #6b6454;
+	outline-offset: 3px;
+	background: #302b21;
+	color: var(--gold);
+	font:
+		650 clamp(1rem, 1.35cqw, 1.15rem)/1 Bricolage,
+		sans-serif;
+	letter-spacing: -0.01em;
+}
 .pitch .actions {
 	margin-top: clamp(20px, 2.5cqw, 36px);
 }

@@ -56,6 +56,9 @@ pnpm dev:landing
 To publish the page, upload that folder to any static host. It works at the root of a
 domain or in a subfolder.
 
+The live copy is at <https://skillhold.wiktorgolicz.pl>, on MyDevil. Merging a change does
+not update it. Upload the folder to `domains/skillhold.wiktorgolicz.pl/public_html` again.
+
 ## Build, test and run the companion from source
 
 Use `pnpm build` for a release build and `pnpm test` to run the test suites.
