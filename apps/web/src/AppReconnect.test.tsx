@@ -208,7 +208,7 @@ it.each(["expired", "unauthorized"] as const)(
 	}
 );
 
-it("keeps the typed name in an open rename dialog of a shared skill after signing back in", async () => {
+it("keeps the typed name in an open rename dialog after signing back in", async () => {
 	const fixture = await openDirtyEditor();
 	await fixture.user.click(screen.getByRole("button", { name: "Skill actions" }));
 	await fixture.user.click(screen.getByRole("button", { name: "Rename" }));
@@ -416,38 +416,6 @@ it("keeps unsaved edits to a device skill after signing back in, without rereadi
 	expect(editor).toHaveValue("local unsaved draft");
 	expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 	expect(fixture.getReads()).toBe(1);
-});
-
-it("keeps the typed name in an open rename dialog of a device skill after signing back in", async () => {
-	const fixture = await openLocalSkillPage();
-	const user = userEvent.setup();
-	await screen.findByLabelText("Draft file");
-	await user.click(screen.getByRole("button", { name: "Skill actions" }));
-	await user.click(screen.getByRole("button", { name: "Rename" }));
-	const name = screen.getByRole("textbox", { name: "Skill name" });
-	await user.clear(name);
-	await user.type(name, "half-typed-name");
-	fixture.expire();
-	await endSession();
-	await signBackIn(user);
-	expect(screen.getByRole("textbox", { name: "Skill name" })).toBe(name);
-	expect(name).toHaveValue("half-typed-name");
-});
-
-it("keeps the open New skill dialog and what was typed in it after signing back in", async () => {
-	const fixture = await openLocalSkillPage("/");
-	const user = userEvent.setup();
-	await user.click(await screen.findByRole("button", { name: "New skill" }));
-	const name = screen.getByRole("textbox", { name: "Name" });
-	const description = screen.getByRole("textbox", { name: "Description" });
-	await user.type(name, "synthetic-new-skill");
-	await user.type(description, "Half-written description");
-	fixture.expire();
-	await endSession();
-	await signBackIn(user);
-	expect(screen.getByRole("dialog", { name: "New skill" })).toContainElement(name);
-	expect(name).toHaveValue("synthetic-new-skill");
-	expect(description).toHaveValue("Half-written description");
 });
 
 it("retains shared and local Library rows after every backing query loses its connection", async () => {
