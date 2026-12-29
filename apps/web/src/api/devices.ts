@@ -9,6 +9,10 @@ export type {
 
 export const DEVICES_ENDPOINT = "/api/devices";
 
+export function platformName(platform: string) {
+	return /^win/i.test(platform) ? "Windows" : /^linux/i.test(platform) ? "Linux" : platform;
+}
+
 export function isRevoked(device: DeviceSummaryResponse) {
 	return device.revokedAt !== null || device.state.toLowerCase() === "revoked";
 }
