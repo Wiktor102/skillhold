@@ -177,28 +177,35 @@ try {
 	const logout = await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } });
 	assert.ok(logout.ok());
 	await page.evaluate(() => window.dispatchEvent(new Event("online")));
-	const loginDialog = page.getByRole("dialog", { name: "Sign in again" });
-	await loginDialog.waitFor();
-	const passwordInput = loginDialog.getByLabel("Owner password");
-	assert.equal(await passwordInput.evaluate(node => node === document.activeElement), true);
-	await page.keyboard.press("Shift+Tab");
-	assert.equal(
-		await loginDialog
-			.getByRole("button", { name: "Sign in", exact: true })
-			.evaluate(node => node === document.activeElement),
-		true
-	);
+	const loginScreen = page.getByRole("dialog", { name: "Session expired" });
+	await loginScreen.waitFor();
+	const passwordInput = loginScreen.getByLabel("Owner password");
+	const signInButton = loginScreen.getByRole("button", { name: "Sign in", exact: true });
+	const isFocused = locator => locator.evaluate(node => node === document.activeElement);
+	assert.equal(await isFocused(passwordInput), true);
 	await page.keyboard.press("Tab");
-	assert.equal(await passwordInput.evaluate(node => node === document.activeElement), true);
-	assert.equal(await readDraft(), draft);
+	assert.equal(await isFocused(signInButton), true);
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Escape");
+	await loginScreen.waitFor();
+	assert.equal(await editor.isVisible(), false);
+	const notice = loginScreen.getByText("Your session expired.");
+	for (const colorScheme of ["light", "dark"]) {
+		await setColorScheme(colorScheme);
+		await assertContrast(notice, `${colorScheme} expired session notice`);
+		await page.screenshot({ path: join(evidence, `session-expired-${colorScheme}-desktop.png`) });
+	}
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.screenshot({ path: join(evidence, "session-expired-dark-narrow.png"), fullPage: true });
+	await page.screenshot({ path: join(evidence, "session-expired-dark-narrow.png") });
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-	await passwordInput.fill(password);
-	await loginDialog.getByRole("button", { name: "Sign in", exact: true }).click();
-	await loginDialog.waitFor({ state: "hidden" });
+	const signBackIn = async () => {
+		await passwordInput.fill(password);
+		await signInButton.click();
+		await loginScreen.waitFor({ state: "hidden" });
+	};
+	await signBackIn();
 	assert.equal(await readDraft(), draft);
-	assert.equal(await editor.evaluate(node => node === document.activeElement), true);
+	await page.waitForFunction(() => document.activeElement?.closest(".cm-content"));
 	csrf = (await (await context.request.get(url + "/api/auth/session")).json()).csrfToken;
 	const saveResponse = page.waitForResponse(
 		response => response.url().endsWith(`/skills/${created.skillId}/revisions`) && response.request().method() === "POST"
@@ -222,9 +229,26 @@ try {
 	assert.equal(await readDraft(), draft);
 	await page.screenshot({ path: join(evidence, "dirty-editor-dark-narrow.png"), fullPage: true });
 	assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+	// A dialog left open behind the login screen must not block the password field.
+	await page.setViewportSize({ width: 1280, height: 900 });
+	page.once("dialog", dialog => void dialog.accept());
+	await page.goto(url);
+	await page.getByRole("button", { name: "New skill", exact: true }).click();
+	const createDialog = page.getByRole("dialog", { name: "New skill" });
+	await createDialog.getByLabel("Name").fill("half-typed-skill");
+	await createDialog.getByLabel("Description").fill("Synthetic half-written description");
+	csrf = (await (await context.request.get(url + "/api/auth/session")).json()).csrfToken;
+	assert.ok((await context.request.post(url + "/api/auth/logout", { headers: { "X-CSRF-Token": csrf } })).ok());
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await loginScreen.waitFor();
+	await createDialog.waitFor({ state: "hidden" });
+	await signBackIn();
+	assert.equal(await createDialog.getByLabel("Name").inputValue(), "half-typed-skill");
+	assert.equal(await createDialog.getByLabel("Description").inputValue(), "Synthetic half-written description");
+	await createDialog.getByRole("button", { name: "Close" }).click();
 	assert.deepEqual(errors, []);
 	console.log(
-		"Real dirty bytes survived remote revision, blocked navigation, disabled refresh while offline, session expiry/login, conflict save and reload; keyboard focus and dark desktop/narrow checks passed."
+		"Real dirty bytes survived remote revision, blocked navigation, disabled refresh while offline, session expiry/login, an open create dialog, conflict save and reload; keyboard focus and dark desktop/narrow checks passed."
 	);
 } finally {
 	await browser?.close();
