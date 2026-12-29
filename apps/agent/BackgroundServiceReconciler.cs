@@ -20,7 +20,6 @@ public sealed record ReconciliationResult(
 /// downloads only fill the local snapshot store; the deployment coordinator owns installed folders.
 /// </summary>
 public sealed class BackgroundServiceReconciler : IAsyncDisposable {
-	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 	private readonly BackgroundServiceApiClient api;
 	private readonly LocalSyncDatabase database;
 	private readonly LocalSnapshotStore snapshots;
@@ -207,7 +206,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 				await database.CompleteOutboxAsync(
 					entry.OperationId,
 					response.Outcome,
-					JsonSerializer.Serialize(response, JsonOptions),
+					JsonSerializer.Serialize(response, AgentJson.Web),
 					cancellationToken);
 				uploaded++;
 			} catch (BackgroundServiceApiException exception) when (IsRetryable(exception.StatusCode)) {

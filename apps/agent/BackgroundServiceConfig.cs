@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Skillhold.Agent;
 
@@ -15,10 +16,15 @@ public sealed record BackgroundServiceConfig(
 	bool AllowInsecureHttp = false,
 	string? PendingCredential = null);
 
-public static class BackgroundServiceConfigStore {
+public static partial class BackgroundServiceConfigStore {
 	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
 		WriteIndented = true,
+		TypeInfoResolver = ConfigJson.Default,
 	};
+
+	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSerializable(typeof(StoredBackgroundServiceConfig))]
+	private sealed partial class ConfigJson : JsonSerializerContext;
 
 	public static async Task<BackgroundServiceConfig?> LoadAsync(
 		BackgroundServicePaths paths,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Security.Cryptography;
 using System.Text;
 using Skillhold.Contracts;
@@ -53,15 +54,18 @@ public sealed class DeploymentCrashException(DeploymentCrashPoint point) : IOExc
 /// and owns only the entries it recorded. The caller serializes access to this state root with the
 /// agent instance lock and scans edits before synchronizing or deploying.
 /// </summary>
-public sealed class OwnedDeploymentEngine {
+public sealed partial class OwnedDeploymentEngine {
 	private static readonly LocalSkillScanner Scanner = new(new LocalSkillScannerOptions {
 		AllowLinkedRoot = false,
 	});
 	private readonly string stateRoot;
 	private readonly string registryPath;
 	private readonly string journalPath;
-	private readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
+	private static readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = StateJson.Default };
 	private readonly DeploymentCrashPoint? crashPoint;
+	// Copies whose last complete read matched the installed files, as a mark that any change invalidates.
+	private readonly Dictionary<string, string> unedited = new(StringComparer.Ordinal);
+	private (string Stamp, List<StoredDeployment> Entries)? knownRegistry;
 
 	public OwnedDeploymentEngine(string stateRoot, DeploymentCrashPoint? crashPoint = null) {
 		ArgumentException.ThrowIfNullOrWhiteSpace(stateRoot);
@@ -93,13 +97,38 @@ public sealed class OwnedDeploymentEngine {
 			try {
 				AssertExclusivePath(entries, entry.Path, entry.Key);
 				VerifyOwned(entry);
+				var mark = UneditedMark(entry);
+				if (IsKnownUnedited(entry, mark)) continue;
+				unedited.Remove(entry.Key);
 				var current = Scan(entry.Path, entry);
 				if (!string.Equals(FilesFingerprint(current), entry.FilesSha256, StringComparison.Ordinal))
 					edits.Add(new DeploymentEdit(ToPublic(entry), current));
+				else if (mark is not null) unedited[entry.Key] = mark;
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PortableLibraryValidationException) { issues.Add(new DeploymentScanIssue(ToPublic(entry), "deployment_unavailable")); }
 		}
 		return Task.FromResult(new DeploymentScanResult(edits, issues));
 	}
+
+	/// <summary>
+	/// True when the last scan found this exact installation unedited and it has not changed since, so
+	/// applying it again would do nothing. Otherwise <see cref="ApplyAsync"/> decides, and explains any refusal.
+	/// </summary>
+	public bool IsUpToDate(DeploymentRecord deployment, OperationId operationId, RevisionId revisionId, string targetRoot) {
+		if (deployment.OperationId != operationId || deployment.AppliedRevision != revisionId || File.Exists(journalPath)) return false;
+		try {
+			var entries = ReadRegistry();
+			var entry = entries.SingleOrDefault(entry => entry.Key == Key(deployment.TargetId, deployment.SkillId));
+			if (entry is null || ToPublic(entry) != deployment || !SamePath(Path.GetDirectoryName(entry.Path)!, targetRoot)) return false;
+			AssertExclusivePath(entries, entry.Path, entry.Key);
+			PreflightDestination(entry.Path, entry);
+			return IsKnownUnedited(entry, UneditedMark(entry));
+		} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
+	}
+
+	private bool IsKnownUnedited(StoredDeployment entry, string? mark) => mark is not null && unedited.GetValueOrDefault(entry.Key) == mark;
+
+	private static string? UneditedMark(StoredDeployment entry) =>
+		ChangeStamp.Read(entry.Path, PortableLibraryLimits.Default.MaxFileCount) is { } stamp ? entry.FilesSha256 + stamp : null;
 
 	public async Task<DeploymentResult> ApplyAsync(DeploymentRequest request, CancellationToken cancellationToken = default) {
 		ArgumentNullException.ThrowIfNull(request);
@@ -382,15 +411,20 @@ public sealed class OwnedDeploymentEngine {
 			Directory.Move(path, RetainedPath(next.Path));
 	}
 
-	private List<StoredDeployment> ReadRegistry() => File.Exists(registryPath)
-		? JsonSerializer.Deserialize<List<StoredDeployment>>(File.ReadAllText(registryPath), json)
-		  ?? throw new IOException("The deployment registry is invalid.")
-		: [];
+	private List<StoredDeployment> ReadRegistry() {
+		if (!File.Exists(registryPath)) return [];
+		var stamp = ChangeStamp.Read(registryPath, 1);
+		if (stamp is not null && knownRegistry?.Stamp == stamp) return [.. knownRegistry.Value.Entries];
+		var entries = JsonSerializer.Deserialize<List<StoredDeployment>>(File.ReadAllText(registryPath), json)
+			?? throw new IOException("The deployment registry is invalid.");
+		knownRegistry = stamp is null ? null : (stamp, [.. entries]);
+		return entries;
+	}
 
 	private void WriteRegistry(List<StoredDeployment> entries) => WriteAtomically(registryPath, entries);
 	private void WriteJournal(DeploymentJournal journal) => WriteAtomically(journalPath, journal);
 
-	private void WriteAtomically<T>(string path, T data) {
+	private static void WriteAtomically<T>(string path, T data) {
 		var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
 		using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
 			JsonSerializer.Serialize(stream, data, json);
@@ -454,6 +488,11 @@ public sealed class OwnedDeploymentEngine {
 				throw new DeploymentOwnershipException($"A configured path traverses a symbolic link or reparse point: '{current}'.");
 		}
 	}
+
+	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSerializable(typeof(List<StoredDeployment>))]
+	[JsonSerializable(typeof(DeploymentJournal))]
+	private sealed partial class StateJson : JsonSerializerContext;
 
 	private sealed record StoredDeployment(string Key, string TargetId, Guid SkillId,
 		Guid AppliedRevision, Guid OperationId, SkillScope Scope, string Path,

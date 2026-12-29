@@ -625,6 +625,28 @@ public sealed class LocalSkillInventoryTests {
 	private static void AssertBlockedSave(Action save) =>
 		Assert.True(Record.Exception(save) is IOException or UnauthorizedAccessException);
 
+	[UnixFact]
+	public async Task EditWithUnchangedLengthAndModificationTimeIsNoticedInALongUnchangedFolder() {
+		using var fixture = new Fixture();
+		var source = fixture.Skill("source", "first");
+		var skill = Path.Combine(source, "SKILL.md");
+		var modified = File.GetLastWriteTimeUtc(skill);
+		var inventory = fixture.Open();
+		LocalSkillInventoryItem List() => Assert.Single(inventory.List([
+			new LocalSkillDiscovery(source, new TargetId("codex"), LocalSkillOrigin.PersonalUnmanaged),
+			new LocalSkillDiscovery(source, new TargetId("cursor"), LocalSkillOrigin.PersonalUnmanaged),
+		]));
+		await Task.Delay(TimeSpan.FromSeconds(4));
+		var revision = List().RevisionId;
+		Assert.Equal(revision, List().RevisionId);
+
+		File.WriteAllText(skill, "FIRST");
+		File.SetLastWriteTimeUtc(skill, modified);
+		var edited = List();
+		Assert.NotEqual(revision, edited.RevisionId);
+		Assert.Equal(edited.RevisionId, List().RevisionId);
+	}
+
 	private sealed class Fixture : IDisposable {
 		private readonly string root = Path.Combine(Path.GetTempPath(), "skillhold-local-fixture-" + Guid.NewGuid().ToString("N"));
 		public string LocalRoot => Path.Combine(root, "local-only");

@@ -2829,7 +2829,9 @@ export interface operations {
 	};
 	PollLocalSkillCommands: {
 		parameters: {
-			query?: never;
+			query?: {
+				waitSeconds?: number | string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;

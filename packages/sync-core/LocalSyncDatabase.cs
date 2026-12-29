@@ -459,7 +459,7 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
 		await SqliteCommands.ExecuteAsync(connection, null,
-			"UPDATE local_server_cursor SET cursor = CASE WHEN cursor < $cursor THEN $cursor ELSE cursor END WHERE singleton = 1;", cancellationToken,
+			"UPDATE local_server_cursor SET cursor = $cursor WHERE singleton = 1 AND cursor < $cursor;", cancellationToken,
 			("$cursor", cursor));
 		return await ReadCursorAsync(connection, null, cancellationToken);
 	}

@@ -8,6 +8,20 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
+  <!-- The Linux service is idle almost all the time, so its package favors a small footprint over peak throughput. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
+    <!-- Ship compiled code, and do not compile it a second time while running. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredCompilation>false</TieredCompilation>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
+    <!-- Collect after every 2 MB. The default follows the processor's cache and can reach tens of megabytes. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="2097152" />
+    <!-- Let idle worker threads sleep at once instead of first spinning for more work. -->
+    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.13" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
