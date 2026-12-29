@@ -840,6 +840,39 @@ if run_root install --allow-root --mode server --origin "$ORIGIN_URL" >/dev/null
 fi
 grep -F 'refusing an ordinary installation as root' "$ROOT/root-server.err" >/dev/null || fail "root server refusal missing"
 
+# Reinstalling a paired client omits the pairing prompt in either service scope.
+# The system case starts unpaired while the user's config root is already paired.
+for scope in user system; do
+    prompt_root=$ROOT/prompt-$scope
+    if [ "$scope" = system ]; then
+        prompt_units=$ROOT/root-units
+        prompt_log=$ROOT/root-systemctl.log
+        run_prompt() { run_root "$@"; }
+        set -- --allow-root --systemd-system-dir "$prompt_units"
+    else
+        prompt_units=$prompt_root/units
+        prompt_log=$ROOT/systemctl.log
+        run_prompt() { run_lifecycle "$@"; }
+        set -- --systemd-user-dir "$prompt_units"
+    fi
+    set -- install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+        --origin "$ORIGIN_URL" --install-root "$prompt_root/app" --config-root "$prompt_root/config" \
+        --data-root "$prompt_root/data" "$@"
+    run_prompt "$@" >"$prompt_root.out"
+    grep -F 'pair with: ' "$prompt_root.out" >/dev/null || fail "unpaired $scope install omitted the pairing prompt"
+    printf '%s\n' synthetic-enrollment >"$prompt_root/config/device.json"
+    run_prompt uninstall --install-root "$prompt_root/app" >/dev/null
+    [ ! -e "$prompt_units/skillhold-agent.service" ] || fail "$scope uninstall kept its unit"
+    : >"$prompt_log"
+    run_prompt "$@" >"$prompt_root.out"
+    grep -F 'client installed at ' "$prompt_root.out" >/dev/null || fail "paired $scope reinstall did not complete"
+    ! grep -F 'pair with: ' "$prompt_root.out" >/dev/null || fail "paired $scope reinstall asked to pair again"
+    grep -Fx synthetic-enrollment "$prompt_root/config/device.json" >/dev/null || fail "$scope reinstall changed enrollment"
+    assert_file "$prompt_units/skillhold-agent.service"
+    grep -Fx -- "--$scope enable --now skillhold-agent.service" "$prompt_log" >/dev/null ||
+        fail "paired $scope reinstall did not start its service"
+done
+
 for pairing in plain paired; do
     : > "$ROOT/systemctl.log"
     if [ "$pairing" = paired ]; then

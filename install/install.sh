@@ -2275,7 +2275,9 @@ PYUPDATE
     fi
     if [ "$MODE" = client ]; then
         info "client installed at $target_root; config and data were preserved"
-        info "pair with: $ACTIVE_BINARY pair --server https://your-server.example"
+        if [ ! -f "$CONFIG_ROOT/device.json" ]; then
+            info "pair with: $ACTIVE_BINARY pair --server https://your-server.example"
+        fi
     else
         info "server installed at $target_root"
         info "complete account setup at $HTTPS_URL, then remove Authority__BootstrapSecret from $SERVER_ENV_FILE and restart $UNIT_NAME"
