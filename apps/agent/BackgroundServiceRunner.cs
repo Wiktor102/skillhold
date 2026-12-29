@@ -16,8 +16,9 @@ internal sealed class BackgroundServiceRunner(
 	BackgroundServiceApiClient api,
 	TimeProvider? timeProvider = null) : IAsyncDisposable {
 	private readonly BackgroundServiceReconciler reconciler = new(paths, api, config.DeviceId, config.DeviceName);
-	private readonly SemaphoreSlim wake = new(0);
-	private volatile bool syncRequested;
+	// Completed when something asks for a sync. A new one takes its place as that sync starts.
+	private volatile TaskCompletionSource prompt = NewPrompt();
+	private Task? tick;
 	private Task<LocalSkillCommandListResponse>? commandRequest;
 	private long commandsReceived;
 	private string? lastSummary;
@@ -254,11 +255,15 @@ internal sealed class BackgroundServiceRunner(
 			if (updates.ShouldStop) return;
 			await SendHeartbeatIfDueAsync(cancellationToken);
 			if (deployments is not null) await RunArrivedCommandsAsync(deployments, cancellationToken);
-			if (!await wake.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken) || !syncRequested) continue;
+			// The tick is kept until it ends, so every wait ends within a second and leaves nothing behind.
+			tick ??= Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+			await Task.WhenAny(prompt.Task, commandRequest ?? tick, tick);
+			cancellationToken.ThrowIfCancellationRequested();
+			if (tick.IsCompleted) tick = null;
+			if (!prompt.Task.IsCompleted) continue;
+			// Changes arrive in bursts, so give the rest of this one a moment.
 			await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
-			syncRequested = false;
-			while (wake.Wait(0, CancellationToken.None)) {
-			}
+			prompt = NewPrompt();
 			break;
 		}
 	}
@@ -281,30 +286,17 @@ internal sealed class BackgroundServiceRunner(
 	private async Task<LocalSkillCommandListResponse> RequestCommandsAsync(CancellationToken cancellationToken) {
 		var pause = TimeSpan.FromSeconds(1);
 		var started = clock.GetTimestamp();
-		try {
-			var received = await api.PollLocalCommandsAsync(cancellationToken, waitSeconds: 20);
-			commandsReceived = clock.GetTimestamp();
-			// Older servers never hold the request. Ask those once a second.
-			var early = pause - clock.GetElapsedTime(started);
-			if (!received.Waiting && received.Commands.Count == 0 && early > TimeSpan.Zero) await Task.Delay(early, cancellationToken);
-			return received;
-		} finally {
-			Wake();
-		}
+		var received = await api.PollLocalCommandsAsync(cancellationToken, waitSeconds: 20);
+		commandsReceived = clock.GetTimestamp();
+		// Older servers never hold the request. Ask those once a second.
+		var early = pause - clock.GetElapsedTime(started);
+		if (!received.Waiting && received.Commands.Count == 0 && early > TimeSpan.Zero) await Task.Delay(early, cancellationToken);
+		return received;
 	}
 
-	private void Signal() {
-		syncRequested = true;
-		Wake();
-	}
+	private static TaskCompletionSource NewPrompt() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-	private void Wake() {
-		try {
-			if (wake.CurrentCount == 0) wake.Release();
-		} catch (ObjectDisposedException) {
-			// The held request can end while the service stops.
-		}
-	}
+	private void Signal() => prompt.TrySetResult();
 
 	public async ValueTask DisposeAsync() {
 		watcher?.Dispose();
@@ -316,7 +308,6 @@ internal sealed class BackgroundServiceRunner(
 			await notificationPipe.DisposeAsync();
 		}
 
-		wake.Dispose();
 		await reconciler.DisposeAsync();
 	}
 }

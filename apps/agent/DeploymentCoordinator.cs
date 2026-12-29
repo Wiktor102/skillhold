@@ -131,12 +131,11 @@ public sealed partial class DeploymentCoordinator {
 			else await sync.ReplaceUnsentEditAsync(edit.Deployment.SkillId, EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
 		}
 		// A folder edited back to its installed revision no longer has anything to send.
-		var unsent = (await sync.ListPendingAsync(ct)).Where(e => e.Kind == LocalOperationKind.Publish).Select(e => e.SkillId).ToHashSet();
-		foreach (var clean in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" && unsent.Contains(d.SkillId) &&
-			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d))) {
-			if (!IsPublishingLocalVersion(policy.Desired.FirstOrDefault(d => d.SkillId == clean.SkillId.Value)))
-				await sync.ReplaceUnsentEditAsync(clean.SkillId, null, null, null, ct);
-		}
+		var publishing = policy.Desired.Where(IsPublishingLocalVersion).Select(d => d.SkillId).ToHashSet();
+		var clean = (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" &&
+			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d) &&
+			!publishing.Contains(d.SkillId.Value));
+		await sync.DropUnsentEditsAsync(clean.Select(d => d.SkillId).ToArray(), ct);
 		// Preserve offline edits, but never publish against a stale scope policy.
 		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
 	}

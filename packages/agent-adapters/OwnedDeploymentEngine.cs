@@ -114,10 +114,13 @@ public sealed partial class OwnedDeploymentEngine {
 	/// applying it again would do nothing. Otherwise <see cref="ApplyAsync"/> decides, and explains any refusal.
 	/// </summary>
 	public bool IsUpToDate(DeploymentRecord deployment, OperationId operationId, RevisionId revisionId, string targetRoot) {
-		if (deployment.OperationId != operationId || deployment.AppliedRevision != revisionId || File.Exists(journalPath)) return false;
+		var key = Key(deployment.TargetId, deployment.SkillId);
+		// Without a clean mark from a scan, which only Linux can give, the answer is no before anything is read.
+		if (!unedited.ContainsKey(key) || deployment.OperationId != operationId || deployment.AppliedRevision != revisionId ||
+			File.Exists(journalPath)) return false;
 		try {
 			var entries = ReadRegistry();
-			var entry = entries.SingleOrDefault(entry => entry.Key == Key(deployment.TargetId, deployment.SkillId));
+			var entry = entries.SingleOrDefault(entry => entry.Key == key);
 			if (entry is null || ToPublic(entry) != deployment || !SamePath(Path.GetDirectoryName(entry.Path)!, targetRoot)) return false;
 			AssertExclusivePath(entries, entry.Path, entry.Key);
 			PreflightDestination(entry.Path, entry);
