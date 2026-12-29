@@ -1,0 +1,25 @@
+name: Docker hosting acceptance
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: docker-hosting-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    docker-hosting:
+        runs-on: bp-ubuntu-24-x64-2x
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build the image and exercise the Compose deployment
+              run: |
+                  image=$(scripts/build-server-image.sh)
+                  python3 tests/end-to-end/docker_hosting_check.py "$image"

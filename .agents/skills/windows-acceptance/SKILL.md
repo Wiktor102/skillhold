@@ -7,7 +7,7 @@ description: Run or inspect Skillhold's existing Windows acceptance VM native UI
 
 The scripts under `install/windows/acceptance` run the existing Hyper-V VM's
 synthetic `native-smoke`. For product checks on a disposable Windows desktop,
-see the [Stage 10A build and acceptance guide](../../../docs/implementation/stage10a-windows.md).
+see the [Windows build and acceptance guide](../../../docs/implementation/windows-acceptance.md).
 Product installation, enrollment and full-suite testing require explicit user scope.
 
 ## Do: routine smoke

@@ -177,6 +177,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(root), **kwargs)
 
+    # Like GitHub Releases, answer every release address with a redirect to a signed link.
+    def do_GET(self):
+        if self.path.startswith("/signed/"):
+            self.path = self.path.removeprefix("/signed").partition("?")[0]
+            return super().do_GET()
+        location = f"https://{self.headers['Host']}/signed{self.path}"
+        if self.path.startswith("/to-http/"):
+            _, _, http_port, path = self.path.split("/", 3)
+            location = f"http://127.0.0.1:{http_port}/{path}"
+        elif self.path.startswith("/endless/"):
+            location = f"https://{self.headers['Host']}/endless/release.json"
+        self.send_response(302)
+        self.send_header("Location", location + "?signature=synthetic-secret")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
 server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain(sys.argv[3], sys.argv[4])
@@ -1021,7 +1037,7 @@ grep -F 'active release contents changed' "$ROOT/tampered-repair.err" >/dev/null
     fail "modified release repair rewrote registration"
 
 # A different production version remains immutable, even with development
-# key selection. Stage 07 owns production update switches.
+# key selection. The client updater owns production version switches.
 python3 - "$ORIGIN/release.json" <<'PY'
 import json
 import pathlib
@@ -1188,7 +1204,7 @@ if grep -F 'Library__CanonicalRoot=' "$SERVER_CONFIG/server.env" >/dev/null; the
 fi
 
 # A rejected server version change must not rewrite its private TLS or
-# bootstrap settings before Stage 07 takes over version switching.
+# bootstrap settings. The installer does not switch versions.
 SERVER_ENV_BEFORE=$(sha256sum "$SERVER_CONFIG/server.env" | awk '{print $1}')
 cp "$ORIGIN/release.json" "$ROOT/server-release.json.good"
 cp "$ORIGIN/release.sig" "$ROOT/server-release.sig.good"
@@ -1261,6 +1277,21 @@ python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$ORIGIN" >"$RO
 HTTP_SERVER_PID=$!
 sleep 1
 HTTP_ORIGIN=http://127.0.0.1:$HTTP_PORT/0.6.0
+
+# The plain-HTTP target serves a valid signed release, so only the redirect can be refused.
+for redirect in "to-http/$HTTP_PORT" endless; do
+    if run_client install --development --public-key "$ROOT/public-key.pem" --ca-file "$ROOT/tls.crt" \
+        --origin "$ORIGIN_URL/$redirect" --install-root "$ROOT/redirect-app" --config-root "$ROOT/redirect-config" \
+        --data-root "$ROOT/redirect-data" --systemd-user-dir "$ROOT/redirect-units" --no-start \
+        >"$ROOT/redirect.log" 2>&1; then
+        fail "installer accepted an unsafe redirect: $redirect"
+    fi
+    grep -F 'could not download release.json' "$ROOT/redirect.log" >/dev/null || fail "redirect refusal missing: $redirect"
+    ! grep -F synthetic-secret "$ROOT/redirect.log" >/dev/null || fail "installer printed a signed link"
+    [ ! -e "$ROOT/redirect-app" ] || fail "refused redirect left an installation: $redirect"
+done
+! grep -F synthetic-secret "$ROOT/plain-http.log" >/dev/null || fail "installer followed a redirect to plain HTTP"
+[ "$(grep -c 'GET /endless/' "$ROOT/http.log")" = 6 ] || fail "installer did not stop after five redirects"
 cp "$INSTALLER" "$ORIGIN/install.sh"
 curl --fail --silent "$HTTP_ORIGIN/../install.sh" -o "$ROOT/downloaded-install.sh"
 HTTP_APP=$ROOT/http-app

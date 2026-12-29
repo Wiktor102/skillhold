@@ -86,7 +86,8 @@ def native_windows():
 WINUI_FILES = ('Microsoft.UI.Xaml.dll', 'Microsoft.UI.Xaml.Controls.dll',
                'Microsoft.UI.Xaml.Internal.dll', 'Microsoft.UI.Xaml.Controls.pri',
                'Microsoft.ui.xaml.resources.common.dll', 'Microsoft.ui.xaml.resources.19h1.dll',
-               'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll')
+               'Microsoft.WindowsAppRuntime.dll', 'Microsoft.Windows.ApplicationModel.Resources.dll',
+               'Microsoft.Windows.AppLifecycle.winmd')
 
 
 def validate_winui_files(root):
@@ -116,12 +117,14 @@ def validate_pri_dump(dump, expected):
 def stage_winui_resources(tray, root):
     """Root apphost/package resource lookup must see the compiler's resource tree.
 
-    Managed and native runtimes remain isolated. Mirror resource files only,
+    Windows also needs the .winmd files there to pass a Start menu launch to the
+    running tray. Without them the hand-over fails with "Interface not registered".
+    Managed and native runtimes remain isolated. Mirror these files only,
     preserving relative paths and refusing collisions with the agent payload.
     """
     validate_winui_files(tray)
     for source in tray.rglob('*'):
-        if not source.is_file() or source.suffix.lower() not in ('.pri', '.xbf', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.resw'):
+        if not source.is_file() or source.suffix.lower() not in ('.pri', '.winmd', '.xbf', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.resw'):
             continue
         target = root / source.relative_to(tray)
         if target.exists() and target.read_bytes() != source.read_bytes():
@@ -178,7 +181,7 @@ def build(payload, output, version, publisher, thumbprint, development=False, se
         staging = Path(temporary)
         shutil.copytree(payload / 'bin', staging, dirs_exist_ok=True)
         stage_winui_resources(staging / 'tray', staging)
-        for name in ('version.json', 'release-public-key.pem'):
+        for name in ('version.json', 'release-public-key.pem', 'LICENSE.txt'):
             shutil.copy2(payload / name, staging / name)
         for path in staging.rglob('*'):
             if path.is_symlink() or path.suffix.lower() in ('.pfx', '.p12', '.key'):

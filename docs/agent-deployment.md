@@ -14,7 +14,7 @@ If a shared folder disappears from a computer, Skillhold restores it at the next
 
 ## Personal skills
 
-Other personal skills stay on their owning computer. The companion sends their names, locations and the `description` from `SKILL.md` to your server so the dashboard can list them. You can open or edit them while that computer is online. Their contents stay out of shared-library backups. Built-in and plugin-managed skills are read-only.
+Other personal skills stay on their owning computer. The companion sends their names, locations and the `description` from `SKILL.md` to your server so the dashboard can list them. A folder counts as a skill once it has a `SKILL.md` directly inside, so agent caches and empty folders are left out. You can open or edit them while that computer is online. Their contents stay out of shared-library backups. Built-in and plugin-managed skills are read-only.
 
 ## When two copies have the same name
 
@@ -36,6 +36,8 @@ Offline computers apply your choice when they reconnect. If a folder has unsent 
 ## Where Skillhold looks
 
 The companion discovers personal skills under the account it runs as. Project folders are outside its search. See the [discovery matrix](implementation/adapter-capabilities.md) for supported locations and environment overrides. If you customize discovery with a `targets.json` beside `device.json`, restart the companion after editing it. Shared skills still go to the same `.agents/skills` destination.
+
+Shared skills are not copied to `~/.claude/skills`. For Claude Code, link each shared skill into its configured skills folder. A successful sync confirms the files reached disk. A running agent may still need to reload them.
 
 ## Browser drafts
 

@@ -12,7 +12,6 @@ internal sealed class WindowsToastNotifier : IDisposable {
 
 	public bool IsSupported { get; private set; }
 
-	public bool IsRegistered => _registered;
 
 	/// <summary>Why Windows shows no notifications, or null when it does.</summary>
 	public string? Problem { get; private set; } = "Notifications are not available yet.";

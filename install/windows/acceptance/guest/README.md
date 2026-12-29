@@ -2,7 +2,7 @@
 
 Setup only. This proves that an inbox Windows PowerShell 5.1 worker can observe
 its own standard Win32 dialog through UIAutomationClient. It installs no
-product or runtime and does not close any Stage 10A acceptance gate.
+product or runtime and does not close any Windows acceptance gate.
 
 Copy this entire directory into a dedicated Windows guest, for example
 `C:\SkillholdAcceptance\guest`. Use PowerShell Direct only to copy files and

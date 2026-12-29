@@ -5,15 +5,13 @@ server address and choose **Codes match** in Devices after comparing both codes.
 happen on another computer. Installation does not require PowerShell 7, an owner
 password in a download, administrator sync privileges or LocalSystem.
 
-Windows 10 build 19041 or later, x64 and the Windows App Installer component are
-required. Other architectures are unsupported. No production packages have been
-published by Stage 10. Download links appear only for catalog-listed MSIX files.
+Use Windows 11 x64 with Windows App Installer. Follow the certificate instructions in **Add device** before opening the MSIX.
 The [package decision](../../docs/implementation/adr/0011-windows-native-package.md)
 records documentation evidence and the native tests still needed.
 
 The companion uses two retained WinUI 3 windows and a Win32 tray icon.
 Closing a window keeps the tray running; reopen it from the tray or Start.
-[Stage 10A native acceptance](../../docs/implementation/stage10a-windows.md)
+[Windows native acceptance](../../docs/implementation/windows-acceptance.md)
 records build requirements, executable/resource layout and outstanding desktop gates.
 
 Sync and tray run separately as the signed-in user. Quitting the tray leaves the

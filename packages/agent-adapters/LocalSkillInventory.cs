@@ -9,10 +9,9 @@ using Skillhold.SyncCore;
 namespace Skillhold.AgentAdapters;
 
 public enum LocalSkillOrigin {
-	PersonalUnmanaged,
-	PluginManaged,
-	System,
-	Managed,
+	PersonalUnmanaged = 0,
+	// Keep the persisted value used by earlier companion builds.
+	System = 2,
 }
 
 public enum LocalSkillInventoryStatus {
@@ -31,14 +30,13 @@ public sealed record LocalSkillInventoryItem(
 	RevisionId? RevisionId,
 	IReadOnlyList<TargetId> Targets,
 	string? Error = null,
-	SkillId? SourceDiscoveryId = null,
 	string? Directory = null,
 	string? Description = null);
 
 public sealed record LocalSkillPromotion(PortableSkillSnapshot Snapshot, SkillId LocalSkillId, RevisionId LocalRevisionId);
 
 public sealed class LocalSkillRevisionConflictException(RevisionId? currentRevision)
-	: InvalidOperationException("The local skill changed. Read its current revision before editing or importing.") {
+	: InvalidOperationException("The local skill changed. Read its current revision before editing or sharing.") {
 	public RevisionId? CurrentRevision { get; } = currentRevision;
 }
 
@@ -51,6 +49,7 @@ public sealed class LocalSkillRevisionConflictException(RevisionId? currentRevis
 /// </summary>
 public sealed class LocalSkillInventory {
 	private const int IndexVersion = 1;
+	private const string TooLargeError = "The source exceeds the size limits for a skill.";
 	private static readonly ConcurrentDictionary<string, object> Gates = new(
 		OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 	private readonly string root;
@@ -87,23 +86,19 @@ public sealed class LocalSkillInventory {
 		}
 	}
 
-	/// <summary>Refreshes caller-discovered personal entries and managed source metadata.</summary>
+	/// <summary>Refreshes caller-discovered personal entries.</summary>
 	public IReadOnlyList<LocalSkillInventoryItem> List(IEnumerable<LocalSkillDiscovery> discoveries) =>
 		UnderLock(() => ListCore(discoveries));
 
 	private LocalSkillInventoryItem[] ListCore(IEnumerable<LocalSkillDiscovery> discoveries) {
 		ArgumentNullException.ThrowIfNull(discoveries);
 		var seen = new HashSet<string>(StringComparer.Ordinal);
-		foreach (var entry in index.Entries.Values.Where(entry => entry.Origin != LocalSkillOrigin.Managed)) {
+		foreach (var entry in index.Entries.Values) {
 			entry.Targets.Clear();
 		}
 
 		foreach (var discovery in discoveries) {
 			ArgumentNullException.ThrowIfNull(discovery);
-			if (discovery.Origin == LocalSkillOrigin.Managed) {
-				throw new ArgumentException("Managed entries come from the local inventory.", nameof(discoveries));
-			}
-
 			ArgumentException.ThrowIfNullOrWhiteSpace(discovery.Directory);
 			var path = Path.GetFullPath(discovery.Directory);
 			if (IsWithin(root, path)) {
@@ -143,58 +138,13 @@ public sealed class LocalSkillInventory {
 		}
 
 		foreach (var (key, entry) in index.Entries) {
-			if (entry.Origin == LocalSkillOrigin.Managed) {
-				RefreshEntry(entry);
-			} else if (!seen.Contains(key)) {
+			if (!seen.Contains(key)) {
 				entry.Status = LocalSkillInventoryStatus.Missing;
 			}
 		}
 
 		Save();
 		return index.Entries.Values.Select(ToItem).OrderBy(item => item.Name, StringComparer.Ordinal).ToArray();
-	}
-
-	/// <summary>Copies an inventoried unmanaged entry. The source path and bytes are left intact.</summary>
-	public LocalSkillInventoryItem Import(SkillId discoveredId, RevisionId expectedRevision, OperationId operationId) =>
-		UnderLock(() => ImportCore(discoveredId, expectedRevision, operationId));
-
-	private LocalSkillInventoryItem ImportCore(SkillId discoveredId, RevisionId expectedRevision, OperationId operationId) {
-		ValidateOperation(operationId);
-		var signature = $"import:{discoveredId}:{expectedRevision}";
-		var source = GetEntry(discoveredId);
-		if (source.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
-			throw new InvalidOperationException("System and plugin skills cannot be imported.");
-		if (TryReplay(operationId, signature, out var replay)) {
-			return ReplayItem(replay);
-		}
-		if (source.Origin == LocalSkillOrigin.Managed) {
-			throw new InvalidOperationException("This skill is already managed.");
-		}
-
-		RefreshEntry(source);
-		Save();
-		RequireRevision(source, expectedRevision);
-		var sourceSnapshot = ScanCurrent(source);
-		var newId = DeriveSkillId(operationId, "local-import");
-		var newRevision = DeriveRevisionId(operationId, "local-import-revision");
-		var snapshot = CopyAs(sourceSnapshot, newId, newRevision, SkillScope.LocalOnly);
-		var directory = WriteContent(snapshot);
-		var managed = new InventoryEntry {
-			SkillId = newId.ToString(),
-			Directory = directory,
-			Name = snapshot.Name,
-			Origin = LocalSkillOrigin.Managed,
-			Status = LocalSkillInventoryStatus.Available,
-			RevisionId = newRevision.ToString(),
-			Fingerprint = Fingerprint(snapshot),
-			Targets = source.Targets.ToList(),
-			SourceDiscoveryId = discoveredId.ToString(),
-		};
-		index.Entries.Add(ManagedKey(newId), managed);
-		index.Operations.Add(operationId.ToString(), new InventoryOperation(
-			signature, newId.ToString(), newRevision.ToString(), snapshot.Name));
-		Save();
-		return ToItem(managed);
 	}
 
 	/// <summary>Explicit content read on the owning device, bounded by portable library limits.</summary>
@@ -218,7 +168,7 @@ public sealed class LocalSkillInventory {
 	}
 
 	/// <summary>
-	/// Applies a complete local-only snapshot at its owning personal location or managed source.
+	/// Applies a complete local-only snapshot at its owning personal location.
 	/// Complete previous and proposed revisions remain retained for recovery.
 	/// </summary>
 	public LocalSkillInventoryItem Edit(
@@ -254,16 +204,12 @@ public sealed class LocalSkillInventory {
 		} else if (entry.PendingEdit.OperationId != operationId.ToString() || entry.PendingEdit.Signature != signature) {
 			throw new InvalidOperationException("Retry the interrupted save before starting another edit.");
 		}
-		if (entry.Origin == LocalSkillOrigin.PersonalUnmanaged) RejectLinkedAncestors(entry.Directory);
+		RejectLinkedAncestors(entry.Directory);
 		var revision = DeriveRevisionId(operationId, "local-edit-revision");
 		var snapshot = PortableSkillSnapshot.Create(skillId, revision, proposed.Name,
 			proposed.Files, SkillScope.LocalOnly, limits);
-		var directory = WriteContent(snapshot);
-		if (entry.Origin == LocalSkillOrigin.PersonalUnmanaged) {
-			PublishPersonal(entry, snapshot, operationId, signature);
-		} else {
-			entry.Directory = directory;
-		}
+		WriteContent(snapshot);
+		PublishPersonal(entry, snapshot, operationId, signature);
 		entry.Name = snapshot.Name;
 		entry.RevisionId = revision.ToString();
 		entry.Fingerprint = Fingerprint(snapshot);
@@ -278,7 +224,7 @@ public sealed class LocalSkillInventory {
 
 	/// <summary>
 	/// Prepares the same identity for explicit sharing. The caller submits this
-	/// snapshot through the Stage 03 shared mutation queue; this class never submits it.
+	/// snapshot through the shared mutation queue; this class never submits it.
 	/// </summary>
 	public LocalSkillPromotion Promote(SkillId skillId, RevisionId expectedRevision, OperationId operationId) =>
 		UnderLock(() => PromoteCore(skillId, expectedRevision, operationId));
@@ -314,20 +260,7 @@ public sealed class LocalSkillInventory {
 		return new LocalSkillPromotion(CopyAs(local, sharedId, sharedRevision, SkillScope.Shared), skillId, expectedRevision);
 	}
 
-	public string GetSourceDirectory(SkillId skillId) => UnderLock(() => GetSourceDirectoryCore(skillId));
-
-	private string GetSourceDirectoryCore(SkillId skillId) {
-		var entry = GetEntry(skillId);
-		RefreshEntry(entry);
-		Save();
-		if (entry.Status != LocalSkillInventoryStatus.Available) {
-			throw new InvalidOperationException("The local skill source is unavailable.");
-		}
-
-		return entry.Directory;
-	}
-
-	/// <summary>Retains a complete local copy and removes only the owning personal or managed source.</summary>
+	/// <summary>Retains a complete local copy and removes only the owning personal source.</summary>
 	public LocalSkillInventoryItem Delete(SkillId skillId, RevisionId expectedRevision, OperationId operationId) =>
 		UnderLock(() => DeleteCore(skillId, expectedRevision, operationId));
 
@@ -408,16 +341,10 @@ public sealed class LocalSkillInventory {
 		Save();
 	}
 
-	public LocalSkillInventoryItem Save(SkillId skillId, RevisionId expectedRevision,
-		OperationId operationId, PortableSkillSnapshot proposed) => Edit(skillId, expectedRevision, operationId, proposed);
-
-	public LocalSkillPromotion PreparePromotion(SkillId skillId, RevisionId expectedRevision,
-		OperationId operationId) => Promote(skillId, expectedRevision, operationId);
-
 	private InventoryEntry GetEditable(SkillId id) {
 		var entry = GetEntry(id);
-		if (entry.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
-			throw new InvalidOperationException("System and plugin skills are read-only.");
+		if (entry.Origin == LocalSkillOrigin.System)
+			throw new InvalidOperationException("System skills are read-only.");
 		return entry;
 	}
 
@@ -548,10 +475,10 @@ public sealed class LocalSkillInventory {
 		}
 	}
 
-	private T UnderLock<T>(Func<T> action, bool recoverPending = true) {
+	private T UnderLock<T>(Func<T> action) {
 		lock (gate) {
 			index = LoadIndex();
-			if (recoverPending) RecoverPending();
+			RecoverPending();
 			return action();
 		}
 	}
@@ -566,20 +493,16 @@ public sealed class LocalSkillInventory {
 			throw new InvalidDataException("The local inventory index version is unsupported.");
 		}
 
-		foreach (var entry in loaded.Entries.Values) {
-			if (entry is null || !Guid.TryParse(entry.SkillId, out var parsedId) ||
-				entry.Directory is null || entry.Name is null || entry.Targets is null ||
-				(entry.RevisionId is not null && !Guid.TryParse(entry.RevisionId, out _)) ||
-				(entry.SourceDiscoveryId is not null && !Guid.TryParse(entry.SourceDiscoveryId, out _))) {
-				throw new InvalidDataException("The local inventory index contains an invalid entry.");
-			}
+		// Older builds retained managed/plugin records. Forget their metadata without touching
+		// their folders or replaying pending operations against those obsolete sources.
+		foreach (var key in loaded.Entries.Where(pair => pair.Value is not null && !Enum.IsDefined(pair.Value.Origin)).Select(pair => pair.Key).ToArray())
+			loaded.Entries.Remove(key);
 
-			if (entry.Origin == LocalSkillOrigin.Managed) {
-				var expectedParent = Path.Combine(contentRoot, parsedId.ToString("D"));
-				var actualParent = Path.GetDirectoryName(Path.GetFullPath(entry.Directory));
-				if (actualParent is null || !SamePath(actualParent, expectedParent)) {
-					throw new InvalidDataException("A managed local source is outside its content directory.");
-				}
+		foreach (var entry in loaded.Entries.Values) {
+			if (entry is null || !Guid.TryParse(entry.SkillId, out _) ||
+				entry.Directory is null || entry.Name is null || entry.Targets is null ||
+				(entry.RevisionId is not null && !Guid.TryParse(entry.RevisionId, out _))) {
+				throw new InvalidDataException("The local inventory index contains an invalid entry.");
 			}
 		}
 
@@ -587,6 +510,7 @@ public sealed class LocalSkillInventory {
 	}
 
 	private PortableSkillSnapshot Scan(InventoryEntry entry) {
+		if (entry.Error == TooLargeError) throw new PortableLibraryLimitException(TooLargeError);
 		if (entry.Status != LocalSkillInventoryStatus.Available || entry.RevisionId is null) {
 			throw new InvalidOperationException("The local skill source is unavailable or invalid.");
 		}
@@ -631,6 +555,9 @@ public sealed class LocalSkillInventory {
 			entry.Description = scanned.Frontmatter?.Description;
 			entry.Status = LocalSkillInventoryStatus.Available;
 			entry.Error = null;
+		} catch (PortableLibraryLimitException) {
+			entry.Status = LocalSkillInventoryStatus.Invalid;
+			entry.Error = TooLargeError;
 		} catch (PortableLibraryValidationException) {
 			entry.Status = LocalSkillInventoryStatus.Invalid;
 			entry.Error = "The source contains unsupported files or paths.";
@@ -746,7 +673,6 @@ public sealed class LocalSkillInventory {
 		entry.RevisionId is null ? null : new RevisionId(Guid.Parse(entry.RevisionId)),
 		entry.Targets.Select(value => new TargetId(value)).ToArray(),
 		entry.Error,
-		entry.SourceDiscoveryId is null ? null : new SkillId(Guid.Parse(entry.SourceDiscoveryId)),
 		entry.Directory,
 		entry.Description);
 
@@ -757,15 +683,11 @@ public sealed class LocalSkillInventory {
 		Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot.Name + "\n" + snapshot.ManifestFilesJson)));
 
 
-	private static SkillId DeriveSkillId(OperationId operation, string label) =>
-		new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(label + operation))[..16]));
-
 	private static RevisionId DeriveRevisionId(OperationId operation, string label) =>
 		new(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(label + operation))[..16]));
 
 	private static string DiscoveryKey(string path) => DiscoveryPathKey(TargetDiscovery.ComparablePath(path));
 	private static string DiscoveryPathKey(string path) => "discovery:" + NormalizeDiscoveryPath(path);
-	private static string ManagedKey(SkillId id) => "managed:" + id;
 	private string ContentPath(SkillId id, RevisionId revision) =>
 		Path.Combine(contentRoot, id.ToString(), revision.ToString());
 	private string PromotionPath(OperationId operation) => Path.Combine(promotionRoot, operation.ToString());
@@ -778,12 +700,8 @@ public sealed class LocalSkillInventory {
 		path.StartsWith(root + Path.DirectorySeparatorChar,
 			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-	private static bool SamePath(string left, string right) =>
-		string.Equals(Path.GetFullPath(left), Path.GetFullPath(right),
-			OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
 	private static void RejectLinkedSourceAncestors(InventoryEntry entry) =>
-		RejectLinkedAncestors(entry.Directory, includeLeaf: entry.Origin == LocalSkillOrigin.Managed);
+		RejectLinkedAncestors(entry.Directory, includeLeaf: false);
 
 	private static void RejectLinkedAncestors(string path, bool includeLeaf = true) {
 		var fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
@@ -843,7 +761,6 @@ public sealed class LocalSkillInventory {
 		public string? Fingerprint { get; set; }
 		public List<string> Targets { get; set; } = [];
 		public string? Error { get; set; }
-		public string? SourceDiscoveryId { get; set; }
 		/// <summary>Read from SKILL.md on every refresh, so it never outlives the file.</summary>
 		[JsonIgnore]
 		public string? Description { get; set; }

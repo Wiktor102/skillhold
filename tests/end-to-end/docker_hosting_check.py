@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Check Compose hosting: owner setup, proxy trust, recreation, backup and restore.
+
+Usage: docker_hosting_check.py IMAGE. Uses disposable volumes and acts as a reverse proxy
+on the host by sending the headers that such a proxy adds.
+"""
+import base64
+from http.client import HTTPConnection
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from urllib.error import HTTPError
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+import uuid
+
+REPO = Path(__file__).resolve().parents[2]
+PYTHON_IMAGE = 'python:3.14-slim-bookworm@sha256:23c59390fc717bf09f9336908199a0ae75d9c4264bf296123f94ad772fea3b52'
+HOST, SECOND_HOST = 'skillhold.example.invalid', 'second.example.invalid'
+DATA = '/var/lib/skillhold/data'
+SECRET, PASSWORD = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+
+
+def run(*command, check=True, **options):
+    result = subprocess.run([str(part) for part in command], text=True, timeout=180,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+    if check and result.returncode:
+        raise RuntimeError(f'{command[:4]} failed:\n{result.stdout}')
+    return result.stdout.strip()
+
+
+class Deployment:
+    def __init__(self, root, image):
+        self.directory = root / 'deploy'
+        shutil.copytree(REPO / 'deploy', self.directory)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            self.port = sock.getsockname()[1]
+        self.env = dict(os.environ, SKILLHOLD_IMAGE=image, SKILLHOLD_ALLOWED_HOST=f'{HOST};{SECOND_HOST}',
+                        SKILLHOLD_PORT=str(self.port), COMPOSE_PROJECT_NAME='skillhold-test-' + uuid.uuid4().hex[:12],
+                        SKILLHOLD_SUBNET=f'10.253.{secrets.randbelow(256)}', SKILLHOLD_BOOTSTRAP_SECRET='')
+        self.new_volume()
+        self.cookies, self.csrf = CookieJar(DefaultCookiePolicy(secure_protocols=('http',))), None
+        self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies))
+
+    def new_volume(self):
+        self.env['SKILLHOLD_VOLUME'] = 'skillhold-test-' + uuid.uuid4().hex[:12]
+
+    def compose(self, *args, **options):
+        return run('docker', 'compose', *args, cwd=self.directory, env=self.env, **options)
+
+    def inspect(self):
+        return json.loads(run('docker', 'inspect', self.compose('ps', '--all', '--quiet', 'server')))[0]
+
+    def request(self, path, body=None, status=(200,), raw=False, **headers):
+        headers = {'Host': HOST, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json', 'X-CSRF-Token': self.csrf or '',
+                   **{name.replace('_', '-'): value for name, value in headers.items()}}
+        request = Request(f'http://127.0.0.1:{self.port}{path}', None if body is None else json.dumps(body).encode(), headers)
+        try:
+            response = self.opener.open(request, timeout=15)
+        except HTTPError as error:
+            response = error
+        with response:
+            content = response.read()
+            assert response.status in status, f'{path} returned {response.status}, expected {status}'
+            return content if raw else json.loads(content) if content else None
+
+    def login(self):
+        self.csrf = self.request('/api/auth/login', {'password': PASSWORD})['csrfToken']
+
+    def backup_tool(self, backups, script):
+        run('docker', 'run', '--rm', '--network', 'none',
+            '--volumes-from', self.compose('ps', '--all', '--quiet', 'server'),
+            '--mount', f'type=bind,source={backups},target=/backups',
+            '--mount', f'type=bind,source={REPO}/scripts/server-backup.py,target=/backup.py,readonly',
+            '--workdir', '/var/lib/skillhold', PYTHON_IMAGE, 'sh', '-ec', script)
+
+
+def check_proxy(stack):
+    assert stack.compose('exec', '-T', 'server', 'id', '-u') == '1654'
+    assert stack.compose('exec', '-T', 'server', 'cat', '/app/LICENSE') == (REPO / 'LICENSE').read_text().strip()
+    assert stack.request('/', raw=True).count(b'<div id="root"></div>') == 1
+    labels = stack.inspect()['Config']['Labels']
+    assert stack.request('/api/bootstrap')['serverVersion'] == labels['org.opencontainers.image.version']
+    stack.request('/', raw=True, Host=SECOND_HOST)
+    stack.request('/', status=(400,), raw=True, Host='127.0.0.1')
+    stack.request('/', status=(400,), raw=True, X_Forwarded_Proto='http')
+    ports = stack.inspect()['NetworkSettings']['Ports']['8080/tcp']
+    assert [port['HostIp'] for port in ports] == ['127.0.0.1']
+    # The server must not trust forwarded HTTPS from another container.
+    direct = stack.compose('exec', '-T', 'server', 'wget', '-Y', 'off', '-T', '3', '-O', '/dev/null',
+                           '--header', 'X-Forwarded-Proto: https', '--header', 'Host: ' + HOST,
+                           'http://server:8080/api/bootstrap', check=False)
+    assert ' 400 ' in direct, direct
+    print('PASS dashboard behind a host proxy on both allowed hosts; other hosts, peers and plain HTTP refused', flush=True)
+
+
+def check_setup(stack):
+    setup = {'bootstrapSecret': SECRET, 'password': PASSWORD}
+    stack.request('/api/setup', setup, status=(401,), X_Skillhold_Bootstrap=SECRET)
+    stack.env['SKILLHOLD_BOOTSTRAP_SECRET'] = SECRET
+    stack.compose('up', '-d', '--wait')
+    stack.csrf = stack.request('/api/setup', setup, X_Skillhold_Bootstrap=SECRET)['csrfToken']
+    assert all(cookie.name.startswith('__Host-') and cookie.secure for cookie in stack.cookies)
+
+    # The secret stays configured, so it must not create or replace an account again.
+    stack.request('/api/setup', setup, status=(409,), X_Skillhold_Bootstrap=SECRET)
+    stack.login()
+    print('PASS owner setup works once with the configured secret, and never without one', flush=True)
+
+
+def check_websocket(stack):
+    token = stack.request('/hubs/dashboard/negotiate?negotiateVersion=1', {})['connectionToken']
+    connection = HTTPConnection('127.0.0.1', stack.port, timeout=10)
+    connection.request('GET', '/hubs/dashboard?id=' + token, headers={
+        'Host': HOST, 'X-Forwarded-Proto': 'https', 'Cookie': '; '.join(f'{cookie.name}={cookie.value}' for cookie in stack.cookies),
+        'Connection': 'Upgrade', 'Upgrade': 'websocket', 'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': base64.b64encode(secrets.token_bytes(16)).decode()})
+    assert connection.getresponse().status == 101
+    connection.close()
+    print('PASS dashboard WebSocket', flush=True)
+
+
+def check_recovery(stack, backups):
+    contents = {'SKILL.md': b'---\nname: docker-fixture\ndescription: Synthetic fixture\n---\n', 'asset.bin': b'\x00\xff\r\n'}
+    skill = stack.request('/api/library/skills', {
+        'name': 'docker-fixture', 'operationId': str(uuid.uuid4()),
+        'files': [{'relativePath': name, 'contentBase64': base64.b64encode(value).decode()}
+                  for name, value in contents.items()]})
+    path = '/api/library/skills/' + skill['skillId']
+    history = stack.request(path + '/history')
+
+    def check_saved():
+        assert stack.request(path + '/history') == history
+        assert stack.request(path + '/files/asset.bin', raw=True) == contents['asset.bin']
+
+    stack.compose('stop', 'server')
+    assert stack.inspect()['State']['ExitCode'] == 0
+    logs = stack.compose('logs', 'server')
+    assert SECRET not in logs and PASSWORD not in logs
+    stack.backup_tool(backups, f'''
+        python /backup.py backup --server-stopped --database {DATA}/authority.sqlite3 \\
+            --store {DATA}/library-store --destination /backups/bundle
+        python /backup.py verify --bundle /backups/bundle
+        chown -R {os.getuid()} /backups/bundle  # Lets an unprivileged runner clean up.''')
+    stack.compose('up', '-d', '--wait', '--force-recreate')
+    check_saved()
+    print('PASS graceful stop, offline backup and recreation keep the session, history and bytes', flush=True)
+
+    original = stack.env['SKILLHOLD_VOLUME']
+    stack.new_volume()
+    try:
+        stack.compose('stop')
+        stack.compose('create')
+        stack.backup_tool(backups, '''
+            python /backup.py restore --bundle /backups/bundle --destination restoring
+            python -m sqlite3 restoring/authority.sqlite3 "DELETE FROM browser_sessions"
+            python -m sqlite3 restoring/authority.sqlite3 "DELETE FROM pending_pairings"
+            chown -R 1654:1654 restoring
+            mv -T restoring data''')
+        stack.compose('up', '-d', '--wait')
+        assert not stack.request('/api/auth/session')['isAuthenticated']
+        stack.login()
+        check_saved()
+    finally:
+        stack.compose('down', '--volumes')
+        stack.env['SKILLHOLD_VOLUME'] = original
+    print('PASS restore into a fresh volume signs out old sessions and keeps the library', flush=True)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    with tempfile.TemporaryDirectory(prefix='skillhold-docker-') as name:
+        root = Path(name)
+        (root / 'backups').mkdir(mode=0o700)
+        stack = Deployment(root, sys.argv[1])
+        try:
+            stack.compose('up', '-d', '--wait')
+            check_proxy(stack)
+            check_setup(stack)
+            check_websocket(stack)
+            check_recovery(stack, root / 'backups')
+        except BaseException:
+            print(stack.compose('logs', '--tail', '40', check=False), file=sys.stderr)
+            raise
+        finally:
+            stack.compose('down', '--volumes')
+
+
+if __name__ == '__main__':
+    main()

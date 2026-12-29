@@ -57,26 +57,10 @@ public sealed record RevisionFileStoreRequest(
 	IReadOnlyList<SkillFileManifestEntry>? ExpectedManifest = null,
 	RevisionId? TombstoneRevisionId = null);
 
-public enum RevisionStoreOperationState {
-	Staging,
-	Staged,
-	Publishing,
-	Published,
-	DatabaseReady,
-	Acknowledged,
-	Aborted,
-	Corrupt,
-}
-
 public enum RevisionStoreCrashPoint {
-	AfterStagingJournal,
 	AfterFileWrite,
 	AfterStagePrepared,
-	AfterPublicationJournal,
 	AfterPublicationMove,
-	AfterPublishedJournal,
-	AfterDatabaseReady,
-	AfterAcknowledgement,
 }
 
 /// <summary>
@@ -120,32 +104,6 @@ public sealed class RevisionFileStoreCorruptionException(string message, Excepti
 
 public sealed class RevisionFileStoreOperationException(string message)
 	: InvalidOperationException(message);
-
-public sealed record RevisionStoreStageResult(
-	OperationId OperationId,
-	SkillManifest Manifest,
-	RevisionStoreOperationState State,
-	bool AlreadyStaged);
-
-public sealed record RevisionStorePublicationResult(
-	OperationId OperationId,
-	SkillManifest Manifest,
-	RevisionStoreOperationState State,
-	bool AlreadyPublished);
-
-public sealed record RevisionStoreOperation(
-	OperationId OperationId,
-	SkillId SkillId,
-	RevisionId RevisionId,
-	SkillManifest Manifest,
-	RevisionStoreOperationState State,
-	DateTimeOffset CreatedAt,
-	DateTimeOffset UpdatedAt);
-
-public sealed record RevisionStoreRecoveryReport(
-	IReadOnlyList<RevisionStoreOperation> Operations,
-	int RecoveredOperationCount,
-	int DiscardedOperationCount);
 
 public sealed record RevisionStoreFile(
 	SkillFileManifestEntry Manifest,

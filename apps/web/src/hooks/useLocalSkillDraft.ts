@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { localCommand, newLocalCommand, promotedSkillId, type LocalCommand } from "../api/deployments";
+import { localCommand, newLocalCommand, promotedSkillId, SkillTooLargeError, type LocalCommand } from "../api/deployments";
 import { refreshResources } from "../api/queries";
 import type { LibraryFileInput } from "../api/library";
 
 /**
  * One device's skill, read from the device and edited here. The device runs one command at a time. A failed command
- * stays pending, so it can be retried as the same operation.
+ * stays pending, so it can be retried as the same operation, unless the skill is too large for any retry to work.
  */
 export function useLocalSkillDraft({
 	deviceId,
@@ -77,6 +77,7 @@ export function useLocalSkillDraft({
 			} catch (failure) {
 				if (!mounted.current) return;
 				setError(failure);
+				if (failure instanceof SkillTooLargeError) setPending(null);
 			} finally {
 				if (mounted.current) setBusy(false);
 			}

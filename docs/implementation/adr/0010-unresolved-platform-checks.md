@@ -1,6 +1,6 @@
 # ADR-0010: Evidence required for platform claims
 
-- Status: Accepted; current checks are in [implementation status](../PROGRESS.md#not-checked-yet)
+- Status: Accepted; current checks are in the [release checklist](../../../operations/release-checklist.md)
 - Date: 2026-09-21
 
 ## Context
@@ -18,6 +18,4 @@ Keep native Windows projects isolated from portable Linux builds.
 
 ## Consequences
 
-Record current open checks in PROGRESS.md and runnable procedures in the platform
-guides. Use stage handoffs for new evidence when a stage changes state. Historical
-foundation results remain in git history at the commit named in PROGRESS.md.
+Record release requirements in the [release checklist](../../../operations/release-checklist.md) and runnable procedures in the platform guides. Attach results to the relevant PR or release.

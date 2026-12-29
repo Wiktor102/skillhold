@@ -359,7 +359,7 @@ internal sealed class LibraryService(
 			prepared = await PrepareAsync(resolved, request.OperationId, sourceRevision.Provenance, "conflict-resolution", cancellationToken);
 		}
 
-		var response = await mutations.ResolveConflictAsync(
+		return await mutations.ResolveConflictAsync(
 			conflictId,
 			conflict.SkillId,
 			request.ExpectedBaseRevisionId,
@@ -367,11 +367,6 @@ internal sealed class LibraryService(
 			prepared,
 			requestHash,
 			cancellationToken);
-		if (!prepared.IsTombstone) {
-			await storage.CompleteAsync(request.OperationId, cancellationToken);
-		}
-
-		return response;
 	}
 
 	private async Task<LibraryMutationResponse> StoreAndCreateAsync(
@@ -382,9 +377,7 @@ internal sealed class LibraryService(
 		string requestHash,
 		CancellationToken cancellationToken) {
 		var prepared = await PrepareAsync(snapshot, operationId, provenance, source, cancellationToken);
-		var response = await mutations.CreateAsync(prepared, requestHash, cancellationToken);
-		await storage.CompleteAsync(operationId, cancellationToken);
-		return response;
+		return await mutations.CreateAsync(prepared, requestHash, cancellationToken);
 	}
 
 	private async Task<LibraryMutationResponse> StoreAndPublishAsync(
@@ -399,13 +392,11 @@ internal sealed class LibraryService(
 		// The mutation repeats this check inside its acceptance transaction.
 		await mutations.ValidatePublishingScopeAsync(snapshot.SkillId.Value, source, operationId, false, cancellationToken);
 		var prepared = await PrepareAsync(snapshot, operationId, provenance, source, cancellationToken);
-		var response = await mutations.PublishAsync(
+		return await mutations.PublishAsync(
 			prepared,
 			expectedBaseRevisionId,
 			requestHash,
 			cancellationToken);
-		await storage.CompleteAsync(operationId, cancellationToken);
-		return response;
 	}
 
 	private async Task<PortableSkillSnapshot> LoadSnapshotAsync(

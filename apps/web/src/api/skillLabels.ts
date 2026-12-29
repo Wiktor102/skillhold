@@ -1,14 +1,14 @@
 import type { LocalInventory } from "./deployments";
 
 export function isBuiltin(skill: LocalInventory) {
-	return skill.kind === "system" || skill.kind === "plugin";
+	return skill.kind === "system";
 }
 export function isPersonal(skill: LocalInventory) {
-	return skill.kind === "personal" || skill.kind === "managed";
+	return skill.kind === "personal";
 }
 /** A copy whose files belong to its device, so they can change there without changing a shared skill. */
 export function isOwnCopy(skill: LocalInventory) {
-	return isPersonal(skill) && skill.relationship !== "following" && skill.relationship !== "alias";
+	return isPersonal(skill) && skill.relationship !== "following";
 }
 export function isReadyToShare(skill: LocalInventory) {
 	return isOwnCopy(skill) && skill.status === "available" && !!skill.revisionId;
@@ -21,7 +21,5 @@ export function builtinLabel(skill: LocalInventory) {
 		cursor: "Cursor",
 		opencode: "OpenCode"
 	};
-	return [skill.kind === "plugin" ? "Plugin-owned" : "Built-in", ...targets.map(target => names[target] ?? target)].join(
-		" · "
-	);
+	return ["Built-in", ...targets.map(target => names[target] ?? target)].join(" · ");
 }

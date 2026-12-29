@@ -31,7 +31,7 @@ review them before sharing. The app's event text contains only synthetic event
 names, PID/thread, icon size and notification state, never activation arguments.
 
 The probe is unpackaged/self-contained to separate UI/lifetime feasibility from
-Stage 10 MSIX integration. Copy the complete publish directory to a clean VM,
+MSIX integration. Copy the complete publish directory to a clean VM,
 not just the exe. Successful unpackaged execution does not establish packaged
 notification COM identity, root launcher or MSIX resource deployment.
 
@@ -88,7 +88,7 @@ Windows 10 build 19041 baseline. Every item below is currently UNRUN.
 
 ## Migration gates outside this executable
 
-The packaging worker must run the same experiments with the unchanged Stage 10
+The packaging worker must run the same experiments with the existing MSIX
 full-trust identity, root executable and COM/toast declarations, isolated UI/
 agent/updater payloads, and Windows 10 minimum. Verify all XBF/PRI/native DLLs
 survive publish/layout and dependencies on a clean VM. Test Start-menu, startup,
@@ -101,12 +101,11 @@ independent session-agent launch, cancel/timeout/retry, Development HTTP guard,
 status and notification preferences. Reuse existing current-user broker,
 deduplication, catch-up and ACK behavior. Neither the synthetic pipe nor toast
 proves those contracts. Native DPAPI, second-user product IPC, install/repair/
-upgrade/uninstall, signing/trust, updater interruption/recovery and all previous
-Stage 06/07/08/10 production gates remain open.
+upgrade/uninstall, signing/trust, updater interruption/recovery and other production checks remain open.
 
 ## Investigation checks on Linux, 2026-10-20
 
-Base `0341fd18515c1397ced2ed4832a246532844c37d` contains merged Stage 10
+Base `0341fd18515c1397ced2ed4832a246532844c37d` includes the MSIX implementation
 `f351bf5d8bbf2584ac3a4328f8aa114a994dc111`, verified with
 `git merge-base --is-ancestor`. No product source or existing project was edited.
 

@@ -22,6 +22,6 @@ Promotion is a separate, visible action. It validates and copies the current loc
 - Backup and restore do not recover local-only bytes unless the device's own backup policy includes them.
 - Server-mediated local editing needs strict authorization, size limits, and timeouts.
 
-## Checks for later stages
+## Verification
 
-Stages 03 and 04 must prove that local-only bytes never appear in another device's cache, shared snapshot, event payload, or routine log. Stage 05 must make read/edit and promotion distinct actions. Stage 08 must inspect backup contents for accidental local-only data.
+Tests must prove that local-only bytes never appear in another device's cache, shared snapshot, event payload, or routine log. The dashboard must make read/edit and promotion distinct actions. Tests must inspect backup contents for accidental local-only data.

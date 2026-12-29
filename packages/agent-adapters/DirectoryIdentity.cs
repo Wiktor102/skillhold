@@ -22,6 +22,9 @@ internal static partial class DirectoryIdentity {
 		}
 		if (OperatingSystem.IsWindows()) {
 			const uint ShareAll = 7, OpenExisting = 3, BackupSemantics = 0x02000000, OpenReparsePoint = 0x00200000;
+			// CreateFileW needs extended paths even when managed file operations already succeed.
+			if (!path.StartsWith(@"\\?\", StringComparison.Ordinal))
+				path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 			using var handle = CreateFile(path, 0, ShareAll, 0, OpenExisting, BackupSemantics | OpenReparsePoint, 0);
 			if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info)) return null;
 			return string.Create(CultureInfo.InvariantCulture, $"{info.VolumeSerialNumber}:{info.FileIndexHigh}:{info.FileIndexLow}");

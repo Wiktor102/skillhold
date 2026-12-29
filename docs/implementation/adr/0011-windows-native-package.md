@@ -12,10 +12,11 @@ AppContainer application or a Windows service. Fully logged-out sync remains
 unsupported. The Linux installer stays separate.
 
 MSIX meets the documented access and lifecycle requirements. No concrete
-limitation justifies switching to MSI. The runnable
-[prototype source](../../../install/windows/msix-prototype/README.md) packages
-the existing agent/tray and exposes the remaining Windows checks. Source and
-Microsoft documentation establish feasibility, not a passed Windows experiment.
+limitation justifies switching to MSI. The runnable prototype packaged
+the existing agent/tray and exposed the remaining Windows checks. It was removed
+once the production package replaced it; see `install/windows/msix-prototype/` in
+git history at `f5e6d7e`. Source and Microsoft documentation establish
+feasibility, not a passed Windows experiment.
 No Windows build, package registration or desktop session was available here.
 
 ## Findings
@@ -32,14 +33,14 @@ the model; the native gates below still require execution.
 | Notifications                  | Packaged App SDK notifications require a manifest COM server and toast activation CLSID. The executable that calls `Register` must match the COM server. Keep the tray apphost at the package root; current .NET guidance requires a filename rather than a subdirectory in `com:ExeServer`. Match the toast and COM CLSIDs and use `----AppNotificationActivated:`. Verify App SDK Singleton/Main dependencies on a clean VM despite self-contained deployment. [Packaged .NET setup](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-dotnet), [Register requirements](https://learn.microsoft.com/windows/windows-app-sdk/api/winrt/microsoft.windows.appnotifications.appnotificationmanager.register)                                                                                                                     |
 | Startup                        | Packaged desktop startup tasks run at user login after the first application launch. Windows can disable them; the app cannot override a user-disabled task. Production uses `SkillholdStartup` for tray activation, which starts the separate agent. Closing the tray must leave that process running. Show the actual `StartupTask.State`, with Windows Startup settings guidance for a disabled task. [Desktop extensions](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/desktop-to-uwp-extensions), [StartupTask](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.startuptask)                                                                                                                                                                                                                                                               |
 | Package replacement            | The package store is protected. A separate helper must quiesce owned processes and use Windows deployment, never rename or overwrite installed package binaries. `PackageManager.AddPackageAsync` deploys for the current user. An unpackaged helper can instead invoke the fixed Appx `Add-AppxPackage -Path` operation through inbox Windows PowerShell. This does not require users to install PowerShell 7. Copy the helper and its complete runtime outside the package before replacement, use an owned directory and fixed local paths, reverify signed-release trust, preserve durable job state and report deployment errors. [PackageManager](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.packagemanager.addpackageasync), [Appx deployment](https://learn.microsoft.com/en-us/powershell/module/appx/add-appxpackage?view=windowsserver2025-ps) |
-| Upgrade and recovery           | Updates retain the package family identity and publisher. Preserve full product version separately from numeric package version. Normal replacement must require increasing numeric versions. The deployment API offers explicit downgrade flags, but Stage 07 file-tree rollback cannot be reused. Do not promise automatic post-install downgrade or undo data/schema changes. Distinguish a deployment failure from a successful deployment whose restarted agent fails health checks. [Deployment options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.deploymentoptions), [Appx deployment](https://learn.microsoft.com/en-us/powershell/module/appx/add-appxpackage?view=windowsserver2025-ps)                                                                                                                                                       |
+| Upgrade and recovery           | Updates retain the package family identity and publisher. Preserve full product version separately from numeric package version. Normal replacement must require increasing numeric versions. The deployment API offers explicit downgrade flags, but Linux file-tree rollback cannot be reused. Do not promise automatic post-install downgrade or undo data/schema changes. Distinguish a deployment failure from a successful deployment whose restarted agent fails health checks. [Deployment options](https://learn.microsoft.com/en-us/uwp/api/windows.management.deployment.deploymentoptions), [Appx deployment](https://learn.microsoft.com/en-us/powershell/module/appx/add-appxpackage?view=windowsserver2025-ps)                                                                                                                                                          |
 | Signing                        | Sign the MSIX using a certificate whose subject matches the manifest publisher. Production needs a trusted signing certificate; development requires an explicit disposable-account trust step. Keep private keys outside Git. Windows package signing supplements the pinned signed release manifest and cannot replace its version/platform/hash/protocol policy. [MSIX signing](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview)                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The broad file virtualization opt-out works from Windows 10 version 1903.
 The package minimum is Windows 10 build 19041 because the existing tray targets
 that API level. No claim is made about unsupported Windows releases or arm64.
 The restricted capability needs review if Store distribution is introduced;
-this stage uses directly distributed signed packages. Production and development
+Skillhold uses directly distributed signed packages. Production and development
 must use distinct package identities and trust policies.
 
 ## Prototype boundary
@@ -69,7 +70,7 @@ lifecycle contract. Production packaging uses the single `SkillholdStartup`
 activation described above and owns graphical pairing. The coordinator owns
 numeric version mapping, release trust and update-state integration. The
 Windows application worker owns lifecycle and first-run UI. The feasibility
-worker owns only this ADR and `install/windows/msix-prototype/`.
+worker owned only this ADR and the prototype.
 
 ## Native gates
 
@@ -89,9 +90,7 @@ processes, interrupted deployment, failed health check, helper survival and
 honest recovery reporting. An Appx or process CI check does not close desktop
 or physical-device gates.
 
-These checks remain unverified. The Stage 08 production signing, HTTPS,
-backup/restore and physical-device gates and the Stage 06/07 interactive native
-gates remain open until their recorded acceptance evidence closes them.
+Record native results against the [release checklist](../../../operations/release-checklist.md).
 
 After registration, the external helper starts the registered agent with explicit
 retained roots and restores the tray through the package family/application ID,

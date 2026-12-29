@@ -22,6 +22,6 @@ Adding an optional field or capability is compatible when old clients can ignore
 - A build needs the .NET and Node toolchains when refreshing API types.
 - Bootstrap must stay small and safe to expose before login.
 
-## Checks for later stages
+## Verification
 
-Stage 00 CI must run the API drift check. Stages 01 and 03 must test no-overlap, retryable errors, stale revision errors, and duplicate operation IDs. Stage 07 must use the protocol range when deciding whether an update is safe.
+CI must run the API drift check. Tests must test no-overlap, retryable errors, stale revision errors, and duplicate operation IDs. The updater must use the protocol range when deciding whether an update is safe.

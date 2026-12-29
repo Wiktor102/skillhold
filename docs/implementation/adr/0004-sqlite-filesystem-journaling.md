@@ -28,9 +28,15 @@ The implementation must document the actual durability guarantees of SQLite, POS
 - A brief period can exist where metadata says an operation is prepared but a target is not applied. Status must report that difference.
 - Restore and backup procedures must include journal state or prove that only completed snapshots are included.
 
-## Checks for later stages
+## Update, 2026-12-25: server revisions no longer use a journal
 
-Stages 02 and 03 must inject process termination after each journal transition on Linux and Windows where available. Stage 04 must test copy, symlink, and junction paths separately. Stage 08 must test a backup taken from a consistent journal point and restore it into a fresh server.
+Published revisions never change, so the server does not need a journal to save them. It writes and flushes a private stage, renames it into the revision directory, then commits the SQLite transaction. That commit is the point where the revision counts as saved. A retry checks an existing revision directory and reuses it if it is identical. Startup only clears stages. Damaged or missing content is reported when it is read. Client deployment journals are unchanged.
+
+Existing stores stay readable without migration, and their old journal files are kept but ignored. Older servers require a journal for every committed revision, so they refuse to start once this version has saved one. Rolling back needs a database and store backup from before the update.
+
+## Verification
+
+Tests must inject process termination after each journal transition on Linux and Windows where available. Tests must test copy, symlink, and junction paths separately. Tests must test a backup taken from a consistent journal point and restore it into a fresh server.
 
 ## Retained folders
 

@@ -130,12 +130,7 @@ public sealed class DeploymentCoordinator {
 	private async Task<IReadOnlyList<Skillhold.AgentAdapters.LocalSkillInventoryItem>> ReportInventoryAsync(
 		DeploymentScanResult scan, CancellationToken ct) {
 		var owned = (await engine.ListAsync(ct)).Where(d => !scan.Issues.Any(i => i.Deployment == d) && !scan.Edits.Any(e => e.Deployment == d)).ToArray();
-		var items = local.List(DiscoverLocalEntries(owned));
-		var aliases = new HashSet<Guid>();
-		foreach (var item in items.Where(i => i.SourceDiscoveryId is not null && i.Status == LocalSkillInventoryStatus.Available)) {
-			var original = items.FirstOrDefault(i => i.SkillId == item.SourceDiscoveryId && i.Status == LocalSkillInventoryStatus.Available);
-			if (original is not null && Equivalent(local.Read(item.SkillId), local.Read(original.SkillId))) aliases.Add(item.SkillId.Value);
-		}
+		var items = local.List(DiscoverLocalEntries(owned, await SharedSkillFoldersAsync(ct)));
 		// Discovery omits clean owned folders. Retained inventory metadata for
 		// those paths is provenance, not a second missing personal copy.
 		var personalItems = items.Where(item => !owned.Any(deployment => item.Directory is not null &&
@@ -146,23 +141,12 @@ public sealed class DeploymentCoordinator {
 				var association = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == item.SkillId.Value);
 				if (dirtyDeployment is not null && association.Value is null)
 					association = new(dirtyDeployment.Deployment.SkillId.Value, new(item.SkillId.Value, "following"));
-				if (association.Value is null && item.SourceDiscoveryId is { } sourceId) {
-					var fromSource = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == sourceId.Value);
-					if (fromSource.Value is not null && aliases.Contains(item.SkillId.Value)) association = new(fromSource.Key, new(item.SkillId.Value, "source"));
-				}
-				if (association.Value is null) {
-					var imported = items.FirstOrDefault(i => i.SourceDiscoveryId == item.SkillId && aliases.Contains(i.SkillId.Value));
-					if (imported is not null) {
-						var promoted = policy.Associations.FirstOrDefault(p => p.Value.LocalSkillId == imported.SkillId.Value);
-						if (promoted.Value is not null) association = new(promoted.Key, new(item.SkillId.Value, "source"));
-					}
-				}
-				var relation = aliases.Contains(item.SkillId.Value) && association.Value is null ? "alias" : association.Value?.Relationship;
+				var relation = association.Value?.Relationship;
 				return new Skillhold.Contracts.Transport.LocalSkillInventoryItem(item.SkillId.Value, item.Name, item.RevisionId?.Value,
-					item.Origin switch { LocalSkillOrigin.Managed => "managed", LocalSkillOrigin.PluginManaged => "plugin", LocalSkillOrigin.System => "system", _ => "personal" },
-					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null, item.SourceDiscoveryId?.Value,
+					item.Origin == LocalSkillOrigin.System ? "system" : "personal",
+					item.Status.ToString().ToLowerInvariant(), item.Targets.Count > 0 ? item.Targets[0].Value : null,
 					item.Targets.Select(t => t.Value).ToArray(), item.Directory,
-					relation is "stopped" ? null : association.Value is null ? null : association.Key,
+					relation is null or "stopped" ? null : association.Key,
 					relation is "stopped" ? null : relation, ReportedDescription(item));
 			}).ToArray());
 		// The server refuses reports over 2 MiB. Listing the skills matters more than describing them.
@@ -175,7 +159,7 @@ public sealed class DeploymentCoordinator {
 	private static string? ReportedDescription(Skillhold.AgentAdapters.LocalSkillInventoryItem item) {
 		const int maximum = Skillhold.Contracts.Transport.LocalSkillInventoryItem.MaxDescriptionLength;
 		// The Library labels built-in skills itself.
-		if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) return null;
+		if (item.Origin is LocalSkillOrigin.System) return null;
 		var text = item.Description?.Trim();
 		if (string.IsNullOrEmpty(text)) return null;
 		if (text.Length <= maximum) return text;
@@ -238,7 +222,7 @@ public sealed class DeploymentCoordinator {
 								var retentionCandidate = selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
 									: items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, entryName));
 								if (retentionCandidate is not null) {
-									if (retentionCandidate.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
+									if (retentionCandidate.Origin is LocalSkillOrigin.System)
 										throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
 									localId = retentionCandidate.SkillId.Value; localRevision = retentionCandidate.RevisionId?.Value;
 									if (selection.ExpectedLocalRevisionId is { } expectedLocal) {
@@ -278,7 +262,7 @@ public sealed class DeploymentCoordinator {
 						if (selection.LocalSkillId is not { } discarded || selection.ExpectedLocalRevisionId is not { } expected)
 							throw new DeploymentDirtyException("Read the computer's current version first.");
 						var discardedItem = local.Refresh(new SkillId(discarded));
-						if (discardedItem.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged ||
+						if (discardedItem.Origin is LocalSkillOrigin.System ||
 							!(existing is not null ? SameDeploymentEntry(discardedItem.Directory!, existing.Path) :
 								IsDestination(discardedItem.Directory!, target.DeploymentRoot, state?.Name)))
 							throw new DeploymentOwnershipException("The selected local version does not belong to this shared installation.");
@@ -308,7 +292,7 @@ public sealed class DeploymentCoordinator {
 				SkillId? retireLocal = null;
 				RevisionId? retireRevision = null;
 				if (action is "use-shared" or "use-local-everywhere") {
-					if (candidate?.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged)
+					if (candidate?.Origin is LocalSkillOrigin.System)
 						throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
 					var published = action == "use-local-everywhere" && await sync.IsEditReplaceableAsync(new OperationId(selection.OperationId), ct);
 					if (!published && revision.Value != selection.ExpectedSharedRevisionId) throw new DeploymentDirtyException("The shared revision changed.");
@@ -389,7 +373,7 @@ public sealed class DeploymentCoordinator {
 			foreach (var claim in claims.Where(c => c.SkillId.Value != selection.SkillId))
 				await sync.RetainEditsLocallyAsync(claim.SkillId, ct);
 		}
-		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct)));
+		var items = local.List(DiscoverLocalEntries(await engine.ListAsync(ct), await SharedSkillFoldersAsync(ct)));
 		var item = !capturing && selection.LocalSkillId is { } selected ? items.FirstOrDefault(i => i.SkillId.Value == selected)
 			: items.FirstOrDefault(i => path is not null && SameDeploymentEntry(i.Directory!, path));
 		// A cached revision may have been downloaded before the first installation. A chosen
@@ -399,7 +383,7 @@ public sealed class DeploymentCoordinator {
 			throw new DeploymentDirtyException("The computer-specific copy is unavailable.");
 		}
 		if (item is not null) {
-			if (item.Origin is LocalSkillOrigin.System or LocalSkillOrigin.PluginManaged) {
+			if (item.Origin is LocalSkillOrigin.System) {
 				if (capturing) return items; // Reconciliation reports the conflict for this skill.
 				throw new DeploymentOwnershipException("Built-in and plugin-owned skills cannot change scope.");
 			}
@@ -426,17 +410,12 @@ public sealed class DeploymentCoordinator {
 		SavePolicy();
 	}
 
-	private static bool Equivalent(PortableSkillSnapshot left, PortableSkillSnapshot right) =>
-		PortablePath.GetCollisionKey(left.Name) == PortablePath.GetCollisionKey(right.Name) && left.Files.Count == right.Files.Count &&
-		left.Files.All(file => right.Files.Any(other => file.RelativePath == other.RelativePath && file.Content.Span.SequenceEqual(other.Content.Span) &&
-			(OperatingSystem.IsWindows() || file.IsExecutable == other.IsExecutable)));
-
 	private static bool IsDestination(string path, string root, string? name) => name is not null &&
 		SamePath(Path.GetDirectoryName(path)!, root) && PortablePath.GetCollisionKey(Path.GetFileName(path)) == PortablePath.GetCollisionKey(name);
 
 	private async Task RecordNotificationAsync(DeploymentObservation report, string? skillName, CancellationToken ct) {
 		var entity = StableOperation($"notification-deployment:{report.TargetId}:{report.SkillId:D}").Value;
-		if (report.Status is "applied" or "disabled" or "coupled" or "local" or "retained" or "not-present") {
+		if (report.Status is "applied" or "disabled" or "local" or "retained" or "not-present") {
 			await sync.NotificationJournal.ResolveEntityAsync(entity, ct);
 			return;
 		}
@@ -494,6 +473,8 @@ public sealed class DeploymentCoordinator {
 				}
 			} catch (LocalSkillRevisionConflictException ex) {
 				response = new("conflict", RevisionId: ex.CurrentRevision?.Value, ErrorCode: "local_revision_changed");
+			} catch (PortableLibraryLimitException) {
+				response = new("failed", ErrorCode: "local_skill_too_large");
 			} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or FormatException or PortableLibraryValidationException or KeyNotFoundException or InvalidDataException) {
 				response = new("failed", ErrorCode: "local_command_failed");
 			}
@@ -501,13 +482,33 @@ public sealed class DeploymentCoordinator {
 		}
 	}
 
-	private IEnumerable<LocalSkillDiscovery> DiscoverLocalEntries(IReadOnlyList<DeploymentRecord> owned) {
+	// Folders that hold a shared skill, or sit where one belongs. They stay listed without a
+	// SKILL.md so the owner can still resolve a conflict or see an edit that removed the file.
+	private async Task<Func<string, bool>> SharedSkillFoldersAsync(CancellationToken ct) {
+		var root = targets.Single(t => t.TargetId.Value == "agents").DeploymentRoot;
+		var paths = (await engine.ListAsync(ct)).Select(d => d.Path).Concat(policy.LocalExceptionPaths.Values).ToArray();
+		var names = (await sync.ListSkillStatesAsync(ct)).Where(s => s.TombstoneRevisionId is null).Select(s => s.Name).ToArray();
+		return directory => paths.Any(path => SameDeploymentEntry(path, directory)) || names.Any(name => IsDestination(directory, root, name));
+	}
+
+	private static bool HasSkillFile(string directory) {
+		try {
+			return Directory.EnumerateFiles(directory).Any(file =>
+				string.Equals(Path.GetFileName(file), "SKILL.md", StringComparison.OrdinalIgnoreCase));
+		} catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+			return true; // The inventory reports why it cannot read the folder.
+		}
+	}
+
+	private IEnumerable<LocalSkillDiscovery> DiscoverLocalEntries(IReadOnlyList<DeploymentRecord> owned, Func<string, bool> isShared) {
 		foreach (var target in targets)
 			foreach (var root in target.ConsumedPersonalRoots) {
 				if (!Directory.Exists(root.Path) || HasReparseAncestor(root.Path)) continue;
 				foreach (var directory in Directory.EnumerateDirectories(root.Path)) {
 					if (Path.GetFileName(directory).StartsWith('.') ||
 						owned.Any(d => SamePath(d.Path, directory))) continue;
+					// Agents also keep caches and leftover folders here.
+					if (!HasSkillFile(directory) && !isShared(directory)) continue;
 					yield return new(directory, target.TargetId, root.Kind == SkillRootKind.BuiltIn ? LocalSkillOrigin.System : LocalSkillOrigin.PersonalUnmanaged);
 				}
 

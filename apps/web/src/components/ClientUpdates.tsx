@@ -18,6 +18,11 @@ function count(n: number) {
 	return n + " device" + (n === 1 ? "" : "s");
 }
 
+/** Release candidates are offered, but never chosen for you. */
+function isPrerelease(release: ReleaseSummary) {
+	return release.version.includes("-");
+}
+
 function isWindows(device: DeviceSummary) {
 	return /^win/i.test(device.platform);
 }
@@ -107,14 +112,15 @@ function UpdatePicker({
 	onUpdate: (release: ReleaseSummary, deviceIds: string[]) => void;
 	onClose: () => void;
 }) {
-	const [releaseId, setReleaseId] = useState(initial.release.releaseId);
-	const [checked, setChecked] = useState(initial.ids);
+	const [releaseId, setReleaseId] = useState(isPrerelease(initial.release) ? "" : initial.release.releaseId);
+	const [checked, setChecked] = useState(isPrerelease(initial.release) ? [] : initial.ids);
+	const latest = options.find(option => !isPrerelease(option.release))?.release;
 	const selected = options.find(option => option.release.releaseId === releaseId);
 	const ids = selected?.ids.filter(id => checked.includes(id)) ?? [];
 	return (
 		<Dialog title="Update devices" onClose={onClose} busy={busy}>
 			<p>Offline devices update the next time they connect.</p>
-			{options.map(({ release, reasons, ids }, i) => (
+			{options.map(({ release, reasons, ids }) => (
 				<label className={styles.option} key={release.releaseId}>
 					<input
 						type="radio"
@@ -128,7 +134,8 @@ function UpdatePicker({
 						}}
 					/>
 					<b>{release.version}</b>
-					{i === 0 && <small>Latest</small>}
+					{isPrerelease(release) && <small>Prerelease · choose explicitly</small>}
+					{release === latest && <small>Latest</small>}
 					<span>
 						{ids.length
 							? count(ids.length)
@@ -208,7 +215,8 @@ export function ClientUpdates({
 		const ids = devices.filter((_, i) => !reasons[i]).map(d => d.deviceId);
 		return { release, reasons, ids };
 	});
-	const available = options.find(option => option.ids.length);
+	const stable = options.find(option => option.ids.length && !isPrerelease(option.release));
+	const available = stable ?? options.find(option => option.ids.length);
 	const loadFailed = [releases.error, updates.error].some(error => error && !isNetworkError(error));
 	const mutation = useMutation({
 		mutationFn: async (batches: CreateUpdates[]) => {
@@ -256,7 +264,11 @@ export function ClientUpdates({
 	const detailsDevice = devices.find(device => device.deviceId === detailsId);
 	const details = detailsDevice && problem(detailsDevice);
 	const retryTarget =
-		details && !details.isUnconfirmed ? options.find(option => option.ids.includes(details.job.deviceId)) : undefined;
+		details && !details.isUnconfirmed
+			? (options.find(
+					option => option.ids.includes(details.job.deviceId) && option.release.version === details.job.version
+				) ?? options.find(option => option.ids.includes(details.job.deviceId) && !isPrerelease(option.release)))
+			: undefined;
 	const canReinstall =
 		detailsDevice &&
 		details &&
@@ -329,7 +341,7 @@ export function ClientUpdates({
 					Update failed · Details
 				</button>
 			);
-		const target = options.find(o => o.ids.includes(device.deviceId));
+		const target = options.find(o => !isPrerelease(o.release) && o.ids.includes(device.deviceId));
 		if (target)
 			return (
 				<button
@@ -401,13 +413,15 @@ export function ClientUpdates({
 					>
 						Choose version…
 					</button>
-					<button
-						className={styles.primaryButton}
-						disabled={disabled}
-						onClick={() => submit(available.release, available.ids)}
-					>
-						Update {count(available.ids.length)}
-					</button>
+					{stable && (
+						<button
+							className={styles.primaryButton}
+							disabled={disabled}
+							onClick={() => submit(stable.release, stable.ids)}
+						>
+							Update {count(stable.ids.length)}
+						</button>
+					)}
 				</div>
 			)}
 			{!picker && !details && error && (

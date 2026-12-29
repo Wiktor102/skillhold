@@ -22,14 +22,13 @@ public static class LibraryServiceCollectionExtensions {
 		services.AddSingleton<LibraryMutationStore>();
 		services.AddSingleton<DeviceLibraryObservationStore>();
 		services.AddSingleton<LibraryContent>();
-		services.AddSingleton(sp => new RevisionFileStore(
+		services.AddSingleton(_ => new RevisionFileStore(
 			Path.GetFullPath(options.StoreRoot, contentRoot),
 			new RevisionFileStoreOptions {
 				MaxFileCount = options.MaximumFileCount,
 				MaxFileBytes = options.MaximumFileBytes,
 				MaxTotalBytes = options.MaximumTotalBytes,
-			},
-			timeProvider: sp.GetRequiredService<TimeProvider>()));
+			}));
 		services.AddSingleton<RevisionFileStoreAdapter>();
 		services.AddSingleton<LibraryService>();
 		if (startRuntimeServices) {

@@ -1379,8 +1379,6 @@ export interface components {
 			kind: string;
 			status: string;
 			targetId?: null | string;
-			/** Format: uuid */
-			sourceSkillId?: null | string;
 			targetIds?: null | string[];
 			location?: null | string;
 			/** Format: uuid */

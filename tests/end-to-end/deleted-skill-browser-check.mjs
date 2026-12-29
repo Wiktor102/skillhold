@@ -1,16 +1,16 @@
-// Run against stage05-fixture.py. All files and processes belong to disposable homes.
+// Run against two-device-fixture.py. All files and processes belong to disposable homes.
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { controlClient } from "./stage05-client.mjs";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { launchBrowser } from "./browser-fixture.mjs";
+import { controlClient } from "./two-device-client.mjs";
 const root = resolve(process.argv[2]);
-assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
+assert.ok(root.startsWith("/tmp/skillhold-two-device-"), "Use a disposable fixture root");
 const runtime = JSON.parse(await readFile(join(root, "runtime.json"), "utf8"));
 const evidence = resolve(process.env.EVIDENCE_DIR ?? "docs/implementation/evidence/skill-library-deletion");
 await mkdir(evidence, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.setDefaultTimeout(30_000);
 page.on("dialog", dialog => dialog.accept());

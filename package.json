@@ -33,6 +33,7 @@
 		"format:dotnet:check": "node scripts/format-dotnet.mjs --check",
 		"test:format-hook": "node --test scripts/tests/format-hook.test.mjs",
 		"test:scripts": "node --test \"scripts/tests/*.test.mjs\"",
+		"release": "python3 scripts/release.py",
 		"dev:packages": "node scripts/dev-packages.mjs"
 	},
 	"devDependencies": {

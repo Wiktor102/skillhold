@@ -308,22 +308,33 @@ public sealed class LibraryIntegrationTests {
 		Assert.Empty(list!.Skills);
 	}
 
-	[Fact]
-	public async Task MissingJournalForCommittedRevisionStopsStartup() {
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task UnavailableCommittedRevisionDoesNotStopStartup(bool corrupt) {
 		await using var fixture = await LibraryFixture.CreateAsync();
 		var created = await SendMutationAsync<CreateSkillRequest, LibraryMutationResponse>(
 			fixture, HttpMethod.Post, "/api/library/skills",
-			new(Guid.NewGuid(), "Missing journal", [File("SKILL.md", "synthetic")]));
-		System.IO.File.Delete(Path.Combine(fixture.Root, "store", "journal", $"{created.OperationId:D}.json"));
-
+			new(Guid.NewGuid(), "Synthetic revision", [File("SKILL.md", "synthetic")]));
+		var directory = Path.Combine(fixture.Root, "store", "revisions", created.SkillId.ToString("D"), created.RevisionId!.Value.ToString("D"));
+		if (corrupt) {
+			await System.IO.File.WriteAllTextAsync(Path.Combine(directory, "SKILL.md"), "corrupted");
+		} else {
+			Directory.Delete(directory, recursive: true);
+		}
 		await using var restarted = new LibraryFactory(fixture.Root);
-		Assert.Throws<InvalidDataException>(() => restarted.CreateClient());
+		using var client = restarted.CreateClient();
+		using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
+		login.EnsureSuccessStatusCode();
+		using var response = await client.GetAsync($"/api/library/skills/{created.SkillId:D}/export?revisionId={created.RevisionId:D}");
+		Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+		Assert.Contains(corrupt ? "revision_content_corrupt" : "revision_content_missing", await response.Content.ReadAsStringAsync());
 	}
 
 	[Theory]
-	[InlineData(RevisionStoreCrashPoint.AfterPublishedJournal)]
-	[InlineData(RevisionStoreCrashPoint.AfterDatabaseReady)]
-	[InlineData(RevisionStoreCrashPoint.AfterAcknowledgement)]
+	[InlineData(RevisionStoreCrashPoint.AfterFileWrite)]
+	[InlineData(RevisionStoreCrashPoint.AfterStagePrepared)]
+	[InlineData(RevisionStoreCrashPoint.AfterPublicationMove)]
 	public async Task RetryAcrossCommitBoundariesUsesTheSameRevision(RevisionStoreCrashPoint crashPoint) {
 		var root = Path.Combine(Path.GetTempPath(), $"skillhold-library-crash-{Guid.NewGuid():N}");
 		Directory.CreateDirectory(root);
@@ -350,10 +361,14 @@ public sealed class LibraryIntegrationTests {
 				using var login = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest(OwnerPassword));
 				login.EnsureSuccessStatusCode();
 				var session = await login.Content.ReadFromJsonAsync<SessionResponse>();
-				var store = recoveredFactory.Services.GetRequiredService<RevisionFileStore>();
-				var operation = Assert.Single(await store.ListOperationsAsync());
-				Assert.Equal(crashPoint == RevisionStoreCrashPoint.AfterPublishedJournal
-					? RevisionStoreOperationState.Published : RevisionStoreOperationState.Acknowledged, operation.State);
+				var pending = await client.GetFromJsonAsync<LibraryListResponse>("/api/library/skills");
+				Assert.Empty(pending!.Skills);
+				if (crashPoint == RevisionStoreCrashPoint.AfterPublicationMove) {
+					using var conflict = await SendMutationRawAsync(client, session!.CsrfToken!, HttpMethod.Post,
+						"/api/library/skills", request with { Name = "Different retry" });
+					Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+					Assert.Contains("operation_reused", await conflict.Content.ReadAsStringAsync());
+				}
 				using var retried = await SendMutationRawAsync(
 					client,
 					session!.CsrfToken!,
@@ -363,7 +378,13 @@ public sealed class LibraryIntegrationTests {
 				retried.EnsureSuccessStatusCode();
 				var result = await retried.Content.ReadFromJsonAsync<LibraryMutationResponse>();
 				Assert.Equal("published", result!.Outcome);
-				Assert.Equal(operation.RevisionId.Value, result.RevisionId);
+				using var replay = await SendMutationRawAsync(client, session!.CsrfToken!, HttpMethod.Post, "/api/library/skills", request);
+				replay.EnsureSuccessStatusCode();
+				var replayResult = await replay.Content.ReadFromJsonAsync<LibraryMutationResponse>();
+				Assert.Equal(result.RevisionId, replayResult!.RevisionId);
+				var directories = Directory.EnumerateDirectories(Path.Combine(root, "store", "revisions"))
+					.SelectMany(directory => Directory.EnumerateDirectories(directory));
+				Assert.Equal(result.RevisionId!.Value.ToString("D"), Path.GetFileName(Assert.Single(directories)));
 				var history = await client.GetFromJsonAsync<LibraryHistoryResponse>($"/api/library/skills/{result.SkillId:D}/history");
 				Assert.Equal(result.RevisionId, Assert.Single(history!.Revisions).RevisionId);
 			}

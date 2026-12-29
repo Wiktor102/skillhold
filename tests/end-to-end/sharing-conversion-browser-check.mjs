@@ -1,12 +1,12 @@
-// Run against stage05-fixture.py, using only its disposable homes and server.
+// Run against two-device-fixture.py, using only its disposable homes and server.
 import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { controlClient } from "./stage05-client.mjs";
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+import { launchBrowser } from "./browser-fixture.mjs";
+import { controlClient } from "./two-device-client.mjs";
 const root = resolve(process.argv[2]);
-assert.ok(root.startsWith("/tmp/skillhold-stage05-"), "Use a disposable fixture root");
+assert.ok(root.startsWith("/tmp/skillhold-two-device-"), "Use a disposable fixture root");
 const runtime = JSON.parse(await readFile(join(root, "runtime.json"), "utf8"));
 const a = runtime.devices.find(device => device.label === "A");
 const b = runtime.devices.find(device => device.label === "B");
@@ -25,7 +25,7 @@ for (const device of [a, b]) {
 		await utimes(join(directory, path), 1_600_000_000, 1_600_000_000);
 	}
 }
-const browser = await chromium.launch({ headless: true });
+const browser = await launchBrowser();
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 page.setDefaultTimeout(30_000);

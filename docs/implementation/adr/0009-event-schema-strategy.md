@@ -27,6 +27,6 @@ These are build-time contract checks. Producers do not validate JSON Schema at p
 
 SignalR remains a prompt to fetch state. Durable correctness depends on persisted operations, cursors and HTTP reconciliation rather than successful notification delivery. Event records, schemas and serializer settings must be reviewed together. Adding a producer or changing its fields requires updating the conformance exporter and its schema.
 
-## Checks for later stages
+## Verification
 
 Dropped, duplicate and out-of-order event handling needs behavioral coverage with a server and clients. Editor refresh must preserve unsaved changes, and notification catch-up must use durable activity rather than replaying old success toasts. Schema conformance alone does not verify these behaviors.

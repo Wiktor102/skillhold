@@ -28,8 +28,8 @@ pnpm test:scripts
 pnpm api:check
 pnpm contracts:check
 python3 -m unittest discover -s tests/operations -p 'test_*.py'
-python3 tests/end-to-end/stage08-process-check.py
-python3 tests/end-to-end/stage08-restore-check.py
+python3 tests/end-to-end/two-device-sync-check.py
+python3 tests/end-to-end/server-backup-restore-check.py
 ```
 
 Node 26.12.1, pnpm 11.9.0 and .NET SDK 10.0.404 are pinned. Keep the installed pre-commit formatter enabled. Source, portable tests and API generation use `Skillhold.sln`; Windows native tray tooling runs separately. [Formatting rules](../docs/formatting.md) explain generated files and staged formatting.
@@ -53,13 +53,13 @@ trust chain and cleanup. Fixture mode uses temporary Development keys and an
 explicit MSIX sequence for disposable tests. Do not place fixture artifacts on
 a production trust channel.
 
-Store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
+For GitHub Releases and GHCR, follow [publishing and verifying releases](releasing.md). Its tags have a `v` prefix, which the update catalog and private mirrors omit.
 
-The candidate keeps version 0.7.0 and protocol 1. Identify it by its exact Git commit. Assign a distinct newer release version through the shared version sources before production distribution; do not silently replace an already distributed 0.7.0 archive. No release is published by Stage 08.
+For a private HTTPS mirror, store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
 
 ## First rollout
 
-Install the server as a dedicated unprivileged operator user. These deliberately unusable example origins must be replaced with yours. Save the HTTPS-hosted installer before running it so lifecycle commands remain available:
+For Docker, set up the server with the [Compose hosting guide](docker-hosting.md) and keep the [backup and upgrade steps](docker-maintenance.md) at hand, then continue with the pilot client below. For native hosting, install the server as a dedicated unprivileged operator user. These deliberately unusable example origins must be replaced with yours. Save the HTTPS-hosted installer before running it so lifecycle commands remain available:
 
 ```sh
 curl -fsSL 'https://releases.example.invalid/skillhold/install.sh' -o ./skillhold-install.sh
@@ -80,7 +80,7 @@ sh ./skillhold-install.sh install --origin 'https://releases.example.invalid/ski
   --pair --server 'https://dashboard.example.invalid'
 ```
 
-On Windows, open **Devices > Add device > Windows**, download the package, open it and start Skillhold from the Start menu.
+On Windows, open **Devices > Add device > Windows** and follow the screens. A first install sets up the certificate before the download. Then start Skillhold from the Start menu.
 
 If root is the Linux account running the coding agents, add `--allow-root` to
 the companion install command. Keep `HOME` set to the intended root home and
@@ -118,7 +118,7 @@ Applied indicates verified disk deployment. It does not prove that an already ru
 
 ## Client updates and recovery
 
-Configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
+For GitHub, [import approved versions](releasing.md#offer-an-update-to-existing-devices). For private origins, configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/client-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. For clients without the update health protocol, reinstall through the original installer and preserve configuration and data before using dashboard jobs.
 
 The independent helper verifies, stages, stops the owned lifecycle, switches versioned binaries and checks actual process/version health. Failed health restores the recorded previous installation. Identity, local-only content, outbox, notification journal and tray preferences remain in their original roots. Keep previous binaries until recovery has been verified. A pending or unreadable update journal blocks uninstall and helper replacement; keep recovery registration intact.
 
@@ -130,7 +130,7 @@ Protocol range 1 to 1 controls sync compatibility, independently of product vers
 
 Use the repository's offline backup tool with Python 3.12 or newer. Stop the server and prevent restart for the entire operation. Its `--server-stopped` flag is an operator assertion, not a service stopper. Linux inspects readable descriptors for the same effective user and checks before/after inventories for observed races. Protected same-user processes can deny descriptor access; the tool warns about incomplete visibility and continues scanning accessible descriptors. Other users and hidden process namespaces also remain outside that check. Process inspection cannot prove downtime or make a running-server backup safe.
 
-Back up the configured SQLite database and complete revision store together, including staging and journals. Use backup format 2 with this release. SQLite's backup API folds committed WAL into the copied database. The tool checks database integrity and hashes every regular file. It rejects links and special files and restores only into a new destination. Back up protected server configuration, TLS material and signing configuration separately under equivalent access controls; these are not inside the bundle.
+Back up the configured SQLite database and complete revision store together, including staging and any legacy journals. New revisions use durable files followed by a SQLite commit; startup discards leftover staging directories and ignores legacy revision-store journals and `state.json`. To roll back to a server that requires revision-store journals, restore a matching database and store backup from before this change. Use backup format 2 with this release. SQLite's backup API folds committed WAL into the copied database. The tool checks database integrity and hashes every regular file. It rejects links and special files and restores only into a new destination. Back up protected server configuration, TLS material and signing configuration separately under equivalent access controls; these are not inside the bundle.
 
 ```sh
 systemctl --user stop skillhold-server.service

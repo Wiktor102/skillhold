@@ -1,5 +1,6 @@
 using System.Net;
 using Skillhold.Contracts;
+using Skillhold.ReleaseTrust;
 
 namespace Skillhold.Updater;
 
@@ -9,12 +10,20 @@ public static class ReleaseDownload {
 	private static readonly TimeSpan[] RetryPauses = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
 	private static readonly TimeSpan StalledAfter = TimeSpan.FromMinutes(1);
 
+	/// <summary>
+	/// Follows redirects because GitHub Releases answers every download with one. .NET never follows HTTPS to plain HTTP.
+	/// The host is not restricted: the signed hash decides what is accepted, and a renamed GitHub host must not strand installed clients.
+	/// </summary>
+	public static HttpClientHandler CreateHandler() => new() { AllowAutoRedirect = true, MaxAutomaticRedirections = 5 };
+
 	/// <summary>Downloads the signed artifact, retrying interruptions. The caller still verifies its hash.</summary>
 	public static async Task FetchAsync(UpdateInstallation installation, string version, ReleaseArtifact artifact, string path,
 		CancellationToken token, HttpMessageHandler? handler = null, IReadOnlyList<TimeSpan>? retryPauses = null) {
 		var pauses = retryPauses ?? RetryPauses;
-		using var http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = StalledAfter };
-		var address = new Uri(installation.ReleaseOrigin.TrimEnd('/') + "/" + version + "/" + artifact.FileName);
+		using var http = new HttpClient(handler ?? CreateHandler()) { Timeout = StalledAfter };
+		var origin = installation.ReleaseOrigin.TrimEnd('/') + "/";
+		var tag = origin == ReleaseTrustPolicy.GitHubReleaseOrigin ? "v" + version : version;
+		var address = new Uri(origin + tag + "/" + artifact.FileName);
 		for (var attempt = 0; ; attempt++) {
 			try {
 				await FetchOnceAsync(http, address, artifact, path, token);

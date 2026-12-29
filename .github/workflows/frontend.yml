@@ -17,7 +17,7 @@ concurrency:
 jobs:
     frontend:
         name: Linux frontend
-        runs-on: ubuntu-latest
+        runs-on: bp-ubuntu-24-x64-2x
         timeout-minutes: 20
         steps:
             - name: Check out source

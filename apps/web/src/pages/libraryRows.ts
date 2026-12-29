@@ -207,7 +207,7 @@ export function buildLibraryRows({
 			for (const skill of state?.localSkills ?? []) {
 				const builtin = isBuiltin(skill);
 				// Discarding or deleting a copy leaves a record of it behind, without any files to open.
-				if (skill.relationship === "alias" || skill.status === "missing" || (builtin && !showBuiltins)) continue;
+				if (skill.status === "missing" || (builtin && !showBuiltins)) continue;
 				// Copies tied to a live shared skill are part of that skill. Originals and kept copies stand alone
 				// once sharing ends; wait for the library before deciding that.
 				const independent =

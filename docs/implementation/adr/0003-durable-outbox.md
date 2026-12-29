@@ -24,6 +24,6 @@ Local-only content uses a device-local queue and is never copied into the shared
 - Duplicate requests are expected and must be safe on both client and server.
 - A user can see pending work even when the server is unavailable.
 
-## Checks for later stages
+## Verification
 
-Stage 03 must kill and restart an agent at each outbox transition, drop the response after server acceptance, and reconnect after multiple queued edits. The test must prove that no local edit disappears and that duplicate operation IDs do not create duplicate revisions.
+Tests must kill and restart an agent at each outbox transition, drop the response after server acceptance, and reconnect after multiple queued edits. The test must prove that no local edit disappears and that duplicate operation IDs do not create duplicate revisions.

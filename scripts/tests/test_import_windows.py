@@ -51,7 +51,7 @@ class WindowsImportTests(unittest.TestCase):
         files["version.json"] = json.dumps(fields).encode()
         for name in package_module.WINUI_FILES:
             files['tray/' + name] = b'synthetic native runtime'
-            if name.endswith('.pri'):
+            if name.endswith(('.pri', '.winmd')):
                 files[name] = files['tray/' + name]
         files['tray/Skillhold.Tray.pri'] = b'synthetic embedded XBF index, not a native PRI claim'
         files['Skillhold.Tray.pri'] = files['tray/Skillhold.Tray.pri']
@@ -107,7 +107,8 @@ class WindowsImportTests(unittest.TestCase):
                      "tray/Microsoft.UI.Xaml.dll", "tray/Microsoft.UI.Xaml.Controls.pri",
                      "tray/Microsoft.UI.Xaml.Controls.dll", "tray/Microsoft.UI.Xaml.Internal.dll",
                      "tray/Microsoft.ui.xaml.resources.common.dll", "tray/Microsoft.WindowsAppRuntime.dll",
-                     "tray/Microsoft.Windows.ApplicationModel.Resources.dll", "tray/Skillhold.Tray.pri", "Skillhold.Tray.pri"]:
+                     "tray/Microsoft.Windows.ApplicationModel.Resources.dll", "tray/Skillhold.Tray.pri", "Skillhold.Tray.pri",
+                     "Microsoft.Windows.AppLifecycle.winmd"]:
             with self.subTest(path=path):
                 self.native_bundle(missing=path)
                 with self.assertRaisesRegex(ValueError, "incomplete"):

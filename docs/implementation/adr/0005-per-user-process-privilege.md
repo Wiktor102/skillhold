@@ -22,6 +22,6 @@ Target discovery is limited to configured personal roots. A missing permission, 
 - Some target directories will need a user-approved path override or copy fallback.
 - Server installation and client enrollment remain separate operations.
 
-## Checks for later stages
+## Verification
 
-Stage 06 must verify actual Task Scheduler and user systemd lifecycle behavior. Stage 04 must test restrictive permissions, symlink and junction access, custom roots, and a normal-user failure path. Any requirement for fully logged-out Windows operation needs a separate service-identity ADR.
+Tests must verify Windows startup at sign-in and the Linux systemd user service. Tests must test restrictive permissions, symlink and junction access, custom roots, and a normal-user failure path. Any requirement for fully logged-out Windows operation needs a separate service-identity ADR.

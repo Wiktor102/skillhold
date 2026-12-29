@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { LibraryFileInput } from "../api/library";
-import { bytesToBase64, decodeText, fileBytes, isSafeUploadPath, textFile, updateText } from "../editor/files";
+import { bytesToBase64, decodeText, fileBytes, isSafeUploadPath, isSkillFile, textFile, updateText } from "../editor/files";
 import { parentFolderPaths } from "../editor/fileTree";
 import { splitFrontmatter } from "../editor/frontmatter";
 import { FileOptionsMenu } from "./FileOptionsMenu";
@@ -50,14 +50,12 @@ export function SkillFilesEditor({
 	const folderInput = useRef<HTMLInputElement>(null);
 	const folderUploadHelpId = useId();
 	const file =
-		files.find(item => item.relativePath === selected) ??
-		files.find(item => item.relativePath === "SKILL.md") ??
-		files[0];
+		files.find(item => item.relativePath === selected) ?? files.find(item => isSkillFile(item.relativePath)) ?? files[0];
 	const text = file ? decodeText(file) : null;
 	// SKILL.md files edit frontmatter inline in the shared Markdown editor:
 	// one document, subtle key tinting, Tab stops and key completion.
-	const isSkillFile = file?.relativePath.split("/").at(-1) === "SKILL.md";
-	const previewFrontmatter = preview && isSkillFile && text !== null ? splitFrontmatter(text) : null;
+	const hasFrontmatter = !!file && isSkillFile(file.relativePath.split("/").at(-1) ?? "");
+	const previewFrontmatter = preview && hasFrontmatter && text !== null ? splitFrontmatter(text) : null;
 	useEffect(() => {
 		function save(event: KeyboardEvent) {
 			if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -294,7 +292,7 @@ export function SkillFilesEditor({
 												)
 											}
 											label={`Edit ${file.relativePath}`}
-											inlineFrontmatter={isSkillFile}
+											inlineFrontmatter={hasFrontmatter}
 										/>
 									</div>
 								)}

@@ -27,6 +27,6 @@ The manifest validator rejects traversal, absolute, UNC, device, alternate-data-
 - Whole-skill conflicts are simple and safe, but they can ask a user to resolve unrelated files together. File-level merge is deliberately deferred.
 - Hashing and materialization must preserve raw bytes, line endings, and the declared executable bit where the target supports it.
 
-## Checks for later stages
+## Verification
 
-Stages 02 and 03 must test concurrent edit, rename-versus-edit, delete-versus-edit, retry after a lost acknowledgement, and tombstone handling. Each test must show either convergence or a retained conflict. No test may use wall-clock last-writer-wins as the conflict rule.
+Tests must test concurrent edit, rename-versus-edit, delete-versus-edit, retry after a lost acknowledgement, and tombstone handling. Each test must show either convergence or a retained conflict. No test may use wall-clock last-writer-wins as the conflict rule.
