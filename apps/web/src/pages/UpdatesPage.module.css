@@ -1,0 +1,78 @@
+.page {
+	overflow-wrap: anywhere;
+}
+.page h2 {
+	margin: 2rem 0 0.75rem;
+	font: 600 1.45rem var(--font-display);
+}
+.page dl {
+	margin: 0;
+	background: var(--card);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius-sm);
+}
+.page dl div {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.8rem 1rem;
+	font-weight: 600;
+}
+.page dl div + div {
+	border-top: 1px solid var(--line);
+}
+.page dd {
+	margin: 0;
+	font: 600 0.95rem monospace;
+}
+.page span,
+.page section p {
+	color: var(--ink-soft);
+	font-weight: 400;
+	font-size: 0.9rem;
+	margin: 0.5rem 0;
+}
+.page span {
+	margin-left: 0.5rem;
+}
+.page details {
+	border-top: 1px solid var(--line-strong);
+}
+.page details:last-child {
+	border-bottom: 1px solid var(--line-strong);
+}
+.page summary {
+	padding: 1rem 0.5rem;
+	cursor: pointer;
+	font-weight: 700;
+}
+.page summary::marker,
+.page li::marker {
+	color: var(--brand-strong);
+}
+.page summary:hover {
+	background: var(--paper-deep);
+}
+.page ol {
+	max-width: 48rem;
+	margin: 0 0 1.5rem;
+	padding-inline-start: 2rem;
+}
+.page li + li {
+	margin-top: 0.75rem;
+}
+.page li > div {
+	margin: 0.5rem 0;
+}
+
+@media (max-width: 520px) {
+	.page li > div code {
+		flex-basis: 100%;
+		min-width: 0;
+	}
+	.page summary span {
+		display: block;
+		margin: 0.2rem 0 0 1.15rem;
+	}
+}

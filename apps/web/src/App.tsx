@@ -22,6 +22,7 @@ import { notifySessionChanged, sessionChangedEvent } from "./api/sessionEvents";
 const SkillPage = lazy(() => import("./pages/SkillPage").then(m => ({ default: m.SkillPage })));
 const LocalSkillPage = lazy(() => import("./pages/LocalSkillPage").then(m => ({ default: m.LocalSkillPage })));
 const ActivityPage = lazy(() => import("./pages/ActivityPage").then(m => ({ default: m.ActivityPage })));
+const UpdatesPage = lazy(() => import("./pages/UpdatesPage").then(m => ({ default: m.UpdatesPage })));
 
 function LocalSkillRoute(props: { csrfToken: string | null }) {
 	const { deviceId, skillId } = useParams();
@@ -77,6 +78,7 @@ function SignedInRoutes({ session, onSignedOut }: { session: SessionResponse; on
 				<Route path="library" element={<LibraryRedirect />} />
 				<Route path="settings" element={<LibraryRedirect />} />
 				<Route path="devices" element={<DevicesPage csrfToken={csrfToken} />} />
+				<Route path="updates" element={<UpdatesPage />} />
 				<Route path="activity" element={<ActivityPage />} />
 				<Route path="*" element={<NotFoundPage />} />
 			</Route>
