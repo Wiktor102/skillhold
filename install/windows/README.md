@@ -63,25 +63,28 @@ Production uses a trusted certificate whose
 subject excludes `Development`, with the separate `Skillhold` package identity.
 Development uses `Skillhold.Development`.
 
-On the Windows build host, set these non-secret build parameters:
+On the Windows build host, create `skillhold-dev/windows-packaging.json` under
+the directory printed by `git rev-parse --path-format=absolute --git-common-dir`.
+Save the certificate's public SHA-1 thumbprint there once.
+
+```json
+{ "certificateThumbprint": "<40-character thumbprint>" }
+```
+
+Add a `publisher` field with the exact subject if your certificate differs
+from the default `CN=Skillhold Development`.
 
 ```powershell
-$env:SKILLHOLD_WINDOWS_PUBLISHER = 'CN=Skillhold Development'
-$env:SKILLHOLD_WINDOWS_CERTIFICATE_THUMBPRINT = '<public certificate thumbprint>'
-$env:SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE = '1'
 pnpm restore
 pnpm dev:packages
 ```
 
 Use the pinned toolchain, Windows SDK MakePri/MakeAppx/SignTool, and Visual Studio
 WinUI C# XAML build tools. The UI uses Windows App SDK 2.5.1 with real
-`UseWinUI=true` compilation. Native builds on Linux deliberately fail. Increase
-the sequence for every replacement build of the same product version. The
-launcher reserves it in ignored `.dev/windows-development-sequences.json`; failed
-builds consume their number. Keep the ledger when refreshing or repairing build
-outputs, and coordinate numbers across build hosts. Validated cache reuse keeps
-its existing number. The numeric
-mapping and limits are in [versioning](../../docs/implementation/versioning.md).
+`UseWinUI=true` compilation. Native builds on Linux deliberately fail.
+Each fresh build reserves the next revision in a ledger shared by linked
+worktrees. Failed builds consume their revision. For a package built elsewhere,
+use `SKILLHOLD_WINDOWS_DEVELOPMENT_SEQUENCE` once to start above its revision.
 The build fails if platform signing or trust verification fails. It never creates
 or trusts a certificate itself. Windows SDK pack/sign/resource checks cannot run
 on Linux. The separate Windows workflow is defined but was not triggered here.
