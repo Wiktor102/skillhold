@@ -34,6 +34,14 @@ Published revisions never change, so the server does not need a journal to save 
 
 Existing stores stay readable without migration, and their old journal files are kept but ignored. Older servers require a journal for every committed revision, so they refuse to start once this version has saved one. Rolling back needs a database and store backup from before the update.
 
-## Checks for later stages
+## Verification
 
-Stages 02 and 03 must inject process termination after each journal transition on Linux and Windows where available. Stage 04 must test copy, symlink, and junction paths separately. Stage 08 must test a backup taken from a consistent journal point and restore it into a fresh server.
+Tests must inject process termination after each journal transition on Linux and Windows where available. Tests must test copy, symlink, and junction paths separately. Tests must test a backup taken from a consistent journal point and restore it into a fresh server.
+
+## Retained folders
+
+Prior projected and deployed folders stay in owner-only retention outside watched
+roots because an editor can write through an old open handle after replacement.
+Those late bytes are reachable but are not automatically republished. Include
+retained folders in backups and inspect them before manual cleanup; there is no
+automatic expiry policy.

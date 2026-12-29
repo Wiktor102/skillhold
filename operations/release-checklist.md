@@ -1,6 +1,6 @@
 # Release checklist
 
-Record the candidate commit, platform, command and evidence for each gate. Check a gate only after executing it. [Stage 08 handoff](../docs/implementation/handoffs/08.md) records the current candidate; unresolved native gates prevent a production-ready claim.
+Record the candidate commit, platform, command and evidence for each gate. Check a gate only after executing it. Record results for this build even when an earlier build passed.
 
 - [ ] Pin a reviewed commit and unique release version; verify the PR diff and generated API/event contracts.
 - [ ] Pass locked restore, build, full web/.NET tests, lint, formatting, real formatting-hook regressions and dependency vulnerability queries.
@@ -17,6 +17,15 @@ Record the candidate commit, platform, command and evidence for each gate. Check
 - [ ] Configure dashboard/release HTTPS origins, certificate renewal, trusted proxies, upload limits, VPN/firewall policy and protected server roots.
 - [ ] Verify encrypted backup retention, disk headroom for staging/quarantines/releases and an operator able to execute recovery.
 - [ ] Complete a synthetic two-device pilot, record actual desired/stored/applied revisions, then approve publication and enrollment separately.
+
+## Native and hosting checks
+
+- [ ] Install the published candidate on a clean Windows 11 VM without the App Runtime and on Linux with systemd. Pair both through the HTTPS proxy and sync through credential renewal. Restore an encrypted backup on a fresh host.
+- [ ] Follow the [Windows acceptance guide](../docs/implementation/windows-acceptance.md). Check pairing denial and expiry, credential recovery, startup policy, second-user isolation, filesystem permissions, junctions and recovery after interruption. Retry a rejected update with a pending edit and verify it uploads once.
+- [ ] Check the dashboard and Windows app with keyboard navigation, high contrast and scaling. Test Narrator, Explorer restarts and shutdown on Windows.
+- [ ] Check Linux logout with and without lingering, root service startup after reboot and recovery after an interrupted service update.
+
+## Preparation
 
 Preparation workflows create artifacts only. Publishing a release, production deployment, merging the PR and enrolling personal devices require explicit authorization.
 

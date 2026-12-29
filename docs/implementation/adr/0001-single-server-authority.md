@@ -25,6 +25,6 @@ Machine-local skills remain owned by their device. The server may store inventor
 - The server is a required dependency for shared conflict resolution and for explicit local-only read or edit requests.
 - Backup and restore must cover the server database and canonical snapshot files together.
 
-## Checks for later stages
+## Verification
 
-Stage 01 must reject unauthenticated or stale shared mutations. Stages 02 and 03 must demonstrate that restart, duplicate submission, offline edits, and dropped events do not create a second authority. Stage 08 must verify a restore into a fresh server instance before calling shared data recoverable.
+The server must reject unauthenticated or stale shared mutations. Tests must demonstrate that restart, duplicate submission, offline edits, and dropped events do not create a second authority. Tests must verify a restore into a fresh server instance before calling shared data recoverable.

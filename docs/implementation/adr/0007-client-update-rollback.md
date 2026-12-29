@@ -22,6 +22,6 @@ Update jobs are authenticated owner operations with one durable job per device a
 - The dashboard must distinguish queued, downloading, verifying, restarting, healthy, failed, and rolled-back states.
 - Production signing, key rotation, release hosting, and downgrade policy remain operational inputs rather than test fixtures.
 
-## Checks for later stages
+## Verification
 
-Stage 07 must run real v1 and v2 processes from versioned directories and inject failure after stop, before restart, and during rollback. It must verify invalid signatures, tampered hashes, incompatible protocol ranges, duplicate jobs, offline delivery, locked files, and preservation of pending edits. Stage 08 must test both Linux and Windows process replacement where hosts are available.
+Tests must run real v1 and v2 processes from versioned directories and inject failure after stop, before restart, and during rollback. Tests must verify invalid signatures, tampered hashes, incompatible protocol ranges, duplicate jobs, offline delivery, locked files, and preservation of pending edits. Tests must test both Linux and Windows process replacement where hosts are available.

@@ -224,7 +224,7 @@ public sealed class LocalSkillInventory {
 
 	/// <summary>
 	/// Prepares the same identity for explicit sharing. The caller submits this
-	/// snapshot through the Stage 03 shared mutation queue; this class never submits it.
+	/// snapshot through the shared mutation queue; this class never submits it.
 	/// </summary>
 	public LocalSkillPromotion Promote(SkillId skillId, RevisionId expectedRevision, OperationId operationId) =>
 		UnderLock(() => PromoteCore(skillId, expectedRevision, operationId));

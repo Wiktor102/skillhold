@@ -3,7 +3,6 @@
 - Status: Accepted; Windows 11 package/root/process checks passed, remaining desktop gates open
 - Date: 2026-10-20
 - Exact investigation base: `0341fd18515c1397ced2ed4832a246532844c37d`
-- Branch: `t3/implement-stage-10a`, shared checkout, no parent implementation stack
 
 ## Decision
 
@@ -92,7 +91,7 @@ Treat notification and AppInstance indications as navigation hints, not a second
 sync/start command. Cold activation kind must be observed. The
 [WinUI quickstart](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-quickstart)
 and [packaged .NET setup](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/app-notifications-dotnet)
-are the setup references. Keep the Stage 10 root executable, COM/toast identity
+are the setup references. Keep the MSIX root executable, COM/toast identity
 and manifest arguments. Secondary notification registration and owner exit races
 must pass native checks. On redirect failure, report failure and permit a bounded
 retry after owner exit; never silently declare delivery or create another icon.
@@ -137,7 +136,7 @@ XAML/PRI/native runtime files belong in its isolated payload, not a flattened
 merge with the agent runtime. Packaging and runtime deployment are separate,
 as described by Microsoft's [packaging overview](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/packaging/)
 and [deployment overview](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/deploy-overview).
-A template-generated package must not replace Stage 10's pipeline. The packaging
+A template-generated package must not replace the MSIX pipeline. The packaging
 worker owns resource layout, dependency inspection and unchanged manifest entry
 points after the coordinator accepts this ADR. The UI worker owns app startup,
 windows, dispatcher, tray and activation sequencing. They must not concurrently
@@ -154,8 +153,9 @@ Both OS handles remain for the UI process lifetime. This follows Microsoft's
 [DLL search policy](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-setdefaultdlldirectories)
 and [dependency-load flags](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw).
 PATH, current directory and machine search settings stay unchanged. The
-[handoff](../handoffs/10a.md#native-root-startup-fix-2026-10-23) records the
-controlled failures and executed acceptance separately from this decision.
+[Windows acceptance guide](../windows-acceptance.md) describes the runnable checks.
+The [release checklist](../../../operations/release-checklist.md) records evidence and open checks separately from
+this decision.
 
 ## Preserved behavior
 
@@ -198,8 +198,6 @@ source/static checks and the deliberate non-Windows build guard can run. Native
 XAML build/publish, retained HWND behavior, keyboard menu, DPI/Explorer recovery,
 warm/cold activation, single-instance races and cleanup remain unverified.
 The later Windows worker must also prove unchanged full MSIX payload/COM/startup
-identity, clean-VM dependencies, Windows 10/11 accessibility, retained roots across
+identity, clean-VM dependencies, Windows 11 accessibility, retained roots across
 update, product broker/DPAPI isolation, real separate-agent sync and installation/
-repair/update/uninstall. Every unresolved Stage 06/07/08/09/10 and production gate
-remains open. The coordinator owns progress/handoff updates and acceptance;
-this bounded worker edits only this ADR and the new probe directory.
+repair/update/uninstall.

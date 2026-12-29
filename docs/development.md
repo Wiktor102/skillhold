@@ -121,7 +121,7 @@ release. Local builds identify themselves as `0.7.0-dev.<short-sha>[.dirty]` and
 record the full commit and package-input SHA-256 fingerprint. The fingerprint
 changes across successive dirty edits, unlike the display version. Protocol 1
 and client state schema 1 remain separate. Historical fixtures keep their
-original versions. This stage assigns no public release or update channel.
+original versions. Development builds stay off public update channels.
 
 ## Supply Windows-built packages to a Linux host
 

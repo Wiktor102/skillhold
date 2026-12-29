@@ -36,3 +36,14 @@ Offline computers apply your choice when they reconnect. If a folder has unsent 
 ## Where Skillhold looks
 
 The companion discovers personal skills under the account it runs as. Project folders are outside its search. See the [discovery matrix](implementation/adapter-capabilities.md) for supported locations and environment overrides. If you customize discovery with a `targets.json` beside `device.json`, restart the companion after editing it. Shared skills still go to the same `.agents/skills` destination.
+
+Shared skills are not copied to `~/.claude/skills`. For Claude Code, link each shared skill into its configured skills folder. A successful sync confirms the files reached disk. A running agent may still need to reload them.
+
+## Browser drafts
+
+Shared drafts use IndexedDB and a per-tab identity so they can survive reload and
+sign-in. Browser quotas, eviction and storage restrictions can prevent persistence.
+Local-only drafts stay in memory because their contents must remain private to
+the owning computer's explicit editing session. Leaving after confirmation drops
+that browser draft. Closed tabs can leave shared drafts in storage; no automatic
+expiry policy is defined.

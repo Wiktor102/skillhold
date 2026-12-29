@@ -1,9 +1,5 @@
 # Product versioning convention
 
-This is the convention for stages 09 onward. Stage 09 implements the authoritative
-version source and build identification. Examples below do not assign the next
-release number or claim that a release already exists.
-
 ## Product versions
 
 - Use Semantic Versioning: `MAJOR.MINOR.PATCH`.
@@ -14,7 +10,7 @@ release number or claim that a release already exists.
 - Local builds use `0.8.0-dev.<short-sha>`. Append `.dirty` when the checkout has uncommitted source changes. Record the full source commit separately.
 - Development versions are identification, not an ordered public update channel. Production installation and updates must reject development artifacts and development trust keys.
 
-Choose one authoritative product-version source in Stage 09. Derive server and
+Use the repository’s [VERSION](../../VERSION) file. Derive server and
 companion versions, package metadata, manifests, GitHub tags and container tags
 from it. Existing tooling/package versions must be reconciled deliberately;
 do not change historical fixture versions or already distributed bytes just to
@@ -27,13 +23,7 @@ The sync protocol version remains independent. A product patch does not require
 a protocol increment. Document supported protocol ranges and local-state schema
 compatibility separately, including rollback constraints.
 
-Stage 10 defines and tests the mapping to the chosen Windows installer's numeric
-version rules. Preserve the full product version in display/build metadata,
-avoid collisions between development, release-candidate and stable packages,
-and demonstrate upgrade ordering. Do not assume that a SemVer string can be
-used directly as an MSIX or MSI package version.
-
-Stage 10 uses MSIX and `WindowsPackageVersion.ToNumeric` as the sole mapping.
+MSIX packages use `WindowsPackageVersion.ToNumeric` as the sole mapping.
 The four numeric components are `MAJOR+1.MINOR.PATCH.REVISION`. The offset keeps
 pre-1.0 product versions valid because MSIX requires a nonzero first component.
 Product major is bounded at 65534; minor and patch are bounded at 65535.
@@ -51,15 +41,15 @@ under the package lock, including failed builds; it rejects repeated/lower
 reservations. Preserve that ledger and coordinate sequences across build hosts. Automatic updates reject dev
 source versions; local dev replacement is an explicit MSIX installation.
 
-Stage 09 also records a source/input fingerprint for package freshness. A short
+Development builds record a source/input fingerprint for package freshness. A short
 SHA plus `.dirty` cannot distinguish successive edits to the same dirty checkout.
 Display version identity and stale-download status separately.
 
 ## Release enforcement
 
-Stage 12 accepts a clean tagged source commit, validates every platform artifact
+The release workflow accepts a clean tagged source commit, validates every platform artifact
 against the same product version and protocol metadata, and publishes immutable
 release assets and versioned container images. Signing keys and certificates
 stay outside Git. Test keys and development packages never become public release
 trust. Validate a prerelease before a stable release, and retain the unresolved
-native acceptance gates from Stage 08 until evidence closes them.
+native acceptance gates until evidence closes them.

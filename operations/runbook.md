@@ -57,8 +57,6 @@ For GitHub Releases and GHCR, follow [publishing and verifying releases](releasi
 
 For a private HTTPS mirror, store the exact `release.json`, `release.sig` and all artifacts together. For client update catalogs, host artifacts at `RELEASE_ORIGIN/VERSION/FILENAME`; copy the same manifest and signature into `Skillhold__Updates__CatalogRoot/VERSION`. Installer bootstrap also needs a catalog at the origin root or an explicitly selected version. Never merge manifests generated independently for different platforms. Archive hashes alone do not authenticate releases. See [release trust](../install/trust/README.md).
 
-The candidate keeps version 0.7.0 and protocol 1. Identify it by its exact Git commit. Assign a distinct newer release version through the shared version sources before production distribution; do not silently replace an already distributed 0.7.0 archive. No release is published by Stage 08.
-
 ## First rollout
 
 For Docker, set up the server with the [Compose hosting guide](docker-hosting.md) and keep the [backup and upgrade steps](docker-maintenance.md) at hand, then continue with the pilot client below. For native hosting, install the server as a dedicated unprivileged operator user. These deliberately unusable example origins must be replaced with yours. Save the HTTPS-hosted installer before running it so lifecycle commands remain available:
@@ -120,7 +118,7 @@ Applied indicates verified disk deployment. It does not prove that an already ru
 
 ## Client updates and recovery
 
-For GitHub, [import approved versions](releasing.md#offer-an-update-to-existing-devices). For private origins, configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/stage07-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. Stage 06 clients lack the update health protocol; bootstrap Stage 07 once through owned uninstall/reinstall with preserved config/data before using dashboard jobs.
+For GitHub, [import approved versions](releasing.md#offer-an-update-to-existing-devices). For private origins, configure the server catalog, public key and release origin as described in [client updates](../docs/implementation/client-updates.md). In **Devices**, use **Update N devices** for all eligible devices or **Update to** on one row. **Choose version** lets you select a release and a subset of devices. Offline devices wait. Cancel is available only before claim. For clients without the update health protocol, reinstall through the original installer and preserve configuration and data before using dashboard jobs.
 
 The independent helper verifies, stages, stops the owned lifecycle, switches versioned binaries and checks actual process/version health. Failed health restores the recorded previous installation. Identity, local-only content, outbox, notification journal and tray preferences remain in their original roots. Keep previous binaries until recovery has been verified. A pending or unreadable update journal blocks uninstall and helper replacement; keep recovery registration intact.
 

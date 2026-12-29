@@ -10,7 +10,7 @@ Skillhold is a single-user, self-hosted service for keeping personal coding-agen
 
 See [sharing skills](docs/agent-deployment.md) for skill locations and conflict choices and [server configuration](docs/server-configuration.md) for storage and HTTPS settings.
 
-[Local development guide](docs/development.md) · [Publishing and verifying releases](operations/releasing.md)
+[Development log](docs/DEVLOG.md) · [Local development guide](docs/development.md) · [Publishing and verifying releases](operations/releasing.md)
 
 ## License
 

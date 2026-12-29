@@ -20,17 +20,11 @@ For UI work, follow Skillhold’s existing patterns. Make the primary action and
 
 Put routine implementation notes in the PR (use relevant skill). Update user documentation when someone’s steps change.
 
-Create a handoff only for a stage transition or when explicitly requested. Keep it to decisions, evidence, and remaining work that the next person would otherwise have to reconstruct. They should rather anwser why instead of how.
+Keep project history brief in [the development log](docs/DEVLOG.md). Add an entry only for a significant milestone.
 
 ## CI limitations
 
 Choose and run only those checks that exercise the change. GitHub Actions minutes matter here. Account for automatic runs on push and merge, and honor requests to skip, cancel, or rerun particular jobs. Say exactly what you verified and what remains uncertain.
-
-## Working with stages
-
-For a numbered implementation stage, read the shared brief, the stage prompt, and the previous handoff. Delegate a substantive part of the work (prefer gpt sol medium/low for more important changes and luna xhigh for tightly scoped work). Give each worker a distinct area of ownership or a separate worktree. Assign one owner to migrations and shared contracts, and run migrations sequentially. The coordinating agent reviews the combined diff and runs the stage acceptance checks.
-
-When the stage changes state, update `docs/implementation/PROGRESS.md` and `docs/implementation/handoffs/NN.md`. Record the exact base, why consequential decisions were made, what the checks established, and what remains open.
 
 ## Development
 
@@ -38,7 +32,7 @@ Use the toolchain pinned in `.node-version`, `package.json`, and `global.json`. 
 
 ## Tests
 
-Name tests after what they check. Do not put stage numbers in test names, messages or fixtures.
+Name tests after what they check.
 
 GitHub Actions may be out of minutes, so do not count on CI to catch a failure. Run the checks that cover your change and list them in the PR.
 
