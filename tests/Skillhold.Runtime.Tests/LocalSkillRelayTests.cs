@@ -17,7 +17,8 @@ public sealed class LocalSkillRelayTests {
 
 		var request = Read();
 		var owner = relay.RequestAsync(Device, request, CancellationToken.None);
-		var command = Assert.Single((await held.WaitAsync(Limit)).Commands);
+		Assert.True((await held.WaitAsync(Limit)).Waiting);
+		var command = Assert.Single(relay.Poll(Device).Commands);
 		Assert.Equal(request, command.Request);
 		var response = new LocalSkillCommandResponse("ok", request.SkillId, Guid.NewGuid(), "Synthetic", []);
 		Assert.True(await relay.CompleteAsync(Device, command.RequestId, response));
@@ -30,9 +31,11 @@ public sealed class LocalSkillRelayTests {
 		relay.Poll(Device);
 		using var stopped = new CancellationTokenSource();
 		var owner = relay.RequestAsync(Device, Read(), stopped.Token);
-		Assert.Single((await relay.PollAsync(Device, Long, CancellationToken.None).WaitAsync(Limit)).Commands);
+		Assert.True((await relay.PollAsync(Device, Long, CancellationToken.None).WaitAsync(Limit)).Waiting);
 		await stopped.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => owner);
+		// Nothing is left to run once the owner has given up.
+		Assert.Empty(relay.Poll(Device).Commands);
 	}
 
 	[Fact]
@@ -51,7 +54,7 @@ public sealed class LocalSkillRelayTests {
 
 		using var stopped = new CancellationTokenSource();
 		var owner = relay.RequestAsync(Device, Read(), stopped.Token);
-		Assert.Single((await current.WaitAsync(Limit)).Commands);
+		Assert.True((await current.WaitAsync(Limit)).Waiting);
 		await stopped.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => owner);
 	}
@@ -65,7 +68,7 @@ public sealed class LocalSkillRelayTests {
 		clock.Advance(TimeSpan.FromSeconds(15));
 		using var stopped = new CancellationTokenSource();
 		var owner = relay.RequestAsync(Device, Read(), stopped.Token);
-		Assert.Single((await held.WaitAsync(Limit)).Commands);
+		Assert.True((await held.WaitAsync(Limit)).Waiting);
 		await stopped.CancelAsync();
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => owner);
 

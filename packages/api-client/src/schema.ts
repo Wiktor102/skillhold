@@ -1348,6 +1348,8 @@ export interface components {
 		};
 		LocalSkillCommandListResponse: {
 			commands: components["schemas"]["LocalSkillCommand"][];
+			/** @default false */
+			waiting: boolean;
 		};
 		LocalSkillCommandRequest: {
 			/** Format: uuid */

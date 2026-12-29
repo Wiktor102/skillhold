@@ -126,7 +126,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 	public Task ReportDeploymentsAsync(DeploymentObservationsRequest request, CancellationToken ct) =>
 		SendAsync<object>(HttpMethod.Post, "api/devices/me/deployment/observations", request, ct, allowEmpty: true);
 
-	/// <summary>Current servers hold the request for up to <paramref name="waitSeconds"/>; older ones answer at once.</summary>
+	/// <summary>Current servers hold the request for up to <paramref name="waitSeconds"/> and hand out nothing; older ones answer at once.</summary>
 	public Task<LocalSkillCommandListResponse> PollLocalCommandsAsync(CancellationToken ct, int waitSeconds = 0) =>
 		SendAsync<LocalSkillCommandListResponse>(HttpMethod.Get, "api/devices/me/deployment/local-commands" +
 			(waitSeconds > 0 ? $"?waitSeconds={waitSeconds}" : ""), null, ct);

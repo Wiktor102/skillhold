@@ -19,6 +19,7 @@ internal sealed class BackgroundServiceRunner(
 	private readonly SemaphoreSlim wake = new(0);
 	private volatile bool syncRequested;
 	private Task<LocalSkillCommandListResponse>? commandRequest;
+	private long commandsReceived;
 	private string? lastSummary;
 	private readonly IdleMemory memory = new(timeProvider ?? TimeProvider.System);
 	private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
@@ -263,10 +264,16 @@ internal sealed class BackgroundServiceRunner(
 	}
 
 	// The server holds one request open and answers when the owner reads or edits a skill on this computer.
+	// A sync pass can outlast the owner's request, so commands are taken only when they can run at once.
 	private async Task RunArrivedCommandsAsync(DeploymentCoordinator coordinator, CancellationToken cancellationToken) {
 		if (commandRequest is { IsCompleted: true } completed) {
 			commandRequest = null;
-			await coordinator.RunCommandsAsync(await completed, cancellationToken);
+			var received = await completed;
+			if (received.Waiting) received = await api.PollLocalCommandsAsync(cancellationToken);
+			// Older servers hand commands out with the held request. One that sat through a sync pass may
+			// have been reported as failed by now, so it must not change anything.
+			else if (clock.GetElapsedTime(commandsReceived) > TimeSpan.FromSeconds(10)) received = new([]);
+			await coordinator.RunCommandsAsync(received, cancellationToken);
 		}
 		commandRequest ??= RequestCommandsAsync(cancellationToken);
 	}
@@ -276,9 +283,10 @@ internal sealed class BackgroundServiceRunner(
 		var started = clock.GetTimestamp();
 		try {
 			var received = await api.PollLocalCommandsAsync(cancellationToken, waitSeconds: 20);
+			commandsReceived = clock.GetTimestamp();
 			// Older servers never hold the request. Ask those once a second.
 			var early = pause - clock.GetElapsedTime(started);
-			if (received.Commands.Count == 0 && early > TimeSpan.Zero) await Task.Delay(early, cancellationToken);
+			if (!received.Waiting && received.Commands.Count == 0 && early > TimeSpan.Zero) await Task.Delay(early, cancellationToken);
 			return received;
 		} finally {
 			Wake();

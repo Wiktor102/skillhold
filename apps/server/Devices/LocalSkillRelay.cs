@@ -61,12 +61,17 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 		}
 	}
 
-	/// <summary>Answers as soon as a command arrives, or with none after <paramref name="wait"/>.</summary>
+	/// <summary>
+	/// Without a wait, hands out the queued commands. With one, only says whether there is one, as soon as
+	/// it arrives: the device may be busy for longer than the command lives, so it takes it when ready.
+	/// </summary>
 	public async Task<LocalSkillCommandListResponse> PollAsync(Guid deviceId, TimeSpan wait, CancellationToken ct) {
 		var arrival = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 		lock (gate) {
-			var ready = Poll(deviceId);
-			if (ready.Commands.Count > 0 || wait <= TimeSpan.Zero) return ready;
+			if (wait <= TimeSpan.Zero) return Poll(deviceId);
+			RemoveExpired();
+			polls[deviceId] = timeProvider.GetUtcNow();
+			if (pending.Values.Any(p => p.DeviceId == deviceId && !p.Delivered && !p.Abandoned)) return new([], Waiting: true);
 			if (waiting.Remove(deviceId, out var replaced)) replaced.TrySetResult(false);
 			waiting.Add(deviceId, arrival);
 		}
@@ -79,7 +84,7 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 				polls[deviceId] = timeProvider.GetUtcNow();
 			}
 		}
-		return arrived ? Poll(deviceId) : new([]);
+		return new([], arrived);
 	}
 
 	public LocalSkillCommandListResponse Poll(Guid deviceId) {

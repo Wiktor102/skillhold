@@ -43,7 +43,8 @@ public sealed record LocalSkillCommandRequest(
 	string? Name = null, IReadOnlyList<LibraryFileInput>? Files = null);
 
 public sealed record LocalSkillCommand(Guid RequestId, LocalSkillCommandRequest Request);
-public sealed record LocalSkillCommandListResponse(IReadOnlyList<LocalSkillCommand> Commands);
+/// <summary><paramref name="Waiting"/> answers a held request: a command is queued and has not been handed out.</summary>
+public sealed record LocalSkillCommandListResponse(IReadOnlyList<LocalSkillCommand> Commands, bool Waiting = false);
 
 public sealed record LocalSkillCommandResponse(
 	string Status, Guid? SkillId = null, Guid? RevisionId = null, string? Name = null,
