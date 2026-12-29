@@ -92,7 +92,7 @@ public sealed class LocalSnapshot {
 			Name,
 			Scope,
 			files.Select(file => file.ToDocument()).ToArray());
-		return JsonSerializer.Serialize(document, LocalSyncJson.Stored);
+		return JsonSerializer.Serialize(document, LocalSyncJson.Default.LocalSnapshotDocument);
 	}
 
 	public static LocalSnapshot FromJson(
@@ -104,7 +104,7 @@ public sealed class LocalSnapshot {
 
 		LocalSnapshotDocument? document;
 		try {
-			document = JsonSerializer.Deserialize<LocalSnapshotDocument>(json, LocalSyncJson.Stored);
+			document = JsonSerializer.Deserialize(json, LocalSyncJson.Default.LocalSnapshotDocument);
 		} catch (JsonException exception) {
 			throw new PortableLibraryValidationException(
 				PortableLibraryErrorCode.InvalidArchive,
@@ -313,14 +313,7 @@ public sealed record LocalSnapshotDocument(
 	SkillScope Scope,
 	IReadOnlyList<LocalSnapshotFileDocument> Files);
 
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(LocalSnapshotDocument))]
 [JsonSerializable(typeof(string))]
-internal sealed partial class LocalSyncJson : JsonSerializerContext {
-	// Default may not exist yet here: it is initialized in the generated part of this class.
-	public static readonly JsonSerializerOptions Stored = new(JsonSerializerDefaults.General) {
-		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-		WriteIndented = false,
-		TypeInfoResolver = new LocalSyncJson(),
-	};
-}
+internal sealed partial class LocalSyncJson : JsonSerializerContext;

@@ -13,7 +13,7 @@ public static class NativePackageInstallation {
 
 	internal static void RegisterCore(string binaryRoot, string configRoot, string dataRoot, string version) {
 		var metadataPath = Path.Combine(binaryRoot, "native-package.json");
-		var metadata = JsonSerializer.Deserialize<NativePackageMetadata>(File.ReadAllText(metadataPath), ReleaseVerifier.JsonOptions)
+		var metadata = JsonSerializer.Deserialize(File.ReadAllText(metadataPath), UpdaterJson.Default.NativePackageMetadata)
 			?? throw new InvalidDataException("Native package metadata is missing.");
 		if (metadata.SchemaVersion != 1 || metadata.PackageName != (metadata.Development ? "Skillhold.Development" : "Skillhold"))
 			throw new InvalidDataException("Native package identity is unsupported.");
@@ -51,7 +51,7 @@ public static class NativePackageInstallation {
 	public static bool MatchesActivePackage(string binaryRoot, UpdateInstallation installation) {
 		var path = Path.Combine(binaryRoot, "native-package.json");
 		if (!File.Exists(path)) return installation.Lifecycle != "msix";
-		var metadata = JsonSerializer.Deserialize<NativePackageMetadata>(File.ReadAllText(path), ReleaseVerifier.JsonOptions)
+		var metadata = JsonSerializer.Deserialize(File.ReadAllText(path), UpdaterJson.Default.NativePackageMetadata)
 			?? throw new InvalidDataException("Native package metadata is missing.");
 		return metadata.SchemaVersion == 1 && !metadata.Development && metadata.PackageName == "Skillhold" &&
 			metadata.ReleaseOrigin is not null && installation.Lifecycle == "msix" && !installation.DevelopmentPackage &&
@@ -114,6 +114,6 @@ public static class NativePackageInstallation {
 			} catch (FileNotFoundException) { } catch (DirectoryNotFoundException) { }
 		}
 	}
-
-	private sealed record NativePackageMetadata(int SchemaVersion, string PackageName, string Publisher, string? ReleaseOrigin, bool Development);
 }
+
+internal sealed record NativePackageMetadata(int SchemaVersion, string PackageName, string Publisher, string? ReleaseOrigin, bool Development);

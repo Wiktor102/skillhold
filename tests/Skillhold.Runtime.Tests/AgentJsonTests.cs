@@ -15,7 +15,6 @@ public sealed class AgentJsonTests {
 			.Distinct()
 			.ToArray();
 		Assert.True(messages.Length > 15);
-		// Asking for a type without one throws, because the background service has no reflection fallback.
-		Assert.All(messages, type => Assert.Equal(type, AgentJson.Web.GetTypeInfo(type).Type));
+		Assert.All(messages, type => Assert.NotNull(AgentJson.Default.GetTypeInfo(type)));
 	}
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Security.Cryptography;
 using System.Text;
 using Skillhold.Contracts;
@@ -61,7 +62,6 @@ public sealed partial class OwnedDeploymentEngine {
 	private readonly string stateRoot;
 	private readonly string registryPath;
 	private readonly string journalPath;
-	private static readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = StateJson.Default };
 	private readonly DeploymentCrashPoint? crashPoint;
 	// Copies whose last complete read matched the installed files, as a mark that any change invalidates.
 	private readonly Dictionary<string, string> unedited = new(StringComparer.Ordinal);
@@ -305,7 +305,7 @@ public sealed partial class OwnedDeploymentEngine {
 	public Task RecoverAsync(CancellationToken cancellationToken = default) {
 		cancellationToken.ThrowIfCancellationRequested();
 		if (!File.Exists(journalPath)) return Task.CompletedTask;
-		var journal = JsonSerializer.Deserialize<DeploymentJournal>(File.ReadAllText(journalPath), json)
+		var journal = JsonSerializer.Deserialize(File.ReadAllText(journalPath), StateJson.Default.DeploymentJournal)
 			?? throw new IOException("The deployment recovery journal is invalid.");
 		var entries = ReadRegistry();
 		var committed = journal.Next is null
@@ -415,19 +415,19 @@ public sealed partial class OwnedDeploymentEngine {
 		if (!File.Exists(registryPath)) return [];
 		var stamp = ChangeStamp.Read(registryPath, 1);
 		if (stamp is not null && knownRegistry?.Stamp == stamp) return [.. knownRegistry.Value.Entries];
-		var entries = JsonSerializer.Deserialize<List<StoredDeployment>>(File.ReadAllText(registryPath), json)
+		var entries = JsonSerializer.Deserialize(File.ReadAllText(registryPath), StateJson.Default.ListStoredDeployment)
 			?? throw new IOException("The deployment registry is invalid.");
 		knownRegistry = stamp is null ? null : (stamp, [.. entries]);
 		return entries;
 	}
 
-	private void WriteRegistry(List<StoredDeployment> entries) => WriteAtomically(registryPath, entries);
-	private void WriteJournal(DeploymentJournal journal) => WriteAtomically(journalPath, journal);
+	private void WriteRegistry(List<StoredDeployment> entries) => WriteAtomically(registryPath, entries, StateJson.Default.ListStoredDeployment);
+	private void WriteJournal(DeploymentJournal journal) => WriteAtomically(journalPath, journal, StateJson.Default.DeploymentJournal);
 
-	private static void WriteAtomically<T>(string path, T data) {
+	private static void WriteAtomically<T>(string path, T data, JsonTypeInfo<T> type) {
 		var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
 		using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-			JsonSerializer.Serialize(stream, data, json);
+			JsonSerializer.Serialize(stream, data, type);
 			stream.Flush(flushToDisk: true);
 		}
 		if (!OperatingSystem.IsWindows())
@@ -489,7 +489,7 @@ public sealed partial class OwnedDeploymentEngine {
 		}
 	}
 
-	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
 	[JsonSerializable(typeof(List<StoredDeployment>))]
 	[JsonSerializable(typeof(DeploymentJournal))]
 	private sealed partial class StateJson : JsonSerializerContext;

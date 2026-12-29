@@ -6,18 +6,28 @@
     <RootNamespace>Skillhold.Agent</RootNamespace>
     <AssemblyName>Skillhold.Agent</AssemblyName>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- The Linux service is idle almost all the time, so its package favors a small footprint over peak throughput. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
+    <!-- Ship only the library code the service uses. The build fails on code that this could break. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Leave out what only developer tools use. -->
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <DebuggerSupport>false</DebuggerSupport>
     <!-- Ship compiled code, and do not compile it a second time while running. -->
     <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
     <TieredCompilation>false</TieredCompilation>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
-    <!-- Collect after every 2 MB. The default follows the processor's cache and can reach tens of megabytes. -->
-    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="2097152" />
+    <!-- Collect after every 512 KB and compact. The default follows the processor's cache and can reach tens of megabytes. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="524288" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
     <!-- Let idle worker threads sleep at once instead of first spinning for more work. -->
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>

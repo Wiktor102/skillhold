@@ -12,7 +12,6 @@ namespace Skillhold.Agent;
 
 /// <summary>Runs under the same instance lock and sequential loop as shared synchronization.</summary>
 public sealed partial class DeploymentCoordinator {
-	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = StateJson.Default };
 	private readonly BackgroundServiceApiClient api;
 	private readonly BackgroundServiceReconciler sync;
 	private readonly OwnedDeploymentEngine engine;
@@ -37,7 +36,7 @@ public sealed partial class DeploymentCoordinator {
 		snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
 	}
 
-	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
 	[JsonSerializable(typeof(PolicyState))]
 	[JsonSerializable(typeof(IReadOnlyList<DeploymentRecord>))]
 	[JsonSerializable(typeof(TargetDiscoveryOptions))]
@@ -63,11 +62,11 @@ public sealed partial class DeploymentCoordinator {
 
 	private void LoadPolicy() {
 		savedPolicy = File.Exists(PolicyPath) ? File.ReadAllText(PolicyPath) : null;
-		if (savedPolicy is not null) policy = JsonSerializer.Deserialize<PolicyState>(savedPolicy, Json)
+		if (savedPolicy is not null) policy = JsonSerializer.Deserialize(savedPolicy, StateJson.Default.PolicyState)
 			?? throw new InvalidDataException("The computer's skill policy is invalid.");
 	}
 	private void SavePolicy() {
-		var content = JsonSerializer.Serialize(policy, Json);
+		var content = JsonSerializer.Serialize(policy, StateJson.Default.PolicyState);
 		if (content == savedPolicy) return;
 		var temporary = PolicyPath + ".tmp";
 		using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) {
@@ -165,7 +164,7 @@ public sealed partial class DeploymentCoordinator {
 					relation is "stopped" ? null : relation, ReportedDescription(item));
 			}).ToArray());
 		// The server refuses reports over 2 MiB. Listing the skills matters more than describing them.
-		if (JsonSerializer.SerializeToUtf8Bytes(inventory, AgentJson.Web).Length > 2 * 1024 * 1024)
+		if (JsonSerializer.SerializeToUtf8Bytes(inventory, AgentJson.Default.DeploymentInventoryRequest).Length > 2 * 1024 * 1024)
 			inventory = inventory with { LocalSkills = inventory.LocalSkills.Select(skill => skill with { Description = null }).ToArray() };
 		await api.ReportInventoryAsync(inventory, ct);
 		return items;
@@ -380,7 +379,8 @@ public sealed partial class DeploymentCoordinator {
 	}
 
 	private async Task<string> LocalStateFingerprintAsync(CancellationToken ct) =>
-		JsonSerializer.Serialize(await engine.ListAsync(ct), Json) + JsonSerializer.Serialize(policy, Json);
+		JsonSerializer.Serialize(await engine.ListAsync(ct), StateJson.Default.IReadOnlyListDeploymentRecord) +
+		JsonSerializer.Serialize(policy, StateJson.Default.PolicyState);
 
 	// Capture must detach before uploading edits. Reconciliation can also arrive here
 	// after materializing a missing copy or receiving a newer selection.
@@ -602,7 +602,7 @@ public sealed partial class DeploymentCoordinator {
 	private static TargetDiscoveryOptions LoadOptions(string configRoot) {
 		var path = Path.Combine(configRoot, "targets.json");
 		if (File.Exists(path))
-			return JsonSerializer.Deserialize<TargetDiscoveryOptions>(File.ReadAllText(path), Json)
+			return JsonSerializer.Deserialize(File.ReadAllText(path), StateJson.Default.TargetDiscoveryOptions)
 				?? throw new InvalidDataException("Target configuration is empty.");
 		var home = Environment.GetEnvironmentVariable("SKILLHOLD_TARGET_HOME");
 		return string.IsNullOrWhiteSpace(home) ? TargetDiscoveryOptions.ForCurrentUser() : new TargetDiscoveryOptions(home);

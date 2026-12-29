@@ -19,7 +19,7 @@ public interface IMsixDeployment {
 
 public sealed partial class MsixDeployment(UpdateInstallation installation) : IMsixDeployment {
 	public async Task<MsixPackageState> InspectAsync(CancellationToken token) =>
-		JsonSerializer.Deserialize<MsixPackageState>(await RunAsync("inspect", null, token), ReleaseVerifier.JsonOptions)
+		JsonSerializer.Deserialize(await RunAsync("inspect", null, token), UpdaterJson.Default.MsixPackageState)
 		?? throw new InvalidDataException("Windows returned no package state.");
 	public async Task DeployAsync(string archive, CancellationToken token) => _ = await RunAsync("deploy", archive, token);
 	public async Task StartAsync(CancellationToken token) => _ = await RunAsync("start", null, token);

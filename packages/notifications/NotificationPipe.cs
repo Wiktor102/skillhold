@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Skillhold.Notifications;
 
@@ -36,6 +37,14 @@ public sealed record NotificationPipeResponse(
 	NotificationDelivery? Delivery = null,
 	long? AcknowledgedThrough = null);
 
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+	GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(NotificationPipeRequest))]
+[JsonSerializable(typeof(NotificationPipeResponse))]
+internal sealed partial class PipeJson : JsonSerializerContext {
+	public static JsonTypeInfo<T> Type<T>() => (JsonTypeInfo<T>)Default.GetTypeInfo(typeof(T))!;
+}
+
 /// <summary>
 /// User-scoped named-pipe server used by the background agent. The server
 /// handles one framed request per connection, making tray retries naturally
@@ -44,7 +53,6 @@ public sealed record NotificationPipeResponse(
 public sealed class NotificationPipeServer : IAsyncDisposable {
 	private const int InitialMaximumItems = 32;
 	private const int MaximumTrayInstanceIdLength = 64;
-	private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 	private readonly NotificationJournal journal;
 	private readonly Guid deviceId;
 	private readonly string pipeName;
@@ -228,11 +236,6 @@ public sealed class NotificationPipeServer : IAsyncDisposable {
 	private static NotificationPipeResponse ErrorResponse(string error) =>
 		new(NotificationPipeProtocol.Error, NotificationPipeProtocol.Version, false, error);
 
-	internal static JsonSerializerOptions CreateJsonOptions() => new(JsonSerializerDefaults.Web) {
-		DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-		PropertyNameCaseInsensitive = true,
-	};
-
 	internal static async Task<T?> ReadFrameAsync<T>(Stream stream, CancellationToken cancellationToken) {
 		var lengthBytes = new byte[sizeof(int)];
 		await stream.ReadExactlyAsync(lengthBytes, cancellationToken);
@@ -243,7 +246,7 @@ public sealed class NotificationPipeServer : IAsyncDisposable {
 
 		var payload = new byte[length];
 		await stream.ReadExactlyAsync(payload, cancellationToken);
-		return JsonSerializer.Deserialize<T>(payload, JsonOptions);
+		return JsonSerializer.Deserialize(payload, PipeJson.Type<T>());
 	}
 
 	internal static async Task WriteFrameAsync<T>(Stream stream, T value, CancellationToken cancellationToken) {
@@ -257,10 +260,10 @@ public sealed class NotificationPipeServer : IAsyncDisposable {
 	}
 
 	private static bool SerializedFrameFits<T>(T value) =>
-		JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions).Length <= NotificationPipeProtocol.MaximumFrameBytes;
+		JsonSerializer.SerializeToUtf8Bytes(value, PipeJson.Type<T>()).Length <= NotificationPipeProtocol.MaximumFrameBytes;
 
 	private static byte[] SerializeFrame<T>(T value) {
-		var payload = JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions);
+		var payload = JsonSerializer.SerializeToUtf8Bytes(value, PipeJson.Type<T>());
 		if (payload.Length > NotificationPipeProtocol.MaximumFrameBytes) {
 			throw new InvalidDataException("The notification pipe response is outside the permitted size.");
 		}
@@ -286,7 +289,6 @@ public sealed class NotificationPipeServer : IAsyncDisposable {
 /// enrolled user's named pipe owned by the background agent.
 /// </summary>
 public sealed class NotificationPipeClient {
-	private static readonly JsonSerializerOptions JsonOptions = NotificationPipeServer.CreateJsonOptions();
 	private readonly Guid deviceId;
 	private readonly string pipeName;
 

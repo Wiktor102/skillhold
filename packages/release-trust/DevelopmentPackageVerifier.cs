@@ -12,12 +12,18 @@ public sealed record DevelopmentPackageBuild(int SchemaVersion, string SourceCom
 public sealed record VerifiedDevelopmentPackage(DevelopmentPackageBuild Build, ReleaseManifest Manifest,
 	IReadOnlyList<DevelopmentPackageAsset> Assets);
 
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+	GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(ReleaseManifest))]
+[JsonSerializable(typeof(DevelopmentPackageBuild))]
+internal sealed partial class ReleaseJson : JsonSerializerContext;
+
 public static class DevelopmentPackageVerifier {
 	public static async Task<VerifiedDevelopmentPackage> VerifyAsync(string directory, string pinnedPublicKeyPath,
 		CancellationToken cancellationToken = default) {
 		var buildBytes = TrustedReleaseCatalog.ReadBounded(Path.Combine(directory, "catalog.json"), 64 * 1024);
 		ReleaseVerifier.RejectDuplicateProperties(buildBytes);
-		var build = JsonSerializer.Deserialize<DevelopmentPackageBuild>(buildBytes, ReleaseVerifier.JsonOptions)
+		var build = JsonSerializer.Deserialize(buildBytes, ReleaseJson.Default.DevelopmentPackageBuild)
 			?? throw new InvalidDataException("Development build metadata is missing.");
 		if (build.SchemaVersion != 2 || build.SourceCommit is null || build.SourceCommit.Length != 40 ||
 			build.SourceCommit.Any(character => !char.IsAsciiHexDigitLower(character)) ||

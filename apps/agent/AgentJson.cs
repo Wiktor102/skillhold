@@ -9,7 +9,7 @@ namespace Skillhold.Agent;
 /// Everything the background service exchanges with the server. The serializers are generated when it is built:
 /// creating them through reflection costs more time and memory at every start than the synchronization itself.
 /// </summary>
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(BackgroundServiceStatus))]
 [JsonSerializable(typeof(BeginPairingRequest))]
 [JsonSerializable(typeof(BeginPairingResponse))]
@@ -37,10 +37,7 @@ namespace Skillhold.Agent;
 [JsonSerializable(typeof(UpdateCommandResponse))]
 [JsonSerializable(typeof(UpdateJobListResponse))]
 [JsonSerializable(typeof(UpdateJobResponse))]
-internal sealed partial class AgentJson : JsonSerializerContext {
-	// Default may not exist yet here: it is initialized in the generated part of this class.
-	public static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web) { TypeInfoResolver = new AgentJson() };
-}
+internal sealed partial class AgentJson : JsonSerializerContext;
 
 /// <summary>Claiming an update sends an empty object.</summary>
 internal sealed record ClaimUpdateRequest;

@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Skillhold.Contracts.Transport;
 using Skillhold.ReleaseTrust;
 
 namespace Skillhold.Updater;
@@ -14,7 +17,7 @@ public sealed record UpdateInstallation(string InstallRoot, string ConfigRoot, s
 	private static UpdateInstallation? Load(string configRoot, bool allowNativeHelperRepair) {
 		var path = Path.Combine(configRoot, "update-config.json");
 		if (!File.Exists(path)) return null;
-		var result = JsonSerializer.Deserialize<UpdateInstallation>(File.ReadAllText(path), ReleaseVerifier.JsonOptions)
+		var result = JsonSerializer.Deserialize(File.ReadAllText(path), UpdaterJson.Default.UpdateInstallation)
 			?? throw new InvalidDataException("Missing update installation.");
 		result.Validate(allowNativeHelperRepair);
 		return result;
@@ -58,16 +61,33 @@ public sealed record UpdateJournal(Guid JobId, string OldVersion, string Version
 	Skillhold.Contracts.Transport.UpdateCommandResponse Command, string? ErrorCode = null, string? HealthNonce = null, int RollbackAttempts = 0,
 	string? ObservedVersion = null);
 
+internal sealed record InstalledFile(string Path, string Sha256, long SizeBytes, int Mode);
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+	GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(Guid))]
+[JsonSerializable(typeof(InstalledFile[]))]
+[JsonSerializable(typeof(LocalUpdateHealth))]
+[JsonSerializable(typeof(long))]
+[JsonSerializable(typeof(MsixPackageState))]
+[JsonSerializable(typeof(NativePackageMetadata))]
+[JsonSerializable(typeof(UpdateCommandResponse))]
+[JsonSerializable(typeof(UpdateInstallation))]
+[JsonSerializable(typeof(UpdateJournal))]
+internal sealed partial class UpdaterJson : JsonSerializerContext {
+	public static JsonTypeInfo<T> Type<T>() => (JsonTypeInfo<T>)Default.GetTypeInfo(typeof(T))!;
+}
+
 public static class UpdateFiles {
 	public static void Write<T>(string path, T value) {
 		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 		var temporary = path + ".tmp";
 		using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) {
-			JsonSerializer.Serialize(file, value, ReleaseVerifier.JsonOptions);
+			JsonSerializer.Serialize(file, value, UpdaterJson.Type<T>());
 			file.Flush(true);
 		}
 		File.Move(temporary, path, true);
 	}
-	public static T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllText(path), ReleaseVerifier.JsonOptions)
+	public static T Read<T>(string path) => JsonSerializer.Deserialize(File.ReadAllText(path), UpdaterJson.Type<T>())
 		?? throw new InvalidDataException("Invalid update state.");
 }

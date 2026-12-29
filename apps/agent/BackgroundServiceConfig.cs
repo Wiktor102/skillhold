@@ -17,12 +17,7 @@ public sealed record BackgroundServiceConfig(
 	string? PendingCredential = null);
 
 public static partial class BackgroundServiceConfigStore {
-	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
-		WriteIndented = true,
-		TypeInfoResolver = ConfigJson.Default,
-	};
-
-	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true, GenerationMode = JsonSourceGenerationMode.Metadata)]
 	[JsonSerializable(typeof(StoredBackgroundServiceConfig))]
 	private sealed partial class ConfigJson : JsonSerializerContext;
 
@@ -40,9 +35,9 @@ public static partial class BackgroundServiceConfigStore {
 			FileShare.Read | FileShare.Delete,
 			16 * 1024,
 			FileOptions.Asynchronous | FileOptions.SequentialScan);
-		var stored = await JsonSerializer.DeserializeAsync<StoredBackgroundServiceConfig>(
+		var stored = await JsonSerializer.DeserializeAsync(
 			input,
-			JsonOptions,
+			ConfigJson.Default.StoredBackgroundServiceConfig,
 			cancellationToken);
 		if (stored is null) {
 			return null;
@@ -86,7 +81,7 @@ public static partial class BackgroundServiceConfigStore {
 						config.ProtocolVersion,
 						config.AllowInsecureHttp,
 						config.PendingCredential is null ? null : ProtectCredential(config.PendingCredential)),
-					JsonOptions,
+					ConfigJson.Default.StoredBackgroundServiceConfig,
 					cancellationToken);
 				await output.FlushAsync(cancellationToken);
 			}

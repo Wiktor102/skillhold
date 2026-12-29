@@ -58,7 +58,6 @@ public sealed partial class LocalSkillInventory {
 	private readonly string indexPath;
 	private readonly LocalSkillScanner scanner;
 	private readonly PortableLibraryLimits limits;
-	private static readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = IndexJson.Default };
 	private readonly object gate;
 	private readonly Dictionary<string, KnownSource> knownSources = new(StringComparer.Ordinal);
 	private InventoryIndex index;
@@ -491,7 +490,7 @@ public sealed partial class LocalSkillInventory {
 		var exists = File.Exists(indexPath);
 		savedIndex = exists ? File.ReadAllBytes(indexPath) : [];
 		var loaded = exists
-			? JsonSerializer.Deserialize<InventoryIndex>(savedIndex, json)
+			? JsonSerializer.Deserialize(savedIndex, IndexJson.Default.InventoryIndex)
 				?? throw new InvalidDataException("The local inventory index is empty.")
 			: new InventoryIndex();
 		if (loaded.Version != IndexVersion || loaded.Entries is null || loaded.Operations is null) {
@@ -635,7 +634,7 @@ public sealed partial class LocalSkillInventory {
 
 	private void Save() {
 		RejectLinkedAncestors(root);
-		var content = JsonSerializer.SerializeToUtf8Bytes(index, json);
+		var content = JsonSerializer.SerializeToUtf8Bytes(index, IndexJson.Default.InventoryIndex);
 		if (content.AsSpan().SequenceEqual(savedIndex)) return;
 		var temporary = indexPath + ".tmp-" + Guid.NewGuid().ToString("N");
 		using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
@@ -755,7 +754,7 @@ public sealed partial class LocalSkillInventory {
 	/// <summary>What the last complete read of a folder found. It holds while the folder keeps its stamp.</summary>
 	private sealed record KnownSource(string? Stamp, string Name, string Fingerprint, string? Description);
 
-	[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
 	[JsonSerializable(typeof(InventoryIndex))]
 	private sealed partial class IndexJson : JsonSerializerContext;
 

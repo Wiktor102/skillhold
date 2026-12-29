@@ -20,7 +20,7 @@ internal sealed class BackgroundServiceRunner(
 	private volatile bool syncRequested;
 	private Task<LocalSkillCommandListResponse>? commandRequest;
 	private string? lastSummary;
-	private long idleMemory;
+	private readonly IdleMemory memory = new(timeProvider ?? TimeProvider.System);
 	private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 	private long? lastHeartbeat;
 	private TimeSpan heartbeatInterval = TimeSpan.FromSeconds(30);
@@ -90,7 +90,7 @@ internal sealed class BackgroundServiceRunner(
 					return totals.Conflicts == 0 && totals.Failed == 0 ? 0 : 5;
 				}
 
-				ReleaseUnusedMemory();
+				memory.ReleaseUnused();
 				await WaitForPromptAsync(cancellationToken);
 			} catch (BackgroundServiceApiException exception) when (
 				  exception.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) {
@@ -134,14 +134,6 @@ internal sealed class BackgroundServiceRunner(
 		var started = clock.GetTimestamp();
 		while (!updates.ShouldStop && clock.GetElapsedTime(started) < pause)
 			await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-	}
-
-	// Reading or transferring skills grows the heap, and an idle service allocates too little to shrink it again.
-	private void ReleaseUnusedMemory() {
-		const long Tolerated = 4 * 1024 * 1024;
-		if (GC.GetGCMemoryInfo().TotalCommittedBytes <= idleMemory + Tolerated) return;
-		GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-		idleMemory = GC.GetGCMemoryInfo().TotalCommittedBytes;
 	}
 
 	private static bool IsUnreachable(Exception exception, CancellationToken cancellationToken) => exception switch {

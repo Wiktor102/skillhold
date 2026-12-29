@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Skillhold.Contracts.Transport;
 
 namespace Skillhold.Agent;
@@ -155,7 +156,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 			request.Headers.Add(PairingHeaders.RecoveryCredential, recoveryCredential);
 		}
 		if (body is not null) {
-			request.Content = JsonContent.Create(body, body.GetType(), options: AgentJson.Web);
+			request.Content = JsonContent.Create(body, AgentJson.Default.GetTypeInfo(body.GetType())!);
 		}
 
 		using var response = await client.SendAsync(
@@ -177,7 +178,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		}
 
 		try {
-			return await response.Content.ReadFromJsonAsync<T>(AgentJson.Web, cancellationToken) ??
+			return await response.Content.ReadFromJsonAsync((JsonTypeInfo<T>)AgentJson.Default.GetTypeInfo(typeof(T))!, cancellationToken) ??
 				throw new InvalidDataException("The server returned an empty response.");
 		} catch (JsonException) {
 			throw new InvalidDataException("The server returned an invalid JSON response.");

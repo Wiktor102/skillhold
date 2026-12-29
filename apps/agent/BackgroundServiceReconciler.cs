@@ -206,7 +206,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 				await database.CompleteOutboxAsync(
 					entry.OperationId,
 					response.Outcome,
-					JsonSerializer.Serialize(response, AgentJson.Web),
+					JsonSerializer.Serialize(response, AgentJson.Default.LibraryMutationResponse),
 					cancellationToken);
 				uploaded++;
 			} catch (BackgroundServiceApiException exception) when (IsRetryable(exception.StatusCode)) {

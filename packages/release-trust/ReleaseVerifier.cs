@@ -41,7 +41,7 @@ public static partial class ReleaseVerifier {
 		ReleaseManifest manifest;
 		try {
 			RejectDuplicateProperties(manifestBytes);
-			manifest = JsonSerializer.Deserialize<ReleaseManifest>(manifestBytes, JsonOptions)
+			manifest = JsonSerializer.Deserialize(manifestBytes, ReleaseJson.Default.ReleaseManifest)
 				?? throw new InvalidDataException("Release manifest is empty.");
 		} catch (JsonException exception) {
 			throw new InvalidDataException("Release manifest JSON is invalid.", exception);
