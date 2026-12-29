@@ -65,7 +65,15 @@ public static class DeploymentEndpoints {
 					new DeploymentSyncPrompt(Guid.NewGuid(), 1, DeviceId(context), DateTimeOffset.UtcNow));
 				return Results.NoContent();
 			})).WithName("ReportDeploymentObservations");
-		device.MapGet("/local-commands", static (HttpContext context, LocalSkillRelay relay) => Results.Ok(relay.Poll(DeviceId(context))))
+		device.MapGet("/local-commands", static async (HttpContext context, LocalSkillRelay relay, IHostApplicationLifetime server, int? waitSeconds) => {
+			using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, server.ApplicationStopping);
+			try {
+				return Results.Ok(await relay.PollAsync(DeviceId(context), TimeSpan.FromSeconds(waitSeconds ?? 0), ending.Token));
+			} catch (OperationCanceledException) when (ending.IsCancellationRequested) {
+				// A held request must not delay the server's shutdown.
+				return Results.Ok(new LocalSkillCommandListResponse([]));
+			}
+		})
 			.WithName("PollLocalSkillCommands").Produces<LocalSkillCommandListResponse>();
 		device.MapPost("/local-commands/{requestId:guid}", static (HttpContext context, Guid requestId,
 			LocalSkillCommandResponse response, LocalSkillRelay relay,

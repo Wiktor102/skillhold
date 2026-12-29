@@ -227,14 +227,13 @@ public sealed partial class UpdateEngine(UpdateInstallation installation) {
 	}
 	private void WriteOwnership(string root, string artifactHash, byte[] manifest) {
 		var rows = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
-			.Select(file => new {
-				path = Path.GetRelativePath(root, file).Replace('\\', '/'),
-				sha256 = Convert.ToHexStringLower(HashFile(file)),
-				sizeBytes = new FileInfo(file).Length,
-				mode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(file)
-			})
-			.OrderBy(row => row.path, StringComparer.Ordinal).ToArray();
-		var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows, ReleaseVerifier.JsonOptions);
+			.Select(file => new InstalledFile(
+				Path.GetRelativePath(root, file).Replace('\\', '/'),
+				Convert.ToHexStringLower(HashFile(file)),
+				new FileInfo(file).Length,
+				OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(file)))
+			.OrderBy(row => row.Path, StringComparer.Ordinal).ToArray();
+		var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows, UpdaterJson.Default.InstalledFileArray);
 		var treeHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
 		var manifestHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(manifest));
 		Directory.CreateDirectory(Path.Combine(root, "metadata"));

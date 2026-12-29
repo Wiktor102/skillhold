@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Skillhold.Contracts.Transport;
 
 namespace Skillhold.Agent;
@@ -19,7 +20,6 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 	public const int ProtocolVersion = 1;
 	private const long MaximumResponseBytes = 96L * 1024 * 1024;
 
-	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 	private readonly HttpClient client;
 	private string? credential;
 
@@ -35,7 +35,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		SendAsync<UpdateJobListResponse>(HttpMethod.Get, "api/devices/me/updates", null, token);
 
 	public Task<UpdateCommandResponse> ClaimUpdateAsync(Guid jobId, CancellationToken token) =>
-		SendAsync<UpdateCommandResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/claim", new { }, token);
+		SendAsync<UpdateCommandResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/claim", new ClaimUpdateRequest(), token);
 
 	public Task<UpdateJobResponse> ReportUpdateAsync(Guid jobId, ReportUpdateCheckpointRequest report, CancellationToken token) =>
 		SendAsync<UpdateJobResponse>(HttpMethod.Post, $"api/devices/me/updates/{jobId:D}/checkpoint", report, token);
@@ -126,8 +126,10 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 	public Task ReportDeploymentsAsync(DeploymentObservationsRequest request, CancellationToken ct) =>
 		SendAsync<object>(HttpMethod.Post, "api/devices/me/deployment/observations", request, ct, allowEmpty: true);
 
-	public Task<LocalSkillCommandListResponse> PollLocalCommandsAsync(CancellationToken ct) =>
-		SendAsync<LocalSkillCommandListResponse>(HttpMethod.Get, "api/devices/me/deployment/local-commands", null, ct);
+	/// <summary>Current servers hold the request for up to <paramref name="waitSeconds"/> and hand out nothing; older ones answer at once.</summary>
+	public Task<LocalSkillCommandListResponse> PollLocalCommandsAsync(CancellationToken ct, int waitSeconds = 0) =>
+		SendAsync<LocalSkillCommandListResponse>(HttpMethod.Get, "api/devices/me/deployment/local-commands" +
+			(waitSeconds > 0 ? $"?waitSeconds={waitSeconds}" : ""), null, ct);
 
 	public Task CompleteLocalCommandAsync(Guid requestId, LocalSkillCommandResponse response, CancellationToken ct) =>
 		SendAsync<object>(HttpMethod.Post, $"api/devices/me/deployment/local-commands/{requestId:D}", response, ct, allowEmpty: true);
@@ -154,7 +156,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 			request.Headers.Add(PairingHeaders.RecoveryCredential, recoveryCredential);
 		}
 		if (body is not null) {
-			request.Content = JsonContent.Create(body, options: JsonOptions);
+			request.Content = JsonContent.Create(body, AgentJson.Default.GetTypeInfo(body.GetType())!);
 		}
 
 		using var response = await client.SendAsync(
@@ -176,7 +178,7 @@ public sealed class BackgroundServiceApiClient : IDisposable {
 		}
 
 		try {
-			return await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken) ??
+			return await response.Content.ReadFromJsonAsync((JsonTypeInfo<T>)AgentJson.Default.GetTypeInfo(typeof(T))!, cancellationToken) ??
 				throw new InvalidDataException("The server returned an empty response.");
 		} catch (JsonException) {
 			throw new InvalidDataException("The server returned an invalid JSON response.");

@@ -20,7 +20,6 @@ public sealed record ReconciliationResult(
 /// downloads only fill the local snapshot store; the deployment coordinator owns installed folders.
 /// </summary>
 public sealed class BackgroundServiceReconciler : IAsyncDisposable {
-	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 	private readonly BackgroundServiceApiClient api;
 	private readonly LocalSyncDatabase database;
 	private readonly LocalSnapshotStore snapshots;
@@ -93,16 +92,16 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 			expectedRevision, LocalOperationKind.Publish, snapshot), ct);
 	}
 
-	/// <summary>
-	/// Makes a folder's current edit its only unsent one, or drops its unsent edits when
-	/// <paramref name="snapshot"/> is null because the folder matches its installed revision again.
-	/// </summary>
-	public async Task ReplaceUnsentEditAsync(SkillId skillId, OperationId? operationId, RevisionId? expectedRevision,
-		PortableSkillSnapshot? snapshot, CancellationToken ct) {
-		await database.DeleteUnsentPublicationsAsync(skillId, operationId, ct);
-		if (operationId is { } operation && expectedRevision is { } expected && snapshot is not null)
-			await QueueEditAsync(operation, expected, snapshot, ct);
+	/// <summary>Makes a folder's current edit its only unsent one.</summary>
+	public async Task ReplaceUnsentEditAsync(SkillId skillId, OperationId operationId, RevisionId expectedRevision,
+		PortableSkillSnapshot snapshot, CancellationToken ct) {
+		await database.DeleteUnsentPublicationsAsync([skillId], operationId, ct);
+		await QueueEditAsync(operationId, expectedRevision, snapshot, ct);
 	}
+
+	/// <summary>Drops the unsent edits of folders that match their installed revision again.</summary>
+	public Task DropUnsentEditsAsync(IReadOnlyCollection<SkillId> skillIds, CancellationToken ct) =>
+		database.DeleteUnsentPublicationsAsync(skillIds, except: null, ct);
 
 	/// <summary>True once the server holds the edit or resolved its conflict, so the installed bytes may be replaced.</summary>
 	public async Task<bool> IsEditReplaceableAsync(OperationId operationId, CancellationToken ct) =>
@@ -207,7 +206,7 @@ public sealed class BackgroundServiceReconciler : IAsyncDisposable {
 				await database.CompleteOutboxAsync(
 					entry.OperationId,
 					response.Outcome,
-					JsonSerializer.Serialize(response, JsonOptions),
+					JsonSerializer.Serialize(response, AgentJson.Default.LibraryMutationResponse),
 					cancellationToken);
 				uploaded++;
 			} catch (BackgroundServiceApiException exception) when (IsRetryable(exception.StatusCode)) {

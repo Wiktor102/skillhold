@@ -47,7 +47,7 @@ public sealed class LocalSkillRevisionConflictException(RevisionId? currentRevis
 /// Contents never enter LocalSnapshotStore or LocalSyncDatabase.
 /// An owning process must serialize access to this root (normally with its agent state lock).
 /// </summary>
-public sealed class LocalSkillInventory {
+public sealed partial class LocalSkillInventory {
 	private const int IndexVersion = 1;
 	private const string TooLargeError = "The source exceeds the size limits for a skill.";
 	private static readonly ConcurrentDictionary<string, object> Gates = new(
@@ -58,9 +58,10 @@ public sealed class LocalSkillInventory {
 	private readonly string indexPath;
 	private readonly LocalSkillScanner scanner;
 	private readonly PortableLibraryLimits limits;
-	private readonly JsonSerializerOptions json = new(JsonSerializerDefaults.Web);
 	private readonly object gate;
+	private readonly Dictionary<string, KnownSource> knownSources = new(StringComparer.Ordinal);
 	private InventoryIndex index;
+	private byte[] savedIndex = [];
 
 	public LocalSkillInventory(string localRoot, PortableLibraryLimits? limits = null) {
 		ArgumentException.ThrowIfNullOrWhiteSpace(localRoot);
@@ -134,7 +135,8 @@ public sealed class LocalSkillInventory {
 				entry.Targets.Add(discovery.Target.Value);
 			}
 
-			RefreshEntry(entry);
+			// Agents share folders, so one skill is discovered once per agent.
+			if (firstForPath || entry.Status != LocalSkillInventoryStatus.Available) RefreshEntry(entry);
 		}
 
 		foreach (var (key, entry) in index.Entries) {
@@ -485,8 +487,10 @@ public sealed class LocalSkillInventory {
 
 	private InventoryIndex LoadIndex() {
 		RejectLinkedAncestors(indexPath);
-		var loaded = File.Exists(indexPath)
-			? JsonSerializer.Deserialize<InventoryIndex>(File.ReadAllBytes(indexPath), json)
+		var exists = File.Exists(indexPath);
+		savedIndex = exists ? File.ReadAllBytes(indexPath) : [];
+		var loaded = exists
+			? JsonSerializer.Deserialize(savedIndex, IndexJson.Default.InventoryIndex)
 				?? throw new InvalidDataException("The local inventory index is empty.")
 			: new InventoryIndex();
 		if (loaded.Version != IndexVersion || loaded.Entries is null || loaded.Operations is null) {
@@ -543,16 +547,22 @@ public sealed class LocalSkillInventory {
 
 		try {
 			RejectLinkedSourceAncestors(entry);
-			var id = new SkillId(Guid.Parse(entry.SkillId));
-			var revision = entry.RevisionId is null ? RevisionId.New() : new RevisionId(Guid.Parse(entry.RevisionId));
-			var scanned = scanner.Scan(entry.Directory, id, entry.Name, revision);
-			var fingerprint = Fingerprint(scanned);
-			if (!string.Equals(fingerprint, entry.Fingerprint, StringComparison.Ordinal)) {
+			var stamp = ChangeStamp.Read(entry.Directory, limits.MaxFileCount);
+			if (stamp is null || !knownSources.TryGetValue(entry.Directory, out var source) ||
+				source.Stamp != stamp || source.Name != entry.Name) {
+				knownSources.Remove(entry.Directory);
+				var id = new SkillId(Guid.Parse(entry.SkillId));
+				var revision = entry.RevisionId is null ? RevisionId.New() : new RevisionId(Guid.Parse(entry.RevisionId));
+				var scanned = scanner.Scan(entry.Directory, id, entry.Name, revision);
+				source = new KnownSource(stamp, entry.Name, Fingerprint(scanned), scanned.Frontmatter?.Description);
+				if (stamp is not null) knownSources.Add(entry.Directory, source);
+			}
+			if (!string.Equals(source.Fingerprint, entry.Fingerprint, StringComparison.Ordinal)) {
 				entry.RevisionId = RevisionId.New().ToString();
-				entry.Fingerprint = fingerprint;
+				entry.Fingerprint = source.Fingerprint;
 			}
 
-			entry.Description = scanned.Frontmatter?.Description;
+			entry.Description = source.Description;
 			entry.Status = LocalSkillInventoryStatus.Available;
 			entry.Error = null;
 		} catch (PortableLibraryLimitException) {
@@ -624,14 +634,17 @@ public sealed class LocalSkillInventory {
 
 	private void Save() {
 		RejectLinkedAncestors(root);
+		var content = JsonSerializer.SerializeToUtf8Bytes(index, IndexJson.Default.InventoryIndex);
+		if (content.AsSpan().SequenceEqual(savedIndex)) return;
 		var temporary = indexPath + ".tmp-" + Guid.NewGuid().ToString("N");
 		using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-			JsonSerializer.Serialize(stream, index, json);
+			stream.Write(content);
 			stream.Flush(flushToDisk: true);
 		}
 
 		RestrictFile(temporary);
 		File.Move(temporary, indexPath, overwrite: true);
+		savedIndex = content;
 	}
 
 	private LocalSkillInventoryItem ReplayItem(InventoryOperation operation) =>
@@ -737,6 +750,13 @@ public sealed class LocalSkillInventory {
 			File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 		}
 	}
+
+	/// <summary>What the last complete read of a folder found. It holds while the folder keeps its stamp.</summary>
+	private sealed record KnownSource(string? Stamp, string Name, string Fingerprint, string? Description);
+
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSerializable(typeof(InventoryIndex))]
+	private sealed partial class IndexJson : JsonSerializerContext;
 
 	private sealed class InventoryIndex {
 		public int Version { get; set; } = IndexVersion;

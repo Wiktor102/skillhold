@@ -525,6 +525,45 @@ public sealed class OwnedDeploymentTests {
 		Assert.Equal("private edit", File.ReadAllText(path));
 	}
 
+	[UnixFact]
+	public async Task UnchangedCopyIsUpToDateUntilAnythingInItChanges() {
+		using var fixture = new Fixture();
+		var engine = fixture.Engine();
+		var request = fixture.Request(fixture.Snapshot("original"));
+		var installed = (await engine.ApplyAsync(request)).Deployment!;
+		var skill = Path.Combine(installed.Path, "SKILL.md");
+		var modified = File.GetLastWriteTimeUtc(skill);
+		bool IsUpToDate() => engine.IsUpToDate(installed, request.OperationId, installed.AppliedRevision, fixture.Target);
+
+		// A copy counts as unchanged only once its last write is a few seconds old and a scan has read it.
+		Assert.Empty(await engine.ScanEditsAsync());
+		Assert.False(IsUpToDate());
+		await Task.Delay(TimeSpan.FromSeconds(4));
+		Assert.Empty(await engine.ScanEditsAsync());
+		Assert.True(IsUpToDate());
+		Assert.False(engine.IsUpToDate(installed, OperationId.New(), installed.AppliedRevision, fixture.Target));
+		Assert.False(engine.IsUpToDate(installed, request.OperationId, RevisionId.New(), fixture.Target));
+		Assert.False(engine.IsUpToDate(installed, request.OperationId, installed.AppliedRevision, fixture.Outside));
+
+		// The same length and modification time do not hide an edit.
+		File.WriteAllText(skill, "ORIGINAL");
+		File.SetLastWriteTimeUtc(skill, modified);
+		Assert.False(IsUpToDate());
+		Assert.Equal("ORIGINAL", System.Text.Encoding.UTF8.GetString(
+			Assert.Single(await engine.ScanEditsAsync()).Snapshot.GetFile("SKILL.md").Content.Span));
+
+		File.WriteAllText(skill, "original");
+		await Task.Delay(TimeSpan.FromSeconds(4));
+		Assert.Empty(await engine.ScanEditsAsync());
+		Assert.True(IsUpToDate());
+		File.WriteAllText(Path.Combine(installed.Path, "added.md"), "added");
+		Assert.False(IsUpToDate());
+		Assert.Single(await engine.ScanEditsAsync());
+
+		Directory.Delete(installed.Path, recursive: true);
+		Assert.False(IsUpToDate());
+	}
+
 	private sealed class Fixture : IDisposable {
 		public Fixture() {
 			Root = Path.Combine(Path.GetTempPath(), "skillhold-deployment-" + Guid.NewGuid().ToString("N"));

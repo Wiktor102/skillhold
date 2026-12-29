@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Skillhold.AgentAdapters;
 using Skillhold.Contracts;
 using Skillhold.Contracts.Transport;
@@ -10,8 +11,7 @@ using Skillhold.SyncCore;
 namespace Skillhold.Agent;
 
 /// <summary>Runs under the same instance lock and sequential loop as shared synchronization.</summary>
-public sealed class DeploymentCoordinator {
-	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+public sealed partial class DeploymentCoordinator {
 	private readonly BackgroundServiceApiClient api;
 	private readonly BackgroundServiceReconciler sync;
 	private readonly OwnedDeploymentEngine engine;
@@ -36,6 +36,12 @@ public sealed class DeploymentCoordinator {
 		snapshots = new LocalSnapshotStore(Path.Combine(paths.StateRoot, "snapshots"));
 	}
 
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSerializable(typeof(PolicyState))]
+	[JsonSerializable(typeof(IReadOnlyList<DeploymentRecord>))]
+	[JsonSerializable(typeof(TargetDiscoveryOptions))]
+	private sealed partial class StateJson : JsonSerializerContext;
+
 	private sealed record Association(Guid LocalSkillId, string Relationship);
 	private sealed class PolicyState {
 		public Dictionary<Guid, Association> Associations { get; set; } = [];
@@ -49,19 +55,26 @@ public sealed class DeploymentCoordinator {
 			(selection.Action != "keep-local" || (LocalExceptionPaths.ContainsKey(selection.SkillId) && Associations.ContainsKey(selection.SkillId)));
 	}
 	private PolicyState policy = new();
+	private string? savedPolicy;
+	// Skills whose installation has no open notification, so a healthy pass need not write to the journal.
+	private readonly HashSet<Guid> withoutNotification = [];
 	private string PolicyPath => sequencePath + ".policies.json";
 
 	private void LoadPolicy() {
-		if (File.Exists(PolicyPath)) policy = JsonSerializer.Deserialize<PolicyState>(File.ReadAllText(PolicyPath), Json)
+		savedPolicy = File.Exists(PolicyPath) ? File.ReadAllText(PolicyPath) : null;
+		if (savedPolicy is not null) policy = JsonSerializer.Deserialize(savedPolicy, StateJson.Default.PolicyState)
 			?? throw new InvalidDataException("The computer's skill policy is invalid.");
 	}
 	private void SavePolicy() {
+		var content = JsonSerializer.Serialize(policy, StateJson.Default.PolicyState);
+		if (content == savedPolicy) return;
 		var temporary = PolicyPath + ".tmp";
 		using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None)) {
-			JsonSerializer.Serialize(stream, policy, Json); stream.Flush(true);
+			stream.Write(Encoding.UTF8.GetBytes(content)); stream.Flush(true);
 		}
 		if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 		File.Move(temporary, PolicyPath, true);
+		savedPolicy = content;
 	}
 
 	public Task CaptureAsync(CancellationToken ct) => CaptureAsync(refreshPolicy: true, ct);
@@ -118,11 +131,11 @@ public sealed class DeploymentCoordinator {
 			else await sync.ReplaceUnsentEditAsync(edit.Deployment.SkillId, EditOperation(edit), edit.Deployment.AppliedRevision, snapshot, ct);
 		}
 		// A folder edited back to its installed revision no longer has anything to send.
-		foreach (var clean in (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" &&
-			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d))) {
-			if (!IsPublishingLocalVersion(policy.Desired.FirstOrDefault(d => d.SkillId == clean.SkillId.Value)))
-				await sync.ReplaceUnsentEditAsync(clean.SkillId, null, null, null, ct);
-		}
+		var publishing = policy.Desired.Where(IsPublishingLocalVersion).Select(d => d.SkillId).ToHashSet();
+		var clean = (await engine.ListAsync(ct)).Where(d => d.TargetId.Value == "agents" &&
+			!scan.Edits.Any(e => e.Deployment == d) && !scan.Issues.Any(i => i.Deployment == d) &&
+			!publishing.Contains(d.SkillId.Value));
+		await sync.DropUnsentEditsAsync(clean.Select(d => d.SkillId).ToArray(), ct);
 		// Preserve offline edits, but never publish against a stale scope policy.
 		if (policyFailure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(policyFailure).Throw();
 	}
@@ -150,7 +163,7 @@ public sealed class DeploymentCoordinator {
 					relation is "stopped" ? null : relation, ReportedDescription(item));
 			}).ToArray());
 		// The server refuses reports over 2 MiB. Listing the skills matters more than describing them.
-		if (JsonSerializer.SerializeToUtf8Bytes(inventory, Json).Length > 2 * 1024 * 1024)
+		if (JsonSerializer.SerializeToUtf8Bytes(inventory, AgentJson.Default.DeploymentInventoryRequest).Length > 2 * 1024 * 1024)
 			inventory = inventory with { LocalSkills = inventory.LocalSkills.Select(skill => skill with { Description = null }).ToArray() };
 		await api.ReportInventoryAsync(inventory, ct);
 		return items;
@@ -280,12 +293,26 @@ public sealed class DeploymentCoordinator {
 					reports.Add(new("agents", selection.SkillId, selection.OperationId, null, null, "disabled")); continue;
 				}
 				if (state?.AppliedRevisionId is not { } revision) throw new DeploymentUnavailableException("revision_pending");
+				Skillhold.AgentAdapters.LocalSkillInventoryItem? FindCandidate(string entryName) {
+					var associatedId = selection.LocalSkillId ?? (policy.Associations.TryGetValue(selection.SkillId, out var previousAssociation)
+						&& previousAssociation.Relationship == "exception" ? previousAssociation.LocalSkillId : (Guid?)null);
+					return (associatedId is { } chosen ? items.FirstOrDefault(i => i.SkillId.Value == chosen) : null)
+						?? items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, entryName));
+				}
+				void Follow(Skillhold.AgentAdapters.LocalSkillInventoryItem? copy) {
+					if (copy is null) return;
+					policy.Associations[selection.SkillId] = new(copy.SkillId.Value, "following");
+					SavePolicy();
+				}
+				var installation = StableOperation($"automatic:{selection.OperationId}:{revision}");
+				if (action == "follow" && existing is not null && engine.IsUpToDate(existing, installation, revision, target.DeploymentRoot)) {
+					Follow(FindCandidate(existing.Name));
+					reports.Add(new("agents", selection.SkillId, selection.OperationId, revision.Value, revision.Value, "applied"));
+					continue;
+				}
 				var shared = await snapshots.ReadAsync(id, revision, ct);
 				var name = EntryName(id, shared.Name, existing);
-				var associatedId = selection.LocalSkillId ?? (policy.Associations.TryGetValue(selection.SkillId, out var previousAssociation)
-					&& previousAssociation.Relationship == "exception" ? previousAssociation.LocalSkillId : (Guid?)null);
-				var candidate = associatedId is { } chosen ? items.FirstOrDefault(i => i.SkillId.Value == chosen) : null;
-				candidate ??= items.FirstOrDefault(i => IsDestination(i.Directory!, target.DeploymentRoot, name));
+				var candidate = FindCandidate(name);
 				if (candidate is not null) { localId = candidate.SkillId.Value; localRevision = candidate.RevisionId?.Value; }
 				string? expectedExisting = null;
 				string? resolvedOwned = null;
@@ -326,17 +353,13 @@ public sealed class DeploymentCoordinator {
 				var dirtyEdit = edits.GetValueOrDefault(id);
 				var replaceable = dirtyEdit is not null && await sync.IsEditReplaceableAsync(EditOperation(dirtyEdit), ct)
 					? dirtyEdit.Snapshot.ManifestSha256 : null;
-				var result = await engine.ApplyAsync(new(target.TargetId, id,
-					StableOperation($"automatic:{selection.OperationId}:{shared.RevisionId}"), target.DeploymentRoot, name, true, shared,
+				var result = await engine.ApplyAsync(new(target.TargetId, id, installation, target.DeploymentRoot, name, true, shared,
 					resolvedOwned ?? replaceable, expectedExisting), ct);
 				if (retireLocal is { } retired && retireRevision is { } retainedRevision)
 					local.Delete(retired, retainedRevision, StableOperation($"rejoin-retain:{selection.OperationId}"));
 				if (action is "use-shared" or "use-local-everywhere") {
 					await CompleteResolutionAsync(selection, ct);
-				} else if (candidate is not null) {
-					policy.Associations[selection.SkillId] = new(candidate.SkillId.Value, "following");
-					SavePolicy();
-				}
+				} else Follow(candidate);
 				reports.Add(new("agents", selection.SkillId, selection.OperationId, shared.RevisionId.Value, result.Deployment?.AppliedRevision.Value, "applied"));
 			} catch (DeploymentUnavailableException ex) {
 				reports.Add(new("agents", selection.SkillId, selection.OperationId, localRevision, existing?.AppliedRevision.Value, "pending", ex.Code, localId));
@@ -355,7 +378,8 @@ public sealed class DeploymentCoordinator {
 	}
 
 	private async Task<string> LocalStateFingerprintAsync(CancellationToken ct) =>
-		JsonSerializer.Serialize(new object[] { await engine.ListAsync(ct), policy }, Json);
+		JsonSerializer.Serialize(await engine.ListAsync(ct), StateJson.Default.IReadOnlyListDeploymentRecord) +
+		JsonSerializer.Serialize(policy, StateJson.Default.PolicyState);
 
 	// Capture must detach before uploading edits. Reconciliation can also arrive here
 	// after materializing a missing copy or receiving a newer selection.
@@ -416,11 +440,14 @@ public sealed class DeploymentCoordinator {
 	private async Task RecordNotificationAsync(DeploymentObservation report, string? skillName, CancellationToken ct) {
 		var entity = StableOperation($"notification-deployment:{report.TargetId}:{report.SkillId:D}").Value;
 		if (report.Status is "applied" or "disabled" or "local" or "retained" or "not-present") {
+			if (withoutNotification.Contains(report.SkillId)) return;
 			await sync.NotificationJournal.ResolveEntityAsync(entity, ct);
+			withoutNotification.Add(report.SkillId);
 			return;
 		}
 		if (report.Status == "pending" && report.ErrorCode is "revision_pending" or "publishing_local_version") return;
 		if (report.Status is not ("failed" or "conflict" or "pending")) return;
+		withoutNotification.Remove(report.SkillId);
 		var kind = report.Status == "conflict" ? NotificationKind.Conflict : NotificationKind.Failure;
 		await sync.NotificationJournal.AppendEpisodeAsync(new NotificationEvent(
 			$"deployment:{report.TargetId}:{report.SkillId:D}:{report.OperationId:D}:{report.Status}:{report.ErrorCode}",
@@ -435,8 +462,10 @@ public sealed class DeploymentCoordinator {
 			Code: report.ErrorCode), ct);
 	}
 
-	public async Task PollCommandsAsync(CancellationToken ct) {
-		foreach (var command in (await api.PollLocalCommandsAsync(ct)).Commands) {
+	public async Task PollCommandsAsync(CancellationToken ct) => await RunCommandsAsync(await api.PollLocalCommandsAsync(ct), ct);
+
+	internal async Task RunCommandsAsync(LocalSkillCommandListResponse received, CancellationToken ct) {
+		foreach (var command in received.Commands) {
 			LocalSkillCommandResponse response;
 			try {
 				var request = command.Request;
@@ -572,7 +601,7 @@ public sealed class DeploymentCoordinator {
 	private static TargetDiscoveryOptions LoadOptions(string configRoot) {
 		var path = Path.Combine(configRoot, "targets.json");
 		if (File.Exists(path))
-			return JsonSerializer.Deserialize<TargetDiscoveryOptions>(File.ReadAllText(path), Json)
+			return JsonSerializer.Deserialize(File.ReadAllText(path), StateJson.Default.TargetDiscoveryOptions)
 				?? throw new InvalidDataException("Target configuration is empty.");
 		var home = Environment.GetEnvironmentVariable("SKILLHOLD_TARGET_HOME");
 		return string.IsNullOrWhiteSpace(home) ? TargetDiscoveryOptions.ForCurrentUser() : new TargetDiscoveryOptions(home);

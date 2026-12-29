@@ -176,6 +176,38 @@ public sealed class LocalSyncDurabilityTests {
 	}
 
 	[Fact]
+	public async Task DroppingUnsentPublicationsRemovesOnlyThoseThatNeverReachedTheServer() {
+		using var root = new TemporaryDirectory();
+		await using var database = new LocalSyncDatabase(Path.Combine(root.Path, "state.sqlite3"));
+		var listed = SkillId.New();
+		var alsoListed = SkillId.New();
+		async Task<OperationId> QueueAsync(SkillId skillId, LocalOperationKind kind = LocalOperationKind.Publish) {
+			var operationId = OperationId.New();
+			await database.EnqueueAsync(new LocalOutboxRequest(operationId, skillId, null, kind,
+				PortableSkillSnapshot.Create(skillId, RevisionId.New(), "fixture",
+					[new PortableSkillFile("SKILL.md", "synthetic"u8.ToArray())])));
+			return operationId;
+		}
+
+		var pending = await QueueAsync(listed);
+		var offline = await QueueAsync(alsoListed);
+		await database.MarkOutboxRetryAsync(offline, DateTimeOffset.UtcNow, "offline");
+		var refused = await QueueAsync(listed);
+		await database.MarkOutboxRetryAsync(refused, DateTimeOffset.UtcNow, "server_error");
+		var conflicted = await QueueAsync(listed);
+		await database.MarkOutboxConflictAsync(conflicted);
+		var creation = await QueueAsync(listed, LocalOperationKind.Create);
+		var replacement = await QueueAsync(listed);
+		var unlisted = await QueueAsync(SkillId.New());
+
+		Assert.Equal(0, await database.DeleteUnsentPublicationsAsync([], null));
+		Assert.Equal(2, await database.DeleteUnsentPublicationsAsync([listed, alsoListed], replacement));
+		var kept = (await database.ListOutstandingOutboxAsync()).Select(entry => entry.OperationId).ToHashSet();
+		Assert.True(kept.SetEquals([refused, conflicted, creation, replacement, unlisted]));
+		Assert.DoesNotContain(pending, kept);
+	}
+
+	[Fact]
 	public async Task EventCursorAndOperationResultAreIdempotent() {
 		using var root = new TemporaryDirectory();
 		await using var database = new LocalSyncDatabase(Path.Combine(root.Path, "state.sqlite3"));

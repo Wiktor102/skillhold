@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Skillhold.Agent;
 
@@ -15,10 +16,10 @@ public sealed record BackgroundServiceConfig(
 	bool AllowInsecureHttp = false,
 	string? PendingCredential = null);
 
-public static class BackgroundServiceConfigStore {
-	private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) {
-		WriteIndented = true,
-	};
+public static partial class BackgroundServiceConfigStore {
+	[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true, GenerationMode = JsonSourceGenerationMode.Metadata)]
+	[JsonSerializable(typeof(StoredBackgroundServiceConfig))]
+	private sealed partial class ConfigJson : JsonSerializerContext;
 
 	public static async Task<BackgroundServiceConfig?> LoadAsync(
 		BackgroundServicePaths paths,
@@ -34,9 +35,9 @@ public static class BackgroundServiceConfigStore {
 			FileShare.Read | FileShare.Delete,
 			16 * 1024,
 			FileOptions.Asynchronous | FileOptions.SequentialScan);
-		var stored = await JsonSerializer.DeserializeAsync<StoredBackgroundServiceConfig>(
+		var stored = await JsonSerializer.DeserializeAsync(
 			input,
-			JsonOptions,
+			ConfigJson.Default.StoredBackgroundServiceConfig,
 			cancellationToken);
 		if (stored is null) {
 			return null;
@@ -80,7 +81,7 @@ public static class BackgroundServiceConfigStore {
 						config.ProtocolVersion,
 						config.AllowInsecureHttp,
 						config.PendingCredential is null ? null : ProtectCredential(config.PendingCredential)),
-					JsonOptions,
+					ConfigJson.Default.StoredBackgroundServiceConfig,
 					cancellationToken);
 				await output.FlushAsync(cancellationToken);
 			}

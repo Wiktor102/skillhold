@@ -31,24 +31,27 @@ internal readonly record struct SyncTotals(int Pending, int Conflicts, int Faile
 }
 
 internal sealed class BackgroundServiceStatusStore(BackgroundServicePaths paths, Guid deviceId) {
-	private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 	private readonly string path = Path.Combine(paths.StateRoot, "display-status.json");
+	private DateTime? processStartedAt;
 	private BackgroundServiceStatus? current;
 	private bool warned;
 
 	public void Publish(string state, SyncTotals? totals = null) {
 		try {
-			using var process = Process.GetCurrentProcess();
+			if (processStartedAt is null) {
+				using var process = Process.GetCurrentProcess();
+				processStartedAt = process.StartTime.ToUniversalTime();
+			}
 			var pending = totals?.Pending ?? current?.Pending ?? 0;
 			var conflicts = totals?.Conflicts ?? current?.Conflicts ?? 0;
 			var failed = totals?.Failed ?? current?.Failed ?? 0;
-			current = new(deviceId, Environment.ProcessId, process.StartTime.ToUniversalTime(),
+			current = new(deviceId, Environment.ProcessId, processStartedAt.Value,
 				DateTimeOffset.UtcNow, state == "completed" ? BackgroundServiceStatus.CompletedState(pending, conflicts, failed) : state,
 				pending, conflicts, failed);
 			Directory.CreateDirectory(paths.StateRoot);
 			var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
 			try {
-				File.WriteAllText(temporary, JsonSerializer.Serialize(current, Json));
+				File.WriteAllText(temporary, JsonSerializer.Serialize(current, AgentJson.Default.BackgroundServiceStatus));
 				if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 				File.Move(temporary, path, overwrite: true);
 			} finally {
@@ -66,7 +69,7 @@ internal sealed class BackgroundServiceStatusStore(BackgroundServicePaths paths,
 			var path = Path.Combine(paths.StateRoot, "display-status.json");
 			using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 			if (stream.Length > 4096) return null;
-			var status = JsonSerializer.Deserialize<BackgroundServiceStatus>(stream, Json);
+			var status = JsonSerializer.Deserialize(stream, AgentJson.Default.BackgroundServiceStatus);
 			if (status is null || status.DeviceId != deviceId || status.ProcessId <= 0 ||
 				status.Pending < 0 || status.Conflicts < 0 || status.Failed < 0 ||
 				status.State is not ("syncing" or "applied" or "pending" or "conflict" or "failed" or "offline") ||

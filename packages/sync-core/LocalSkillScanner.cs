@@ -73,7 +73,8 @@ public sealed class LocalSkillScanner {
 		}
 
 		var root = rootInfo.FullName;
-		var files = new List<PortableSkillFile>();
+		// Check the whole tree first, so that a folder over the limits is refused without reading it.
+		var found = new List<(FileInfo File, string RelativePath)>();
 		var pendingDirectories = new Stack<string>();
 		pendingDirectories.Push(root);
 		long totalBytes = 0;
@@ -102,7 +103,7 @@ public sealed class LocalSkillScanner {
 					continue;
 				}
 
-				if (files.Count >= options.Limits.MaxFileCount) {
+				if (found.Count >= options.Limits.MaxFileCount) {
 					throw new PortableLibraryLimitException(
 						$"The directory contains more than the {options.Limits.MaxFileCount}-file limit.");
 				}
@@ -120,14 +121,19 @@ public sealed class LocalSkillScanner {
 						relativePath);
 				}
 
-				var content = ReadFileStable(fullEntryPath, fileInfo, relativePath);
-				totalBytes = checked(totalBytes + content.LongLength);
-				var executable = ReadExecutableBit(
-					fullEntryPath,
-					relativePath,
-					options.Limits.ExecutableBitPolicy);
-				files.Add(new PortableSkillFile(relativePath, content, executable, options.Limits));
+				totalBytes = checked(totalBytes + fileInfo.Length);
+				found.Add((fileInfo, relativePath));
 			}
+		}
+
+		var files = new List<PortableSkillFile>(found.Count);
+		foreach (var (file, relativePath) in found) {
+			var content = ReadFileStable(file.FullName, file, relativePath);
+			var executable = ReadExecutableBit(
+				file.FullName,
+				relativePath,
+				options.Limits.ExecutableBitPolicy);
+			files.Add(PortableSkillFile.TakeOver(relativePath, content, executable, options.Limits));
 		}
 
 		return PortableSkillSnapshot.Create(
@@ -148,19 +154,11 @@ public sealed class LocalSkillScanner {
 			FileMode.Open,
 			FileAccess.Read,
 			FileShare.Read,
-			bufferSize: 64 * 1024,
+			bufferSize: 0,
 			options: FileOptions.SequentialScan);
-		using var content = new MemoryStream(before.Length is > 0 and <= int.MaxValue
-			? (int)before.Length
-			: 0);
-		var buffer = new byte[64 * 1024];
-		int read;
-		while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) {
-			if (content.Length > before.Length - read) {
-				throw new LocalSkillScanChangedException(relativePath);
-			}
-
-			content.Write(buffer, 0, read);
+		var content = new byte[before.Length];
+		if (stream.ReadAtLeast(content, content.Length, throwOnEndOfStream: false) != content.Length || stream.ReadByte() != -1) {
+			throw new LocalSkillScanChangedException(relativePath);
 		}
 
 		var after = new FileInfo(path);
@@ -169,7 +167,7 @@ public sealed class LocalSkillScanner {
 			throw new LocalSkillScanChangedException(relativePath);
 		}
 
-		return content.ToArray();
+		return content;
 	}
 
 	private string ToPortableRelativePath(string root, string path) {

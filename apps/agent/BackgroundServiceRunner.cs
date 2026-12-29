@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 using Skillhold.Contracts.Events;
 using Skillhold.Contracts.Transport;
 using Skillhold.Notifications;
@@ -15,7 +16,13 @@ internal sealed class BackgroundServiceRunner(
 	BackgroundServiceApiClient api,
 	TimeProvider? timeProvider = null) : IAsyncDisposable {
 	private readonly BackgroundServiceReconciler reconciler = new(paths, api, config.DeviceId, config.DeviceName);
-	private readonly SemaphoreSlim prompt = new(0, 1);
+	// Completed when something asks for a sync. A new one takes its place as that sync starts.
+	private volatile TaskCompletionSource prompt = NewPrompt();
+	private Task? tick;
+	private Task<LocalSkillCommandListResponse>? commandRequest;
+	private long commandsReceived;
+	private string? lastSummary;
+	private readonly IdleMemory memory = new(timeProvider ?? TimeProvider.System);
 	private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 	private long? lastHeartbeat;
 	private TimeSpan heartbeatInterval = TimeSpan.FromSeconds(30);
@@ -43,6 +50,11 @@ internal sealed class BackgroundServiceRunner(
 		while (!cancellationToken.IsCancellationRequested) {
 			try {
 				if (updates.ShouldStop) return 0;
+				// This pass contacts the server itself, so an earlier failed request says nothing new.
+				if (commandRequest is { IsCompleted: true, IsCompletedSuccessfully: false }) {
+					_ = commandRequest.Exception;
+					commandRequest = null;
+				}
 				status.Publish("syncing");
 				try {
 					await SendHeartbeatIfDueAsync(cancellationToken);
@@ -57,7 +69,8 @@ internal sealed class BackgroundServiceRunner(
 					await deployments.CaptureAsync(cancellationToken);
 					result = await reconciler.ReconcileAsync(cancellationToken);
 					await deployments.ReconcileAsync(cancellationToken);
-					await deployments.PollCommandsAsync(cancellationToken);
+					if (once) await deployments.PollCommandsAsync(cancellationToken);
+					else await RunArrivedCommandsAsync(deployments, cancellationToken);
 				} catch (Exception) when (!cancellationToken.IsCancellationRequested) {
 					// A failing sync must not hold back the update that may fix it, and stays the reported failure.
 					try { await updates.PollAsync(cancellationToken); } catch (Exception exception) {
@@ -68,15 +81,18 @@ internal sealed class BackgroundServiceRunner(
 				await updates.PollAsync(cancellationToken);
 				var totals = SyncTotals.From(await reconciler.ListPendingAsync(cancellationToken), deployments.LastObservations);
 				status.Publish("completed", totals);
-				Console.WriteLine(
-					$"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
+				var summary = $"Sync complete: {result.UploadedOperations} uploaded, {result.AppliedChanges} applied, " +
 					$"{totals.Conflicts} conflicts, {totals.Failed} failed, " +
-					$"{totals.Pending} pending, cursor {result.Cursor}.");
+					$"{totals.Pending} pending, cursor {result.Cursor}.";
+				// An idle computer would otherwise repeat the same line in the system log all day.
+				if (summary != lastSummary) Console.WriteLine(summary);
+				lastSummary = summary;
 				retry = TimeSpan.FromSeconds(1);
 				if (once) {
 					return totals.Conflicts == 0 && totals.Failed == 0 ? 0 : 5;
 				}
 
+				memory.ReleaseUnused();
 				await WaitForPromptAsync(cancellationToken);
 			} catch (BackgroundServiceApiException exception) when (
 				  exception.StatusCode is not (System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) {
@@ -116,6 +132,7 @@ internal sealed class BackgroundServiceRunner(
 
 	// The updater waits only briefly for this process to stop, so a long retry pause must notice its request.
 	private async Task WaitToRetryAsync(TimeSpan pause, CancellationToken cancellationToken) {
+		lastSummary = null;
 		var started = clock.GetTimestamp();
 		while (!updates.ShouldStop && clock.GetElapsedTime(started) < pause)
 			await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
@@ -159,6 +176,7 @@ internal sealed class BackgroundServiceRunner(
 			})
 			.WithAutomaticReconnect(
 				[TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)])
+			.AddJsonProtocol(options => options.PayloadSerializerOptions.TypeInfoResolver = AgentJson.Default)
 			.Build();
 		connection.On<LibrarySyncPrompt>("LibraryChanged", _ => Signal());
 		connection.On<DeploymentSyncPrompt>("DeploymentChanged", _ => Signal());
@@ -236,20 +254,49 @@ internal sealed class BackgroundServiceRunner(
 		while (DateTimeOffset.UtcNow < deadline) {
 			if (updates.ShouldStop) return;
 			await SendHeartbeatIfDueAsync(cancellationToken);
-			if (deployments is not null) await deployments.PollCommandsAsync(cancellationToken);
-			if (!await prompt.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken)) continue;
+			if (deployments is not null) await RunArrivedCommandsAsync(deployments, cancellationToken);
+			// The tick is kept until it ends, so every wait ends within a second and leaves nothing behind.
+			tick ??= Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+			await Task.WhenAny(prompt.Task, commandRequest ?? tick, tick);
+			cancellationToken.ThrowIfCancellationRequested();
+			if (tick.IsCompleted) tick = null;
+			if (!prompt.Task.IsCompleted) continue;
+			// Changes arrive in bursts, so give the rest of this one a moment.
 			await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
-			while (prompt.Wait(0, CancellationToken.None)) {
-			}
+			prompt = NewPrompt();
 			break;
 		}
 	}
 
-	private void Signal() {
-		if (prompt.CurrentCount == 0) {
-			prompt.Release();
+	// The server holds one request open and answers when the owner reads or edits a skill on this computer.
+	// A sync pass can outlast the owner's request, so commands are taken only when they can run at once.
+	private async Task RunArrivedCommandsAsync(DeploymentCoordinator coordinator, CancellationToken cancellationToken) {
+		if (commandRequest is { IsCompleted: true } completed) {
+			commandRequest = null;
+			var received = await completed;
+			if (received.Waiting) received = await api.PollLocalCommandsAsync(cancellationToken);
+			// Older servers hand commands out with the held request. One that sat through a sync pass may
+			// have been reported as failed by now, so it must not change anything.
+			else if (clock.GetElapsedTime(commandsReceived) > TimeSpan.FromSeconds(10)) received = new([]);
+			await coordinator.RunCommandsAsync(received, cancellationToken);
 		}
+		commandRequest ??= RequestCommandsAsync(cancellationToken);
 	}
+
+	private async Task<LocalSkillCommandListResponse> RequestCommandsAsync(CancellationToken cancellationToken) {
+		var pause = TimeSpan.FromSeconds(1);
+		var started = clock.GetTimestamp();
+		var received = await api.PollLocalCommandsAsync(cancellationToken, waitSeconds: 20);
+		commandsReceived = clock.GetTimestamp();
+		// Older servers never hold the request. Ask those once a second.
+		var early = pause - clock.GetElapsedTime(started);
+		if (!received.Waiting && received.Commands.Count == 0 && early > TimeSpan.Zero) await Task.Delay(early, cancellationToken);
+		return received;
+	}
+
+	private static TaskCompletionSource NewPrompt() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	private void Signal() => prompt.TrySetResult();
 
 	public async ValueTask DisposeAsync() {
 		watcher?.Dispose();
@@ -261,7 +308,6 @@ internal sealed class BackgroundServiceRunner(
 			await notificationPipe.DisposeAsync();
 		}
 
-		prompt.Dispose();
 		await reconciler.DisposeAsync();
 	}
 }

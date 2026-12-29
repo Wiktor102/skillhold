@@ -1348,6 +1348,8 @@ export interface components {
 		};
 		LocalSkillCommandListResponse: {
 			commands: components["schemas"]["LocalSkillCommand"][];
+			/** @default false */
+			waiting: boolean;
 		};
 		LocalSkillCommandRequest: {
 			/** Format: uuid */
@@ -2829,7 +2831,9 @@ export interface operations {
 	};
 	PollLocalSkillCommands: {
 		parameters: {
-			query?: never;
+			query?: {
+				waitSeconds?: number | string;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;

@@ -213,7 +213,7 @@ public static partial class FrontmatterMetadataExtractor {
 
 		if (rawValue.Length >= 2 && rawValue[0] == '"' && rawValue[^1] == '"') {
 			try {
-				value = (JsonSerializer.Deserialize<string>(rawValue) ?? string.Empty).ReplaceLineEndings(" ");
+				value = (JsonSerializer.Deserialize(rawValue, LocalSyncJson.Default.String) ?? string.Empty).ReplaceLineEndings(" ");
 				return !ContainsUnsafeText(value);
 			} catch (JsonException) {
 				return false;

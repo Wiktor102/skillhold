@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Skillhold.Contracts;
 
 namespace Skillhold.SyncCore;
@@ -91,7 +92,7 @@ public sealed class LocalSnapshot {
 			Name,
 			Scope,
 			files.Select(file => file.ToDocument()).ToArray());
-		return JsonSerializer.Serialize(document, LocalSyncJson.Options);
+		return JsonSerializer.Serialize(document, LocalSyncJson.Default.LocalSnapshotDocument);
 	}
 
 	public static LocalSnapshot FromJson(
@@ -103,7 +104,7 @@ public sealed class LocalSnapshot {
 
 		LocalSnapshotDocument? document;
 		try {
-			document = JsonSerializer.Deserialize<LocalSnapshotDocument>(json, LocalSyncJson.Options);
+			document = JsonSerializer.Deserialize(json, LocalSyncJson.Default.LocalSnapshotDocument);
 		} catch (JsonException exception) {
 			throw new PortableLibraryValidationException(
 				PortableLibraryErrorCode.InvalidArchive,
@@ -312,9 +313,8 @@ public sealed record LocalSnapshotDocument(
 	SkillScope Scope,
 	IReadOnlyList<LocalSnapshotFileDocument> Files);
 
-internal static class LocalSyncJson {
-	public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.General) {
-		PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-		WriteIndented = false,
-	};
-}
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(LocalSnapshotDocument))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(string[]))]
+internal sealed partial class LocalSyncJson : JsonSerializerContext;

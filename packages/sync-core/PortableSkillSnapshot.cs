@@ -19,10 +19,13 @@ public sealed class PortableSkillFile {
 		string relativePath,
 		byte[] content,
 		bool isExecutable = false,
-		PortableLibraryLimits? limits = null) {
-		ArgumentNullException.ThrowIfNull(content);
+		PortableLibraryLimits? limits = null)
+		: this(relativePath, (content ?? throw new ArgumentNullException(nameof(content))).ToArray(), limits, isExecutable) {
+	}
+
+	private PortableSkillFile(string relativePath, byte[] content, PortableLibraryLimits? limits, bool isExecutable) {
 		RelativePath = PortablePath.NormalizeAndValidate(relativePath, limits);
-		this.content = content.ToArray();
+		this.content = content;
 		IsExecutable = isExecutable;
 		SizeBytes = this.content.LongLength;
 		Sha256 = PortableHashing.Sha256Hex(this.content);
@@ -41,7 +44,11 @@ public sealed class PortableSkillFile {
 	public byte[] GetContentCopy() => content.ToArray();
 
 	internal PortableSkillFile WithPath(string path, PortableLibraryLimits limits) =>
-		new(path, content, IsExecutable, limits);
+		new(path, content, limits, IsExecutable);
+
+	/// <summary>Takes over <paramref name="content"/> without copying it. The caller must not touch it again.</summary>
+	internal static PortableSkillFile TakeOver(string relativePath, byte[] content, bool isExecutable, PortableLibraryLimits limits) =>
+		new(relativePath, content, limits, isExecutable);
 }
 
 /// <summary>

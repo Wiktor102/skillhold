@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Skillhold.Contracts;
 
@@ -294,22 +295,27 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			cancellationToken);
 
 	/// <summary>
-	/// Removes a publication of <paramref name="skillId"/> that never reached the server: it was
+	/// Removes publications of <paramref name="skillIds"/> that never reached the server: they were
 	/// never attempted, or every attempt failed to connect. Other operations stay for replay.
 	/// </summary>
 	public async Task<int> DeleteUnsentPublicationsAsync(
-		SkillId skillId,
+		IReadOnlyCollection<SkillId> skillIds,
 		OperationId? except,
 		CancellationToken cancellationToken = default) {
+		ArgumentNullException.ThrowIfNull(skillIds);
+		if (skillIds.Count == 0) return 0;
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
+		// Each row holds a whole snapshot ahead of its other columns. Name the state index: searching by
+		// skill would walk the snapshots of everything ever sent just to read their state.
 		return await SqliteCommands.ExecuteAsync(connection, null,
 			"""
-            DELETE FROM local_outbox
-            WHERE skill_id = $skillId AND operation_kind = 'Publish' AND operation_id <> $except
-              AND (state = 'Pending' OR (state = 'Failed' AND last_error_code = 'offline'));
+            DELETE FROM local_outbox INDEXED BY ix_local_outbox_ready
+            WHERE state IN ('Pending', 'Failed') AND (state = 'Pending' OR last_error_code = 'offline')
+              AND skill_id IN (SELECT value FROM json_each($skillIds))
+              AND operation_kind = 'Publish' AND operation_id <> $except;
             """, cancellationToken,
-			("$skillId", skillId.ToString()),
+			("$skillIds", JsonSerializer.Serialize(skillIds.Select(id => id.ToString()).ToArray(), LocalSyncJson.Default.StringArray)),
 			("$except", except?.ToString() ?? ""));
 	}
 
@@ -459,7 +465,7 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 		await InitializeAsync(cancellationToken);
 		await using var connection = await OpenConnectionCoreAsync(cancellationToken);
 		await SqliteCommands.ExecuteAsync(connection, null,
-			"UPDATE local_server_cursor SET cursor = CASE WHEN cursor < $cursor THEN $cursor ELSE cursor END WHERE singleton = 1;", cancellationToken,
+			"UPDATE local_server_cursor SET cursor = $cursor WHERE singleton = 1 AND cursor < $cursor;", cancellationToken,
 			("$cursor", cursor));
 		return await ReadCursorAsync(connection, null, cancellationToken);
 	}

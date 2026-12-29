@@ -8,6 +8,9 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 	private readonly object gate = new();
 	private readonly Dictionary<Guid, DateTimeOffset> polls = [];
 	private readonly Dictionary<Guid, Pending> pending = [];
+	// One held request per device. It completes with true when a command arrives, false when a newer request replaces it.
+	private readonly Dictionary<Guid, TaskCompletionSource<bool>> waiting = [];
+	public static readonly TimeSpan MaximumWait = TimeSpan.FromSeconds(20);
 	public const int MaximumEncodedBytes = 6 * 1024 * 1024;
 
 	public static void Validate(LocalSkillCommandRequest request) {
@@ -35,11 +38,13 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 		var item = new Pending(deviceId, new(requestId, request), timeProvider.GetUtcNow());
 		lock (gate) {
 			RemoveExpired();
-			if (!polls.TryGetValue(deviceId, out var last) || timeProvider.GetUtcNow() - last > TimeSpan.FromSeconds(10))
+			if (!waiting.ContainsKey(deviceId) &&
+				(!polls.TryGetValue(deviceId, out var last) || timeProvider.GetUtcNow() - last > TimeSpan.FromSeconds(10)))
 				throw new LibraryException(409, "device_offline", "The owning background service must be online.");
 			if (pending.Count >= 16 || pending.Values.Any(p => p.DeviceId == deviceId && !p.Abandoned))
 				throw new LibraryException(429, "local_request_busy", "A local skill request is already running.");
 			pending.Add(requestId, item);
+			if (waiting.Remove(deviceId, out var held)) held.TrySetResult(true);
 		}
 		try {
 			return await item.Completion.Task.WaitAsync(TimeSpan.FromSeconds(20), timeProvider, ct);
@@ -54,6 +59,32 @@ public sealed class LocalSkillRelay(TimeProvider timeProvider, LocalActivityStor
 				}
 			}
 		}
+	}
+
+	/// <summary>
+	/// Without a wait, hands out the queued commands. With one, only says whether there is one, as soon as
+	/// it arrives: the device may be busy for longer than the command lives, so it takes it when ready.
+	/// </summary>
+	public async Task<LocalSkillCommandListResponse> PollAsync(Guid deviceId, TimeSpan wait, CancellationToken ct) {
+		var arrival = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		lock (gate) {
+			if (wait <= TimeSpan.Zero) return Poll(deviceId);
+			RemoveExpired();
+			polls[deviceId] = timeProvider.GetUtcNow();
+			if (pending.Values.Any(p => p.DeviceId == deviceId && !p.Delivered && !p.Abandoned)) return new([], Waiting: true);
+			if (waiting.Remove(deviceId, out var replaced)) replaced.TrySetResult(false);
+			waiting.Add(deviceId, arrival);
+		}
+		var arrived = false;
+		try {
+			arrived = await arrival.Task.WaitAsync(wait < MaximumWait ? wait : MaximumWait, timeProvider, ct);
+		} catch (TimeoutException) { } finally {
+			lock (gate) {
+				if (waiting.GetValueOrDefault(deviceId) == arrival) waiting.Remove(deviceId);
+				polls[deviceId] = timeProvider.GetUtcNow();
+			}
+		}
+		return new([], arrived);
 	}
 
 	public LocalSkillCommandListResponse Poll(Guid deviceId) {
