@@ -28,7 +28,8 @@ const navigation = [
 			</>
 		)
 	},
-	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> }
+	{ label: "Activity", to: "/activity", icon: <path d="M2.5 12h4l3-6.5 4.5 13 3-6.5h4.5" /> },
+	{ label: "Updates", to: "/updates", icon: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /> }
 ];
 
 export function AppLayout({ isLoggingOut, logoutError, onLogout, connectionState }: AppLayoutProps) {

@@ -4,6 +4,7 @@ import { createSearchParams, Link } from "react-router-dom";
 import {
 	approvePairing,
 	isRevoked,
+	platformName,
 	rejectPairing,
 	revokeDevice,
 	type DeviceListResponse,
@@ -46,10 +47,6 @@ function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void })
 			</div>
 		</section>
 	);
-}
-
-function platformName(platform: string) {
-	return /^win/i.test(platform) ? "Windows" : /^linux/i.test(platform) ? "Linux" : platform;
 }
 
 function pairingTitle(pairing: PendingPairingSummary, devices: DeviceSummary[]) {

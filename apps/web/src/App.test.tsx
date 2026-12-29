@@ -211,6 +211,62 @@ describe("web shell authentication and device routes", () => {
 		expect(getRequestOptions(fetchMock, "/api/library/skills?includeDeleted=true").credentials).toBe("same-origin");
 	});
 
+	it("shows installed versions separately from catalog releases and links to device updates", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(sessionResponse);
+				if (input === "/api/bootstrap")
+					return response({
+						serverVersion: "1.2.3",
+						protocol: { minimum: 1, maximum: 1, preferred: 1 },
+						capabilities: []
+					});
+				if (input === "/api/devices")
+					return response({
+						devices: [
+							device,
+							{ ...device, deviceId: "other", name: "Laptop", agentVersion: " " },
+							{ ...device, deviceId: "old", name: "Retired", state: "revoked" }
+						],
+						pairings: []
+					});
+				if (input === "/api/releases") return response({ isConfigured: true, releases: [{ version: "1.3.0" }] });
+				return response({});
+			})
+		);
+		renderRoute("/updates");
+		expect(await screen.findByRole("link", { name: "Updates" })).toHaveAttribute("aria-current", "page");
+		expect(await screen.findByText("1.2.3")).toBeInTheDocument();
+		expect(await screen.findByText(device.agentVersion)).toBeInTheDocument();
+		expect(screen.getByText("Unknown")).toBeInTheDocument();
+		expect(screen.queryByText("Retired")).not.toBeInTheDocument();
+		expect(await screen.findByText("Catalog configured")).toBeInTheDocument();
+		expect(screen.queryByText("1.3.0")).not.toBeInTheDocument();
+		const dashboard = screen.getByText(/Devices · Dashboard/);
+		await userEvent.click(dashboard);
+		expect(dashboard.parentElement?.querySelector("a[href='/devices']")).toBeVisible();
+	});
+
+	it("keeps upgrade steps available when version and catalog requests fail", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string) => {
+				if (input === "/api/setup/status") return response({ isConfigured: true });
+				if (input === "/api/auth/session") return response(sessionResponse);
+				return response({}, 403);
+			})
+		);
+		renderRoute("/updates");
+		expect(await screen.findByText("Unknown")).toBeInTheDocument();
+		expect(await screen.findByText(/Couldn’t refresh device versions/)).toBeInTheDocument();
+		expect(await screen.findByText("Catalog status unknown")).toBeInTheDocument();
+		await userEvent.click(screen.getByText("Linux · systemd"));
+		expect(screen.getByText(/systemctl status skillhold-agent/)).toBeVisible();
+		expect(screen.getByText(/systemctl --user status skillhold-agent/)).toBeVisible();
+	});
+
 	it("approves a pending pairing and sends the session CSRF token", async () => {
 		let devices: DeviceListResponse = { devices: [], pairings: [pairing] };
 		const fetchMock = vi.fn();
