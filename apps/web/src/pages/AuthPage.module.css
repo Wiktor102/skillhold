@@ -48,9 +48,9 @@
 	line-height: 1.6;
 }
 
-/* Also names the header, so the grey text of its paragraphs does not win. */
+/* Also names the header, to override the grey text and narrower width of its paragraphs. */
 .pageHeader .sessionExpiredNotice {
-	display: inline-block;
+	max-width: none;
 	border: 1px solid var(--ink);
 	border-radius: var(--radius-sm);
 	padding: 0.35rem 0.9rem;
