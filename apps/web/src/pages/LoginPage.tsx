@@ -6,7 +6,7 @@ import styles from "./AuthPage.module.css";
 import { notifySessionChanged } from "../api/sessionEvents";
 
 /** Announces the new session, which the app and every other tab then load. */
-export function LoginPage() {
+export function LoginPage({ sessionExpired = false }: { sessionExpired?: boolean }) {
 	const [password, setPassword] = useState("");
 	const loginMutation = useMutation({
 		mutationFn: () => login(password),
@@ -22,6 +22,11 @@ export function LoginPage() {
 		<main className={styles.page}>
 			<header className={styles.pageHeader}>
 				<h1>Sign in to Skillhold</h1>
+				{sessionExpired && (
+					<p className={styles.sessionExpiredNotice} role="status">
+						Your session expired. Sign in again to pick up where you left off.
+					</p>
+				)}
 			</header>
 
 			<section className={styles.formPanel} aria-labelledby="login-form-heading">

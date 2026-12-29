@@ -487,15 +487,15 @@ describe("web shell authentication and device routes", () => {
 		});
 		vi.stubGlobal("fetch", fetchMock);
 		renderRoute("/devices");
-		await screen.findByRole("dialog", { name: "Sign in again" });
-		expect(screen.getByRole("heading", { name: "Devices unavailable" })).toBeInTheDocument();
+		await screen.findByRole("dialog", { name: "Session expired" });
+		expect(screen.getByRole("heading", { name: "Devices unavailable", hidden: true })).toBeInTheDocument();
 		authenticated = true;
 		csrfToken = "renewed-session-token";
 		await act(async () => {
 			broadcastMessage?.();
 		});
 		await screen.findByText("Office desktop");
-		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument());
+		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Session expired" })).not.toBeInTheDocument());
 		expect(devicesCalls).toBeGreaterThan(1);
 		expect(screen.queryByRole("heading", { name: "Devices unavailable" })).not.toBeInTheDocument();
 	});
@@ -550,13 +550,13 @@ describe("web shell authentication and device routes", () => {
 		await switchTo({ ...sessionResponse, csrfToken: "second" });
 		await waitFor(() => expect(failed.size).toBeGreaterThan(2));
 		await switchTo({ isAuthenticated: false, expiresAt: null, csrfToken: null });
-		await screen.findByRole("dialog", { name: "Sign in again" });
+		await screen.findByRole("dialog", { name: "Session expired" });
 		expired = false;
 		holdDevices = true;
 		const before = skillsLoaded;
 		await switchTo({ ...sessionResponse, csrfToken: "third" });
 		await waitFor(() => expect(skillsLoaded).toBeGreaterThan(before));
 		await act(async () => new Promise(done => setTimeout(done, 50)));
-		expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("dialog", { name: "Session expired" })).not.toBeInTheDocument();
 	});
 });

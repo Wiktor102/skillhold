@@ -6,8 +6,8 @@ import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocati
 import { ApiRequestError, describeApiError, isNetworkError } from "./api/request";
 import { logout, signedOutSession, type SessionResponse } from "./api/auth";
 import { currentSessionQuery, isWorkspaceQuery, setupStatusQuery } from "./api/queries";
-import { ReauthenticationDialog } from "./components/ReauthenticationDialog";
 import { AppLayout } from "./components/AppLayout";
+import { SessionExpiredScreen } from "./components/SessionExpiredScreen";
 import { ConflictsRedirect } from "./pages/ConflictsRedirect";
 import { DevicesPage } from "./pages/DevicesPage";
 import { AuthStatusPage } from "./pages/AuthStatusPage";
@@ -130,17 +130,13 @@ function AuthenticatedAppRoutes() {
 						</button>
 					</p>
 				) : null}
-				<div inert={!authenticated}>
+				{/* Most unsaved edits are only in memory, so an ended session hides the pages and keeps them mounted. */}
+				<div hidden={!authenticated} inert={!authenticated}>
 					<Suspense fallback={<p role="status">Loading page…</p>}>
 						<SignedInRoutes session={activeSession} onSignedOut={signOut} />
 					</Suspense>
 				</div>
-				{!authenticated ? (
-					<ReauthenticationDialog>
-						<p role="status">Your session ended. Sign in to continue. Unsaved edits remain open.</p>
-						<LoginPage />
-					</ReauthenticationDialog>
-				) : null}
+				{!authenticated ? <SessionExpiredScreen /> : null}
 			</>
 		);
 	}
