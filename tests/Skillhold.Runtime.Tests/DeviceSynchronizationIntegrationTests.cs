@@ -261,18 +261,25 @@ public sealed class DeviceSynchronizationIntegrationTests {
 	}
 
 	[Fact]
-	public async Task InstalledEditKeepsExecutableFilesExecutable() {
+	public async Task InstalledEditPreservesExplicitPermissionsAndDetectsNewWindowsScripts() {
 		await using var fixture = await Fixture.CreateAsync();
+		var tool = new LibraryFileInput("scripts/tool", Convert.ToBase64String("tool"u8), true);
+		var script = new LibraryFileInput("scripts/run.sh", Convert.ToBase64String("#!/bin/sh\n"u8), true);
 		var created = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>("/api/library/skills",
-			new(Guid.NewGuid(), "Executable", [.. ImportDeploymentTestSupport.Inputs("base"),
-				new LibraryFileInput("scripts/run.sh", Convert.ToBase64String("#!/bin/sh\n"u8.ToArray()), true)], null));
+			new(Guid.NewGuid(), "Executable", [.. ImportDeploymentTestSupport.Inputs("base"), tool, script]));
 		await using var agent = await ImportDeploymentTestSupport.DeploymentTestAgent.CreateAsync(fixture, "Script editor");
 		await agent.CycleAsync();
-		await File.WriteAllTextAsync(agent.File("Executable"), "edited");
+		var disabled = await fixture.SendOwnerMutationAsync<PublishSkillRevisionRequest, LibraryMutationResponse>(
+			$"/api/library/skills/{created.SkillId:D}/revisions", new(Guid.NewGuid(), created.RevisionId!.Value, "Executable",
+				[.. ImportDeploymentTestSupport.Inputs("base"), tool, script with { IsExecutable = false }]));
+		await agent.CycleAsync();
+		await File.WriteAllTextAsync(agent.File("Executable", "scripts/new"), "#!/bin/sh\n");
 		await agent.CycleAsync();
 		var detail = (await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{created.SkillId:D}"))!;
-		Assert.NotEqual(created.RevisionId, detail.Skill.RevisionId);
-		Assert.True(Assert.Single(detail.Files, file => file.RelativePath == "scripts/run.sh").IsExecutable);
+		Assert.NotEqual(disabled.RevisionId, detail.Skill.RevisionId);
+		Assert.True(Assert.Single(detail.Files, file => file.RelativePath == tool.RelativePath).IsExecutable);
+		Assert.False(Assert.Single(detail.Files, file => file.RelativePath == script.RelativePath).IsExecutable);
+		Assert.Equal(OperatingSystem.IsWindows(), Assert.Single(detail.Files, file => file.RelativePath == "scripts/new").IsExecutable);
 	}
 
 	[Fact]

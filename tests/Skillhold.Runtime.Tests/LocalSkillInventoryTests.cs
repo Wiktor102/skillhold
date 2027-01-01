@@ -61,6 +61,7 @@ public sealed class LocalSkillInventoryTests {
 
 		var snapshot = PortableSkillSnapshot.Create(item.SkillId, RevisionId.New(), "renamed", [
 			new PortableSkillFile("SKILL.md", "local edit"u8.ToArray()),
+			new PortableSkillFile("run", "#!/bin/sh\n"u8.ToArray()),
 			new PortableSkillFile("assets/icon.bin", [0, 255, 13, 10]),
 		], SkillScope.LocalOnly);
 		var editOperation = OperationId.New();
@@ -74,9 +75,13 @@ public sealed class LocalSkillInventoryTests {
 		var promotion = inventory.Promote(item.SkillId, edited.RevisionId!.Value, promoteOperation);
 		Assert.Equal(SkillScope.Shared, promotion.Snapshot.Scope);
 		Assert.Equal(item.SkillId, promotion.Snapshot.SkillId);
+		Assert.Equal(OperatingSystem.IsWindows(), promotion.Snapshot.GetFile("run").IsExecutable);
+		Assert.False(promotion.Snapshot.GetFile("assets/icon.bin").IsExecutable);
 		Assert.Equal(new byte[] { 0, 255, 13, 10 }, promotion.Snapshot.GetFile("assets/icon.bin").Content.ToArray());
 		File.WriteAllText(Path.Combine(source, "SKILL.md"), "later edit");
+		File.WriteAllText(Path.Combine(source, "run"), "changed");
 		var replay = fixture.Open().Promote(item.SkillId, edited.RevisionId.Value, promoteOperation);
+		Assert.Equal(promotion.Snapshot.ManifestSha256, replay.Snapshot.ManifestSha256);
 		Assert.Equal(promotion.Snapshot.SkillId, replay.Snapshot.SkillId);
 		Assert.Equal(promotion.Snapshot.RevisionId, replay.Snapshot.RevisionId);
 		Assert.Equal("local edit", System.Text.Encoding.UTF8.GetString(replay.Snapshot.GetFile("SKILL.md").Content.Span));

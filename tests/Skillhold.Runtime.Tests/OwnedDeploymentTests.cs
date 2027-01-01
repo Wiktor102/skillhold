@@ -5,6 +5,28 @@ using Skillhold.SyncCore;
 namespace Skillhold.Runtime.Tests;
 
 public sealed class OwnedDeploymentTests {
+	[UnixTheory]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	[InlineData(false, true)]
+	public async Task JoinAppliesSharedExecutePermissionAndHonorsExplicitChoice(bool executable, bool useShared) {
+		using var fixture = new Fixture();
+		var shared = PortableSkillSnapshot.Create(fixture.SkillId, RevisionId.New(), "example",
+			[new PortableSkillFile("run", "#!/bin/sh\n"u8.ToArray(), executable)]);
+		var path = Directory.CreateDirectory(Path.Combine(fixture.Target, "example")).FullName;
+		var script = Path.Combine(path, "run");
+		File.WriteAllText(script, "#!/bin/sh\n");
+		if (!executable) File.SetUnixFileMode(script, File.GetUnixFileMode(script) | UnixFileMode.UserExecute);
+		var local = new LocalSkillScanner().Scan(path, fixture.SkillId, "example", shared.RevisionId);
+		await fixture.Engine().ApplyAsync(fixture.Request(shared) with {
+			ExpectedExistingManifestSha256 = useShared ? local.ManifestSha256 : null
+		});
+		Assert.Equal(executable, File.GetUnixFileMode(script).HasFlag(UnixFileMode.UserExecute));
+		File.WriteAllText(Path.Combine(path, "SKILL.md"), "edited");
+		Assert.Equal(executable, Assert.Single(await fixture.Engine().ScanEditsAsync()).Snapshot.GetFile("run").IsExecutable);
+	}
+
 	[Fact]
 	public async Task CopyDetectsExternalEditAndKeepsItInPlaceUntilClean() {
 		using var fixture = new Fixture();

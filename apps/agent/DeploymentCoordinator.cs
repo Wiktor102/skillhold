@@ -330,7 +330,8 @@ public sealed partial class DeploymentCoordinator {
 						if (localSnapshot.RevisionId.Value != selection.ExpectedLocalRevisionId)
 							throw new DeploymentDirtyException("The local version changed while reading.");
 						if (action == "use-local-everywhere") {
-							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name, localSnapshot.Files, SkillScope.Shared);
+							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name,
+								LocalSkillInventory.FilesForSharing(localSnapshot, shared), SkillScope.Shared);
 							await sync.QueueEditAsync(new OperationId(selection.OperationId), new RevisionId(selection.ExpectedSharedRevisionId!.Value), update, ct);
 							throw new DeploymentUnavailableException("publishing_local_version");
 						}
@@ -493,7 +494,11 @@ public sealed partial class DeploymentCoordinator {
 						response = new("ok", edited.SkillId.Value, edited.RevisionId?.Value, edited.Name);
 						break;
 					case "promote":
-						var promotion = local.Promote(skillId, expected, operation);
+						PortableSkillSnapshot? previous = null;
+						if (OperatingSystem.IsWindows() && (await sync.ListSkillStatesAsync(ct)).FirstOrDefault(s => s.SkillId == skillId)
+							is { AppliedRevisionId: { } revision, TombstoneRevisionId: null })
+							previous = await snapshots.ReadAsync(skillId, revision, ct);
+						var promotion = local.Promote(skillId, expected, operation, previous);
 						await sync.QueuePromotionAsync(operation, promotion.Snapshot, ct);
 						policy.Associations[promotion.Snapshot.SkillId.Value] = new(skillId.Value, "source"); SavePolicy();
 						response = new("ok", promotion.Snapshot.SkillId.Value, promotion.Snapshot.RevisionId.Value, promotion.Snapshot.Name);
@@ -577,14 +582,11 @@ public sealed partial class DeploymentCoordinator {
 		try { _ = File.GetAttributes(path); return true; } catch (FileNotFoundException) { return false; } catch (DirectoryNotFoundException) { return false; }
 	}
 
-	// Windows cannot record executable bits, so files keep the flags of the installed revision.
 	private async Task<PortableSkillSnapshot> WithInstalledExecutableBitsAsync(DeploymentEdit edit, CancellationToken ct) {
-		if (!OperatingSystem.IsWindows()) return edit.Snapshot;
-		var executable = (await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct)).Files
-			.Where(file => file.IsExecutable).Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
-		return executable.Count == 0 ? edit.Snapshot : PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId,
-			edit.Snapshot.Name, edit.Snapshot.Files.Select(file => new PortableSkillFile(file.RelativePath, file.Content.ToArray(),
-				executable.Contains(file.RelativePath))), edit.Snapshot.Scope);
+		if (!OperatingSystem.IsWindows()) return edit.ForSharing;
+		var installed = await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct);
+		return PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId, edit.Snapshot.Name,
+			LocalSkillInventory.FilesForSharing(edit.Snapshot, installed), edit.Snapshot.Scope);
 	}
 
 	private bool IsPublishingLocalVersion(DeploymentSelection? selection) =>
