@@ -43,6 +43,9 @@ public sealed class PortableSkillFile {
 
 	public byte[] GetContentCopy() => content.ToArray();
 
+	public PortableSkillFile WithExecutable(bool executable) =>
+		executable == IsExecutable ? this : new(RelativePath, content, null, executable);
+
 	internal PortableSkillFile WithPath(string path, PortableLibraryLimits limits) =>
 		new(path, content, limits, IsExecutable);
 
@@ -235,6 +238,11 @@ public sealed class PortableSkillSnapshot {
 			files,
 			scope,
 			limits);
+
+	/// <summary>Compares paths and bytes without considering executable permissions.</summary>
+	public bool HasSameFileContents(PortableSkillSnapshot other) =>
+		Files.Count == other.Files.Count && Files.All(file =>
+			other.filesByPath.TryGetValue(file.RelativePath, out var match) && match.Sha256 == file.Sha256);
 
 	public bool TryGetFile(string relativePath, out PortableSkillFile? file) {
 		var normalized = PortablePath.NormalizeAndValidate(relativePath);

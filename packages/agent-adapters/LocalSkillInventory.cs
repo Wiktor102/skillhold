@@ -228,18 +228,19 @@ public sealed partial class LocalSkillInventory {
 	/// Prepares the same identity for explicit sharing. The caller submits this
 	/// snapshot through the shared mutation queue; this class never submits it.
 	/// </summary>
-	public LocalSkillPromotion Promote(SkillId skillId, RevisionId expectedRevision, OperationId operationId) =>
-		UnderLock(() => PromoteCore(skillId, expectedRevision, operationId));
+	public LocalSkillPromotion Promote(SkillId skillId, RevisionId expectedRevision, OperationId operationId, PortableSkillSnapshot? previous = null) =>
+		UnderLock(() => PromoteCore(skillId, expectedRevision, operationId, previous));
 
-	private LocalSkillPromotion PromoteCore(SkillId skillId, RevisionId expectedRevision, OperationId operationId) {
+	private LocalSkillPromotion PromoteCore(SkillId skillId, RevisionId expectedRevision, OperationId operationId, PortableSkillSnapshot? previous) {
 		ValidateOperation(operationId);
 		var signature = $"promote:{skillId}:{expectedRevision}";
 		if (TryReplay(operationId, signature, out var replay)) {
 			var frozenPath = PromotionPath(operationId);
 			RejectLinkedAncestors(frozenPath);
 			var source = scanner.Scan(frozenPath, skillId, replay.ResultName, expectedRevision);
-			// Older Windows promotions recorded all flags as false. Replay exactly what was queued.
-			var files = Fingerprint(source) == replay.ResultFingerprint ? source.Files : FilesForSharing(source);
+			// Windows cannot store these flags on the frozen files. Older receipts used the raw scan.
+			var files = replay.Executables is null ? source.Files :
+				source.Files.Select(file => file.WithExecutable(replay.Executables.Contains(file.RelativePath)));
 			var shared = PortableSkillSnapshot.Create(new SkillId(Guid.Parse(replay.ResultSkillId)),
 				new RevisionId(Guid.Parse(replay.ResultRevisionId)), source.Name, files);
 			if (Fingerprint(shared) != replay.ResultFingerprint) {
@@ -255,11 +256,12 @@ public sealed partial class LocalSkillInventory {
 		var local = ScanCurrent(entry);
 		var sharedId = skillId;
 		var sharedRevision = DeriveRevisionId(operationId, "local-promotion-revision");
-		var promoted = PortableSkillSnapshot.Create(sharedId, sharedRevision, local.Name, FilesForSharing(local));
+		var promoted = PortableSkillSnapshot.Create(sharedId, sharedRevision, local.Name, FilesForSharing(local, previous));
 		// A promotion copy is never a mutable deployment source. Retries use these exact bytes.
 		WriteContentAt(local, PromotionPath(operationId));
 		index.Operations.Add(operationId.ToString(), new InventoryOperation(signature,
-			sharedId.ToString(), sharedRevision.ToString(), local.Name, Fingerprint(promoted)));
+			sharedId.ToString(), sharedRevision.ToString(), local.Name, Fingerprint(promoted),
+			OperatingSystem.IsWindows() ? promoted.Files.Where(f => f.IsExecutable).Select(f => f.RelativePath).ToHashSet(StringComparer.Ordinal) : null));
 		Save();
 		return new LocalSkillPromotion(promoted, skillId, expectedRevision);
 	}
@@ -270,7 +272,7 @@ public sealed partial class LocalSkillInventory {
 		return source.Files.Select(file => {
 			var executable = shared is not null && shared.TryGetFile(file.RelativePath, out var previous)
 				? previous!.IsExecutable : file.Content.Span.StartsWith("#!"u8);
-			return executable == file.IsExecutable ? file : new PortableSkillFile(file.RelativePath, file.GetContentCopy(), executable);
+			return file.WithExecutable(executable);
 		});
 	}
 
@@ -800,5 +802,5 @@ public sealed partial class LocalSkillInventory {
 
 	private sealed record InventoryOperation(
 		string Signature, string ResultSkillId, string ResultRevisionId, string ResultName = "",
-		string? ResultFingerprint = null);
+		string? ResultFingerprint = null, HashSet<string>? Executables = null);
 }

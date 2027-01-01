@@ -138,9 +138,13 @@ public sealed class LocalSyncDatabase : IAsyncDisposable {
 			request.OperationId,
 			cancellationToken);
 		if (existing is not null) {
+			// A Windows upgrade can infer different permissions for the same edit. Retry the frozen upload.
+			var sameWindowsEdit = OperatingSystem.IsWindows() && request.Kind == LocalOperationKind.Publish &&
+				existing.Snapshot.RevisionId == request.Snapshot.RevisionId && existing.Snapshot.Name == request.Snapshot.Name &&
+				existing.Snapshot.HasSameFileContents(request.Snapshot);
 			if (existing.SkillId != request.SkillId || existing.Kind != request.Kind ||
 				existing.ExpectedBaseRevisionId != request.ExpectedBaseRevisionId ||
-				!string.Equals(existing.Snapshot.ManifestSha256, request.Snapshot.ManifestSha256, StringComparison.Ordinal)) {
+				(existing.Snapshot.ManifestSha256 != request.Snapshot.ManifestSha256 && !sameWindowsEdit)) {
 				throw new InvalidOperationException(
 					$"Operation {request.OperationId} was already used for different local bytes.");
 			}

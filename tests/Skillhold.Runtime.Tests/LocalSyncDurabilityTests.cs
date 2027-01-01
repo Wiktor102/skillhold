@@ -120,6 +120,27 @@ public sealed class LocalSyncDurabilityTests {
 	}
 
 	[Fact]
+	public async Task WindowsPublicationRetryKeepsQueuedPermissionsAcrossUpgrade() {
+		using var root = new TemporaryDirectory();
+		await using var database = new LocalSyncDatabase(Path.Combine(root.Path, "state.sqlite3"));
+		var skillId = SkillId.New();
+		var revision = RevisionId.New();
+		PortableSkillSnapshot Script(bool executable) => PortableSkillSnapshot.Create(skillId, revision, "example",
+			[new PortableSkillFile("run", "#!/bin/sh\n"u8.ToArray(), executable)]);
+		var request = new LocalOutboxRequest(OperationId.New(), skillId, revision, LocalOperationKind.Publish, Script(false));
+		await database.EnqueueAsync(request);
+		await database.MarkOutboxConflictAsync(request.OperationId, "revision_conflict", Guid.NewGuid().ToString("D"));
+		var retry = request with { Snapshot = Script(true) };
+		if (!OperatingSystem.IsWindows()) {
+			await Assert.ThrowsAsync<InvalidOperationException>(() => database.EnqueueAsync(retry));
+			return;
+		}
+		var result = await database.EnqueueAsync(retry);
+		Assert.Equal(LocalOutboxState.Conflict, result.State);
+		Assert.Equal(request.Snapshot.ManifestSha256, result.Snapshot.ManifestSha256);
+	}
+
+	[Fact]
 	public async Task OutboxSurvivesRestartDeduplicatesAndKeepsImmutableBytes() {
 		using var root = new TemporaryDirectory();
 		var source = Directory.CreateDirectory(Path.Combine(root.Path, "working"));

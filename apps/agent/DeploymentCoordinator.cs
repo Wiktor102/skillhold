@@ -494,7 +494,11 @@ public sealed partial class DeploymentCoordinator {
 						response = new("ok", edited.SkillId.Value, edited.RevisionId?.Value, edited.Name);
 						break;
 					case "promote":
-						var promotion = local.Promote(skillId, expected, operation);
+						PortableSkillSnapshot? previous = null;
+						if (OperatingSystem.IsWindows() && (await sync.ListSkillStatesAsync(ct)).FirstOrDefault(s => s.SkillId == skillId)
+							is { AppliedRevisionId: { } revision, TombstoneRevisionId: null })
+							previous = await snapshots.ReadAsync(skillId, revision, ct);
+						var promotion = local.Promote(skillId, expected, operation, previous);
 						await sync.QueuePromotionAsync(operation, promotion.Snapshot, ct);
 						policy.Associations[promotion.Snapshot.SkillId.Value] = new(skillId.Value, "source"); SavePolicy();
 						response = new("ok", promotion.Snapshot.SkillId.Value, promotion.Snapshot.RevisionId.Value, promotion.Snapshot.Name);
@@ -579,7 +583,7 @@ public sealed partial class DeploymentCoordinator {
 	}
 
 	private async Task<PortableSkillSnapshot> WithInstalledExecutableBitsAsync(DeploymentEdit edit, CancellationToken ct) {
-		if (!OperatingSystem.IsWindows()) return edit.Snapshot;
+		if (!OperatingSystem.IsWindows()) return edit.ForSharing;
 		var installed = await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct);
 		return PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId, edit.Snapshot.Name,
 			LocalSkillInventory.FilesForSharing(edit.Snapshot, installed), edit.Snapshot.Scope);

@@ -31,7 +31,9 @@ public sealed record DeploymentRecord(
 
 public sealed record DeploymentEdit(
 	DeploymentRecord Deployment,
-	PortableSkillSnapshot Snapshot);
+	PortableSkillSnapshot Snapshot) {
+	public PortableSkillSnapshot ForSharing { get; init; } = Snapshot;
+}
 
 public sealed record DeploymentScanIssue(DeploymentRecord Deployment, string Code);
 public sealed record DeploymentScanResult(
@@ -102,7 +104,9 @@ public sealed partial class OwnedDeploymentEngine {
 				unedited.Remove(entry.Key);
 				var current = Scan(entry.Path, entry);
 				if (!string.Equals(FilesFingerprint(current), entry.FilesSha256, StringComparison.Ordinal))
-					edits.Add(new DeploymentEdit(ToPublic(entry), current));
+					edits.Add(new DeploymentEdit(ToPublic(entry), current) {
+						ForSharing = ApplyLocalExecutables(current, entry.LocalExecutables, executable: false)
+					});
 				else if (mark is not null) unedited[entry.Key] = mark;
 			} catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PortableLibraryValidationException) { issues.Add(new DeploymentScanIssue(ToPublic(entry), "deployment_unavailable")); }
 		}
@@ -175,6 +179,18 @@ public sealed partial class OwnedDeploymentEngine {
 		}
 
 		var snapshot = request.Snapshot!;
+		var sharedManifest = snapshot.ManifestSha256;
+		var expectedExisting = request.ExpectedExistingManifestSha256;
+		Dictionary<string, string>? localExecutables = null;
+		// A pre-existing executable stays runnable only on this device and only for those exact bytes.
+		void KeepLocalExecutables(PortableSkillSnapshot current, Dictionary<string, string>? prior) {
+			foreach (var file in current.Files) {
+				if (file.IsExecutable && (prior is null || prior.GetValueOrDefault(file.RelativePath) == file.Sha256) &&
+					snapshot.TryGetFile(file.RelativePath, out var incoming) && !incoming!.IsExecutable && incoming.Sha256 == file.Sha256)
+					(localExecutables ??= [])[file.RelativePath] = file.Sha256;
+			}
+			snapshot = ApplyLocalExecutables(snapshot, localExecutables, executable: true);
+		}
 		var targetRoot = Path.GetFullPath(request.TargetRoot);
 		if (SamePath(targetRoot, Path.GetPathRoot(targetRoot)!))
 			throw new DeploymentOwnershipException("A filesystem root cannot be a personal-skill discovery directory.");
@@ -195,6 +211,8 @@ public sealed partial class OwnedDeploymentEngine {
 		if (previous is not null) {
 			VerifyOwned(previous);
 			var current = Scan(previous.Path, previous);
+			if (previous.LocalExecutables is not null && expectedExisting is null)
+				KeepLocalExecutables(current, previous.LocalExecutables);
 			currentFilesFingerprint = FilesFingerprint(current);
 			if (currentFilesFingerprint != previous.FilesSha256 &&
 				currentFilesFingerprint != FilesFingerprint(snapshot) &&
@@ -210,13 +228,17 @@ public sealed partial class OwnedDeploymentEngine {
 				snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
 				request.EntryName, snapshot.Name, existing.ManifestSha256, FilesFingerprint(existing), DirectoryIdentity.Read(destination));
 			PreflightDestination(destination, adopted);
-			// Join matching folders in place. Keep the local modes in FilesSha256 so later chmod edits still sync.
-			if (FilesFingerprint(existing, ignoreExecutable: true) == FilesFingerprint(snapshot, ignoreExecutable: true)) {
-				entries.Add(adopted with { ManifestSha256 = snapshot.ManifestSha256 });
+			if (expectedExisting is null && existing.HasSameFileContents(snapshot)) {
+				KeepLocalExecutables(existing, null);
+				// Use the checked replacement path if the shared copy enables a script.
+				expectedExisting = existing.ManifestSha256;
+			}
+			if (adopted.FilesSha256 == FilesFingerprint(snapshot)) {
+				entries.Add(adopted with { ManifestSha256 = sharedManifest, LocalExecutables = localExecutables });
 				WriteRegistry(entries);
 				return new DeploymentResult(true, ToPublic(entries[^1]));
 			}
-			if (request.ExpectedExistingManifestSha256 != existing.ManifestSha256)
+			if (expectedExisting != existing.ManifestSha256)
 				throw new DeploymentOwnershipException("The existing folder differs from the shared skill; explicit resolution of its current manifest is required.");
 			displacedUnowned = adopted with { OperationId = Guid.Empty };
 			previous = displacedUnowned;
@@ -225,7 +247,7 @@ public sealed partial class OwnedDeploymentEngine {
 		PreflightDestination(destination, samePath ? previous : null);
 		if (previous is not null && previous.OperationId == request.OperationId.Value) {
 			if (samePath && previous.AppliedRevision == snapshot.RevisionId.Value &&
-				previous.ManifestSha256 == snapshot.ManifestSha256)
+				previous.ManifestSha256 == sharedManifest)
 				return new DeploymentResult(true, ToPublic(previous));
 			throw new DeploymentOwnershipException("The deployment operation ID was reused with different inputs.");
 		}
@@ -236,7 +258,8 @@ public sealed partial class OwnedDeploymentEngine {
 				OperationId = request.OperationId.Value,
 				Scope = snapshot.Scope,
 				SnapshotName = snapshot.Name,
-				ManifestSha256 = snapshot.ManifestSha256,
+				ManifestSha256 = sharedManifest,
+				LocalExecutables = localExecutables,
 				FilesSha256 = FilesFingerprint(snapshot),
 			};
 			entries[entries.IndexOf(previous)] = updated;
@@ -250,7 +273,7 @@ public sealed partial class OwnedDeploymentEngine {
 		MaterializeCopy(stage, snapshot);
 		var next = new StoredDeployment(key, request.TargetId.Value, request.SkillId.Value,
 			snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
-			request.EntryName, snapshot.Name, snapshot.ManifestSha256, FilesFingerprint(snapshot), DirectoryIdentity.Read(stage));
+			request.EntryName, snapshot.Name, sharedManifest, FilesFingerprint(snapshot), DirectoryIdentity.Read(stage), localExecutables);
 		var retained = previous is null ? null : RetainedPath(previous.Path);
 		WriteJournal(new DeploymentJournal(previous, next, destination, stage, retained));
 		CrashAt(DeploymentCrashPoint.AfterJournal);
@@ -261,7 +284,7 @@ public sealed partial class OwnedDeploymentEngine {
 			var displaced = Scan(retained!, previous);
 			displacedManifestSha256 = displaced.ManifestSha256;
 			var displacedFiles = FilesFingerprint(displaced);
-			if ((displacedUnowned is not null && displaced.ManifestSha256 != request.ExpectedExistingManifestSha256) ||
+			if ((displacedUnowned is not null && displaced.ManifestSha256 != expectedExisting) ||
 				(displacedUnowned is null && displacedFiles != previous.FilesSha256 && displacedFiles != FilesFingerprint(snapshot) &&
 				displaced.ManifestSha256 != request.ResolvedDirtyManifestSha256)) {
 				Directory.Move(retained!, previous.Path);
@@ -447,8 +470,13 @@ public sealed partial class OwnedDeploymentEngine {
 		new TargetId(entry.TargetId), new SkillId(entry.SkillId), new RevisionId(entry.AppliedRevision),
 		new OperationId(entry.OperationId), entry.Scope, entry.Path, entry.Name, entry.ManifestSha256);
 
-	private static string FilesFingerprint(PortableSkillSnapshot snapshot, bool ignoreExecutable = false) {
-		var files = ignoreExecutable || OperatingSystem.IsWindows()
+	private static PortableSkillSnapshot ApplyLocalExecutables(PortableSkillSnapshot snapshot, Dictionary<string, string>? paths, bool executable) =>
+		paths is null ? snapshot : PortableSkillSnapshot.Create(snapshot.SkillId, snapshot.RevisionId, snapshot.Name,
+			snapshot.Files.Select(file => paths.GetValueOrDefault(file.RelativePath) == file.Sha256
+				? file.WithExecutable(executable) : file), snapshot.Scope);
+
+	private static string FilesFingerprint(PortableSkillSnapshot snapshot) {
+		var files = OperatingSystem.IsWindows()
 			? snapshot.Manifest.Files.Select(file => file with { IsExecutable = false }).ToArray()
 			: snapshot.Manifest.Files;
 		var bytes = Encoding.UTF8.GetBytes(PortableManifestSerializer.SerializeFiles(files));
@@ -500,7 +528,8 @@ public sealed partial class OwnedDeploymentEngine {
 
 	private sealed record StoredDeployment(string Key, string TargetId, Guid SkillId,
 		Guid AppliedRevision, Guid OperationId, SkillScope Scope, string Path,
-		string Name, string SnapshotName, string ManifestSha256, string FilesSha256, string? DirectoryId);
+		string Name, string SnapshotName, string ManifestSha256, string FilesSha256, string? DirectoryId,
+		Dictionary<string, string>? LocalExecutables = null);
 	private sealed record DeploymentJournal(StoredDeployment? Previous, StoredDeployment? Next,
 		string Destination, string? Stage, string? Retained);
 }
