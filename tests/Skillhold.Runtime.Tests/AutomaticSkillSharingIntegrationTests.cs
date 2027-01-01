@@ -142,6 +142,32 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		Assert.Equal("edited from joined folder", await File.ReadAllTextAsync(first.File(canonicalName)));
 	}
 
+	[UnixFact]
+	[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+	public async Task MatchingFolderKeepsLocalExecutePermissionWithoutConflictOrUpload() {
+		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
+		var shared = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>("/api/library/skills",
+			new(Guid.NewGuid(), "matching", [.. Inputs("same"), new("run.sh", Convert.ToBase64String("#!/bin/sh\n"u8))], null));
+		await using var agent = await Agent.CreateAsync(fixture, "Existing script");
+		await WriteSkillAsync(agent, "matching", "same");
+		var script = agent.File("matching", "run.sh");
+		await File.WriteAllTextAsync(script, "#!/bin/sh\n");
+		File.SetUnixFileMode(script, File.GetUnixFileMode(script) | UnixFileMode.UserExecute);
+
+		await agent.CycleAsync();
+		Assert.Equal("applied", Assert.Single((await agent.Api.GetDeploymentsAsync(CancellationToken.None)).Observed).Status);
+		await agent.RestartAsync();
+		await agent.CycleAsync();
+		Assert.True(File.GetUnixFileMode(script).HasFlag(UnixFileMode.UserExecute));
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}");
+		Assert.Equal(shared.RevisionId, detail!.Skill.RevisionId);
+
+		File.SetUnixFileMode(script, File.GetUnixFileMode(script) & ~UnixFileMode.UserExecute);
+		await agent.Coordinator.CaptureAsync(CancellationToken.None);
+		var edit = Assert.Single(await agent.Sync.ListPendingAsync(CancellationToken.None));
+		Assert.False(edit.Snapshot.GetFile("run.sh").IsExecutable);
+	}
+
 	[Fact]
 	public async Task SameMarkdownWithDifferentBinaryPreservesPersonalVersionAndDoesNotBlockHealthySkill() {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
@@ -331,10 +357,12 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 	[InlineData("use-local-everywhere", "personal")]
 	public async Task ExplicitCollisionResolutionConvergesBothDevices(string action, string expected) {
 		await using var fixture = await DeviceSynchronizationIntegrationTests.Fixture.CreateAsync();
-		var shared = await CreateAsync(fixture, "resolve", "canonical");
+		var shared = await fixture.SendOwnerMutationAsync<CreateSkillRequest, LibraryMutationResponse>("/api/library/skills",
+			new(Guid.NewGuid(), "resolve", [.. Inputs("canonical"), new("tool", Convert.ToBase64String("original"u8), true)], null));
 		await using var first = await Agent.CreateAsync(fixture, "Following");
 		await using var second = await Agent.CreateAsync(fixture, "Different local");
 		await WriteSkillAsync(second, "resolve", "personal");
+		await File.WriteAllTextAsync(second.File("resolve", "tool"), "replacement");
 		await first.CycleAsync();
 		await second.CycleAsync();
 		var local = Assert.Single((await second.Api.GetDeploymentsAsync(CancellationToken.None)).LocalSkills);
@@ -344,6 +372,8 @@ public sealed class AutomaticSkillSharingIntegrationTests {
 		await first.CycleAsync();
 		Assert.Equal(expected, await File.ReadAllTextAsync(first.File("resolve")));
 		Assert.Equal(expected, await File.ReadAllTextAsync(second.File("resolve")));
+		var detail = await fixture.Client.GetFromJsonAsync<LibrarySkillDetail>($"/api/library/skills/{shared.SkillId:D}");
+		Assert.Equal(action == "use-shared" || OperatingSystem.IsWindows(), Assert.Single(detail!.Files, f => f.RelativePath == "tool").IsExecutable);
 		Assert.Equal("applied", Assert.Single((await second.Api.GetDeploymentsAsync(CancellationToken.None)).Observed,
 			item => item.SkillId == shared.SkillId).Status);
 	}

@@ -210,7 +210,8 @@ public sealed partial class OwnedDeploymentEngine {
 				snapshot.RevisionId.Value, request.OperationId.Value, snapshot.Scope, destination,
 				request.EntryName, snapshot.Name, existing.ManifestSha256, FilesFingerprint(existing), DirectoryIdentity.Read(destination));
 			PreflightDestination(destination, adopted);
-			if (FilesFingerprint(existing) == FilesFingerprint(snapshot)) {
+			// Join matching folders in place. Keep the local modes in FilesSha256 so later chmod edits still sync.
+			if (FilesFingerprint(existing, ignoreExecutable: true) == FilesFingerprint(snapshot, ignoreExecutable: true)) {
 				entries.Add(adopted with { ManifestSha256 = snapshot.ManifestSha256 });
 				WriteRegistry(entries);
 				return new DeploymentResult(true, ToPublic(entries[^1]));
@@ -446,8 +447,8 @@ public sealed partial class OwnedDeploymentEngine {
 		new TargetId(entry.TargetId), new SkillId(entry.SkillId), new RevisionId(entry.AppliedRevision),
 		new OperationId(entry.OperationId), entry.Scope, entry.Path, entry.Name, entry.ManifestSha256);
 
-	private static string FilesFingerprint(PortableSkillSnapshot snapshot) {
-		var files = OperatingSystem.IsWindows()
+	private static string FilesFingerprint(PortableSkillSnapshot snapshot, bool ignoreExecutable = false) {
+		var files = ignoreExecutable || OperatingSystem.IsWindows()
 			? snapshot.Manifest.Files.Select(file => file with { IsExecutable = false }).ToArray()
 			: snapshot.Manifest.Files;
 		var bytes = Encoding.UTF8.GetBytes(PortableManifestSerializer.SerializeFiles(files));

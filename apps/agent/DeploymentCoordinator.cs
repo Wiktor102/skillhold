@@ -330,7 +330,8 @@ public sealed partial class DeploymentCoordinator {
 						if (localSnapshot.RevisionId.Value != selection.ExpectedLocalRevisionId)
 							throw new DeploymentDirtyException("The local version changed while reading.");
 						if (action == "use-local-everywhere") {
-							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name, localSnapshot.Files, SkillScope.Shared);
+							var update = PortableSkillSnapshot.Create(id, localSnapshot.RevisionId, shared.Name,
+								LocalSkillInventory.FilesForSharing(localSnapshot, shared), SkillScope.Shared);
 							await sync.QueueEditAsync(new OperationId(selection.OperationId), new RevisionId(selection.ExpectedSharedRevisionId!.Value), update, ct);
 							throw new DeploymentUnavailableException("publishing_local_version");
 						}
@@ -577,14 +578,11 @@ public sealed partial class DeploymentCoordinator {
 		try { _ = File.GetAttributes(path); return true; } catch (FileNotFoundException) { return false; } catch (DirectoryNotFoundException) { return false; }
 	}
 
-	// Windows cannot record executable bits, so files keep the flags of the installed revision.
 	private async Task<PortableSkillSnapshot> WithInstalledExecutableBitsAsync(DeploymentEdit edit, CancellationToken ct) {
 		if (!OperatingSystem.IsWindows()) return edit.Snapshot;
-		var executable = (await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct)).Files
-			.Where(file => file.IsExecutable).Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal);
-		return executable.Count == 0 ? edit.Snapshot : PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId,
-			edit.Snapshot.Name, edit.Snapshot.Files.Select(file => new PortableSkillFile(file.RelativePath, file.Content.ToArray(),
-				executable.Contains(file.RelativePath))), edit.Snapshot.Scope);
+		var installed = await snapshots.ReadAsync(edit.Deployment.SkillId, edit.Deployment.AppliedRevision, ct);
+		return PortableSkillSnapshot.Create(edit.Snapshot.SkillId, edit.Snapshot.RevisionId, edit.Snapshot.Name,
+			LocalSkillInventory.FilesForSharing(edit.Snapshot, installed), edit.Snapshot.Scope);
 	}
 
 	private bool IsPublishingLocalVersion(DeploymentSelection? selection) =>
